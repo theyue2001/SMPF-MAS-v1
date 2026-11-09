@@ -1,0 +1,281 @@
+"""SMPF_Results.xlsx: editable House of Quality and full calculation record.
+
+* "系統值" columns hold the values the pinned calculator produced (authoritative).
+* "公式重算" columns re-express the same approved formulas in Excel so the team
+  can edit inputs and see the effect. Blank inputs yield "未評估", max=min yields
+  "STOP: max=min"; nothing is silently treated as 0. A check column flags any
+  difference from the system value.
+"""
+from __future__ import annotations
+
+from openpyxl import Workbook
+from openpyxl.comments import Comment
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter as L
+
+from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH
+
+HEAD = PatternFill("solid", fgColor="D9D9D9")
+INPUT = PatternFill("solid", fgColor="FFF2CC")
+SYSTEM = PatternFill("solid", fgColor="E2EFDA")
+THIN = Side(style="thin", color="999999")
+BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+WRAP = Alignment(wrap_text=True, vertical="top")
+
+
+def _header(ws, row, values, col=1):
+    for i, v in enumerate(values):
+        c = ws.cell(row=row, column=col + i, value=v)
+        c.font, c.fill, c.border, c.alignment = Font(bold=True), HEAD, BOX, WRAP
+
+
+def _row(ws, row, values, col=1, fill=None):
+    for i, v in enumerate(values):
+        c = ws.cell(row=row, column=col + i, value=v)
+        c.border, c.alignment = BOX, WRAP
+        if fill is not None:
+            c.fill = fill
+
+
+def _widths(ws, widths):
+    for i, w in enumerate(widths, 1):
+        ws.column_dimensions[L(i)].width = w
+
+
+def write_xlsx(model: dict, path) -> None:
+    wb = Workbook()
+    ids = model["ids"]
+    m, n = len(model["needs"]), len(model["dr_ids"])
+    drs = model["dr_ids"]
+
+    # ---------------------------------------------------------------- README
+    ws = wb.active
+    ws.title = "說明"
+    ws["A1"] = "SMPF_Results.xlsx — 可編輯品質屋與完整計算紀錄"
+    ws["A1"].font = Font(bold=True, size=14)
+    rows = [("狀態", model["status"] + ("（尚無設計團隊決策，不可作為最終成果）" if model["status"] == "DRAFT" else "")),
+            ("case_id", ids["case_id"]), ("run_id", ids["run_id"]), ("實驗條件", ids["condition"]),
+            ("method_version", ids["method_version"]), ("formula_version", ids["formula_version"]),
+            ("計算模組 SHA-256", ids["scoring_sha256"]), ("引擎版本", ids["engine_version"]),
+            ("輸入資料雜湊", ids["input_hash"]), ("決策編號", ids["decision_id"]),
+            ("決策版本", ids["decision_version"]), ("產生時間", ids["generated_at"]),
+            ("案例名稱", model["case"]["title"]), ("案例類型", model["case"]["case_type"])]
+    for i, (k, v) in enumerate(rows, 3):
+        _row(ws, i, [k, v])
+    notes = ["綠底「系統值」＝固定 Python 計算模組在本次執行產生的正式值（權威值）。",
+             "黃底欄位＝可編輯輸入；「公式重算」欄位以相同公式即時重算，供設計團隊試算。",
+             "空白＝未評估，公式回傳「未評估」，不會當成 0；Min–Max 兩端相等時回傳「STOP: max=min」。",
+             "QFD-only、乘法式 M、加權加法式 P 三種排序全部保留；最終方法只由設計團隊決策紀錄決定。",
+             "本檔與 SMPF_Quality_House.pdf 以相同 case_id、run_id、method_version 與決策版本對照。",
+             "系統內部 JSON 與 Execution Log 留存於執行目錄，不屬正式交付成果。"]
+    for i, t in enumerate(notes, len(rows) + 4):
+        ws.cell(row=i, column=1, value=t)
+    _widths(ws, [22, 90])
+
+    # ---------------------------------------------------------------- UR
+    ws = wb.create_sheet("使用者需求UR")
+    _header(ws, 1, ["UR", "需求描述", "經驗層次（主）", "設計面向（主）", "次分類", "Evidence ID",
+                    "重要度 k (1–5)", "k 來源／程序", "k provenance"])
+    for i, nd in enumerate(model["needs"], 2):
+        _row(ws, i, [nd["need_id"], nd["text"], LEVEL_ZH[nd["experience_level"]],
+                     CATEGORY_ZH[nd["design_category"]],
+                     ", ".join([LEVEL_ZH.get(x, x) for x in nd["secondary_levels"]] +
+                               [CATEGORY_ZH.get(x, x) for x in nd["secondary_categories"]]),
+                     ", ".join(nd["evidence_ids"]), nd["k"], nd["k_source"], nd["k_provenance"]])
+    _widths(ws, [8, 40, 12, 12, 14, 18, 12, 36, 16])
+
+    # ---------------------------------------------------------------- Evidence
+    ws = wb.create_sheet("證據Evidence")
+    _header(ws, 1, ["Evidence ID", "證據類型", "來源類型", "source_id", "來源定位", "同意狀態", "狀態", "被引用於", "摘錄"])
+    for i, e in enumerate(model["evidence"], 2):
+        _row(ws, i, [e["evidence_id"], e["evidence_type"], e["source_type"], e["source_id"], e["source_locator"],
+                     e["consent_status"], e["status"], ", ".join(e["cited_by"]),
+                     e["excerpt"] if e["excerpt"] is not None else "（未匯出摘錄）"])
+    _widths(ws, [12, 16, 12, 12, 30, 22, 10, 18, 50])
+
+    # ---------------------------------------------------------------- DR
+    ws = wb.create_sheet("設計要求DR")
+    _header(ws, 1, ["DR", "設計要求", "對應 UR", "Evidence ID", "必備覆核標記", "h_j（系統值）", "Q_j（系統值）",
+                    "QFD-only 名次"])
+    for i, r in enumerate(model["requirements"], 2):
+        rid = r["requirement_id"]
+        _row(ws, i, [rid, r["text"], ", ".join(r["linked_need_ids"]), ", ".join(r["evidence_ids"]),
+                     ", ".join(r["mandatory"]) or "—", model["h"][rid], model["q"][rid], model["qfd_only_rank"][rid]],
+             fill=None)
+    _widths(ws, [8, 44, 16, 18, 14, 12, 12, 12])
+
+    # ---------------------------------------------------------------- QFD matrix
+    ws = wb.create_sheet("QFD矩陣")
+    q = ws
+    _header(q, 1, ["UR", "需求描述", "k_i"] + drs)
+    first, last = 2, m + 1
+    for i, nd in enumerate(model["needs"], first):
+        _row(q, i, [nd["need_id"], nd["text"]])
+        q.cell(row=i, column=3, value=nd["k"]).fill = INPUT
+        q.cell(row=i, column=3).border = BOX
+        for j, rid in enumerate(drs):
+            c = q.cell(row=i, column=4 + j, value=model["relations"].get(f"{nd['need_id']}|{rid}"))
+            c.fill, c.border = INPUT, BOX
+    rh_sys, rh_f, rq_sys, rq_f, rr_sys, rr_f, rchk = (last + 2 + k for k in range(7))
+    labels = {rh_sys: "h_j 系統值（Step 8）", rh_f: "h_j 公式重算", rq_sys: "Q_j 系統值（Step 9 Min–Max）",
+              rq_f: "Q_j 公式重算", rr_sys: "QFD-only 名次（系統值）", rr_f: "QFD-only 名次（公式重算）", rchk: "一致性檢查"}
+    for r, lab in labels.items():
+        q.cell(row=r, column=1, value=lab).font = Font(bold=True)
+        q.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
+    kcol = f"$C${first}:$C${last}"
+    c0, c1 = L(4), L(3 + n)
+    for j, rid in enumerate(drs):
+        col = L(4 + j)
+        rng = f"{col}{first}:{col}{last}"
+        _row(q, rh_sys, [model["h"][rid]], col=4 + j, fill=SYSTEM)
+        terms = "+".join(f"$C${i}*{col}{i}" for i in range(first, last + 1))
+        _row(q, rh_f, [f'=IF(COUNT({rng})+COUNT({kcol})<{2 * m},"未評估",{terms})'], col=4 + j)
+        _row(q, rq_sys, [model["q"][rid]], col=4 + j, fill=SYSTEM)
+        hr = f"${c0}${rh_f}:${c1}${rh_f}"
+        _row(q, rq_f, [f'=IF(COUNT({hr})<{n},"未評估",IF(MAX({hr})=MIN({hr}),"STOP: max=min",'
+                       f'({col}{rh_f}-MIN({hr}))/(MAX({hr})-MIN({hr}))))'], col=4 + j)
+        _row(q, rr_sys, [model["qfd_only_rank"][rid]], col=4 + j, fill=SYSTEM)
+        qr = f"${c0}${rq_f}:${c1}${rq_f}"
+        # ties within 1E-12 share a rank, as in the pinned calculator's _ranks
+        _row(q, rr_f, [f'=IF(ISNUMBER({col}{rq_f}),SUMPRODUCT(ISNUMBER({qr})*({qr}>{col}{rq_f}+1E-12))+1,"—")'], col=4 + j)
+        _row(q, rchk, [f'=IF(ISNUMBER({col}{rq_f}),IF(ABS({col}{rq_f}-{col}{rq_sys})<1E-9,"一致","已修改"),"—")'],
+             col=4 + j)
+    q.cell(row=1, column=3).comment = Comment("UR 重要度 1–5（研究者核准紀錄）", "SMPF")
+    q.cell(row=first, column=4).comment = Comment("r_ij：0=確認無關；1/3/5/7/9；空白=未評估（不得當 0）", "SMPF")
+    _widths(q, [8, 36, 8] + [10] * n)
+    q.freeze_panes = "D2"
+
+    # ---------------------------------------------------------------- Roof
+    ws = wb.create_sheet("屋頂Roof")
+    _header(ws, 1, ["DR a", "DR b", "相關", "符號", "理由", "狀態"])
+    sym = {"strong_positive": "◎ Strong +", "weak_positive": "○ Weak +", "strong_negative": "# Strong −",
+           "weak_negative": "× Weak −", "none": "無", None: "未評估"}
+    roof = {tuple(sorted((r["requirement_a"], r["requirement_b"]))): r for r in model["roof"]}
+    row = 2
+    for a in range(n):
+        for b in range(a + 1, n):
+            key = (drs[a], drs[b])
+            rec = roof.get(tuple(sorted(key)))
+            corr = rec["correlation"] if rec else None
+            _row(ws, row, [drs[a], drs[b], corr if rec else None, sym[corr],
+                           (rec or {}).get("rationale"), (rec or {}).get("status", "未評估")])
+            row += 1
+    ws.cell(row=row + 1, column=1, value="屋頂相關為質性檢視，不計入 h_j。未評估者保持空白，不虛構關係。")
+    _widths(ws, [8, 8, 16, 12, 40, 12])
+
+    # ---------------------------------------------------------------- SOC
+    ws = wb.create_sheet("SOC")
+    s = ws
+    w = model["soc"]["weights"]
+    s["A1"], s["A2"], s["A3"] = "w_C 可理解性", "w_M 可管理性", "w_Me 意義感"
+    for i, d in enumerate(("comprehensibility", "manageability", "meaningfulness"), 1):
+        c = s.cell(row=i, column=2, value=w[d])
+        c.fill, c.border = INPUT, BOX
+    s["C1"] = "=IF(ABS(B1+B2+B3-1)<1E-9,\"權重和=1\",\"權重和≠1：不可計算\")"
+    hdr = ["DR", "C 原始(1–7)", "M 原始(1–7)", "Me 原始(1–7)", "C 正規化 (x−1)/6", "M 正規化", "Me 正規化",
+           "SOC_j 公式重算", "SOC_j 系統值", "一致性", "Evidence ID", "系統層級理由"]
+    _header(s, 5, hdr)
+    for i, rid in enumerate(drs, 6):
+        rt = model["soc"]["ratings"][rid]
+        a = model["soc"]["assessments"].get(rid, {})
+        s.cell(row=i, column=1, value=rid).border = BOX
+        for j, d in enumerate(("comprehensibility", "manageability", "meaningfulness")):
+            c = s.cell(row=i, column=2 + j, value=rt[d])
+            c.fill, c.border = INPUT, BOX
+        for j, src in enumerate(("B", "C", "D")):
+            _row(s, i, [f'=IF(ISBLANK({src}{i}),"未評估",({src}{i}-1)/6)'], col=5 + j)
+        _row(s, i, [f'=IF(OR(NOT(ISNUMBER(E{i})),NOT(ISNUMBER(F{i})),NOT(ISNUMBER(G{i})),ABS($B$1+$B$2+$B$3-1)>=1E-9),'
+                    f'"未評估",$B$1*E{i}+$B$2*F{i}+$B$3*G{i})'], col=8)
+        _row(s, i, [model["soc"]["s"][rid]], col=9, fill=SYSTEM)
+        _row(s, i, [f'=IF(ISNUMBER(H{i}),IF(ABS(H{i}-I{i})<1E-9,"一致","已修改"),"—")',
+                    ", ".join(a.get("evidence_ids", [])), a.get("system_level_rationale")], col=10)
+    _widths(s, [14, 11, 11, 11, 14, 11, 11, 14, 12, 10, 18, 40])
+
+    # ---------------------------------------------------------------- Rankings
+    ws = wb.create_sheet("三種排序")
+    r = ws
+    ab = model["integration_weights"]
+    r["A1"], r["B1"] = "α（QFD 權重）", ab["alpha"]
+    r["A2"], r["B2"] = "β（SOC 權重）", ab["beta"]
+    for c in ("B1", "B2"):
+        r[c].fill, r[c].border = INPUT, BOX
+    r["C1"] = '=IF(ABS(B1+B2-1)<1E-9,"α+β=1","α+β≠1：不可計算")'
+    hdr = ["DR", "Q_j 系統值", "SOC_j 系統值", "M_j 系統值", "P_j 系統值", "QFD-only 名次", "乘法 M 名次", "加權加法 P 名次",
+           "團隊選定方法下位置", "Q_j 公式", "SOC_j 公式", "M_j 公式 (Q×S)", "P_j 公式 (αQ+βS)", "M 名次公式", "P 名次公式", "一致性",
+           "團隊選定方法並列標示"]
+    _header(r, 4, hdr)
+    f0, f1 = 5, 4 + n
+    qrow_f = {rid: rq_f for rid in drs}
+    for i, row_ in enumerate(model["rankings"], f0):
+        rid = row_["requirement_id"]
+        j = drs.index(rid)
+        pos = (model["final"] or {}).get("position", {}).get(rid) if model["final"] else None
+        _row(r, i, [rid, row_["qfd_normalized"], row_["soc_weighted"], row_["step12_multiplicative_joint_strength"],
+                    row_["step13_weighted_additive_score"], row_["qfd_only_rank"], row_["multiplicative_rank"],
+                    row_["weighted_additive_rank"], pos if pos is not None else "未決定"])
+        for c in range(2, 9):
+            r.cell(row=i, column=c).fill = SYSTEM
+        soc_row = 6 + drs.index(rid)
+        _row(r, i, [f"='QFD矩陣'!{L(4 + j)}{qrow_f[rid]}", f"=SOC!H{soc_row}",
+                    f'=IF(AND(ISNUMBER(J{i}),ISNUMBER(K{i})),J{i}*K{i},"未評估")',
+                    f'=IF(AND(ISNUMBER(J{i}),ISNUMBER(K{i}),ABS($B$1+$B$2-1)<1E-9),$B$1*J{i}+$B$2*K{i},"未評估")',
+                    f'=IF(ISNUMBER(L{i}),SUMPRODUCT(ISNUMBER($L${f0}:$L${f1})*($L${f0}:$L${f1}>L{i}+1E-12))+1,"—")',
+                    f'=IF(ISNUMBER(M{i}),SUMPRODUCT(ISNUMBER($M${f0}:$M${f1})*($M${f0}:$M${f1}>M{i}+1E-12))+1,"—")',
+                    f'=IF(AND(ISNUMBER(L{i}),ISNUMBER(M{i})),IF(AND(ABS(L{i}-D{i})<1E-9,ABS(M{i}-E{i})<1E-9,'
+                    f'N{i}=G{i},O{i}=H{i}),"一致","已修改"),"—")'],
+             col=10)
+        fin = model["final"]
+        tie = "—"
+        if fin and fin["tied"].get(rid):
+            mates = [x for x in fin["ordered"] if fin["rank"][x] == fin["rank"][rid]]
+            tie = f"並列第 {fin['rank'][rid]} 名（{'、'.join(mates)}）"
+        _row(r, i, [tie], col=17)
+    note = ("並列採競賽名次（1,1,3），與系統計算模組相同；「位置」只為顯示而以 DR 編號排開並列，並列者不代表名次差異。"
+            "公式欄供試算；正式名次以系統值與設計團隊決策紀錄為準。")
+    r.cell(row=f1 + 2, column=1, value=note)
+    _widths(r, [8, 11, 11, 11, 11, 11, 11, 13, 14, 10, 10, 13, 15, 11, 11, 10, 24])
+    r.freeze_panes = "B5"
+
+    # ---------------------------------------------------------------- Decision
+    ws = wb.create_sheet("團隊決策")
+    d = model["decision"]
+    _header(ws, 1, ["欄位", "內容"])
+    if d:
+        items = [("決策編號", d["decision_id"]), ("決策版本", d["decision_version"]),
+                 ("採用方法", METHOD_ZH[d["method"]]), ("核准角色", d["approved_by_role"]),
+                 ("核准人（匿名代號）", d["approved_by"]), ("設計目標", d["design_goal"]), ("理由", d["reason"]),
+                 ("方法版本", d["method_version"]), ("SOC 權重", str(d["soc_weights"])),
+                 ("α/β", str(d["integration_weights"])), ("決策時間", d["decided_at"]),
+                 ("預先登錄（預註冊）", "是" if d["preregistered"] else "否"),
+                 ("合成測試決策", "是（非研究核准）" if d.get("synthetic_test_only") else "否"),
+                 ("最終排序", " > ".join(model["final"]["ordered"]))]
+    else:
+        items = [("狀態", "尚無設計團隊決策：三種排序已計算，最終方法未選定（DRAFT）")]
+    for k, wa in (("SOC 權重核准", model["weight_approvals"]["soc"]),
+                  ("α/β 核准", model["weight_approvals"]["integration"])):
+        if wa:
+            items.append((k, f"{wa['decision_id']} / {wa['approved_by_role']} / {wa['approved_at']} / {wa['provenance']}"))
+    for i, (k, v_) in enumerate(items, 2):
+        _row(ws, i, [k, v_])
+    _widths(ws, [20, 90])
+
+    # ---------------------------------------------------------------- Gates & human decisions
+    ws = wb.create_sheet("閘門與人工審查")
+    _header(ws, 1, ["Gate", "次數", "結果", "檢核時間", "未解決議題", "人工豁免議題"])
+    for i, g in enumerate(model["gate_history"], 2):
+        _row(ws, i, [g["gate"], g["attempt"], g["decision"], g["checked_at"], ", ".join(g["open"]),
+                     ", ".join(g["waived"])])
+    start = len(model["gate_history"]) + 4
+    _header(ws, start, ["人工決策時間", "請求", "決策", "審核角色", "審核人", "理由", "管道",
+                        "紀錄者", "指示來源", "指示原文", "指示 SHA-256", "研究性質"])
+    for i, h in enumerate(model["human_decisions"], start + 1):
+        prov = h.get("provenance") or {}
+        _row(ws, i, [h.get("decided_at"), h.get("request_id"), h.get("decision"), h.get("reviewer_role"),
+                     h.get("reviewer_id"), h.get("rationale"), h.get("channel"),
+                     prov.get("recorded_by") or "未記錄（引擎 < 0.3.0）", prov.get("instruction_source"),
+                     prov.get("instruction_text"), prov.get("instruction_sha256"), prov.get("research_status")])
+    _widths(ws, [24, 30, 22, 26, 40, 40, 10, 30, 18, 50, 20, 30])
+
+    wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
+    wb.properties.subject = model["status"]
+    wb.save(path)

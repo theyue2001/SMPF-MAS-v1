@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Stage Gate QC report (05/01 and stage_gates_v06_draft.json hard checks)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["gate_id", "attempt", "decision", "issues", "checked_at", "checked_by", "numeric_thresholds", "input_refs"],
+  "properties": {
+    "gate_id": {"enum": ["G1", "G2", "G3", "G4"]},
+    "attempt": {"type": "integer", "minimum": 1},
+    "decision": {"enum": ["pass", "return_to_domain_agent", "escalate_to_human", "abstain", "blocked"]},
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["issue_id", "code", "severity", "subject", "message", "waivable", "resolution"],
+        "properties": {
+          "issue_id": {"type": "string"},
+          "code": {"type": "string"},
+          "severity": {"enum": ["blocked", "return", "escalate", "abstain", "info"]},
+          "subject": {"type": "string"},
+          "message": {"type": "string"},
+          "waivable": {"type": "boolean"},
+          "requires_input": {"type": ["string", "null"]},
+          "evidence_ids": {"type": "array", "items": {"type": "string"}},
+          "resolution": {"enum": ["open", "waived_by_human", "informational"]}
+        }
+      }
+    },
+    "checked_at": {"type": "string"},
+    "checked_by": {"const": "quality_checker"},
+    "numeric_thresholds": {"const": "not_calibrated"},
+    "input_refs": {"type": "object"},
+    "summary": {"type": ["object", "null"]}
+  }
+}

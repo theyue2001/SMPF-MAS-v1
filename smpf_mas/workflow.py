@@ -1,0 +1,1066 @@
+"""Full SMPF–MAS run (conditions B1 / B2): four stages, G1–G4, independent QC,
+coordinator state machine, human review, same-gate revalidation.
+
+Flow (05/01): intake -> stage1 -> G1 -> stage2 -> G2 -> stage3 -> G3 -> stage4 -> G4.
+After any human decision the run returns to the SAME gate (or, on an explicit
+revision request, to the named stage and then forward through every gate).
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from . import ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, g2_targeted, scoring
+from .agents.backends import AgentTaskPending, backend_from_spec
+from .agents.domain import (Agent, ContextAnalyst, NeedStructurer, Prioritizer, QFDTranslator, RunContext,
+                            SOCEvaluator)
+from .agents.quality import QualityChecker
+from .cases import CaseInput
+from .execlog import ExecutionLog
+from .memory import SharedMemory
+from .schema import validate_named
+from .util import SPEC_DIRS, new_id, now_iso, read_json, sha256_obj, sha256_text, write_json
+from .views import (WEIGHT_KEYS, approved_needs, approved_requirements, current_approval, human_importance,
+                    latest_weight_approval)
+
+GATE_OF = {"stage1": "G1", "stage2": "G2", "stage3": "G3", "stage4": "G4"}
+# 01_Project_Brief/02: original SMPF steps covered by each engine phase
+SMPF_STEPS = {"stage1": [1, 2, 3, 4], "G1": [1, 2, 3, 4], "stage2": [5, 6, 7], "G2": [8, 9],
+              "stage3": [10], "G3": [10, 11], "stage4": [], "G4": [12, 13]}
+STAGE_OF = {g: s for s, g in GATE_OF.items()}
+GATE_ORDER = ("G1", "G2", "G3", "G4")
+# 0.3.0: who actually recorded a human decision (see human_decision.schema.json)
+CHANNEL_RECORDERS = {"ui": "human_via_ui", "cli": "human_via_terminal",
+                     "claude_code_transcription": "claude_code_on_user_instruction",
+                     "synthetic_script": "synthetic_script", "test": "automated_test"}
+NEXT = {"G1": "stage2", "G2": "stage3", "G3": "stage4", "G4": "completed"}
+DEFAULT_CONFIG = {"config_id": "interactive-default", "frozen": False,
+                  "soc_human_approval_policy": "all_candidates", "max_domain_retries": 2, "semantic_qc": False,
+                  "classification_replicates": 1,
+                  "soc_weights_approval": None, "integration_weights_approval": None,
+                  "method_decision": None}
+# RD-OD21-20261109: frozen before a formal evaluation; never supplied or changed during such a run
+FROZEN_INPUTS = ("soc_weights_approval", "integration_weights_approval", "method_decision")
+# RD-OD19-20261109: a subject naming a UR (a DR|UR cell is DR-scoped and unchanged)
+UR_SUBJECT = re.compile(r"^UR\d")
+
+
+class DecisionError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- run setup (shared by A and B)
+def validate_config(config: dict) -> dict:
+    cfg = dict(DEFAULT_CONFIG)
+    cfg.update(config or {})
+    errs = validate_named("experiment_config", cfg)
+    if errs:
+        raise ValueError(f"experiment config invalid: {errs}")
+    if cfg.get("formal_evaluation"):
+        _check_formal_config(cfg)
+    return cfg
+
+
+def _check_formal_config(cfg: dict) -> None:
+    """RD-OD21-20261109: a formal evaluation runs only on a frozen, non-synthetic
+    config that already carries valid SOC-weight, alpha/beta and method-decision
+    approvals. Called before anything is created (MASRun.create, run_single_llm)."""
+    problems = []
+    if cfg.get("frozen") is not True:
+        problems.append("frozen must be true")
+    if cfg.get("synthetic_test_only") is not False:
+        problems.append("synthetic_test_only must be false")
+    for kind, key in (("soc_weights", "soc_weights_approval"), ("integration_weights", "integration_weights_approval")):
+        if not cfg.get(key):
+            problems.append(f"{key} is missing")
+            continue
+        try:
+            _validate_weight_approval(cfg[key], kind)
+        except DecisionError as exc:
+            problems.append(str(exc))
+    if not cfg.get("method_decision"):
+        problems.append("method_decision is missing")
+    else:
+        try:
+            _validate_method_decision(cfg["method_decision"])
+        except DecisionError as exc:
+            problems.append(str(exc))
+    if problems:
+        raise ValueError("RD-OD21-20261109: a formal_evaluation config must be frozen, not synthetic, and carry valid "
+                         "soc_weights_approval, integration_weights_approval and method_decision; refused: "
+                         + "; ".join(problems))
+
+
+def _validate_weight_approval(rec: dict, kind: str) -> dict:
+    rec = dict(rec, kind=kind)
+    errs = validate_named("weight_approval", rec)
+    if errs:
+        raise DecisionError(f"{kind} approval invalid: {errs}")
+    keys = scoring.SOC_DIMS if kind == "soc_weights" else ("alpha", "beta")
+    try:
+        scoring.validate_weights(rec["weights"], keys)
+    except ValueError as exc:
+        raise DecisionError(f"{kind}: {exc}") from exc
+    return rec
+
+
+def _validate_method_decision(dec: dict) -> dict:
+    errs = validate_named("method_selection_decision", dec)
+    if errs:
+        raise DecisionError(f"method decision invalid: {errs}")
+    try:
+        scoring.validate_weights(dec["soc_weights"], scoring.SOC_DIMS)
+        scoring.validate_weights(dec["integration_weights"], ("alpha", "beta"))
+    except ValueError as exc:
+        raise DecisionError(f"method decision weights: {exc}") from exc
+    return dec
+
+
+# Longest file a run writes below its directory: agent_tasks/<task_id>/output.json with
+# task_id = need_structurer__structure_needs__a99__<8 hex>__r99 (+ margin).
+RUN_PATH_RESERVE = len("/agent_tasks/") + len("need_structurer__structure_needs__a99__00000000__r99")     + len("/output.json.tmp") + 8
+WINDOWS_MAX_PATH = 259
+
+
+def check_path_budget(run_dir: Path) -> None:
+    """Refuse up front (before anything is written) when a run directory is so deep
+    that task packets would exceed the Windows MAX_PATH limit mid-run."""
+    import os
+    if os.name != "nt":
+        return
+    need = len(str(Path(run_dir).resolve())) + RUN_PATH_RESERVE
+    if need > WINDOWS_MAX_PATH:
+        raise ValueError(f"run directory too deep for Windows MAX_PATH ({need} > {WINDOWS_MAX_PATH} characters "
+                         f"needed for task packets); use a shorter --runs-dir: {run_dir}")
+
+
+def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir) -> tuple[Path, RunContext]:
+    cfg = validate_config(config)
+    run_id = new_id("RUN")
+    run_dir = Path(runs_dir) / case.case_id / condition_id / run_id
+    check_path_budget(run_dir)
+    if hasattr(backend, "bind"):
+        backend.bind(run_dir)
+    log = ExecutionLog(run_dir / "execution_log.jsonl", run_id, condition_id, case.case_id)
+    mem = SharedMemory(run_dir / "memory.sqlite", case.case_id, condition_id, run_id,
+                       supplementary_retrieval_enabled=(condition_id != "B2"), log=log)
+    meta = {"case_id": case.case_id, "title": case.title, "case_type": case.case_type,
+            "source_format": case.source_format, "authorization": case.authorization,
+            "input_hash": case.input_hash, "load_notes": case.load_notes}
+    write_json(run_dir / "run.json", {"run_id": run_id, "case_id": case.case_id, "condition_id": condition_id,
+                                      "created_at": now_iso(), "engine_version": ENGINE_VERSION,
+                                      "method_version": METHOD_VERSION, "schema_version": SCHEMA_VERSION,
+                                      "scoring_sha256": scoring.PINNED_SHA256, "input_hash": case.input_hash,
+                                      "case_source": case.source_path, "backend": backend.spec, "config": cfg})
+    intake = mem.view("system_intake")
+    intake.put("input/case_meta", meta)
+    intake.put("input/evidence", case.evidence, evidence_ids=[e["evidence_id"] for e in case.evidence])
+    intake.put("input/contexts", case.contexts)
+    intake.put("input/need_clues", case.need_clues)
+    intake.put("input/importance_records", case.importance_records)
+    intake.put("input/proposed_weights", case.proposed_weights)
+    intake.put("rules/method_rules", read_json(SPEC_DIRS["method"] / "method_rules_v07.json"))
+    log.event("run_created", status="created", input_hash=case.input_hash,
+              details={"engine_version": ENGINE_VERSION, "condition": condition_id, "backend": backend.spec,
+                       "config_hash": sha256_obj(cfg), "case_type": case.case_type,
+                       "supplementary_retrieval_enabled": condition_id != "B2",
+                       "scoring_sha256": scoring.PINNED_SHA256, "load_notes": case.load_notes})
+    human = mem.view("human")
+    for kind, key in (("soc_weights", "soc_weights_approval"), ("integration_weights", "integration_weights_approval")):
+        if cfg.get(key):
+            rec = _validate_weight_approval(cfg[key], kind)
+            human.put(WEIGHT_KEYS[kind], rec)
+            log.event("preregistered_human_record", reviewer_role=rec["approved_by_role"], decision="weights",
+                      details={"kind": kind, "decision_id": rec["decision_id"], "provenance": rec["provenance"]})
+    if cfg.get("method_decision"):
+        dec = _validate_method_decision(cfg["method_decision"])
+        human.put("human/method_decision", dec)
+        log.event("preregistered_human_record", reviewer_role=dec["approved_by_role"], decision=dec["method"],
+                  details={"kind": "method_decision", "decision_id": dec["decision_id"],
+                           "preregistered": dec["preregistered"]})
+    ctx = RunContext(case.case_id, run_id, condition_id, mem, log, backend, cfg, case.authorization)
+    return run_dir, ctx
+
+
+def open_context(run_dir, backend=None) -> RunContext:
+    run_dir = Path(run_dir)
+    info = read_json(run_dir / "run.json")
+    log = ExecutionLog(run_dir / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"])
+    mem = SharedMemory(run_dir / "memory.sqlite", info["case_id"], info["condition_id"], info["run_id"],
+                       supplementary_retrieval_enabled=(info["condition_id"] != "B2"), log=log)
+    meta = mem.get("system_intake", info["case_id"], "input/case_meta")
+    return RunContext(info["case_id"], info["run_id"], info["condition_id"], mem, log,
+                      backend or backend_from_spec(info["backend"]), info["config"], meta["authorization"])
+
+
+# ---------------------------------------------------------------- deterministic calculation steps
+def run_stage2_calc(ctx: RunContext) -> dict:
+    v = ctx.memory.view("deterministic_calculator")
+    entry = v.get_entry("stage2/requirements")
+    excluded = (v.get("workflow/exclusions") or {}).get("G2", [])
+    res = calc.compute_qfd(approved_needs(v), entry["payload"]["requirements"], v.get("input/importance_records"),
+                           human_importance(v), excluded)
+    res["requirements_ref"] = {"key": "stage2/requirements", "version": entry["version"]}
+    ver = v.put("stage2/qfd_calc", res)
+    ctx.log.event("calculation", stage="stage2", agent_id=None, status=res["status"],
+                  model_version="deterministic:smpf_scoring", input_hash=res.get("input_hash"),
+                  output_hash=sha256_obj({"h": res["h"], "q": res["q"]}), error=res["error"],
+                  details={"step": "8-9", "ref": f"stage2/qfd_calc@v{ver}"})
+    return res
+
+
+def run_stage3_calc(ctx: RunContext) -> dict:
+    v = ctx.memory.view("deterministic_calculator")
+    entry = v.get_entry("stage3/soc")
+    reqs, _ = approved_requirements(v)
+    w = latest_weight_approval(v, "soc_weights")
+    res = calc.compute_soc(entry["payload"]["assessments"], [r["requirement_id"] for r in reqs],
+                           w["weights"] if w else None)
+    res["soc_ref"] = {"key": "stage3/soc", "version": entry["version"]}
+    ver = v.put("stage3/soc_calc", res)
+    ctx.log.event("calculation", stage="stage3", status=res["status"], model_version="deterministic:smpf_scoring",
+                  output_hash=sha256_obj(res["s"]), error=res["error"],
+                  details={"step": "10-11", "ref": f"stage3/soc_calc@v{ver}"})
+    return res
+
+
+# ---------------------------------------------------------------- coordinator
+class Coordinator(Agent):
+    """Supervisory + anticipatory: routes work, opens human requests, records
+    gate promotions as references. Never edits domain content."""
+    AGENT_ID = "coordinator"
+
+    def load(self) -> dict:
+        return self.mem.get("workflow/state")
+
+    def save(self, st: dict) -> None:
+        self.mem.put("workflow/state", st)
+
+    def init_state(self) -> dict:
+        anticipated = []
+        if latest_weight_approval(self.mem, "soc_weights") is None:
+            anticipated.append("soc_weights_approval (needed at G3)")
+        if latest_weight_approval(self.mem, "integration_weights") is None:
+            anticipated.append("integration_weights_approval (needed at G4)")
+        if self.mem.get("human/method_decision") is None:
+            anticipated.append("method_decision by the design team (needed after G4 computation)")
+        anticipated.append("SOC candidate approval per DR (policy "
+                           f"{self.ctx.config.get('soc_human_approval_policy')}; D3 pending)")
+        st = {"phase": "stage1", "status": "running", "gate_attempts": {g: 0 for g in NEXT},
+              "stage_attempts": {s: 0 for s in GATE_OF}, "domain_retries": {g: 0 for g in NEXT},
+              "revision_notes": {}, "open_requests": [], "anticipated_human_inputs": anticipated,
+              "history": []}
+        self.mem.put("workflow/waivers", {})
+        self.mem.put("workflow/exclusions", {"G1": [], "G2": [], "G3": []})
+        self.mem.put("human/requests", {})
+        self.save(st)
+        self.ctx.log.event("anticipated_human_inputs", agent_id=self.AGENT_ID, status="info",
+                           details={"items": anticipated})
+        return st
+
+    def promote(self, gate: str, report: dict) -> int:
+        refs, summ = report["input_refs"], report.get("summary") or {}
+        rep_ref = {"key": f"gate/{gate}/report", "version": self.mem.latest_version(f"gate/{gate}/report")}
+        if gate == "G1":
+            payload = {"needs_ref": refs["needs"], "context_ref": refs["context_analysis"],
+                       "approved_need_ids": summ["candidate_need_ids"], "excluded_need_ids": summ["excluded"]}
+        elif gate == "G2":
+            payload = {"requirements_ref": refs["requirements"], "calc_ref": refs["qfd_calc"],
+                       "active_requirement_ids": summ["active_requirement_ids"],
+                       "excluded_requirement_ids": summ["excluded"]}
+        elif gate == "G3":
+            payload = {"soc_ref": refs["soc"], "calc_ref": refs["soc_calc"],
+                       "soc_weights_version": self.mem.latest_version(WEIGHT_KEYS["soc_weights"])}
+        else:
+            payload = {"prioritization_ref": refs["prioritization"], "final_selection_ref": refs["final_selection"],
+                       "method_decision_version": self.mem.latest_version("human/method_decision")}
+        payload.update(gate_report_ref=rep_ref,
+                       waived_issue_ids=[i["issue_id"] for i in report["issues"] if i["resolution"] == "waived_by_human"])
+        v = self.mem.put(f"approved/{gate}", payload)
+        self.ctx.log.event("gate_pass", gate_id=gate, agent_id=self.AGENT_ID, status="pass",
+                           details={"approved_ref": f"approved/{gate}@v{v}", "attempt": report["attempt"]})
+        return v
+
+    def supersede_approvals(self, from_gate: str, reason: str, request_id: str | None = None) -> list[str]:
+        """Append a 'superseded' marker as a new version of approved/<gate> for
+        from_gate and every later gate that still holds a live approval. The
+        approval itself stays in memory and the log (immutable versions); the
+        marker and an 'approval_superseded' log event make the change auditable."""
+        done = []
+        for g in GATE_ORDER[GATE_ORDER.index(from_gate):]:
+            entry = self.mem.get_entry(f"approved/{g}")
+            if not entry or entry["payload"].get("superseded"):
+                continue
+            marker = {"superseded": True, "gate_id": g,
+                      "superseded_ref": {"key": f"approved/{g}", "version": entry["version"]},
+                      "reason": reason, "request_id": request_id, "superseded_at": now_iso()}
+            v = self.mem.put(f"approved/{g}", marker)
+            self.ctx.log.event("approval_superseded", gate_id=g, agent_id=self.AGENT_ID, status="superseded",
+                               original_output_ref=f"approved/{g}@v{entry['version']}",
+                               corrected_output_ref=f"approved/{g}@v{v}",
+                               details={"reason": reason, "request_id": request_id})
+            done.append(g)
+        return done
+
+    def open_adjudication_request(self, st: dict, g1_request: dict) -> dict:
+        """After a targeted request_revision at G1: one request listing the same open
+        issues; it is answered with per-item human decisions (provide_input
+        g1_adjudication). Nothing is waived or changed here."""
+        # governance reads references only: the proposal version the G1 report checked
+        base = dict(self.mem.get("gate/G1/report")["input_refs"]["needs"])
+        req = {"request_id": new_id("REQ-G1ADJ"), "gate_id": "G1", "gate_attempt": g1_request["gate_attempt"],
+               "kind": "adjudication", "issues": g1_request["issues"],
+               "evidence_ids": g1_request.get("evidence_ids", []),
+               "allowed_decisions": ["pause", "provide_input", "request_revision"],
+               "required_inputs": ["g1_adjudication"], "status": "open", "created_at": now_iso(),
+               "adjudication_of": g1_request["request_id"],
+               "base_ref": base}
+        errs = validate_named("human_request", req)
+        if errs:
+            raise ValueError(errs)
+        reqs = dict(self.mem.get("human/requests") or {})
+        reqs[req["request_id"]] = req
+        self.mem.put("human/requests", reqs)
+        st["status"] = "awaiting_human"
+        st["open_requests"] = [req["request_id"]]
+        self.ctx.log.event("adjudication_requested", gate_id="G1", agent_id=self.AGENT_ID, status="paused_for_human",
+                           evidence_ids=req["evidence_ids"], original_output_ref=f"stage1/needs@v{base['version']}",
+                           details={"request_id": req["request_id"], "adjudication_of": g1_request["request_id"],
+                                    "open_issues": len(req["issues"])})
+        return req
+
+    def open_ur_removal_request(self, st: dict, from_request: dict, info: dict) -> dict:
+        """RD-OD19 (0.4.3): a targeted return from G2/G3/G4 to G1. One G1 request on
+        the current G1-approved stage1/needs; it is answered only with 'exclude'
+        decisions (provide_input g1_adjudication). There are no G1 issues to cover;
+        nothing is regenerated, waived or changed here."""
+        req = {"request_id": new_id("REQ-G1RM"), "gate_id": "G1", "gate_attempt": max(1, st["gate_attempts"]["G1"]),
+               "kind": "adjudication", "scope": "ur_removal", "issues": [], "evidence_ids": [],
+               "allowed_decisions": ["pause", "provide_input"], "required_inputs": ["g1_adjudication"],
+               "status": "open", "created_at": now_iso(), "adjudication_of": from_request["request_id"],
+               "returned_from": from_request["gate_id"], "base_ref": dict(info["needs_ref"]),
+               "g1_approval_ref": info["g1_approval_ref"], "removable_need_ids": list(info["approved_need_ids"]),
+               "stage2_base_ref": info["stage2_base_ref"]}
+        errs = validate_named("human_request", req)
+        if errs:
+            raise ValueError(errs)
+        reqs = dict(self.mem.get("human/requests") or {})
+        reqs[req["request_id"]] = req
+        self.mem.put("human/requests", reqs)
+        st["status"] = "awaiting_human"
+        st["open_requests"] = [req["request_id"]]
+        self.ctx.log.event("adjudication_requested", gate_id="G1", agent_id=self.AGENT_ID, status="paused_for_human",
+                           original_output_ref=f"stage1/needs@v{req['base_ref']['version']}",
+                           details={"request_id": req["request_id"], "adjudication_of": from_request["request_id"],
+                                    "scope": "ur_removal", "returned_from": from_request["gate_id"],
+                                    "rule": "RD-OD19-20261109", "stage2_base_ref": req["stage2_base_ref"]})
+        return req
+
+    def open_request(self, st: dict, gate: str, report: dict, retries_exhausted: bool) -> dict:
+        open_issues = [i for i in report["issues"] if i["resolution"] == "open"]
+        allowed = {"pause", "request_revision"}
+        if any(i["waivable"] for i in open_issues):
+            allowed.add("accept")
+        if any(i["requires_input"] for i in open_issues):
+            allowed.add("provide_input")
+        if gate in ("G1", "G2", "G3"):
+            allowed.add("explicitly_not_evaluate")
+        if retries_exhausted:
+            for i in open_issues:
+                if i["severity"] == "return":
+                    i["message"] += " (agent retry limit reached)"
+        kind = "method_selection" if any(i["code"] == "METHOD_SELECTION_REQUIRED" for i in open_issues) else "gate_issues"
+        req = {"request_id": new_id(f"REQ-{gate}"), "gate_id": gate, "gate_attempt": report["attempt"],
+               "kind": kind, "issues": open_issues,
+               "evidence_ids": sorted({e for i in open_issues for e in i.get("evidence_ids", [])}),
+               "allowed_decisions": sorted(allowed),
+               "required_inputs": sorted({i["requires_input"] for i in open_issues if i["requires_input"]}),
+               "status": "open", "created_at": now_iso()}
+        errs = validate_named("human_request", req)
+        if errs:
+            raise ValueError(errs)
+        reqs = dict(self.mem.get("human/requests") or {})
+        reqs[req["request_id"]] = req
+        self.mem.put("human/requests", reqs)
+        st["status"] = "awaiting_human"
+        st["open_requests"] = [req["request_id"]]
+        self.ctx.log.event("escalate_to_human", gate_id=gate, agent_id=self.AGENT_ID, status="paused_for_human",
+                           exception_type=report["decision"], evidence_ids=req["evidence_ids"],
+                           original_output_ref=f"gate/{gate}/report@v{self.mem.latest_version(f'gate/{gate}/report')}",
+                           details={"request_id": req["request_id"], "kind": kind,
+                                    "issue_codes": sorted({i['code'] for i in open_issues})})
+        return req
+
+
+class MASRun:
+    """Handle for one B1/B2 run directory."""
+
+    def __init__(self, run_dir, ctx: RunContext):
+        self.run_dir, self.ctx = Path(run_dir), ctx
+        self.coord = Coordinator(ctx)
+
+    @classmethod
+    def create(cls, case: CaseInput, condition_id: str, backend, config: dict | None = None,
+               runs_dir="runs") -> "MASRun":
+        if condition_id not in ("B1", "B2"):
+            raise ValueError("MASRun handles B1/B2; use baseline.run_single_llm for condition A")
+        run_dir, ctx = init_run(case, condition_id, backend, config or {}, runs_dir)
+        run = cls(run_dir, ctx)
+        run.coord.init_state()
+        return run
+
+    @classmethod
+    def open(cls, run_dir, backend=None) -> "MASRun":
+        return cls(run_dir, open_context(run_dir, backend))
+
+    def close(self) -> None:
+        self.ctx.memory.close()
+
+    # ------------------------------------------------------------- driving
+    def state(self) -> dict:
+        return self.coord.load()
+
+    def reconcile_approvals(self, st: dict) -> list[str]:
+        """An approval for the current gate or a later one cannot be current while
+        the run is back at an earlier stage. Idempotent; repairs pre-0.3.0 runs."""
+        phase = st["phase"]
+        if phase == "completed":
+            return []
+        gate = GATE_OF.get(phase, phase)
+        return self.coord.supersede_approvals(
+            gate, reason=f"reconciliation: run is at {phase}, so approvals from {gate} onward belong to an "
+                         "earlier pass (recorded before supersession markers existed, engine < 0.3.0)")
+
+    def advance(self, max_steps: int = 60) -> dict:
+        st = self.coord.load()
+        st.setdefault("stage_progress", {})
+        st.setdefault("pending_tasks", [])
+        self.reconcile_approvals(st)
+        for _ in range(max_steps):
+            if st["status"] in ("completed", "failed", "awaiting_human"):
+                break
+            if st["status"] == "awaiting_agent":
+                if not all(Path(t["output_path"]).exists() for t in st["pending_tasks"]):
+                    break
+                self.ctx.log.event("agent_task_answered", agent_id="coordinator", status="running",
+                                   details={"tasks": [t["task_id"] for t in st["pending_tasks"]]})
+                st["status"], st["pending_tasks"] = "running", []
+            phase = st["phase"]
+            if phase in GATE_OF:
+                if self._run_stage(phase, st):
+                    st["phase"] = GATE_OF[phase]
+            elif phase in NEXT:
+                self._run_gate(phase, st)
+            elif phase == "completed":
+                st["status"] = "completed"
+                self.ctx.log.event("run_completed", status="completed")
+            self.coord.save(st)
+        return st
+
+    def _await_agent(self, st: dict, pending: AgentTaskPending) -> None:
+        st["status"] = "awaiting_agent"
+        st["pending_tasks"] = list(pending.all_info)
+        for info in pending.all_info:
+            st["history"].append({"at": now_iso(), "event": f"awaiting {info['subagent']}", "task_id": info["task_id"]})
+
+    def _run_stage(self, stage: str, st: dict) -> bool:
+        """Runs the stage's agents in order; resumable when a Claude Code subagent
+        task is pending. Returns True when the stage is complete."""
+        attempt = st["stage_attempts"][stage] + 1
+        notes = st["revision_notes"].get(stage, [])
+        done = st["stage_progress"].setdefault(stage, [])
+        if not done:
+            self.ctx.log.event("stage_started", stage=stage, status="running",
+                               details={"attempt": attempt, "revision_notes": notes, "smpf_steps": SMPF_STEPS[stage]})
+        agents = {"stage1": [ContextAnalyst, NeedStructurer], "stage2": [QFDTranslator],
+                  "stage3": [SOCEvaluator], "stage4": []}[stage]  # stage4: prioritizer runs inside every G4 check
+        tr = st.get("targeted_revision") or {}
+        targeted = tr if tr and tr.get("stage", "stage1") == stage else {}
+        if targeted:  # 05/02 step 5: only the responsible agent re-works the decided items
+            agents = [NeedStructurer] if stage == "stage1" else [QFDTranslator]
+        for cls in agents:
+            if cls.AGENT_ID in done:
+                continue
+            try:
+                if targeted and stage == "stage2" and targeted.get("source") == "ur_removal":
+                    cls(self.ctx).run_ur_removal(attempt, notes, targeted)  # RD-OD19a: no translate_qfd
+                elif targeted and stage == "stage2":
+                    cls(self.ctx).run_targeted(attempt, notes, targeted["revision_version"])
+                elif targeted:
+                    cls(self.ctx).run_targeted(attempt, notes, targeted["adjudication_version"])
+                else:
+                    cls(self.ctx).run(attempt, notes)
+            except AgentTaskPending as pending:
+                self._await_agent(st, pending)
+                return False
+            done.append(cls.AGENT_ID)
+        st["stage_attempts"][stage] = attempt
+        st["revision_notes"].pop(stage, None)
+        st["stage_progress"][stage] = []
+        st["history"].append({"at": now_iso(), "event": f"{stage} run", "attempt": attempt})
+        return True
+
+    def _run_gate(self, gate: str, st: dict) -> None:
+        qc = QualityChecker(self.ctx)
+        if gate == "G2":
+            run_stage2_calc(self.ctx)
+        elif gate == "G3":
+            run_stage3_calc(self.ctx)
+        if gate in QualityChecker.SEMANTIC_KEYS and self.ctx.config.get("semantic_qc"):
+            try:
+                qc.semantic_review(gate)
+            except AgentTaskPending as pending:
+                self._await_agent(st, pending)
+                return
+        st["gate_attempts"][gate] += 1
+        attempt = st["gate_attempts"][gate]
+        if attempt > 1:
+            self.ctx.log.event("gate_revalidation", gate_id=gate, agent_id="coordinator", status="running",
+                               details={"attempt": attempt, "smpf_steps": SMPF_STEPS[gate]})
+        if gate == "G1":
+            report = qc.check_g1(attempt)
+        elif gate == "G2":
+            report = qc.check_g2(attempt)
+        elif gate == "G3":
+            report = qc.check_g3(attempt)
+        else:
+            pr = Prioritizer(self.ctx).run()
+            report = qc.check_g4(attempt, pr)
+        st["history"].append({"at": now_iso(), "event": f"{gate} check", "attempt": attempt,
+                              "decision": report["decision"]})
+        decision = report["decision"]
+        if decision == "pass":
+            tr = st.get("targeted_revision") or {}
+            if gate in ("G1", "G2") and tr.get("stage", "stage1") == STAGE_OF[gate]:
+                st.pop("targeted_revision", None)
+            self.coord.promote(gate, report)
+            if gate == "G1" and tr.get("ur_removal") and tr.get("stage", "stage1") == "stage1":
+                self._start_stage2_carry_over(st, tr)
+            st["phase"] = NEXT[gate]
+            if gate == "G4":
+                st["phase"] = "completed"
+            return
+        if decision == "return_to_domain_agent":
+            if st["domain_retries"][gate] < int(self.ctx.config.get("max_domain_retries", 2)):
+                st["domain_retries"][gate] += 1
+                st["revision_notes"][STAGE_OF[gate]] = [f"{i['code']} {i['subject']}: {i['message']}"
+                                                        for i in report["issues"]
+                                                        if i["severity"] == "return" and i["resolution"] == "open"]
+                st["phase"] = STAGE_OF[gate]
+                self.ctx.log.event("return_to_domain_agent", gate_id=gate, agent_id="coordinator",
+                                   status="return_to_domain_agent",
+                                   details={"retry": st["domain_retries"][gate],
+                                            "notes": st["revision_notes"][STAGE_OF[gate]]})
+                return
+            self.coord.open_request(st, gate, report, retries_exhausted=True)
+            return
+        self.coord.open_request(st, gate, report, retries_exhausted=False)
+
+    def _start_stage2_carry_over(self, st: dict, tr: dict) -> None:
+        """RD-OD19a (0.4.3): G1 was re-approved after a UR-removal return. When a
+        Stage-2 proposal existed before the return, Stage 2 does not run translate_qfd:
+        the QFD translator only drops the relation columns of the URs that left the
+        approved set. Otherwise Stage 2 runs in full (existing behaviour)."""
+        rm, mem = tr["ur_removal"], self.coord.mem
+        old = mem.get("approved/G1", rm["g1_approval_ref"]["version"]) or {}
+        new = current_approval(mem, "G1") or {}
+        removed = sorted(set(old.get("approved_need_ids", [])) - set(new.get("approved_need_ids", [])))
+        added = sorted(set(new.get("approved_need_ids", [])) - set(old.get("approved_need_ids", [])))
+        base = rm.get("stage2_base_ref")
+        why = ("no Stage-2 proposal existed before the return" if not base else
+               f"G1 re-approval added {added}" if added else "no UR left the approved set" if not removed else None)
+        if why:
+            self.ctx.log.event("stage2_carry_over_not_applicable", gate_id="G1", agent_id="coordinator",
+                               status="running", details={"reason": why, "request_id": rm["request_id"],
+                                                          "next": "full Stage 2 (translate_qfd)"})
+            return
+        st["targeted_revision"] = {"stage": "stage2", "source": "ur_removal", "base_ref": base,
+                                   "adjudication_ref": {"key": "human/G1/adjudication",
+                                                        "version": tr["adjudication_version"]},
+                                   "removed_need_ids": removed, "request_id": rm["request_id"],
+                                   "returned_from": rm["returned_from"]}
+        st["revision_notes"]["stage2"] = [f"UR removal at G1 (RD-OD19a-20261109): drop the relation columns of "
+                                          f"{', '.join(removed)}; keep every DR and everything else"]
+        st["domain_retries"]["G2"] = 0
+        self.ctx.log.event("targeted_revision_requested", gate_id="G2", agent_id="coordinator", status="running",
+                           original_output_ref=f"{base['key']}@v{base['version']}",
+                           details={"source": "ur_removal", "removed_need_ids": removed, "agent": "qfd_translator",
+                                    "adjudication_ref": f"human/G1/adjudication@v{tr['adjudication_version']}",
+                                    "kept": "every DR, every other relation cell, roof item, tag and conflict"})
+        st["history"].append({"at": now_iso(), "event": "G1 re-approved after UR removal -> Stage 2 column drop",
+                              "request_id": rm["request_id"]})
+
+    # ------------------------------------------------------------- human review
+    def requests(self, only_open: bool = True) -> list[dict]:
+        reqs = (self.ctx.memory.get("human", self.ctx.case_id, "human/requests") or {}).values()
+        return [r for r in reqs if not only_open or r["status"] in ("open", "paused")]
+
+    def _with_provenance(self, dec: dict) -> dict:
+        """Every decision states who recorded it and from what instruction (0.3.0).
+        A decision that Claude Code records on a person's behalf must quote that
+        person's instruction; its SHA-256 goes into the hash-chained log."""
+        ch = dec.get("channel")
+        if ch not in CHANNEL_RECORDERS:
+            raise DecisionError(f"decision needs a channel, one of {sorted(CHANNEL_RECORDERS)}")
+        prov = dict(dec.get("provenance") or {})
+        expected = CHANNEL_RECORDERS[ch]
+        if prov.setdefault("recorded_by", expected) != expected:
+            raise DecisionError(f"channel '{ch}' is recorded_by '{expected}', not '{prov['recorded_by']}'")
+        prov.setdefault("instruction_source", {"ui": "ui_form", "cli": "terminal", "synthetic_script": "script",
+                                               "test": "test"}.get(ch))
+        if ch == "claude_code_transcription":
+            text = (prov.get("instruction_text") or "").strip()
+            if not text:
+                raise DecisionError("a decision recorded by Claude Code must quote the person's instruction "
+                                    "(provenance.instruction_text)")
+            if prov.get("instruction_source") not in ("chat_message", "ask_user_question"):
+                raise DecisionError("provenance.instruction_source must be chat_message or ask_user_question")
+            prov["instruction_sha256"] = sha256_text(text)
+        meta = self.coord.mem.get("input/case_meta") or {}
+        if dec.get("reviewer_role") == "synthetic_test_reviewer":
+            if meta.get("case_type") != "synthetic":
+                raise DecisionError("synthetic_test_reviewer decisions are only allowed on synthetic cases")
+            prov["research_status"] = "synthetic_test_only: not a research approval"
+        prov["engine_version"] = ENGINE_VERSION
+        dec["provenance"] = prov
+        return dec
+
+    def submit_decision(self, decision: dict) -> dict:
+        dec = dict(decision)
+        dec.setdefault("decided_at", now_iso())
+        dec = self._with_provenance(dec)
+        errs = validate_named("human_decision", dec)
+        if errs:
+            raise DecisionError(f"decision invalid: {errs}")
+        coord, human = self.coord, self.ctx.memory.view("human")
+        reqs = dict(coord.mem.get("human/requests") or {})
+        req = reqs.get(dec["request_id"])
+        if req is None or req["status"] not in ("open", "paused"):
+            raise DecisionError(f"request {dec['request_id']} is not open")
+        gate = req["gate_id"]
+        frozen = sorted(set(dec.get("payload") or {}) & set(FROZEN_INPUTS))
+        if self.ctx.config.get("formal_evaluation") and dec["decision"] == "provide_input" and frozen:
+            raise DecisionError(f"RD-OD21-20261109: this is a formal-evaluation run; {frozen} are frozen in the "
+                                "pre-registered config and cannot be supplied or changed during the run (a change "
+                                "needs a new config version and a re-run of every condition)")
+        if dec["decision"] == "explicitly_not_evaluate" and gate != "G1":
+            urs = self._ur_subjects(dec.get("subjects") or [])
+            if urs:
+                raise DecisionError(f"RD-OD19-20261109: a UR ({', '.join(urs)}) cannot be explicitly not evaluated at "
+                                    f"{gate}; a UR is removed only at G1. Return to G1 with request_revision, "
+                                    "target_stage 'stage1' and payload {'revision_scope': 'targeted'} on a G2–G4 "
+                                    "gate_issues request, then exclude the UR in the G1 request that opens")
+        if dec["decision"] not in req["allowed_decisions"]:
+            raise DecisionError(f"{dec['decision']} not allowed; allowed: {req['allowed_decisions']}")
+        st = coord.load()
+        open_ids = {i["issue_id"]: i for i in req["issues"]}
+        # validate everything before writing anything
+        inputs, adj_record, targeted = {}, None, False
+        if req["kind"] == "adjudication" and dec["decision"] == "provide_input":
+            adj_record = self._validate_adjudication(dec.get("payload") or {}, req)
+        elif dec["decision"] == "provide_input":
+            inputs = self._validate_inputs(dec.get("payload") or {}, dec)
+        g2_record = ur_return = None
+        if dec["decision"] == "request_revision" and (dec.get("payload") or {}).get("revision_scope") == "targeted":
+            if gate == "G2" and req["kind"] == "gate_issues" and dec.get("target_stage") in (None, "stage2"):
+                g2_record = self._validate_g2_revision(dec.get("payload") or {}, req)
+            elif gate in ("G2", "G3", "G4") and req["kind"] == "gate_issues" and dec.get("target_stage") == "stage1":
+                ur_return = self._validate_ur_return(dec.get("payload") or {}, req)
+            elif gate != "G1" or req["kind"] != "gate_issues" or dec.get("target_stage") not in (None, "stage1"):
+                raise DecisionError("a targeted revision is available only for a G1 gate_issues request with target "
+                                    "stage1 (adjudication of disputed URs), a G2 gate_issues request with target "
+                                    "stage2 (decided relation values / DR wording / roof rationale), or a G2–G4 "
+                                    "gate_issues request with target stage1 (RD-OD19: return to G1 to remove URs)")
+            targeted = True
+        if dec["decision"] == "explicitly_not_evaluate":
+            subjects = dec.get("subjects") or []
+            if not subjects:
+                raise DecisionError("explicitly_not_evaluate needs 'subjects' (UR or DR ids)")
+            valid = {i["subject"] for i in req["issues"]}
+            valid |= {s.split("|")[0] for s in valid if "|" in s}  # DR|UR issue -> whole DR may be excluded
+            bad = [s for s in subjects if s not in valid]
+            if bad:
+                raise DecisionError(f"subjects {bad} are not subjects of this request")
+        if dec["decision"] == "request_revision" and gate == "G4" and not dec.get("target_stage"):
+            raise DecisionError("G4 revision needs target_stage (stage1–stage3)")
+        decisions = list(human.get("human/decisions") or [])
+        human.put("human/decisions", decisions + [dec])
+        self.ctx.log.event("human_decision", gate_id=gate, status=dec["decision"], decision=dec["decision"],
+                           reviewer_role=dec["reviewer_role"], evidence_ids=req.get("evidence_ids", []),
+                           original_output_ref=f"gate/{gate}/report (attempt {req['gate_attempt']})",
+                           details={"request_id": req["request_id"], "reviewer_id": dec["reviewer_id"],
+                                    "rationale": dec["rationale"], "issue_ids": dec.get("issue_ids"), "channel": dec.get("channel"),
+                                    "provenance": dec["provenance"],
+                                    "subjects": dec.get("subjects"), "target_stage": dec.get("target_stage")})
+        if dec["decision"] == "pause":
+            req["status"] = "paused"
+            reqs[req["request_id"]] = req
+            coord.mem.put("human/requests", reqs)
+            return st
+        if dec["decision"] == "accept":
+            chosen = dec.get("issue_ids") or list(open_ids)
+            waivers = dict(coord.mem.get("workflow/waivers") or {})
+            for iid in chosen:
+                if iid in open_ids and open_ids[iid]["waivable"]:
+                    waivers[iid] = {"request_id": req["request_id"], "code": open_ids[iid]["code"],
+                                    "subject": open_ids[iid]["subject"], "reviewer_id": dec["reviewer_id"],
+                                    "reviewer_role": dec["reviewer_role"], "decided_at": dec["decided_at"]}
+            coord.mem.put("workflow/waivers", waivers)
+        elif dec["decision"] == "explicitly_not_evaluate":
+            excl = dict(coord.mem.get("workflow/exclusions") or {})
+            excl[gate] = sorted(set(excl.get(gate, [])) | set(dec["subjects"]))
+            coord.mem.put("workflow/exclusions", excl)
+        elif dec["decision"] == "provide_input" and adj_record is not None and adj_record.get("partial"):
+            return self._record_partial_adjudication(st, req, dec, adj_record)
+        elif dec["decision"] == "provide_input" and adj_record is not None:
+            return self._start_targeted_revision(st, req, reqs, dec, adj_record)
+        elif dec["decision"] == "provide_input":
+            for key, value in inputs.items():
+                human.put(key, value)
+                self.ctx.log.event("human_input_recorded", gate_id=gate, reviewer_role=dec["reviewer_role"],
+                                   decision="provide_input", corrected_output_ref=key)
+        req["status"] = "resolved"
+        reqs[req["request_id"]] = req
+        coord.mem.put("human/requests", reqs)
+        st["open_requests"] = [r for r in st["open_requests"] if r != req["request_id"]]
+        if g2_record is not None:
+            return self._start_targeted_g2_revision(st, req, dec, g2_record)
+        if ur_return is not None:
+            return self._start_ur_removal_return(st, req, ur_return)
+        if targeted:
+            coord.open_adjudication_request(st, req)
+            st["history"].append({"at": now_iso(), "event": "human request_revision (targeted) at G1",
+                                  "request_id": req["request_id"]})
+            coord.save(st)
+            return st
+        if dec["decision"] == "request_revision":
+            st.pop("targeted_revision", None)  # a full revision re-runs the whole stage
+            target = dec.get("target_stage") or STAGE_OF[gate]
+            notes = [f"reviewer: {dec['rationale']}"] + list((dec.get("payload") or {}).get("notes", []))
+            st["revision_notes"][target] = notes
+            coord.supersede_approvals(GATE_OF[target], reason=f"request_revision at {gate} returned the run to {target}",
+                                      request_id=req["request_id"])
+            st["phase"] = target
+            st["domain_retries"][GATE_OF[target]] = 0
+        else:
+            st["phase"] = gate  # revalidate at the same gate
+        if not st["open_requests"]:
+            st["status"] = "running"
+        st["history"].append({"at": now_iso(), "event": f"human {dec['decision']} at {gate}",
+                              "request_id": req["request_id"]})
+        coord.save(st)
+        return st
+
+    def retry_semantic_qc(self, request_id: str, reason: str) -> dict:
+        """Perform again an advisory semantic QC that did not run because of a system
+        fault (0.3.5; '每次介入或失敗都需要記錄並在同一個 Gate 重檢'). Only for an open
+        gate request whose every issue is SEMANTIC_QC_NOT_PERFORMED. It decides nothing
+        for a person and waives nothing: the request is withdrawn (not resolved), the
+        same gate is checked again, and any finding opens a new human request."""
+        if not (reason or "").strip():
+            raise DecisionError("a reason is required")
+        coord = self.coord
+        reqs = dict(coord.mem.get("human/requests") or {})
+        req = reqs.get(request_id)
+        if req is None or req["status"] not in ("open", "paused"):
+            raise DecisionError(f"request {request_id} is not open")
+        if req["kind"] != "gate_issues" or {i["code"] for i in req["issues"]} != {"SEMANTIC_QC_NOT_PERFORMED"}:
+            raise DecisionError("a semantic-QC retry is only possible for a gate request whose only issue is "
+                                "SEMANTIC_QC_NOT_PERFORMED; every other issue needs a human decision")
+        gate = req["gate_id"]
+        qc = QualityChecker(self.ctx)
+        prev = qc.mem.get(f"gate/{gate}/semantic_qc") or {}
+        qc.request_semantic_retry(gate, reason)
+        req["status"] = "withdrawn"
+        req["withdrawn"] = {"at": now_iso(), "by": "engine", "reason": reason, "engine_version": ENGINE_VERSION}
+        reqs[request_id] = req
+        coord.mem.put("human/requests", reqs)
+        st = coord.load()
+        st["open_requests"] = [r for r in st["open_requests"] if r != request_id]
+        st["phase"] = gate
+        if not st["open_requests"]:
+            st["status"] = "running"
+        self.ctx.log.event("semantic_qc_retry", gate_id=gate, agent_id="coordinator", status="running",
+                           details={"request_id": request_id, "reason": reason,
+                                    "previous_status": prev.get("status"), "previous_note": prev.get("note")})
+        st["history"].append({"at": now_iso(), "event": f"semantic QC retry at {gate}", "request_id": request_id})
+        coord.save(st)
+        return st
+
+    def adjudication_progress(self, req: dict) -> tuple[dict, list]:
+        """(merged partial decisions recorded so far, open issues still undecided)."""
+        decs = self.ctx.memory.get("human", self.ctx.case_id, "human/decisions") or []
+        parts = [d["payload"]["g1_adjudication"] for d in decs
+                 if d.get("request_id") == req["request_id"] and d.get("decision") == "provide_input"
+                 and (d.get("payload") or {}).get("partial")]
+        merged = adjudication.merge_payloads(parts)
+        return merged, adjudication.uncovered(req, merged)
+
+    # ------------------------------------------------------------- RD-OD19: targeted return to G1
+    def _ur_subjects(self, subjects: list) -> list:
+        """Subjects that name a UR (a DR|UR cell is DR-scoped and is not one)."""
+        env = self.ctx.memory.get("human", self.ctx.case_id, "stage1/needs") or {}
+        known = {n.get("need_id") for n in env.get("needs", [])}
+        return [s for s in subjects if "|" not in str(s)
+                and any(p.strip() in known or UR_SUBJECT.match(p.strip()) for p in str(s).split("+"))]
+
+    def _validate_ur_return(self, payload: dict, req: dict) -> dict:
+        """RD-OD19 (0.4.3): request_revision target stage1 + {'revision_scope': 'targeted'}
+        on a G2/G3/G4 gate_issues request. Checked before anything is written."""
+        if set(payload) != {"revision_scope"}:
+            raise DecisionError("a targeted return to G1 (RD-OD19) takes payload {'revision_scope': 'targeted'} only; "
+                                "the URs to remove are decided in the G1 request it opens")
+        human = self.ctx.memory.view("human")
+        entry = human.get_entry("approved/G1")
+        ap = current_approval(human, "G1")
+        if entry is None or ap is None:
+            raise DecisionError("there is no current G1 approval to return to")
+        base = None
+        if req["gate_id"] == "G2":  # the proposal the G2 report checked
+            report = human.get("gate/G2/report")
+            if report and report["attempt"] == req["gate_attempt"]:
+                base = report["input_refs"].get("requirements")
+        else:  # G3/G4: the proposal G2 approved
+            ap2 = current_approval(human, "G2")
+            base = ap2["requirements_ref"] if ap2 else None
+        return {"g1_approval_ref": {"key": "approved/G1", "version": entry["version"]}, "needs_ref": ap["needs_ref"],
+                "approved_need_ids": list(ap["approved_need_ids"]), "stage2_base_ref": dict(base) if base else None}
+
+    def _start_ur_removal_return(self, st, req, info) -> dict:
+        """Open the G1 removal request and supersede every approval from G1 on (the
+        existing marker mechanism). Nothing is regenerated."""
+        coord = self.coord
+        new = coord.open_ur_removal_request(st, req, info)
+        coord.supersede_approvals("G1", reason=f"RD-OD19: targeted return from {req['gate_id']} to G1 to remove "
+                                               "UR(s); G1 is not regenerated", request_id=req["request_id"])
+        st.pop("targeted_revision", None)
+        st["phase"] = "G1"
+        st["domain_retries"]["G1"] = 0
+        st["history"].append({"at": now_iso(), "event": f"human request_revision (targeted, RD-OD19) at {req['gate_id']} "
+                                                       "-> G1 UR removal", "request_id": req["request_id"],
+                              "opened": new["request_id"]})
+        coord.save(st)
+        return st
+
+    def _validate_ur_removal(self, payload: dict, req: dict) -> dict:
+        """The answer to a G1 UR-removal request: 'exclude' decisions only, at least
+        one, each for a UR of the G1 approval the run returned from (RD-OD19a)."""
+        if set(payload) != {"g1_adjudication"} or not isinstance(payload["g1_adjudication"], dict):
+            raise DecisionError("a UR-removal request (RD-OD19) takes provide_input with payload {'g1_adjudication': "
+                                "{'needs': [{'need_id', 'action': 'exclude', 'rationale'}]}} (no partial records)")
+        adj = payload["g1_adjudication"]
+        if set(adj) - {"needs"}:
+            raise DecisionError(f"{sorted(set(adj) - {'needs'})} not accepted: a UR-removal request has no G1 issues "
+                                "to answer; it takes 'needs' with 'exclude' decisions only")
+        needs = adj.get("needs") or []
+        if not isinstance(needs, list) or not needs or not all(isinstance(e, dict) for e in needs):
+            raise DecisionError("a UR-removal request needs at least one 'exclude' decision")
+        other = sorted({str(e.get("action")) for e in needs if e.get("action") != "exclude"})
+        if other:
+            raise DecisionError(f"actions {other} are out of scope of RD-OD19a-20261109: a return to G1 from G2–G4 only "
+                                "removes URs ('exclude'); revise, split or merge needs a separate decision")
+        allowed = set(req.get("removable_need_ids") or [])
+        bad = sorted({str(e.get("need_id")) for e in needs if e.get("need_id") not in allowed})
+        if bad:
+            raise DecisionError(f"{bad} are not URs of the G1 approval this request returns to ({sorted(allowed)})")
+        base = self.ctx.memory.get("human", self.ctx.case_id, "stage1/needs", req["base_ref"]["version"])
+        evidence = {e["evidence_id"]: e for e in self.ctx.memory.get("human", self.ctx.case_id, "input/evidence") or []}
+        try:
+            return adjudication.validate(adj, base, req, evidence, self.ctx.authorization)
+        except adjudication.AdjudicationError as exc:
+            raise DecisionError(f"UR removal refused: {exc}") from exc
+
+    def _validate_adjudication(self, payload: dict, req: dict) -> dict:
+        """A person may decide disputed items over several messages: 'partial'
+        records are validated item by item and keep the request open; the final
+        record is merged with them and must cover every open issue (0.3.3)."""
+        if req.get("scope") == "ur_removal":
+            return self._validate_ur_removal(payload, req)
+        if not payload.get("g1_adjudication") or set(payload) - {"g1_adjudication", "partial"}:
+            raise DecisionError("an adjudication request takes provide_input with payload "
+                                "{'g1_adjudication': {...}, 'partial': true|false}")
+        base = self.ctx.memory.get("human", self.ctx.case_id, "stage1/needs", req["base_ref"]["version"])
+        evidence = {e["evidence_id"]: e for e in self.ctx.memory.get("human", self.ctx.case_id, "input/evidence") or []}
+        earlier, _ = self.adjudication_progress(req)
+        try:
+            if payload.get("partial"):
+                rec = adjudication.validate(payload["g1_adjudication"], base, req, evidence, self.ctx.authorization,
+                                            require_coverage=False)
+                merged = adjudication.merge_payloads([earlier, payload["g1_adjudication"]])
+                adjudication.validate(merged, base, req, evidence, self.ctx.authorization, require_coverage=False)
+                return dict(rec, partial=True, pending=[i["issue_id"] for i in adjudication.uncovered(req, merged)],
+                            replaced=sorted({e["need_id"] for e in payload["g1_adjudication"].get("needs") or []}
+                                            & {e["need_id"] for e in earlier["needs"]}))
+            merged = adjudication.merge_payloads([earlier, payload["g1_adjudication"]])
+            return adjudication.validate(merged, base, req, evidence, self.ctx.authorization)
+        except adjudication.AdjudicationError as exc:
+            raise DecisionError(f"adjudication refused: {exc}") from exc
+
+    def _record_partial_adjudication(self, st, req, dec, record) -> dict:
+        """Partial human decisions: recorded (decision log + human/decisions), nothing
+        is changed or waived and no agent runs; the request stays open."""
+        self.ctx.log.event("human_input_recorded", gate_id="G1", reviewer_role=dec["reviewer_role"],
+                           decision="provide_input", original_output_ref=f"stage1/needs@v{req['base_ref']['version']}",
+                           details={"request_id": req["request_id"], "partial": True,
+                                    "decisions": {e["need_id"]: e["action"] for e in record["needs"]},
+                                    "conflicts": {c["issue_id"]: c["resolution"] for c in record["conflicts"]},
+                                    "accepted_issues": [o["issue_id"] for o in record["other_issues"]],
+                                    "replaced_earlier_decisions": record["replaced"],
+                                    "pending_issue_ids": record["pending"]})
+        st["history"].append({"at": now_iso(), "event": f"partial G1 adjudication ({len(record['pending'])} issue(s) pending)",
+                              "request_id": req["request_id"]})
+        self.coord.save(st)
+        return st
+
+    def _start_targeted_revision(self, st, req, reqs, dec, record) -> dict:
+        """Store the person's per-item decisions, waive only what they explicitly
+        resolved, and send the need structurer a targeted revision (05/02 step 5)."""
+        coord, human = self.coord, self.ctx.memory.view("human")
+        entry = {"request_id": req["request_id"], "adjudication_of": req.get("adjudication_of"),
+                 "base_ref": req["base_ref"], "decided_at": dec["decided_at"], "reviewer_id": dec["reviewer_id"],
+                 "reviewer_role": dec["reviewer_role"], "channel": dec["channel"],
+                 "instruction_sha256": dec["provenance"].get("instruction_sha256"), "adjudication": record}
+        removal = req.get("scope") == "ur_removal"  # RD-OD19 (0.4.3): excludes only, after a return from G2–G4
+        if removal:
+            entry.update(scope="ur_removal", returned_from=req["returned_from"])
+        v = human.put("human/G1/adjudication", entry)
+        waivers = dict(coord.mem.get("workflow/waivers") or {})
+        for item in record["conflicts"] + record["other_issues"]:
+            waivers[item["issue_id"]] = {"request_id": req["request_id"],
+                                         "code": item.get("code", "AGENT_REPORTED_CONFLICT"),
+                                         "subject": item.get("subject", item.get("reported_by")),
+                                         "reviewer_id": dec["reviewer_id"], "reviewer_role": dec["reviewer_role"],
+                                         "decided_at": dec["decided_at"], "via": "g1_adjudication"}
+        coord.mem.put("workflow/waivers", waivers)
+        excluded = [e["need_id"] for e in record["needs"] if e["action"] == "exclude"]
+        if excluded:
+            excl = dict(coord.mem.get("workflow/exclusions") or {})
+            excl["G1"] = sorted(set(excl.get("G1", [])) | set(excluded))
+            coord.mem.put("workflow/exclusions", excl)
+        self.ctx.log.event("human_input_recorded", gate_id="G1", reviewer_role=dec["reviewer_role"],
+                           decision="provide_input", original_output_ref=f"stage1/needs@v{req['base_ref']['version']}",
+                           corrected_output_ref=f"human/G1/adjudication@v{v}",
+                           details={"request_id": req["request_id"],
+                                    "decisions": {e["need_id"]: e["action"] for e in record["needs"]},
+                                    "conflicts": {c["issue_id"]: c["resolution"] for c in record["conflicts"]},
+                                    "accepted_issues": [o["issue_id"] for o in record["other_issues"]]})
+        req["status"] = "resolved"
+        reqs[req["request_id"]] = req
+        coord.mem.put("human/requests", reqs)
+        st["open_requests"] = [r for r in st["open_requests"] if r != req["request_id"]]
+        st["revision_notes"]["stage1"] = adjudication.revision_notes(record)
+        st["targeted_revision"] = {"stage": "stage1", "adjudication_version": v, "request_id": req["request_id"]}
+        if removal:  # read back when G1 passes again (Stage 2 carry-over, RD-OD19a)
+            st["targeted_revision"]["ur_removal"] = {
+                "returned_from": req["returned_from"], "request_id": req["adjudication_of"],
+                "g1_approval_ref": req["g1_approval_ref"], "stage2_base_ref": req.get("stage2_base_ref")}
+        coord.supersede_approvals("G1", reason="targeted G1 revision after human adjudication",
+                                  request_id=req["request_id"])
+        st["phase"], st["status"] = "stage1", "running"
+        st["domain_retries"]["G1"] = 0
+        self.ctx.log.event("targeted_revision_requested", gate_id="G1", agent_id="coordinator", status="running",
+                           details={"adjudication_ref": f"human/G1/adjudication@v{v}", "agent": "need_structurer",
+                                    "kept": "context analysis and every UR without a human decision",
+                                    **({"scope": "ur_removal", "returned_from": req["returned_from"]}
+                                       if removal else {})})
+        st["history"].append({"at": now_iso(), "event": "human adjudication at G1 -> targeted revision",
+                              "request_id": req["request_id"]})
+        coord.save(st)
+        return st
+
+    def _validate_g2_revision(self, payload: dict, req: dict) -> dict:
+        """E-1 (0.4.0): the person sets individual relation values and/or has the
+        wording of individual DRs revised; nothing else. Validated against the DR
+        version the G2 report checked, before anything is written."""
+        if set(payload) != {"revision_scope", "g2_revision"}:
+            raise DecisionError("a targeted G2 revision takes payload {'revision_scope': 'targeted', "
+                                "'g2_revision': {'relations': [...], 'requirements': [...], 'roof': [...]}}")
+        human = self.ctx.memory.view("human")
+        report = human.get("gate/G2/report")
+        base_ref = (report or {}).get("input_refs", {}).get("requirements")
+        if report is None or report["attempt"] != req["gate_attempt"] or not base_ref:
+            raise DecisionError("the G2 report this request belongs to is not the current one")
+        base = human.get(base_ref["key"], base_ref["version"])
+        try:
+            record = g2_targeted.validate(payload["g2_revision"], base, req, approved_needs(human))
+        except g2_targeted.G2RevisionError as exc:
+            raise DecisionError(f"G2 revision refused: {exc}") from exc
+        return {"base_ref": base_ref, "revision": record}
+
+    def _start_targeted_g2_revision(self, st, req, dec, record) -> dict:
+        """Store the person's G2 decisions and send the QFD translator a targeted
+        revision; nothing is waived (05/02 step 5)."""
+        coord, human = self.coord, self.ctx.memory.view("human")
+        entry = {"request_id": req["request_id"], "base_ref": record["base_ref"], "decided_at": dec["decided_at"],
+                 "reviewer_id": dec["reviewer_id"], "reviewer_role": dec["reviewer_role"], "channel": dec["channel"],
+                 "instruction_sha256": dec["provenance"].get("instruction_sha256"), "revision": record["revision"]}
+        v = human.put("human/G2/revision", entry)
+        rev = record["revision"]
+        self.ctx.log.event("human_input_recorded", gate_id="G2", reviewer_role=dec["reviewer_role"],
+                           decision="request_revision",
+                           original_output_ref=f"stage2/requirements@v{record['base_ref']['version']}",
+                           corrected_output_ref=f"human/G2/revision@v{v}",
+                           details={"request_id": req["request_id"],
+                                    "relations": {f"{c['requirement_id']}|{c['need_id']}": c["strength"]
+                                                  for c in rev["relations"]},
+                                    "human_assessed": [f"{c['requirement_id']}|{c['need_id']}" for c in rev["relations"]
+                                                       if c.get("human_assessed")],
+                                    "wording": [r["requirement_id"] for r in rev["requirements"]],
+                                    "roof_rationale": [f"{x['requirement_a']}|{x['requirement_b']}"
+                                                       for x in rev.get("roof", [])]})
+        # the request itself was resolved (and the decision logged) by submit_decision
+        st["revision_notes"]["stage2"] = g2_targeted.revision_notes(rev)
+        st["targeted_revision"] = {"stage": "stage2", "revision_version": v, "request_id": req["request_id"]}
+        coord.supersede_approvals("G2", reason="targeted G2 revision after human decision",
+                                  request_id=req["request_id"])
+        st["phase"], st["status"] = "stage2", "running"
+        st["domain_retries"]["G2"] = 0
+        self.ctx.log.event("targeted_revision_requested", gate_id="G2", agent_id="coordinator", status="running",
+                           details={"revision_ref": f"human/G2/revision@v{v}", "agent": "qfd_translator",
+                                    "kept": "every DR, relation cell, roof item, tag and conflict without a decision"})
+        st["history"].append({"at": now_iso(), "event": "human decision at G2 -> targeted revision",
+                              "request_id": req["request_id"]})
+        coord.save(st)
+        return st
+
+    def _validate_inputs(self, payload: dict, dec: dict) -> dict:
+        human = self.ctx.memory.view("human")
+        out = {}
+        allowed = {"importance_records", "soc_weights_approval", "integration_weights_approval", "method_decision"}
+        unknown = set(payload) - allowed
+        if unknown or not payload:
+            raise DecisionError(f"provide_input payload keys must be among {sorted(allowed)}")
+        if "importance_records" in payload:
+            recs = []
+            for r in payload["importance_records"]:
+                r = dict(r)
+                r.setdefault("provenance", "human_entry")
+                r.setdefault("rater_role", dec["reviewer_role"])
+                r.setdefault("rated_at", dec["decided_at"])
+                errs = validate_named("importance_record", r)
+                if errs:
+                    raise DecisionError(f"importance record invalid: {errs}")
+                recs.append(r)
+            out["human/importance"] = list(human.get("human/importance") or []) + recs
+        for kind, key in (("soc_weights", "soc_weights_approval"), ("integration_weights", "integration_weights_approval")):
+            if key in payload:
+                out[WEIGHT_KEYS[kind]] = _validate_weight_approval(payload[key], kind)
+        if "method_decision" in payload:
+            out["human/method_decision"] = _validate_method_decision(payload["method_decision"])
+        return out
+
+    # ------------------------------------------------------------- reporting
+    def summary(self) -> dict:
+        st = self.state()
+        v = self.ctx.memory.view("human")
+        pri = v.get("stage4/prioritization")
+        final = v.get("stage4/final_selection")
+        return {"run_dir": str(self.run_dir), "case_id": self.ctx.case_id, "condition": self.ctx.condition_id,
+                "phase": st["phase"], "status": st["status"], "gate_attempts": st["gate_attempts"],
+                "pending_agent_tasks": st.get("pending_tasks", []),
+                "open_requests": [{"request_id": r["request_id"], "gate": r["gate_id"], "kind": r["kind"],
+                                   "issues": [f"{i['code']}:{i['subject']}" for i in r["issues"]],
+                                   "allowed": r["allowed_decisions"]} for r in self.requests()],
+                "final_method": pri.get("final_method") if pri else None,
+                "final_order": final["ordered_requirement_ids"] if final else None,
+                "rankings": pri["requirements"] if pri else None}

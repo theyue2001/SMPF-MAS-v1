@@ -1,0 +1,168 @@
+"""Case loading: pilot-case folders (07) and standardized eight-module bundles (00).
+
+A CaseInput holds only *input data* (evidence, contexts, clues, importance
+records, proposed weights, authorization). Agent outputs stored next to a pilot
+case (structured_needs.json, qfd_requirements.json, ...) are not inputs; they are
+served to agents by a FileBackend so that their provenance stays explicit.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from . import evidence as ev
+from .schema import validate_named
+from .util import read_json, sha256_obj
+
+LEGACY_BUNDLE_FIELDS = ("quality_review",)  # v0.8 sufficiency remnants; ignored (v0.9 removed G0)
+
+
+class CaseLoadError(ValueError):
+    pass
+
+
+@dataclass
+class CaseInput:
+    case_id: str
+    case_type: str  # "synthetic" | "real"
+    title: str
+    source_format: str  # "pilot_folder" | "bundle"
+    source_path: str
+    evidence: list = field(default_factory=list)
+    contexts: list = field(default_factory=list)
+    need_clues: list = field(default_factory=list)
+    importance_records: list = field(default_factory=list)
+    proposed_weights: dict = field(default_factory=dict)  # proposals only; never treated as approved
+    authorization: dict = field(default_factory=dict)
+    load_notes: list = field(default_factory=list)
+    fixture_dir: str | None = None
+
+    def input_payload(self) -> dict:
+        d = asdict(self)
+        for k in ("source_path", "fixture_dir", "load_notes"):
+            d.pop(k)
+        return d
+
+    @property
+    def input_hash(self) -> str:
+        return sha256_obj(self.input_payload())
+
+    def evidence_by_id(self) -> dict:
+        return {e["evidence_id"]: e for e in self.evidence}
+
+
+def _check_evidence(items: list, case_id: str) -> list[str]:
+    errors, seen = [], set()
+    for it in items:
+        if it["case_id"] != case_id:
+            errors.append(f"{it['evidence_id']}: case_id {it['case_id']} != {case_id}")
+        if it["evidence_id"] in seen:
+            errors.append(f"duplicate evidence_id {it['evidence_id']}")
+        seen.add(it["evidence_id"])
+        errors += [f"{it['evidence_id']}: {e}" for e in ev.validate_item(it)]
+    return errors
+
+
+def load_pilot_case(folder: Path) -> CaseInput:
+    folder = Path(folder)
+    cfg = read_json(folder / "run_config.json")
+    records = read_json(folder / "evidence.json")
+    case_id = cfg["case_id"]
+    for r in records:
+        errs = validate_named("evidence_record", r)
+        if errs:
+            raise CaseLoadError(f"{folder}/evidence.json {r.get('evidence_id')}: {errs}")
+    items = [ev.from_evidence_record(r) for r in records]
+    errs = _check_evidence(items, case_id)
+    if errs:
+        raise CaseLoadError("; ".join(errs))
+    synthetic = cfg.get("type") == "SYNTHETIC_ENGINEERING_ONLY"
+    notes = []
+    importance = []
+    needs_path = folder / "structured_needs.json"
+    if needs_path.exists():
+        for n in read_json(needs_path):
+            if n.get("importance") is not None:
+                importance.append({
+                    "need_id": n["need_id"], "score": n["importance"],
+                    "source_or_protocol": "synthetic fixture value in structured_needs.json (engineering test only)"
+                    if synthetic else "importance field in structured_needs.json",
+                    "provenance": "synthetic_fixture" if synthetic else "existing_rating",
+                    "rater_role": None, "rated_at": None})
+        notes.append("importance records taken from structured_needs.json 'importance' field")
+    if synthetic:
+        authorization = {"deidentified": True, "research_use_approved": True,
+                         "external_ai_processing_approved": True,
+                         "verified_by": "synthetic fixture: contains no real participant data",
+                         "verified_at": None}
+        notes.append("synthetic case: authorization flags reflect absence of real participant data "
+                     "(engineering tests may use Claude Code subagents); real cases need researcher-confirmed flags")
+    else:
+        auth = cfg.get("authorization")
+        if not auth:
+            raise CaseLoadError("non-synthetic pilot case needs an explicit authorization block in run_config.json")
+        authorization = auth
+    proposed = {k: cfg[k] for k in ("soc_weights", "integration_weights") if k in cfg}
+    if proposed:
+        notes.append("run_config weights loaded as PROPOSALS; a recorded approval is still required (G3/G4)")
+    for rec in importance:
+        e = validate_named("importance_record", rec)
+        if e:
+            raise CaseLoadError(f"importance {rec['need_id']}: {e}")
+    return CaseInput(case_id=case_id, case_type="synthetic" if synthetic else "real",
+                     title=cfg.get("scenario", case_id), source_format="pilot_folder",
+                     source_path=str(folder), evidence=items, contexts=[], need_clues=[],
+                     importance_records=importance, proposed_weights=proposed,
+                     authorization=authorization, load_notes=notes, fixture_dir=str(folder))
+
+
+def load_bundle(path: Path) -> CaseInput:
+    path = Path(path)
+    bundle = read_json(path)
+    errs = validate_named("standardized_research_bundle", bundle)
+    if errs:
+        raise CaseLoadError(f"{path}: {errs}")
+    case_id = bundle["case_id"]
+    notes = []
+    for f in LEGACY_BUNDLE_FIELDS:
+        if f in bundle:
+            notes.append(f"ignored legacy field '{f}' (v0.8 sufficiency review; no pre-intake gate in v0.9+)")
+    sources = {s.get("source_id"): s for s in (bundle.get("methods_sources") or {}).get("sources", [])}
+    items = [ev.from_bundle_evidence(e, case_id, sources) for e in bundle["original_evidence"]]
+    errs = _check_evidence(items, case_id)
+    if errs:
+        raise CaseLoadError("; ".join(errs))
+    known = {e["evidence_id"] for e in items}
+    for clue in bundle.get("pain_points_need_clues", []):
+        missing = [x for x in clue.get("evidence_ids", []) if x not in known]
+        if missing:
+            notes.append(f"need clue {clue.get('clue_id')} cites evidence not in bundle: {missing}")
+    importance = []
+    protocol = (bundle.get("need_importance") or {}).get("assessment_protocol")
+    synthetic = "synthetic" in str(bundle.get("bundle_version", "")).lower()
+    for r in (bundle.get("need_importance") or {}).get("records", []):
+        rec = {"need_id": r["need_id"], "score": r["score"],
+               "source_or_protocol": r.get("source_or_protocol") or protocol or "unspecified",
+               "provenance": "synthetic_fixture" if synthetic else "existing_rating",
+               "rater_role": r.get("rater_role"), "rated_at": r.get("rated_at")}
+        e = validate_named("importance_record", rec)
+        if e:
+            raise CaseLoadError(f"importance {r.get('need_id')}: {e}")
+        importance.append(rec)
+    auth = dict(bundle["integrity_authorization"])
+    return CaseInput(case_id=case_id, case_type="synthetic" if synthetic else "real",
+                     title=(bundle.get("background_scope") or {}).get("topic") or case_id,
+                     source_format="bundle", source_path=str(path), evidence=items,
+                     contexts=list(bundle.get("contexts_behaviors", [])),
+                     need_clues=list(bundle.get("pain_points_need_clues", [])),
+                     importance_records=importance, proposed_weights={},
+                     authorization=auth, load_notes=notes, fixture_dir=None)
+
+
+def load_case(path) -> CaseInput:
+    p = Path(path)
+    if p.is_dir() and (p / "run_config.json").exists():
+        return load_pilot_case(p)
+    if p.is_file() and p.suffix == ".json":
+        return load_bundle(p)
+    raise CaseLoadError(f"{p}: expected a pilot-case folder with run_config.json or a bundle .json")

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Attachment manifest (Phase 4 intake, C1)",
+  "description": "Researcher-authored. Maps each form file-upload reference (Drive URL or file name) to a LOCAL file; URLs are never fetched. Declares source_type, the evidence rule used for deterministic segmentation, and known anonymous participant / context IDs. Keep it outside the project or in data/restricted when file names or labels carry names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest_type", "case_id", "data_classification", "attachments"],
+  "properties": {
+    "manifest_type": {"const": "smpf_attachment_manifest"},
+    "manifest_version": {"type": "string"},
+    "case_id": {"type": "string", "minLength": 1},
+    "data_classification": {"enum": ["synthetic_test_only", "research_data"]},
+    "description": {"type": "string"},
+    "base_dir": {"type": ["string", "null"], "description": "local_path base; default = the manifest's folder"},
+    "authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional researcher confirmation. With form answers too, the more restrictive (logical AND) applies.",
+      "required": ["deidentified", "research_use_approved", "external_ai_processing_approved", "confirmed_by_role", "confirmed_at"],
+      "properties": {
+        "deidentified": {"type": "boolean"},
+        "research_use_approved": {"type": "boolean"},
+        "external_ai_processing_approved": {"type": "boolean"},
+        "confirmed_by_role": {"type": "string", "minLength": 1},
+        "confirmed_at": {"type": "string", "minLength": 1}
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "local_path", "source_type"],
+        "properties": {
+          "ref": {"type": "string", "minLength": 1, "description": "form cell value (Drive URL) or file name"},
+          "local_path": {"type": "string", "minLength": 1},
+          "source_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"},
+          "source_type": {"enum": ["interview", "focus_group", "observation", "survey", "questionnaire", "course_case", "researcher_memo", "photo", "video", "audio", "journey_map", "consent_form", "other"]},
+          "evidence_rule": {"enum": ["transcript_turns", "observation_paragraphs", "survey_table", "researcher_memo_paragraphs", "register_only"]},
+          "participant_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"}},
+          "context_id": {"type": ["string", "null"]},
+          "speaker_map": {
+            "type": "object",
+            "description": "speaker label -> anonymous participant ID; null = not a participant (interviewer, moderator)",
+            "additionalProperties": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"}
+          },
+          "survey": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sheet": {"type": ["string", "integer", "null"]},
+              "header_row": {"type": "integer", "minimum": 1},
+              "respondent_column": {"type": ["string", "null"]},
+              "respondent_map": {"type": "object", "additionalProperties": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"}},
+              "question_columns": {"type": "array", "items": {"type": "string"}},
+              "exclude_columns": {"type": "array", "items": {"type": "string"}}
+            }
+          },
+          "note": {"type": "string"}
+        }
+      }
+    }
+  }
+}

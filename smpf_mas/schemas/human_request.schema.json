@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Human review request issued by the coordinator (05/02 step 3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "request_id",
+    "gate_id",
+    "gate_attempt",
+    "kind",
+    "issues",
+    "allowed_decisions",
+    "status",
+    "created_at"
+  ],
+  "properties": {
+    "request_id": {
+      "type": "string"
+    },
+    "gate_id": {
+      "enum": [
+        "G1",
+        "G2",
+        "G3",
+        "G4"
+      ]
+    },
+    "gate_attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "kind": {
+      "enum": [
+        "gate_issues",
+        "method_selection",
+        "adjudication"
+      ]
+    },
+    "adjudication_of": {
+      "type": "string",
+      "description": "G1 request whose disputed items this targeted adjudication answers (engine 0.3.2)"
+    },
+    "base_ref": {
+      "type": "object",
+      "description": "stage1/needs version under adjudication"
+    },
+    "scope": {
+      "enum": [
+        "ur_removal"
+      ],
+      "description": "0.4.3 (RD-OD19): a G1 request opened by a targeted return from G2–G4; answered with 'exclude' decisions only"
+    },
+    "returned_from": {
+      "enum": [
+        "G2",
+        "G3",
+        "G4"
+      ]
+    },
+    "g1_approval_ref": {
+      "type": "object",
+      "description": "approved/G1 version the run returned from (superseded when the request opened)"
+    },
+    "removable_need_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "stage2_base_ref": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "stage2/requirements proposal carried over after G1 re-approval (RD-OD19a); null = full Stage 2"
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "allowed_decisions": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "accept",
+          "request_revision",
+          "explicitly_not_evaluate",
+          "pause",
+          "provide_input"
+        ]
+      }
+    },
+    "required_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "enum": [
+        "open",
+        "resolved",
+        "paused",
+        "withdrawn"
+      ]
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "withdrawn": {
+      "type": "object",
+      "required": [
+        "at",
+        "by",
+        "reason"
+      ],
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "by": {
+          "const": "engine"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "engine_version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "0.3.5: request withdrawn by the engine to perform again a check that did not run (semantic QC retry); not a human decision"
+    }
+  }
+}
