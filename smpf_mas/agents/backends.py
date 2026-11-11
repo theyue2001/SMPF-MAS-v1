@@ -114,7 +114,13 @@ def compose_prompt(agent_id: str, task: str) -> tuple[str, str]:
         parts.append("# Method SOP (02_SMPF_Method_Rules)\n"
                      + (SPEC_DIRS["method"] / TASK_SOP[task]).read_text(encoding="utf-8"))
     text = "\n\n".join(parts)
-    return text, f"{agent_id}/{task}@v3+{sha256_text(text)[:10]}"
+    return text, f"{agent_id}/{task}@{TASK_PROMPT_LABEL.get(task, 'v3')}+{sha256_text(text)[:10]}"
+
+
+# prompt label per task; the suffix after '+' is the hash of the composed text either way.
+# semantic_qc v4 (engine 0.4.5, RD-Q2-20261109): stage-specific checklist + per-item coverage ledger.
+# semantic_qc v5 (engine 0.4.8, RD-QCA-20261111): qc-checklist-2 design-detail evidence / hypothesis check.
+TASK_PROMPT_LABEL = {"semantic_qc": "v5"}
 
 
 def declared_subagent_model(subagent: str) -> str:
@@ -230,11 +236,15 @@ def llm_output_schema(task: str) -> dict:
             "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES},
             "message": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}},
             "required": ["subject", "code", "message", "evidence_ids"]}
+        verdict = {"type": "object", "properties": {  # Q-2 ledger: one entry per inputs.checklist item
+            "item_id": {"type": "string"}, "verdict": {"enum": ["ok", "finding", "not_applicable"]},
+            "note": {"type": "string"}}, "required": ["item_id", "verdict"]}
         sch = {"type": "object", "properties": {
             "gate_id": {"enum": ["G1", "G2", "G3"]}, "findings": {"type": "array", "items": finding},
             "reviewed_subjects": {"type": "array", "items": {"type": "string"}},
+            "checklist_results": {"type": "array", "items": verdict},
             "status": {"enum": ["completed", "abstain"]}},
-            "required": ["gate_id", "findings", "reviewed_subjects", "status"]}
+            "required": ["gate_id", "findings", "reviewed_subjects", "checklist_results", "status"]}
     else:
         raise ValueError(task)
     out = _sanitize(sch)

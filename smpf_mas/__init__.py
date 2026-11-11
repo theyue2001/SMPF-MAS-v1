@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.4.3"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.4.8"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -27,8 +27,29 @@ ENGINE_VERSION = "0.4.3"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # (C-6=B); G2 semantic QC gets every G2 round + accepted findings
                           # 0.4.2 a roof:a~b issue is answered by a roof-rationale decision on that pair
                           # 0.4.3 RD-OD19/19a/21: no UR 'explicitly not evaluated' at G2–G4; targeted return to
+                          # 0.4.4 P1 human SOC rating review at G3 (RD-P1-20261109): explicit 1-7 per DR x dimension,
+                          # bound to the SOC version, laid over the candidates; nothing filled; formula untouched
                           # G1 (exclude only) + Stage 2 drops only the removed URs' relation columns (unlinked
                           # DR kept, escalated); formal_evaluation config frozen with every approval
+                          # 0.4.5 RD-Q2/Q3-20261109: semantic QC prompt v4 with a stage-specific checklist and a
+                          # per-item coverage ledger (incomplete = not performed); change-impact QC between
+                          # revisions; a gate passes only on a complete full-scope review of the current output
+                          # 0.4.5 reissue-request (researcher instruction 2026-11-09 round 9): engine withdraws a stale gate
+                          # request that lacks an input path the gate now offers (G3 SOC issues -> soc_rating_review) and
+                          # re-checks the same gate; decides/waives nothing, runs no stage agent
+                          # 0.4.5 researcher 2026-11-09: SEMANTIC_QC_NOT_PERFORMED cannot be accepted (QC is not bypassable);
+                          # the G3 review subject includes the P1 human SOC ratings, so new ratings get a QC before approval
+                          # 0.4.6 RD-E1R-20261110 (researcher decision C-25=B): E-1 may set the correlation of an existing
+                          # roof pair; the decision stands alone and the engine applies it deterministically (no model or
+                          # prompt), rationale/evidence/status/pair order byte-identical; fidelity check enforces it
+                          # 0.4.7 RD-RG-20261110 (researcher round 14, workstream C): runguard - a copied run dir
+                          # binds task packets to its own agent_tasks (never the original's); opt-in run ownership
+                          # (run_owner.json) refuses other Claude Code sessions in run_lock; qc-consistency analysis
+                          # (sqlite read-only). No Stage Gate, formula or record changes.
+                          # 0.4.8 RD-QCA-20261111 (researcher approved QC improvement A): semantic QC prompt v5 /
+                          # qc-checklist-2 - every review checks that named interface details, entry points and
+                          # states are evidenced, labelled as design hypotheses, or taken from a stated dependency;
+                          # deterministic attention hints per item. Same items, codes, gate rules and approvals.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

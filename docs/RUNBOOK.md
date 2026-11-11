@@ -4,10 +4,13 @@
 
 ## 1. 檢查與測試
 ```powershell
-python -m smpf_mas validate-spec                      # 計算模組雜湊、Schema、兩組合成案例
-python -m unittest discover -s tests -t .             # 引擎測試（含原 11 項計算單元測試）
-cd 03_QFD_SOC_Scoring; python -m unittest discover -s tests -p "test_*.py"; cd ..   # 只跑原計算測試
+python -B -m smpf_mas validate-spec                   # 計算模組雜湊、Schema、兩組合成案例
+python -B -m unittest discover -s tests -t .          # 引擎測試（含原 11 項計算單元測試）
+cd 03_QFD_SOC_Scoring; python -B -m unittest discover -s tests -p "test_*.py"; cd ..   # 只跑原計算測試
 ```
+一律加 `-B`：不寫 `__pycache__`，避免在 v0.10 資料包資料夾（00–08）內產生非資料包檔案；快取已列入 `.gitignore`。
+**不得以 `python 07_Pilot_Cases/run_synthetic_cases.py` 直接執行**——它會覆寫資料包內的 `expected_calculation_output.json`；驗證只 import 其 `run()`（`validate-spec` 與 `tests/test_spec_integrity.py` 即如此）。資料包檔案不得修改，規則見全域 CLAUDE.md。
+
 選用：安裝 `pycel` 後，測試會實際重算 `SMPF_Results.xlsx` 的公式並與系統值比對；未安裝則跳過該項。
 
 ## 2. 在 Claude Code 中操作（主要方式）
@@ -34,7 +37,9 @@ python -m smpf_mas decide       runs/<...> --request <REQ-ID> --decision accept 
 #   → python -m smpf_mas adjudication-report runs/<...>   # 報告＋範本寫入 <run_dir>/reports/
 #   → --decision provide_input --payload adjudication.json（{"g1_adjudication":{needs, conflicts, other_issues}}）
 #     revise 可帶 correct_note（0.3.6）：說明註記哪裡已與裁決矛盾，由代理只改寫那幾句
-python -m smpf_mas retry-semantic-qc runs/<...> --request <REQ-ID> --reason "..."   # 語意 QC 因系統故障未執行時重做（0.3.5）
+python -m smpf_mas retry-semantic-qc runs/<...> --request <REQ-ID> --reason "..."   # 語意 QC 因系統故障未執行時重做（0.3.5）；0.4.5 起逐項清單不完整也走此路
+python -B -m smpf_mas qc-rounds runs/<...> [--gate G2|all]     # 唯讀：逐輪 finding 狀態、阻擋／建議性、人工負擔、首輪覆蓋（RD-Q3；docs/QC_ROUNDS.md）
+python -B -m smpf_mas issue-groups runs/<...>                 # 唯讀：開啟請求的議題依 DR／UR／Evidence 分組，附決定歷程（RD-Q1）
 python -m smpf_mas rankings     runs/<...>                      # 三種排序（唯讀）
 python -m smpf_mas trace        runs/<...> DR01                 # DR → UR → Evidence → 來源定位
 python -m smpf_mas export       runs/<...> [--draft] [--include-excerpts]
@@ -99,3 +104,24 @@ smpf_mas/
 .claude/skills/   /smpf-run、/smpf-step、/smpf-status、/smpf-ui、/smpf-export、/smpf-experiment
 runs/<case>/<condition>/<run_id>/  run.json、memory.sqlite、execution_log.jsonl、agent_tasks/、exports/
 ```
+
+## 8. 引擎 0.4.7：沙箱、run 擁有權與 QC 一致性（RD-RG-20261110）
+```powershell
+python -B -m smpf_mas run-owner <run_dir>                                    # 誰可寫入、任務封包綁定（唯讀）
+python -B -m smpf_mas claim-run <run_dir> --label <工作階段名稱>               # 認領：其他 Claude Code 工作階段的寫入指令被拒
+python -B -m smpf_mas claim-run <run_dir> --label <名稱> --session-id <ID> --transfer-reason "<理由>"   # 轉移
+python -B -m smpf_mas release-run <run_dir> --reason "<理由>"
+python -B -m smpf_mas qc-consistency <run_dir> [--gate G2] [--out DIR]       # 唯讀（sqlite mode=ro）
+```
+- 複製或還原的 run 可以推進：任務封包寫進副本自己的 `agent_tasks`，不會寫回原 run。
+- 轉移擁有權只能由擁有者，或研究者在自己的終端機執行；其他 Claude Code 工作階段不能接手。
+- 稽核進行中的 run 時，用 `qc-consistency` 或 sqlite `mode=ro`。`status`、`next-actions` 等會在 access 表新增讀取紀錄，資料庫檔案的雜湊因此會變；比對時改比 entries。
+
+## 9. 引擎 0.4.8：QC 改進 A（qc-checklist-2／prompt v5）
+```powershell
+# 沙箱首輪評估：讀 run（sqlite 唯讀），封包只寫到 --out；--engine-root 指定用哪個引擎版本的 prompt
+python -B tools/qc_firstpass_eval.py packet <run_dir> --version 1 --out <sandbox_dir> [--engine-root <repo>]
+#   由 smpf-quality-checker 子代理回答 <sandbox_dir>/agent_tasks/<task_id>/task.json
+python -B tools/qc_firstpass_eval.py score  <run_dir> --version 1 --out <sandbox_dir> [--engine-root <repo>]
+```
+- 0.4.8 之後新產生的語意 QC 封包都是 `semantic_qc@v5`、`qc-checklist-2`。已存在的 v4 紀錄不受影響。

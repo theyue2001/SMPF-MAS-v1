@@ -6,7 +6,7 @@ exceptions into explicit statuses so a Gate can stop (never default to 0/1).
 """
 from __future__ import annotations
 
-from . import scoring
+from . import scoring, soc_review
 from .util import sha256_obj
 
 ONE_HOT = {d: {k: (1.0 if k == d else 0.0) for k in scoring.SOC_DIMS} for d in scoring.SOC_DIMS}
@@ -78,12 +78,20 @@ def compute_qfd(needs: list, requirements: list, input_importance: list, human_i
     return out
 
 
-def compute_soc(assessments: list, active_requirement_ids: list, weights: dict | None) -> dict:
+def compute_soc(assessments: list, active_requirement_ids: list, weights: dict | None,
+                reviews: dict | None = None) -> dict:
     """Steps 10–11. Per-dimension normalised values use the same approved
-    soc_weighted() with one-hot weights, so (x-1)/6 is never re-implemented."""
+    soc_weighted() with one-hot weights, so (x-1)/6 is never re-implemented.
+    0.4.4 (P1): `reviews` lays the human-reviewed ratings over the candidates
+    (soc_review.overlay); a dimension nobody rated stays missing — nothing is filled."""
+    prov = None
+    if reviews is not None:
+        assessments, prov = soc_review.overlay(assessments, reviews)
     out = {"status": "ok", "active_requirement_ids": list(active_requirement_ids), "weights": weights,
            "ratings": {}, "normalized": None, "s": None, "missing": [], "error": None,
-           "formula_module_sha256": scoring.PINNED_SHA256}
+           "formula_module_sha256": scoring.PINNED_SHA256,
+           "rating_provenance": None if prov is None else
+           {rid: prov[rid] for rid in active_requirement_ids if rid in prov}}
     by_id = {a["requirement_id"]: a for a in assessments}
     for rid in active_requirement_ids:
         a = by_id.get(rid)

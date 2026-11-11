@@ -121,6 +121,8 @@ class Agent:
     def invoke(self, task: str, stage_key: str, inputs: dict, attempt: int, notes: list, replicate: int = 1):
         if not self.role.uses_llm:
             raise PermissionError(f"{self.agent_id} is rule-based and may not call a semantic backend")
+        from .. import g2_targeted  # 0.4.6: engine request IDs in [engine] notes are bookkeeping, not packet content
+        inputs = g2_targeted.review_safe_tree(inputs)
         sent = {e.get("evidence_id") for e in inputs.get("evidence", [])}
         full = [e for e in (self.mem.get("input/evidence") or []) if e["evidence_id"] in sent]
         t = AgentTask(self.agent_id, task, self.ctx.case_id, inputs, self.ctx.authorization, attempt, notes, full,
@@ -432,6 +434,22 @@ class QFDTranslator(Agent):
         rec = self.mem.get("human/G2/revision", revision_version)
         base = self.mem.get(self.KEY, rec["base_ref"]["version"])
         decided = rec["revision"]
+        from .. import g2_targeted
+        if g2_targeted.correlation_only(decided):  # 0.4.6 (RD-E1R-20261110): no model or prompt runs
+            env, log = g2_targeted.apply_correlation_only(base, decided, f"human/G2/revision@v{revision_version}")
+            env["targeted_revision"] = {
+                "base_ref": rec["base_ref"], "revision_ref": {"key": "human/G2/revision", "version": revision_version},
+                "request_id": rec["request_id"], "revision_log": log}
+            ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
+            version = self.mem.put(self.KEY, env, evidence_ids=ids)
+            self.record_run(self.KEY, env["status"], ids, model_version="n/a (engine)", prompt_version="n/a (engine)",
+                            uncertainties=env["uncertainties"], conflicts=env["conflicts"],
+                            output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                            provenance="engine_applied_human_decision", started_at=started,
+                            revision_note=f"targeted G2 revision applying human decision {rec['request_id']}: roof "
+                                          "correlation only, applied deterministically by the engine (no model or "
+                                          "prompt ran)")
+            return version
         needs = self._needs()
         by_dr = {r["requirement_id"]: r for r in base["requirements"]}
         from ..g2_targeted import pair
@@ -460,6 +478,8 @@ class QFDTranslator(Agent):
         result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
                                       extra={"roof": [], "mandatory_review_tags": []})
+        # 0.4.6: the base's [engine] notes stay verbatim (the agent saw them review-safe)
+        env["uncertainties"] = g2_targeted.restore_engine_notes(base.get("uncertainties"), env["uncertainties"])
         payload = result.payload if isinstance(result.payload, dict) else {}
         env["targeted_revision"] = {
             "base_ref": rec["base_ref"], "revision_ref": {"key": "human/G2/revision", "version": revision_version},

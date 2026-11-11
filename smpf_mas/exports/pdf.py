@@ -23,7 +23,7 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, ROOF_SYMBOL
+from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, ROOF_SYMBOL, human_reviewed_dims
 
 FONT_CANDIDATES = [
     ("C:/Windows/Fonts/msjh.ttc", "C:/Windows/Fonts/msjhbd.ttc"),
@@ -218,6 +218,11 @@ class Painter:
 
 
 # ---------------------------------------------------------------- main page
+def soc_rows(m) -> int:
+    """Rows of the SOC section: 3 ratings + 3 normalized + SOC_j, plus the P1 rating-source row."""
+    return 7 + (1 if (m or {}).get("soc", {}).get("rating_provenance") is not None else 0)
+
+
 def _layout(p: Painter, f: float, n: int):
     """Geometry for scale f; returns dict or None if it does not fit."""
     W, H, m = p.W, p.H, p.m
@@ -240,7 +245,7 @@ def _layout(p: Painter, f: float, n: int):
     g["row_hs"] = row_hs
     g["roof_h"] = max(min(130 * f, max(40 * f, g["colw"] * n * 0.32)), ROOF_LEGEND_LINES * g["lead"])
     need = (62 + g["roof_h"] + 18 + 34 * f + sum(row_hs) + 3 * 16 * f + 22   # section 1
-            + 20 * f + 30 * f + 7 * 15 * f + 22                               # section 2
+            + 20 * f + 30 * f + soc_rows(m) * 15 * f + 22                     # section 2
             + 20 * f + 30 * f + 3 * 17 * f + 30)                              # section 3 + footer
     return g if need <= H else None
 
@@ -394,6 +399,11 @@ def _main_page(p: Painter, dr_ids: list, part: str):
              ("", "Manageability (normalized)", {r: fmt(m["soc"]["normalized"]["manageability"][r]) for r in dr_ids}),
              ("", "Meaningfulness (normalized)", {r: fmt(m["soc"]["normalized"]["meaningfulness"][r]) for r in dr_ids}),
              ("11", "Weighted SOC Support Value (SOC_j)", {r: fmt(m["soc"]["s"][r]) for r in dr_ids})]
+    prov = m["soc"].get("rating_provenance")
+    if prov is not None:  # 0.4.4 P1: which ratings a person gave (H) — the rest are agent candidates
+        rows2.insert(3, ("", "Rating source（H＝人工審查 P1；—＝代理候選）",
+                         {r: ("H: " + "/".join(human_reviewed_dims(prov, r))) if human_reviewed_dims(prov, r) else "—"
+                          for r in dr_ids}))
     y2 = _section_table(p, g, dr_ids, y, "Requirement-Level SOC Appraisal", "Aligned to Design Requirements (HOWs)",
                         rows2, 15 * f)
     w = m["soc"]["weights"]

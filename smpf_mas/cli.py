@@ -145,7 +145,6 @@ def _decision_provenance(args) -> tuple[str, dict]:
 
 def cmd_decide(args):
     channel, prov = _decision_provenance(args)
-    run = MASRun.open(args.run_dir)
     dec = {"channel": channel, "request_id": args.request, "decision": args.decision, "reviewer_id": args.reviewer_id,
            "reviewer_role": args.reviewer_role, "rationale": args.rationale}
     if prov:
@@ -158,24 +157,54 @@ def cmd_decide(args):
         dec["target_stage"] = args.target_stage
     if args.payload:
         dec["payload"] = read_json(args.payload)
-    try:
-        run.submit_decision(dec)
-    except DecisionError as exc:
-        raise SystemExit(f"decision refused: {exc}") from exc
-    if not args.no_advance:
-        run.advance()
-    _print(run.summary())
+    with run_lock(args.run_dir):  # 0.4.5: every command that writes a run holds its lock
+        run = MASRun.open(args.run_dir)
+        try:
+            try:
+                run.submit_decision(dec)
+            except DecisionError as exc:
+                raise SystemExit(f"decision refused: {exc}") from exc
+            if not args.no_advance:
+                run.advance()
+            summary = run.summary()
+        finally:
+            run.close()
+    _print(summary)
     return 0
 
 
 def cmd_retry_semantic_qc(args):
-    run = MASRun.open(args.run_dir)
-    try:
-        run.retry_semantic_qc(args.request, args.reason)
-    except DecisionError as exc:
-        raise SystemExit(f"retry refused: {exc}") from exc
-    run.advance()
-    _print(run.summary())
+    with run_lock(args.run_dir):
+        run = MASRun.open(args.run_dir)
+        try:
+            try:
+                run.retry_semantic_qc(args.request, args.reason)
+            except DecisionError as exc:
+                raise SystemExit(f"retry refused: {exc}") from exc
+            run.advance()
+            summary = run.summary()
+        finally:
+            run.close()
+    _print(summary)
+    return 0
+
+
+def cmd_reissue_request(args):
+    text = args.instruction_text
+    if args.instruction_file:
+        text = Path(args.instruction_file).read_text(encoding="utf-8")
+    with run_lock(args.run_dir):
+        run = MASRun.open(args.run_dir)
+        try:
+            try:
+                run.reissue_request(args.request, args.reason, instruction=text)
+            except DecisionError as exc:
+                raise SystemExit(f"reissue refused: {exc}") from exc
+            run.advance()
+            summary = run.summary()
+        finally:
+            run.close()
+    _print(summary)
     return 0
 
 
@@ -210,6 +239,86 @@ def cmd_adjudication_report(args):
     _print({"request_id": req["request_id"], "gate": req["gate_id"], "kind": req["kind"],
             "report": str(out / f"{stem}.md"), "template": str(out / f"{stem}_{suffix}.json")})
     return 0
+
+
+def cmd_qc_rounds(args):
+    """Read-only (RD-Q3-20261109): per-round new/carried/reopened/repeated/resolved findings,
+    blocking/advisory counts, human workload and first-pass coverage for each gate."""
+    from . import qc_rounds
+    run = MASRun.open(args.run_dir)
+    try:
+        v = run.ctx.memory.view("human")
+        gates = ["G1", "G2", "G3", "G4"] if args.gate == "all" else [args.gate]
+        tracked = {g: qc_rounds.track(v, g) for g in gates}
+        case_id = run.ctx.case_id
+    finally:
+        run.close()
+    out = Path(args.out) if args.out else Path(args.run_dir) / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    written = {}
+    for g, t in tracked.items():
+        if not t["rounds"]:
+            continue
+        (out / f"QC_rounds_{g}.md").write_text(qc_rounds.render_markdown(t, case_id), encoding="utf-8")
+        (out / f"QC_rounds_{g}.json").write_text(json.dumps(t, ensure_ascii=False, indent=2), encoding="utf-8")
+        written[g] = {"rounds": len(t["rounds"]), "totals": t["totals"],
+                      "coverage_proxy": t["first_pass"].get("coverage_proxy"), "report": str(out / f"QC_rounds_{g}.md")}
+    _print(written)
+    return 0
+
+
+def cmd_issue_groups(args):
+    """Read-only (RD-Q1-20261109): open issues of every open request grouped by DR / UR /
+    shared evidence, with each issue's ID and decision history."""
+    from . import issue_groups
+    run = MASRun.open(args.run_dir)
+    try:
+        v = run.ctx.memory.view("human")
+        rendered = [(r, *issue_groups.render_request(v, r, run.ctx.case_id)) for r in run.requests()]
+    finally:
+        run.close()
+    out = Path(args.out) if args.out else Path(args.run_dir) / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for req, md, js in rendered:
+        stem = f"{req['gate_id']}_groups_{req['request_id']}"
+        (out / f"{stem}.md").write_text(md, encoding="utf-8")
+        (out / f"{stem}.json").write_text(json.dumps(js, ensure_ascii=False, indent=2), encoding="utf-8")
+        written.append({"request_id": req["request_id"], "groups": len(js["groups"]), "report": str(out / f"{stem}.md")})
+    _print(written)
+    return 0
+
+
+def cmd_claim_run(args):
+    from . import runguard
+    try:
+        _print(runguard.claim(args.run_dir, args.label, session_id=args.session_id,
+                              transfer_reason=args.transfer_reason))
+    except runguard.RunOwned as exc:
+        raise SystemExit(str(exc)) from exc
+    return 0
+
+
+def cmd_release_run(args):
+    from . import runguard
+    try:
+        _print(runguard.release(args.run_dir, args.reason))
+    except runguard.RunOwned as exc:
+        raise SystemExit(str(exc)) from exc
+    return 0
+
+
+def cmd_run_owner(args):
+    from . import runguard
+    info = read_json(Path(args.run_dir) / "run.json")
+    _print({"ownership": runguard.ownership(args.run_dir), "this_process": runguard.current_writer(),
+            "tasks_dir": runguard.tasks_dir_binding(args.run_dir, info)})
+    return 0
+
+
+def cmd_qc_consistency(args):
+    from . import qc_consistency
+    return qc_consistency.main([args.run_dir, "--gate", args.gate] + (["--out", args.out] if args.out else []))
 
 
 def cmd_trace(args):
@@ -326,6 +435,15 @@ def build_parser():
     rq.add_argument("--request", required=True)
     rq.add_argument("--reason", required=True)
     rq.set_defaults(fn=cmd_retry_semantic_qc)
+    ri = sub.add_parser("reissue-request", help="withdraw a stale gate request (created by an older engine without an "
+                                                 "input path the gate now offers) and check the same gate again; "
+                                                 "decides nothing, waives nothing, runs no stage agent")
+    ri.add_argument("run_dir")
+    ri.add_argument("--request", required=True)
+    ri.add_argument("--reason", required=True)
+    ri.add_argument("--instruction-text", help="verbatim instruction from the person that asked for the reissue")
+    ri.add_argument("--instruction-file", help="UTF-8 file with that verbatim instruction (its SHA-256 is logged)")
+    ri.set_defaults(fn=cmd_reissue_request)
     ex = sub.add_parser("export", help="write SMPF_Quality_House.pdf and SMPF_Results.xlsx")
     ex.add_argument("run_dir")
     ex.add_argument("--out", help="output directory (default <run_dir>/exports)")
@@ -341,6 +459,35 @@ def build_parser():
     ar.add_argument("run_dir")
     ar.add_argument("--out", help="output directory (default <run_dir>/reports)")
     ar.set_defaults(fn=cmd_adjudication_report)
+    qr = sub.add_parser("qc-rounds", help="per-round finding tracking, workload and first-pass coverage (read-only)")
+    qr.add_argument("run_dir")
+    qr.add_argument("--gate", choices=["G1", "G2", "G3", "G4", "all"], default="all")
+    qr.add_argument("--out", help="output directory (default <run_dir>/reports)")
+    qr.set_defaults(fn=cmd_qc_rounds)
+    ig = sub.add_parser("issue-groups", help="open issues grouped by DR / UR / shared evidence (read-only)")
+    ig.add_argument("run_dir")
+    ig.add_argument("--out", help="output directory (default <run_dir>/reports)")
+    ig.set_defaults(fn=cmd_issue_groups)
+    qx = sub.add_parser("qc-consistency", help="QC consistency + first-pass detection; sqlite read-only, "
+                                               "adds no access rows (safe on a live run)")
+    qx.add_argument("run_dir")
+    qx.add_argument("--gate", choices=["G1", "G2", "G3", "all"], default="all")
+    qx.add_argument("--out", help="output directory (nothing is written without it)")
+    qx.set_defaults(fn=cmd_qc_consistency)
+    co = sub.add_parser("claim-run", help="mark a run as owned by one Claude Code session (0.4.7 run ownership); "
+                                          "other sessions are then refused by every write command")
+    co.add_argument("run_dir")
+    co.add_argument("--label", required=True, help="readable owner name, e.g. the session name")
+    co.add_argument("--session-id", help="owner session id (default: this session's CLAUDE_CODE_SESSION_ID)")
+    co.add_argument("--transfer-reason", help="required to replace another owner (owner session or own terminal)")
+    co.set_defaults(fn=cmd_claim_run)
+    rr = sub.add_parser("release-run", help="release run ownership (owner session or the person's own terminal)")
+    rr.add_argument("run_dir")
+    rr.add_argument("--reason")
+    rr.set_defaults(fn=cmd_release_run)
+    ow = sub.add_parser("run-owner", help="who may write this run, and how its task packets are bound (read-only)")
+    ow.add_argument("run_dir")
+    ow.set_defaults(fn=cmd_run_owner)
     t = sub.add_parser("trace", help="trace a DR back to URs and evidence")
     t.add_argument("run_dir")
     t.add_argument("requirement_id")

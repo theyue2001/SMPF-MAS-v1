@@ -200,4 +200,56 @@
 | 0.4.3 | RD-OD19：G2–G4 拒絕對 UR 標不評估，改為從 G1 逐項移除；RD-OD19a：Stage 2 欄位沿用＋`check_column_drop`；RD-OD21：`formal_evaluation` 凍結檢查 | 本 session 子代理 |
 | 整合 | G2 報告加入退回 G1 選項；`adjudication-report` 支援 `ur_removal` 請求；UI 在 G2–G4 只列 DR 排除；RD-OD20a 顯示順序；RD-OD23 匯入驗證 | 本 session |
 
+**資料包完整性（2026-11-09，RD-R1-20261109）**：v0.10 資料包為不可修改的鐵則（含專案根目錄副本、換行字元）。逐位元組比對 74 個資料包檔案，發現並處理三項偏差：
+- 本 session 曾直接執行 `07_Pilot_Cases/run_synthetic_cases.py`，覆寫兩個 `expected_calculation_output.json`（只改換行字元）。smpf-mas-86 已還原成資料包原檔。之後只 import `run()`。
+- OD-19～23 的決議附加在 `DECISION_REGISTER.md` 檔尾，並改了原有行的換行字元。已還原成資料包原檔，附加內容原文移入 [DECISION_REGISTER_SUPPLEMENT.md](DECISION_REGISTER_SUPPLEMENT.md) §1。
+- 兩個 `cpython-313.pyc` 未複製（E-22），維持只回報、不補複製。
+
+目前另 72 個資料包檔案與專案副本逐位元組一致。專案內產生的 `__pycache__`（14 個資料夾、92 個 cpython-312 檔）已清除。測試一律以 `python -B` 執行（RUNBOOK §1）。
+
 已知限制：從 G4 `method_selection` 請求不能退回 G1；已開啟的移除請求不能撤回；`qfd_requirement` schema 要求至少一個 `linked_need_ids`，所以移除 UR 後失去所有連結的 DR 由 G2 議題呈現，不報 `SCHEMA_INVALID`。
+
+## 11. 語意 QC 效率（2026-11-09，引擎 0.4.5，RD-Q1/Q2/Q3-20261109）
+| 項目 | 實作 | 測試 |
+|---|---|---|
+| Q-1 分組 | `issue_groups.py`：開啟議題依 DR／UR／Evidence 分組，保留 issue ID 與決定歷程；G2 報告第 1A 節；`issue-groups` 指令 | `tests/test_qc_rounds.py` |
+| 逐輪追蹤 | `qc_rounds.py`：新增／延續／重新開啟／重複、解決去向、阻擋／建議性／其他、人工負擔、首輪覆蓋代理指標；`qc-rounds` 指令 | `tests/test_qc_rounds.py` |
+| Q-2 逐項清單 | `qc_scope.py` 產生各階段清單；`prompts/tasks.md` semantic_qc 檢查要點；prompt 標籤 `semantic_qc@v4`；輸出加 `checklist_results`；覆蓋不完整＝`incomplete`＝未執行 QC | `tests/test_qc_scope.py`、`tests/test_qc_q2q3.py` |
+| Q-3 變更影響 | 有完整基準審查時，修訂後只審變更與受影響項目；放行前對目前版本做一次獨立的全範圍審查（`QualityChecker.qualifies_for_approval`）；0.4.5 前的紀錄不能當放行前審查 | `tests/test_qc_q2q3.py`、`tests/test_g1_adjudication.py::finish_qc` |
+| SOC 評分來源 | 匯出：xlsx SOC 工作表第 M 欄「評分來源」、pdf SOC 區「Rating source」列（P1 人工審查 vs 代理候選） | `tests/test_soc_provenance_exports.py` |
+
+不變：Gate 門檻；不自動接受或核准；QC 代理權限。
+
+**2026-11-10 補充**：
+- **QC 不可略過**（RD-QC4-20261110）：`SEMANTIC_QC_NOT_PERFORMED` 改為不可接受；G3 審查對象納入人工 SOC 評分（P1），新評分在放行前必經 QC。測試：`tests/test_qc_q2q3.py`（TestQCCannotBeBypassed、TestG3HumanRatingsAreQCed）。
+- **D 的 G3 重新發出請求**：`reissue-request` 由 smpf-mas-86 依研究者指示實作與執行（`tests/test_reissue_request.py`）。
+- **執行鎖**：`decide`、`retry-semantic-qc`、`reissue-request` 補上執行鎖，並在結束時關閉該執行，原本只有 advance、export 與 UI 持鎖。測試：`tests/test_cli_locks.py`。
+- **案例所有權**（RD-OWN-20261110）：C、D 只由 smpf-mas-86 寫入。
+
+## 12. 引擎 0.4.7：沙箱、run 擁有權、QC 一致性（2026-11-11，RD-RG-20261110）
+
+研究者第 14 輪指示 Workstream C（smpf-mas-82）。在隔離的開發副本完成，C、D 都停下時一次置換；live run 沒有被寫入。
+
+| 項目 | 內容 | 測試 |
+|---|---|---|
+| 沙箱 | `run.json` 的 `tasks_dir` 是絕對路徑，副本推進時會把任務封包寫回原 run（2026-11-10 事件）。`open_context` 改用 `runguard.bound_backend_spec`：目錄在 run 內 → 不變；是本 run 的 `agent_tasks` 但 run 被複製 → 只在記憶體中改綁到副本自己的 `agent_tasks`（不改寫 run.json）；其他外部目錄 → 拒絕開啟 | `tests/test_runguard.py`（TestSandboxBinding） |
+| run 擁有權（選用） | run 目錄有 `run_owner.json`（擁有者的 Claude Code 工作階段 ID）時，`run_lock` 在取得鎖前檢查：其他 Claude Code 工作階段一律拒絕；研究者自己的終端機與本機 UI 放行；副本不受限。轉移須附理由，只能由擁有者或研究者的終端機執行，歷程保留。沒有該檔的 run 行為不變 | `tests/test_runguard.py`（TestRunOwnership） |
+| QC 一致性分析 | `qc-consistency`：完整審查之間在未變內容上的一致性、部分範圍與完整審查的一致性、finding 延續、首輪偵測；sqlite 唯讀，不新增讀取紀錄。結果見 `docs/QC_CONSISTENCY_20261111.md` | `tests/test_qc_consistency.py` |
+
+整合：`workflow.open_context`、`runlock.run_lock`、`cli.py`（`qc-consistency`、`claim-run`、`release-run`、`run-owner`）、`__init__.py`（0.4.7）；新檔 `runguard.py`、`qc_consistency.py`。完整測試 348 項。
+
+不變：Gate 門檻、公式、紀錄格式、代理權限；`run_owner.json` 不屬於共享記憶，也不進雜湊鏈日誌。
+
+## 13. 引擎 0.4.8：QC 改進 A（2026-11-11，RD-QCA-20261111）
+
+研究者核准：「QC 改進項目 A：同意」，並要求先完成測試再整合。在開發副本完成；C、D 停在人工決定、沒有待處理封包時一次置換。
+
+| 項目 | 內容 | 測試 |
+|---|---|---|
+| qc-checklist-2 | `qc_scope.design_detail_hints`：逐項清單加上 `attention`，列出點名介面元素、入口、狀態的子句，以及是否已有假設標示。item ID 與順序不變 | `tests/test_qc_checklist2.py` |
+| prompt v5 | `prompts/tasks.md` 追加設計細節檢查段落（只追加、CRLF）；`TASK_PROMPT_LABEL` 改為 v5。代碼、輸出結構、Gate 規則不變；v4 紀錄仍符合放行條件 | `tests/test_qc_checklist2.py`、`tests/test_qc_q2q3.py` |
+| 首輪評估工具 | `tools/qc_firstpass_eval.py`：以唯讀方式讀取 run，建立沙箱封包並計分；`--out` 不可在 run 內 | `tests/test_qc_firstpass_eval.py` |
+
+評估結果（C 的 v1，各跑一次）：首輪涵蓋 v4 為 2/16，v5 為 7/16。屋頂兩版都是 0/5。詳見 `docs/QC_CONSISTENCY_20261111.md` §7。
+
+不變：Gate 門檻、放行前完整審查、人工決定、finding 代碼與輸出結構、代理權限。

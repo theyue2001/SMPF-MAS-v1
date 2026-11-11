@@ -179,6 +179,18 @@ class TestG1Adjudication(TmpCase):
         self.assertIsNotNone(current_approval(run.ctx.memory.view("human"), "G1"))
 
 
+def finish_qc(test, run, drv, st):
+    """0.4.5 (RD-Q3-20261109): a clean change-impact review is followed by the complete
+    full-scope review before the gate can pass; answer it and check that it ran."""
+    while st["status"] == "awaiting_agent" and (
+            {read_json(t["packet_path"])["task"] for t in st["pending_tasks"]} == {"semantic_qc"}):
+        drv.answer_pending(st["pending_tasks"])
+        st = run.advance()
+    rec = run.ctx.memory.view("human").get("gate/G1/semantic_qc")
+    test.assertEqual((rec["scope"], rec["coverage"]["complete"]), ("full", True))
+    return st
+
+
 class TestSemanticQCAfterAdjudication(TmpCase):
     """0.3.5: with semantic QC on, the re-check after a targeted revision must reach
     the quality checker (the identifier guard blocked engine request IDs before)."""
@@ -200,7 +212,7 @@ class TestSemanticQCAfterAdjudication(TmpCase):
         self.assertEqual(pk["inputs"]["human_adjudication"]["needs"][0]["need_id"], "UR02")
         self.assertEqual(ev.pii_flags(json.dumps(pk["inputs"], ensure_ascii=False)), [])
         drv.answer_pending(st["pending_tasks"])
-        st = run.advance()
+        st = finish_qc(self, run, drv, run.advance())
         self.assertNotEqual(st["phase"], "G1")
         self.assertEqual(run.ctx.memory.view("human").get("gate/G1/semantic_qc")["status"], "completed")
 
@@ -296,7 +308,7 @@ class TestRulingsAcrossRounds(TmpCase):
         self.assertEqual([c["resolution"] for c in ha["conflicts"]], ["participant_difference"])
         self.assertEqual([e["need_id"] for e in ha["earlier_need_decisions"]], ["UR02"])
         drv.answer_pending(st["pending_tasks"])
-        st = run.advance()
+        st = finish_qc(self, run, drv, run.advance())
         self.assertNotEqual(st["phase"], "G1")
         codes = {i["code"]: i["resolution"] for i in run.ctx.memory.view("human").get("gate/G1/report")["issues"]}
         self.assertEqual(codes.get("CONFLICT_ADJUDICATED"), "informational")

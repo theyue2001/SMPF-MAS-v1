@@ -10,11 +10,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, g2_targeted, scoring
+from . import ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, g2_targeted, scoring, soc_review
+from . import evidence as ev
+from . import runguard
 from .agents.backends import AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, NeedStructurer, Prioritizer, QFDTranslator, RunContext,
                             SOCEvaluator)
-from .agents.quality import QualityChecker
+from .agents.quality import QualityChecker, empty_stage_output
 from .cases import CaseInput
 from .execlog import ExecutionLog
 from .memory import SharedMemory
@@ -189,8 +191,10 @@ def open_context(run_dir, backend=None) -> RunContext:
     mem = SharedMemory(run_dir / "memory.sqlite", info["case_id"], info["condition_id"], info["run_id"],
                        supplementary_retrieval_enabled=(info["condition_id"] != "B2"), log=log)
     meta = mem.get("system_intake", info["case_id"], "input/case_meta")
+    # 0.4.7 (RD-RG-20261110): a copied run dir gets its own agent_tasks folder, never the original's
     return RunContext(info["case_id"], info["run_id"], info["condition_id"], mem, log,
-                      backend or backend_from_spec(info["backend"]), info["config"], meta["authorization"])
+                      backend or backend_from_spec(runguard.bound_backend_spec(run_dir, info)), info["config"],
+                      meta["authorization"])
 
 
 # ---------------------------------------------------------------- deterministic calculation steps
@@ -214,9 +218,11 @@ def run_stage3_calc(ctx: RunContext) -> dict:
     entry = v.get_entry("stage3/soc")
     reqs, _ = approved_requirements(v)
     w = latest_weight_approval(v, "soc_weights")
+    soc_ref = {"key": "stage3/soc", "version": entry["version"]}
+    reviews = soc_review.reviews_for(v, soc_ref)  # P1 (0.4.4): human-reviewed ratings for THIS SOC version
     res = calc.compute_soc(entry["payload"]["assessments"], [r["requirement_id"] for r in reqs],
-                           w["weights"] if w else None)
-    res["soc_ref"] = {"key": "stage3/soc", "version": entry["version"]}
+                           w["weights"] if w else None, reviews=reviews)
+    res["soc_ref"] = soc_ref
     ver = v.put("stage3/soc_calc", res)
     ctx.log.event("calculation", stage="stage3", status=res["status"], model_version="deterministic:smpf_scoring",
                   output_hash=sha256_obj(res["s"]), error=res["error"],
@@ -440,10 +446,23 @@ class MASRun:
             if st["status"] in ("completed", "failed", "awaiting_human"):
                 break
             if st["status"] == "awaiting_agent":
-                if not all(Path(t["output_path"]).exists() for t in st["pending_tasks"]):
-                    break
-                self.ctx.log.event("agent_task_answered", agent_id="coordinator", status="running",
-                                   details={"tasks": [t["task_id"] for t in st["pending_tasks"]]})
+                missing = [t for t in st["pending_tasks"] if not Path(t["output_path"]).exists()]
+                if missing:
+                    # 0.4.6: only a semantic_qc task on an empty abstain output is withdrawn; anything else waits
+                    qc = QualityChecker(self.ctx)
+                    why = [qc.obsolete_qc_task(t) for t in missing]
+                    if not all(why):
+                        break
+                    for t, w in zip(missing, why):
+                        self.ctx.log.event("agent_task_withdrawn", agent_id="coordinator", status="running",
+                                           details={"task_id": t["task_id"], "kind": "engine",
+                                                    "subject_ref": w["subject_ref"], "reason": w["reason"]})
+                        st.setdefault("withdrawn_tasks", []).append(
+                            {"task_id": t["task_id"], "at": now_iso(), "kind": "engine", "subject_ref": w["subject_ref"]})
+                answered = [t["task_id"] for t in st["pending_tasks"] if t not in missing]
+                if answered:
+                    self.ctx.log.event("agent_task_answered", agent_id="coordinator", status="running",
+                                       details={"tasks": answered})
                 st["status"], st["pending_tasks"] = "running", []
             phase = st["phase"]
             if phase in GATE_OF:
@@ -659,7 +678,7 @@ class MASRun:
         if req["kind"] == "adjudication" and dec["decision"] == "provide_input":
             adj_record = self._validate_adjudication(dec.get("payload") or {}, req)
         elif dec["decision"] == "provide_input":
-            inputs = self._validate_inputs(dec.get("payload") or {}, dec)
+            inputs = self._validate_inputs(dec.get("payload") or {}, dec, gate)
         g2_record = ur_return = None
         if dec["decision"] == "request_revision" and (dec.get("payload") or {}).get("revision_scope") == "targeted":
             if gate == "G2" and req["kind"] == "gate_issues" and dec.get("target_stage") in (None, "stage2"):
@@ -784,6 +803,59 @@ class MASRun:
                            details={"request_id": request_id, "reason": reason,
                                     "previous_status": prev.get("status"), "previous_note": prev.get("note")})
         st["history"].append({"at": now_iso(), "event": f"semantic QC retry at {gate}", "request_id": request_id})
+        coord.save(st)
+        return st
+
+    # issue codes the current engine answers with an input path, per gate
+    # (0.4.4 P1: SOC issues at G3 take a human SOC rating review)
+    INPUT_PATHS = {"G3": {"soc_rating_review": frozenset({"SOC_ABSTAIN", "SOC_NEEDS_REVIEW", "SOC_CANDIDATE_APPROVAL",
+                                                          "SOC_RATING_MISSING"})}}
+
+    def reissue_request(self, request_id: str, reason: str, instruction: str | None = None) -> dict:
+        """Reissue a stale gate request (0.4.5; researcher instruction 2026-11-09: "Reissue
+        the G3 human-review request at the same Gate"). Only for the run's open gate_issues
+        request whose issues the current engine answers with an input path that the request
+        does not offer because it was created by an older engine (e.g. SOC issues at G3 and
+        soc_rating_review). It decides nothing for a person and waives nothing: the request is
+        withdrawn by the engine (kept, not resolved), the same gate is checked again on the
+        same stage outputs (no stage agent runs; semantic QC follows the Q-3 reuse rule) and
+        the open issues come back in a new request. Accepted waivers stay bound to their
+        issue IDs."""
+        if not (reason or "").strip():
+            raise DecisionError("a reason is required")
+        coord = self.coord
+        reqs = dict(coord.mem.get("human/requests") or {})
+        req = reqs.get(request_id)
+        if req is None or req["status"] not in ("open", "paused"):
+            raise DecisionError(f"request {request_id} is not open")
+        if req["kind"] != "gate_issues":
+            raise DecisionError("only a gate_issues request can be reissued")
+        st = coord.load()
+        gate = req["gate_id"]
+        if st.get("phase") != gate or request_id not in st.get("open_requests", []):
+            raise DecisionError(f"{request_id} is not the run's current open request at {gate}")
+        codes = {i["code"] for i in req["issues"]}
+        missing = sorted(path for path, answered in self.INPUT_PATHS.get(gate, {}).items()
+                         if codes & answered and (path not in (req.get("required_inputs") or [])
+                                                  or "provide_input" not in req["allowed_decisions"]))
+        if not missing:
+            raise DecisionError("nothing to reissue: the request already offers every input path the engine has "
+                                "for its issues; decide it instead")
+        ins_sha = sha256_text(instruction.strip()) if (instruction or "").strip() else None
+        req["status"] = "withdrawn"
+        req["withdrawn"] = {"at": now_iso(), "by": "engine", "reason": reason.strip(), "engine_version": ENGINE_VERSION,
+                            "kind": "reissue", "missing_input_paths": missing, "instruction_sha256": ins_sha}
+        reqs[request_id] = req
+        coord.mem.put("human/requests", reqs)
+        st["open_requests"] = [r for r in st["open_requests"] if r != request_id]
+        st["phase"] = gate
+        if not st["open_requests"]:
+            st["status"] = "running"
+        self.ctx.log.event("request_reissued", gate_id=gate, agent_id="coordinator", status="running",
+                           details={"request_id": request_id, "gate_attempt": req.get("gate_attempt"),
+                                    "reason": reason.strip(), "missing_input_paths": missing,
+                                    "instruction_sha256": ins_sha, "issue_ids": [i["issue_id"] for i in req["issues"]]})
+        st["history"].append({"at": now_iso(), "event": f"request reissued at {gate}", "request_id": request_id})
         coord.save(st)
         return st
 
@@ -981,11 +1053,41 @@ class MASRun:
         if report is None or report["attempt"] != req["gate_attempt"] or not base_ref:
             raise DecisionError("the G2 report this request belongs to is not the current one")
         base = human.get(base_ref["key"], base_ref["version"])
+        cover = req
+        if empty_stage_output(base):  # 0.4.6 fix 3: the request was opened on an empty (blocked) output
+            base_ref, base, cover = self._g2_revision_base_after_empty(human, base_ref, base, req)
         try:
-            record = g2_targeted.validate(payload["g2_revision"], base, req, approved_needs(human))
+            record = g2_targeted.validate(payload["g2_revision"], base, cover, approved_needs(human))
         except g2_targeted.G2RevisionError as exc:
             raise DecisionError(f"G2 revision refused: {exc}") from exc
         return {"base_ref": base_ref, "revision": record}
+
+    def _g2_revision_base_after_empty(self, human, base_ref, base, req):
+        """0.4.6 fix 3. When the targeted revision's agent packet could not be sent, G2
+        sees only empty abstain outputs and finally opens a request on one of them. The
+        proposal a person revises is then the last NON-empty version in the
+        targeted_revision.base_ref chain; the issues to answer are those of the request
+        whose decision produced the empty output - which must be this run's latest G2
+        revision decision, so an older request can never be reused. The issues raised
+        against the empty output are not required: the next output replaces it."""
+        seen, chain_request = set(), None
+        while empty_stage_output(base):
+            tr = base.get("targeted_revision") or {}
+            nxt = tr.get("base_ref")
+            chain_request = chain_request or tr.get("request_id")
+            if not nxt or (nxt.get("key"), nxt.get("version")) in seen or nxt.get("key") != base_ref["key"]:
+                raise DecisionError("the G2 report checked an empty stage output without a usable "
+                                    "targeted_revision base; no targeted revision is possible")
+            seen.add((nxt["key"], nxt["version"]))
+            base_ref, base = nxt, human.get(nxt["key"], nxt["version"])
+        last_rev = human.get("human/G2/revision") or {}
+        requests = human.get("human/requests") or {}
+        cover = requests.get(chain_request or "")
+        if (cover is None or cover.get("gate_id") != "G2" or cover.get("status") != "resolved"
+                or last_rev.get("request_id") != chain_request or chain_request == req["request_id"]):
+            raise DecisionError("the empty stage output does not come from this run's latest G2 revision "
+                                f"decision ({chain_request}); no targeted revision is possible")
+        return base_ref, base, cover
 
     def _start_targeted_g2_revision(self, st, req, dec, record) -> dict:
         """Store the person's G2 decisions and send the QFD translator a targeted
@@ -1007,7 +1109,12 @@ class MASRun:
                                                        if c.get("human_assessed")],
                                     "wording": [r["requirement_id"] for r in rev["requirements"]],
                                     "roof_rationale": [f"{x['requirement_a']}|{x['requirement_b']}"
-                                                       for x in rev.get("roof", [])]})
+                                                       for x in rev.get("roof", []) if "correlation" not in x],
+                                    # 0.4.6 (RD-E1R-20261110): present only when a correlation was decided
+                                    **({"roof_correlation": {f"{x['requirement_a']}|{x['requirement_b']}":
+                                                             x["correlation"]
+                                                             for x in rev.get("roof", []) if "correlation" in x}}
+                                       if any("correlation" in x for x in rev.get("roof", [])) else {})})
         # the request itself was resolved (and the decision logged) by submit_decision
         st["revision_notes"]["stage2"] = g2_targeted.revision_notes(rev)
         st["targeted_revision"] = {"stage": "stage2", "revision_version": v, "request_id": req["request_id"]}
@@ -1015,18 +1122,22 @@ class MASRun:
                                   request_id=req["request_id"])
         st["phase"], st["status"] = "stage2", "running"
         st["domain_retries"]["G2"] = 0
+        engine_only = g2_targeted.correlation_only(rev)  # 0.4.6: applied deterministically, no model or prompt
         self.ctx.log.event("targeted_revision_requested", gate_id="G2", agent_id="coordinator", status="running",
                            details={"revision_ref": f"human/G2/revision@v{v}", "agent": "qfd_translator",
+                                    **({"applied_by": "engine (roof correlation only; no model or prompt runs)"}
+                                       if engine_only else {}),
                                     "kept": "every DR, relation cell, roof item, tag and conflict without a decision"})
         st["history"].append({"at": now_iso(), "event": "human decision at G2 -> targeted revision",
                               "request_id": req["request_id"]})
         coord.save(st)
         return st
 
-    def _validate_inputs(self, payload: dict, dec: dict) -> dict:
+    def _validate_inputs(self, payload: dict, dec: dict, gate: str | None = None) -> dict:
         human = self.ctx.memory.view("human")
         out = {}
-        allowed = {"importance_records", "soc_weights_approval", "integration_weights_approval", "method_decision"}
+        allowed = {"importance_records", "soc_weights_approval", "integration_weights_approval", "method_decision",
+                   "soc_rating_review"}
         unknown = set(payload) - allowed
         if unknown or not payload:
             raise DecisionError(f"provide_input payload keys must be among {sorted(allowed)}")
@@ -1047,7 +1158,38 @@ class MASRun:
                 out[WEIGHT_KEYS[kind]] = _validate_weight_approval(payload[key], kind)
         if "method_decision" in payload:
             out["human/method_decision"] = _validate_method_decision(payload["method_decision"])
+        if "soc_rating_review" in payload:
+            out[soc_review.KEY] = self._validate_soc_review(payload["soc_rating_review"], dec, gate)
         return out
+
+    def _validate_soc_review(self, records, dec: dict, gate: str | None) -> dict:
+        """P1 (0.4.4, RD-P1-20261109): a person's own SOC ratings at G3, bound to the
+        SOC version under review. Nothing is filled for dimensions left out."""
+        if gate != "G3":
+            raise DecisionError("soc_rating_review is only accepted on a G3 request")
+        human = self.ctx.memory.view("human")
+        entry = human.get_entry("stage3/soc")
+        if entry is None:
+            raise DecisionError("no SOC output to review")
+        reqs, _ = approved_requirements(human)
+        excluded = set((human.get("workflow/exclusions") or {}).get("G3", []))
+        active = [r["requirement_id"] for r in reqs if r["requirement_id"] not in excluded]
+        evidence = {e["evidence_id"]: e for e in (human.get("input/evidence") or [])}
+
+        def evidence_ok(eid):
+            item = evidence.get(eid)
+            if item is None:
+                return False, "not in the case evidence"
+            return ev.usable_for_analysis(item, self.ctx.authorization)
+        try:
+            records = soc_review.validate(records, entry["payload"], active, evidence_ok)
+        except soc_review.SOCReviewError as exc:
+            raise DecisionError(f"SOC rating review refused: {exc}") from exc
+        return {"soc_ref": {"key": "stage3/soc", "version": entry["version"]}, "request_id": dec["request_id"],
+                "decided_at": dec["decided_at"], "reviewer_id": dec["reviewer_id"],
+                "reviewer_role": dec["reviewer_role"], "channel": dec.get("channel"),
+                "instruction_sha256": (dec.get("provenance") or {}).get("instruction_sha256"),
+                "records": records}
 
     # ------------------------------------------------------------- reporting
     def summary(self) -> dict:

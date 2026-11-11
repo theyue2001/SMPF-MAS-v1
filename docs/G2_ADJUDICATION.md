@@ -140,3 +140,60 @@ decide --decision request_revision --target-stage stage1 --payload return.json
 
 **測試**：`tests/test_od19_od21.py`。
 
+### 3.2 0.4.6：屋頂相關強度（研究者決定 C-25=B，2026-11-10；RD-E1R-20261110）
+
+**範圍**：`g2_revision.roof[]` 的項目可帶 `correlation`，設定既有配對的相關強度。
+
+```json
+{"revision_scope": "targeted",
+ "g2_revision": {"roof": [{"requirement_a": "DR02", "requirement_b": "DR12",
+                           "correlation": "weak_positive", "rationale": "為什麼"}]}}
+```
+
+**規則**（`smpf_mas/g2_targeted.py`）
+- 值限 `strong_positive`、`weak_positive`、`strong_negative`、`weak_negative`、`none`；`null` 不是決定；與原值相同時拒絕。
+- 帶 `correlation` 的項目不能同時帶 `instruction`。要改理由，另開一筆修訂。
+- 強度決定單獨成一筆修訂，不能和關係值、DR 文字或屋頂理由更正放在一起。這樣它不經過轉譯代理，轉譯代理的提示仍要求保留強度。
+- 不能新增或刪除配對。
+
+**套用方式**（`QFDTranslator.run_targeted`）
+- 引擎複製使用者審查的版本，只改決定的強度，不執行模型或提示。
+- 新版本仍由 QFD 轉譯代理的記憶區寫入。`agent_run` 紀錄的 provenance 是 `engine_applied_human_decision`，model／prompt 版本是 `n/a (engine)`。
+- `uncertainties` 附加一則固定格式的 `[engine]` 註記，說明強度依哪個決定改動，先前關於此配對等級的待決說明以此決定為準。
+- `targeted_revision.revision_log` 的項目帶 `applied_by: engine`。
+- 事件 `human_input_recorded` 另列 `roof_correlation`；`targeted_revision_requested` 另列 `applied_by`。
+
+**之後的檢查**
+- 確定性忠實度檢查：強度須等於決定值（否則 `ADJUDICATION_NOT_APPLIED`），理由與其他欄位、其他配對、DR、關係格都不得變動（否則 `ROOF_CHANGED` 等）。
+- 語意 QC：先做變更影響審查（該配對與兩個 DR），沒有發現再做放行前完整審查（RD-Q3）。
+
+**測試**：`tests/test_g2_targeted.py` 的 `test_roof_correlation_applied_by_engine`、`test_roof_correlation_validation`、`test_roof_correlation_fidelity`。
+
+**3.2 補充（2026-11-10，live C 第一次套用時發現）**
+- 問題：第一版引擎註記寫入了請求 ID（`REQ-G2-<日期>T<時間>-<hex>`）。日期加時間的長串數字觸發 PII 防護的 `long_digit_sequence`，C 的變更影響 QC 被擋下（`SEMANTIC_QC_NOT_PERFORMED`，不可接受）。
+- 修正（同為 0.4.6）：
+  - 註記改寫決定紀錄的位置 `human/G2/revision@vN`，不寫請求 ID。
+  - 語意 QC 封包中，`[engine]` 開頭的 uncertainties 行若含引擎請求 ID，以 `REQ-(engine id)` 取代後再交給審查者。這延伸 0.3.5 的原則：引擎紀錄不是審查內容。
+  - 儲存的輸出不改（C 的 `stage2/requirements` v9 保持原文）；逐項清單與覆蓋帳不讀 uncertainties，不受影響。
+  - PII 防護本身不變：代理撰寫的行，以及 `[engine]` 行中其他長串數字，仍會被擋下。
+- 測試：`test_engine_note_request_id_is_not_review_content`；`test_roof_correlation_validation` 檢查註記本身不觸發防護。
+
+**3.2 補充二（2026-11-10，C-26 套用時發現）**
+- 問題：補充一只清理了 QC 封包。translator 的封包（`previous_output.uncertainties`）仍帶 v9 的舊註記，又被 PII 防護擋下；引擎因此寫入空的棄權版本 `stage2/requirements` v10，還替它排了一個 QC 任務（a10）。
+- 修正（同為 0.4.6）：
+  - `Agent.invoke` 對每個代理封包中以 `[engine]` 開頭的字串套用 `review_safe`，涵蓋 translator、QC、SOC 評估等所有代理。
+  - translator 修訂後，基準版的 `[engine]` 註記逐字保留（`restore_engine_notes`）。代理看到的是遮蔽後的版本，可以照抄或省略，但不能自己寫 `[engine]` 註記。
+  - 空的棄權輸出（status abstain、沒有任何項目）不送 QC。引擎寫一筆 `not_performed` 紀錄（writer quality_checker、provenance engine、trigger `empty_stage_output`），這筆紀錄不合格、不可接受。Gate 依確定性檢查把輸出退回代理，代理以原審查版本重做。
+  - 先前已為空輸出排定的 QC 任務：沒有輸出、封包的檢核對象正是空的棄權版本時，引擎在 `advance` 撤回該任務，並記錄事件 `agent_task_withdrawn`（kind engine、subject_ref、reason）。封包資料夾留在原處作為稽核紀錄；之後就算出現輸出，也不讀入。
+  - 其他等待中的任務（包括非空輸出的 QC）照常等待。
+- 測試：`test_translator_packet_with_old_engine_note`、`test_empty_output_gets_no_qc_and_orphan_is_withdrawn`、`test_pending_qc_on_nonempty_output_still_blocks`、`test_restore_engine_notes`。
+
+**3.2 補充三（2026-11-10，C-27 套用時發現）**
+- 問題：登錄者（Claude 轉錄）在決定理由中引用了 QC 議題編號，其中含連續 10 位數字。translator 封包因此被 PII 防護擋下，重試用完後，G2 對空輸出開出請求。這時既有的定向修訂只能以空輸出為基準驗證，無法復原。
+- 修正（同為 0.4.6）：
+  - **預防**：`g2_targeted.validate` 檢查決定 payload 裡每個會進入代理封包的字串，用的是與封包相同的 PII 檢查；有任何旗標就在登錄前拒絕，不寫入任何東西。
+  - **復原**：G2 報告檢查的若是空的棄權輸出，`_validate_g2_revision` 沿 `targeted_revision.base_ref` 往回找，直到第一個非空版本，以它作為要修訂的提案。
+    - 必須回應的議題，來自產生空輸出的那個請求；該請求必須是本 run 最新一筆 G2 修訂決定所針對的請求，否則拒絕，所以舊請求不能被重複使用。
+    - 對空輸出開出的議題不必回應，因為下一個輸出會取代它。
+  - 一般（非空）報告的行為不變。
+- 測試：`test_revision_text_the_pii_guard_would_block_is_refused`、`test_revision_after_blocked_outputs_revises_last_nonempty_base`、`test_empty_base_chain_refuses_an_old_request`。

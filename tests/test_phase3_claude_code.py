@@ -45,8 +45,15 @@ def fixture_answer(folder: Path, packet: dict, findings=None) -> dict:
         return {"case_id": packet["case_id"], "assessments": soc, "uncertainties": [], "conflicts": [],
                 "status": "proposed"}
     if task == "semantic_qc":
-        return {"gate_id": packet["inputs"]["gate_id"], "findings": (findings or {}).get(packet["inputs"]["gate_id"], []),
-                "reviewed_subjects": [], "status": "completed"}
+        from smpf_mas.qc_scope import owner
+        found = (findings or {}).get(packet["inputs"]["gate_id"], [])
+        subjects = {f["subject"] for f in found}
+        # 0.4.5 (Q-2): one verdict per checklist item; "finding" where a finding names the item or its DR
+        ledger = [{"item_id": c["item_id"],
+                   "verdict": "finding" if {c["item_id"], owner(c["item_id"])} & subjects else "ok"}
+                  for c in packet["inputs"].get("checklist") or []]
+        return {"gate_id": packet["inputs"]["gate_id"], "findings": found,
+                "reviewed_subjects": [], "checklist_results": ledger, "status": "completed"}
     raise AssertionError(task)
 
 

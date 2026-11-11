@@ -212,6 +212,10 @@ def render_report(run, request: dict) -> tuple[str, dict]:
           f"| 代理回報的衝突 | {len(groups['conflict'])} 項 | {len(groups['conflict'])} |",
           f"| 其他 | {'、'.join(i['code'] for i in groups['other']) or '—'} | {len(groups['other'])} |", "",
           f"共 {len(issues)} 項待決議題；其中語意 QC 建議 {len(qc_issues)} 項（已併入對應主體，原文見第 7 節）。", ""]
+    # ---- Q-1 (RD-Q1-20261109): related issues grouped by DR / UR / shared evidence, with history
+    from . import issue_groups
+    glines, groups_json = issue_groups.render_groups(v, request, env, heading="##")
+    L += [glines[0].replace("## ", "## 1A. ", 1)] + glines[1:]
     # ---- UR / k_i
     L += ["## 2. UR 與重要度 k_i", "",
           "「匯入重要度紀錄」是以需求線索（CL）登錄的分數，與 UR 的對映規則未定。"
@@ -362,6 +366,7 @@ def render_report(run, request: dict) -> tuple[str, dict]:
                       "decision": None, "rationale": ""} for (a, b), its in sorted(roof_issues.items())],
             "conflicts": [{"issue_id": c["issue_id"], "decision": None, "rationale": ""} for c in groups["conflict"]],
             "other_issues": [{"issue_id": i["issue_id"], "decision": None, "rationale": ""} for i in groups["other"]]},
+        "item_groups": groups_json,
         "allowed_decisions": request["allowed_decisions"]}
     return "\n".join(L), template
 

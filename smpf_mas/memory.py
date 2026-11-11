@@ -58,7 +58,9 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
     "coordinator": {"read": ("gate/", "human/", "workflow/", "approved/", "input/case_meta"),
                     "write": ("workflow/", "approved/", "human/requests"), "retrieve": ()},
     "human": {"read": ("",), "write": ("human/decisions", "human/importance", "human/weights",
-                                       "human/method_decision", "human/G1/adjudication", "human/G2/revision"),
+                                       "human/method_decision", "human/G1/adjudication", "human/G2/revision",
+                                       # human SOC rating review (P1, 0.4.4)
+                                       "human/G3/soc_review"),
               "retrieve": ()},
     "single_llm": {"read": ("input/", "stage1/", "stage2/", "stage3/", "stage4/", "human/weights", "human/method_decision",
                             "human/importance", "rules/"),

@@ -13,6 +13,8 @@ class RunBusy(RuntimeError):
 
 @contextmanager
 def run_lock(run_dir, timeout: float = 15.0, stale_after: float = 300.0):
+    from .runguard import check_writer
+    check_writer(run_dir)  # 0.4.7: an owned run refuses other Claude Code sessions before the lock is taken
     path = Path(run_dir) / ".lock"
     deadline = time.monotonic() + timeout
     while True:

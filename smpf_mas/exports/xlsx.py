@@ -13,7 +13,7 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as L
 
-from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH
+from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, rating_source_text
 
 HEAD = PatternFill("solid", fgColor="D9D9D9")
 INPUT = PatternFill("solid", fgColor="FFF2CC")
@@ -173,8 +173,12 @@ def write_xlsx(model: dict, path) -> None:
         c.fill, c.border = INPUT, BOX
     s["C1"] = "=IF(ABS(B1+B2+B3-1)<1E-9,\"權重和=1\",\"權重和≠1：不可計算\")"
     hdr = ["DR", "C 原始(1–7)", "M 原始(1–7)", "Me 原始(1–7)", "C 正規化 (x−1)/6", "M 正規化", "Me 正規化",
-           "SOC_j 公式重算", "SOC_j 系統值", "一致性", "Evidence ID", "系統層級理由"]
+           "SOC_j 公式重算", "SOC_j 系統值", "一致性", "Evidence ID", "系統層級理由", "評分來源（C／M／Me）"]
     _header(s, 5, hdr)
+    prov = model["soc"].get("rating_provenance")
+    s["E1"] = ("評分來源：「人工審查」＝研究者以 P1（RD-P1-20261109）逐項給的 1–7 分，附審查紀錄版本；"
+               "「代理候選」＝SOC 評估代理的候選值。缺分保持空白，不補分。" if prov is not None else
+               "評分來源：此執行未記錄（引擎 0.4.4 前計算，或單一 LLM 條件 A）。")
     for i, rid in enumerate(drs, 6):
         rt = model["soc"]["ratings"][rid]
         a = model["soc"]["assessments"].get(rid, {})
@@ -188,8 +192,9 @@ def write_xlsx(model: dict, path) -> None:
                     f'"未評估",$B$1*E{i}+$B$2*F{i}+$B$3*G{i})'], col=8)
         _row(s, i, [model["soc"]["s"][rid]], col=9, fill=SYSTEM)
         _row(s, i, [f'=IF(ISNUMBER(H{i}),IF(ABS(H{i}-I{i})<1E-9,"一致","已修改"),"—")',
-                    ", ".join(a.get("evidence_ids", [])), a.get("system_level_rationale")], col=10)
-    _widths(s, [14, 11, 11, 11, 14, 11, 11, 14, 12, 10, 18, 40])
+                    ", ".join(a.get("evidence_ids", [])), a.get("system_level_rationale"),
+                    rating_source_text(prov, rid)], col=10)
+    _widths(s, [14, 11, 11, 11, 14, 11, 11, 14, 12, 10, 18, 40, 44])
 
     # ---------------------------------------------------------------- Rankings
     ws = wb.create_sheet("三種排序")

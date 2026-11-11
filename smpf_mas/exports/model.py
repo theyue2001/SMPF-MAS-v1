@@ -25,6 +25,33 @@ class ExportNotReady(RuntimeError):
     pass
 
 
+SOC_ABBR = (("comprehensibility", "C"), ("manageability", "M"), ("meaningfulness", "Me"))
+
+
+def human_reviewed_dims(prov: dict | None, rid: str) -> list[str]:
+    """Abbreviations of the dimensions of this DR whose rating came from P1 human review."""
+    p = (prov or {}).get(rid) or {}
+    return [ab for d, ab in SOC_ABBR if (p.get(d) or {}).get("source") == "human_review"]
+
+
+def rating_source_text(prov: dict | None, rid: str) -> str:
+    """Per-dimension rating source of one DR (P1, RD-P1-20261109), for the results workbook."""
+    if prov is None:
+        return "未記錄"
+    p = prov.get(rid) or {}
+    parts = []
+    for d, ab in SOC_ABBR:
+        x = p.get(d) or {}
+        if x.get("source") == "human_review":
+            ref = x.get("review_ref") or {}
+            parts.append(f"{ab} 人工審查（{ref.get('key')} v{ref.get('version')}）")
+        elif x.get("source") == "candidate":
+            parts.append(f"{ab} 代理候選")
+        else:
+            parts.append(f"{ab} 未記錄")
+    return "；".join(parts)
+
+
 def display_order(ordered: list, rank: dict) -> list:
     """Display order of the selected method (RD-OD20): competition rank, then DR ID within a
     tie. Equals the calculator's order except for scores tied within 1e-12 but not exactly
@@ -129,7 +156,10 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
         "roof": aux["roof"],
         "h": calc2["h"], "q": calc2["q"], "qfd_only_rank": calc2["qfd_only_rank"],
         "soc": {"weights": calc3["weights"], "ratings": calc3["ratings"], "normalized": calc3["normalized"],
-                "s": calc3["s"], "assessments": {a["requirement_id"]: a for a in soc_items}},
+                "s": calc3["s"], "assessments": {a["requirement_id"]: a for a in soc_items},
+                # 0.4.4 P1: per DR × dimension {"source": "human_review"|"candidate", "review_ref"}; None in
+                # condition A and in runs computed before 0.4.4 (source not recorded)
+                "rating_provenance": calc3.get("rating_provenance")},
         "integration_weights": pri["integration_weights"],
         "rankings": [rows[r] for r in dr_ids],
         "final": {"method": final["method"], "ordered": final_order, "position": final_pos,
