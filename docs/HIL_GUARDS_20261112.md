@@ -28,3 +28,17 @@ Claude Code 在本專案：
 - 緣起：F 案 B1 的 G3 對 schema 無效的 SOC 輸出白跑 1 次 QC。
 - 驗證：副本全套 477 項通過；專案內相關 49 項通過；方法學雜湊清單通過；69 份歷史 Gate 報告重放仍 100% 相同。
 - 已知差異：這類退回在重試用盡而開人工請求時，議題清單會多一筆不可豁免的 SEMANTIC_QC_NOT_PERFORMED（該版本本來就必須修內容）。
+
+## P2b：引擎自動重跑未完成的語意 QC（選用，預設關閉）
+- 設定 `semantic_qc_auto_retries`（0＝關，上限 2）。某關唯一的未解議題是 `SEMANTIC_QC_NOT_PERFORMED`，且原因是已送出的審查沒完成（`not_performed`／`incomplete`）時，引擎代替人按 `retry-semantic-qc`，每個關卡與輸出版本最多 N 次。
+- 不豁免、不略過：重跑後照常完整檢核；超過 N 次就照原路徑開人工請求，該議題仍不可接受。日誌事件 `semantic_qc_auto_retry`。
+- 不自動重跑：授權／個資防護造成的 `blocked`、引擎自己寫的「輸出為空、無可審」紀錄。
+- 啟用方式：實驗設定加 `"semantic_qc_auto_retries": 2`（已凍結的設定不要改）。
+
+## P2c：L1 修正前後稽核（只記錄）
+- `smpf_mas/l1_audit.py`：退回領域代理重做後，日誌事件 `l1_correction_audit` 記錄新舊輸出的差異項目與欄位、是否動到議題指名以外的項目、哪些議題仍未解，以及每個議題的重試次數（沿用 `max_domain_retries`）。
+- 不攔截、不改 Gate 判定。做成會擋修正結果的驗證器等於新增 Gate 判準，違反方法學不變，故不做。
+
+## 引擎版本 0.4.9
+- 版本字串只寫進紀錄，不影響任何判定。文件中另有「v6 屋頂 QC 候選」也稱 0.4.9（只在開發副本），整合時需改編號。
+- `gate_report` 不加 `authority_level` 欄位：方法學雜湊清單把該 schema 列為不變項；分流結果用 `hil_cli triage` 查看即可。

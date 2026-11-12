@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.4.8"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.4.9"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -50,6 +50,11 @@ ENGINE_VERSION = "0.4.8"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # qc-checklist-2 - every review checks that named interface details, entry points and
                           # states are evidenced, labelled as design hypotheses, or taken from a stated dependency;
                           # deterministic attention hints per item. Same items, codes, gate rules and approvals.
+                          # 0.4.9 HIL-reduction (researcher 2026-11-12; SMPF methodology untouched): P2a deterministic Gate
+                          # check before semantic QC (no QC for an output it returns anyway); P2b opt-in config
+                          # semantic_qc_auto_retries (<=2) re-runs an incomplete semantic QC, waives nothing; P2c l1_audit
+                          # before/after record of return-to-domain retries; authority triage / decision package tooling.
+                          # NOTE: docs name a separate 'v6 roof-QC candidate' 0.4.9 (dev copy only); renumber it on integration.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
