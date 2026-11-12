@@ -1,0 +1,1911 @@
+{
+  "task_id": "soc_evaluator__evaluate_soc__a1__0dc2f01f",
+  "subagent": "smpf-soc-evaluator",
+  "agent_id": "soc_evaluator",
+  "task": "evaluate_soc",
+  "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-11T07:14:22.749+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "soc_evaluator/evaluate_soc@v3+30eaf71adc",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores.\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: evaluate_soc\nFor each approved DR, propose expected psychological-support ratings 1–7 for comprehensibility, manageability and meaningfulness, judged separately with evidence IDs and a `system_level_rationale`. These are candidate ratings of expected support, not measured user SOC or mental-health outcomes. Do not derive meaningfulness from the emotion category. Detailed anchors are unvalidated drafts: if a dimension cannot be judged, set it to `null` and `status: abstain`. Do not modify URs or DRs.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# SOC 評估代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\nSOC 評估代理，受約束處方型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\nG2 通過 DR、證據、SOC 三構面定義、已批准的權重。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n各 DR × 三構面 1–7 候選值、證據、待覆核理由與狀態。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n改上游需求或設計要求；將評分當作心理健康成效。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n證據不足/高分歧時需人工覆核；1–7 具體錨點目前為候選。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Method SOP (02_SMPF_Method_Rules)\n# 03｜SOC 三構面心理支持價值評估 SOP（G3）\n\n## 評估單位與理論邊界\n對象為 G2 通過的個別設計要求 DR，評估其在該使用情境下**預期能提供的心理支持**。不可將 DR 得分稱為使用者實際 SOC、心理健康或介入成效。\n\n## 三構面操作定義\n- 可理解性（comprehensibility）：DR 是否讓 AI 狀態、建議理由、互動與回饋可理解、較可預期。例如明確的狀態提示與推薦說明。\n- 可管理性（manageability）：DR 是否提供選擇、可用資源、調整、自主控制、拒絕或復原機制。\n- 意義感（meaningfulness）：DR 是否連結使用者明確表述的目標、價值、重要性及反思參與。\n\n## 1–7 量尺（已確認）\n1 表示很低的預期支持，7 表示很高的預期支持；2–6 為中間序位。每個構面都必須有有效整數 1…7，缺值不得當作 1 或 0。\n\n## 詳細錨點（候選草案；不宣稱已驗證）\n| 原始分數 | 暫定判讀詞 | 研究上的狀態 |\n|1|極低|需要案例證據檢視|\n|2|低|候選標籤|\n|3|偏低|候選標籤|\n|4|中等|候選標籤|\n|5|偏高|候選標籤|\n|6|高|候選標籤|\n|7|極高|需要案例證據檢視|\n這只是共通強度詞，不代表三構面已完成逐分、可重複操作的情境錨點。詳細範例仍應於試行階段審核核定。\n\n## 評估程序\n1. 讀取同一筆 DR、其關聯 UR、來源 Evidence 及情境。\n2. 各構面分別判斷，不從「情感分類」直接推定意義感分數。\n3. Claude 可提出候選 1–7 分數及「系統層級」證據與理由，但尚待人工核准政策確立。\n4. 不足以評估時合法 abstain，保留問題供人工補充，不得任意推估。\n5. 每構面 n=(x−1)/6，以專案核准的非負權重（總和1）求 S_j。\n6. 保留不同領域評分分歧與後續人工處理紀錄，不直接改寫上游 UR 或 DR。\n\n## G3 必要輸出\n每 DR 的三構面原始分數、正規化值、SOC 權重、加權值、Evidence ID、狀態、需人工介入的衝突／證據不足；系統層級理由另存。\n",
+  "revision_notes": [
+    "SOC-PROTO v0.3.1-candidate. PILOT CALIBRATION ONLY (researcher round 42): one isolated evaluation of the existing Case C task packet, run outside the engine. Provisional interpretation, not a validated or frozen method; the 1-7 anchors remain unvalidated candidates. SYNTHETIC TEST ONLY. Your output is a candidate record that stays in the pilot directory; it is not an approved research output and is not promoted into any run or case record.",
+    "Supersedes D3_revision_notes_v0.3_DRAFT.txt. Changes from v0.3: manageability item e (information-type resources, provisional option B) and the N-gate checklist (audit recommendation only). Everything else is as in v0.3.",
+    "General",
+    "1. Re-evaluate all approved DRs. Keep the SOP definitions and the 1-7 scale. Never touch weights, QFD values, importance or normalization. Each DR record carries relation strengths (strength); do not derive any SOC level from them. You receive no importance or QFD scores; \"importance\" in the meaningfulness definition means importance the user expressed in evidence (for example \"I will care more\").",
+    "2. Judge each dimension separately from the DR core text. Text the DR labels as a provisional design assumption is excluded and never supports a rating. If the only candidate characteristic of a dimension, or the whole core, lives inside such a label, abstain (hyp=1).",
+    "3. Missing evidence is never converted into a low score or zero. Levels 1 and 7 are reserved. Level 2 is a documented absence: the DR's specific, non-hypothesis core text contains none of the dimension's items (basis=N). If that core text is vague, lives entirely inside a design-assumption label, or you cannot tell whether an item is present, abstain (absence_not_documented). Audit recommendation, not a threshold: list the items you checked (checked=...); a missing or partial list is recorded as an audit warning and does not by itself force an abstention.",
+    "4. Credit each function once. A function belongs to the dimension whose SOP definition it serves. The same DR text counts in both comprehensibility and manageability only when it performs two different functions and you state both (for example a standing bound is predictable to the user [comprehensibility] while its adjustment is a user-operable mechanism [manageability]). Explanations, state cues, notices and announcements count for comprehensibility. Choice, adjustment, refusal, recovery and access count for manageability. Information, instructions, status and guidance are not excluded from manageability by category: they count there only under item e below. Item e means a standing bound in comprehensibility and a resource in manageability; they are different items.",
+    "5. Any DR with a null dimension has status abstain. Tag every cell inside system_level_rationale with the criteria you used (syntax below). Your rating must equal the ladder level of the criteria you declare, and the basis you declare must match the level; the checker verifies both.",
+    "6. Do not fabricate user goals, resources, design functions or supporting evidence. Cite only Evidence IDs that appear in the input. A design function must be stated in the DR text outside any provisional-assumption label; a user goal or value must be stated by a user in evidence.",
+    "7. Rationale format (reporting only; it changes no level). For every dimension of every DR, write in system_level_rationale, in this order: EVIDENCE: the user or researcher evidence you rely on, by Evidence ID, and what it shows (write \"none\" when there is none, or when it is only a preference, emotion, difficulty, observation or recollection); APPRAISAL: your theory-informed appraisal of the expected psychological support, naming the DR clause it rests on and the SOP definition it applies; then the tag. Keep the two apart: an appraisal of the DR text is not user evidence, and missing evidence is not a finding about the design. List unresolved ambiguities and disagreements in uncertainties instead of settling them by guessing.",
+    "8. Pilot scope. Round-42 provisional decisions: the existing anchors apply with no new requirement; DR09 meaningfulness is unresolved; there is no mandatory abstention threshold beyond this text. Abstention is always a legal result: where the assessment basis remains inadequate, abstain rather than estimate.",
+    "Comprehensibility (items: a state visible; b reason or source of the system's output; c advance notice; f clarity of presented content; e standing bound)",
+    "- 2: none of a, b, c, f, e in the DR's specific, non-hypothesis core text (basis N).",
+    "- 3: no a, b, c, f, but a standing bound e (a user-set or DR-stated limit, window, scope or schedule the system honours). A bound never lifts the level above 3 by itself.",
+    "- 4: an explicit a, b, c or f that is not central (not one of the DR's own explicit requirements) or has no verification clause.",
+    "- 5: an explicit a, b, c or f that is central and verified.",
+    "- 6: as 5, with at least two distinct explicit requirements, at least one non-duplicated user-evidence ID, and no open design decision that determines the content (basis U).",
+    "The user's own stated reason is not the system's reason (b).",
+    "Manageability (types: a choice; b adjustment; c refusal or stop; d recovery, all user-operable; A system-automatic recovery; e resource; narrow: one-shot toggle or binary choice)",
+    "- Item e (resource), provisional interpretation, option B: the DR text explicitly lets the user reach or keep data, functions or help (efunc=access); OR it provides information, instructions, status or guidance that the user needs in order to carry out or decide a task that the linked UR or evidence names (efunc=instruction or efunc=decision). Credit information, instructions, status or guidance as a resource only when you can record all four: (1) the user task or decision, quoted from the linked UR or evidence; (2) the DR clause that supplies what the user needs to do or decide it; (3) that the user can reach it when the need arises (the clause says where or how); (4) that this function differs from the comprehensibility credit you give the same text. If the linked UR or evidence only asks the user to know, see or understand something, that text counts for comprehensibility only. Never credit e merely because information is presented.",
+    "- 2: none of a-d, A, e in the DR's specific, non-hypothesis core text (basis N).",
+    "- 3: e only (no a-d, no A): level 3 at most. Tag e=1 efunc=<access|instruction|decision> and quote the DR clause and the UR or evidence wording in the rationale.",
+    "- 4: system-automatic recovery only; or one user-operable mechanism that is narrow or has no verification clause.",
+    "- 5: one user-operable mechanism type, verified, not narrow.",
+    "- 6: two or more user-operable mechanism types, verified, at least one non-duplicated user-evidence ID, and no open dependency (basis U).",
+    "Meaningfulness (rate only with goal_value evidence: the user's explicit goal, value, importance or reflective engagement; preferences, emotions, difficulties, observations and recollections are not goal_value)",
+    "- tier S: the goal evidence is in the DR's own evidence list; L: only via a linked UR; C: only in the same context.",
+    "- link R: the DR realizes what the user stated; E: it enables or supports it; M: the object differs; P: it realizes only part of the statement; X: it works against it.",
+    "- Abstain when: no goal evidence in tier S or L; link M; tier C without a documented researcher ruling; link P or X. A P or X link has no level in this protocol; do not rate it. Never a low score for a missing link or missing evidence.",
+    "- Levels: R with verification and no open dependency 6; R otherwise 5; E 4; tier L or C evidence caps at 4. Levels 2 and 3 are not assigned.",
+    "- DR09 meaningfulness: unresolved for the researcher; abstain (reason needs_resolution). Do not assign a rating or a placeholder.",
+    "Tag syntax (inside system_level_rationale; commas but no spaces inside a tag value; no ] inside a tag; write ev= with nothing after it when you cite no evidence)",
+    "[SOC-C basis=<U|T|N> ev=<ids> main=<letters of a,b,c,f or -> central=<0|1> verified=<0|1> open=<0|1> e=<0|1> hyp=<0|1> checked=<letters of a,b,c,f,e; recommended when basis=N>]",
+    "[SOC-M basis=<U|T|N> ev=<ids> types=<letters of a,b,c,d or -> narrow=<0|1> verified=<0|1> open=<0|1> e=<0|1> efunc=<access|instruction|decision|none; required and not none when e=1> auto=<0|1> hyp=<0|1> checked=<letters of a,b,c,d,e,A; recommended when basis=N>]",
+    "[SOC-Me basis=U ev=<ids> tier=<S|L|C> link=<R|E> verified=<0|1> open=<0|1> adj=<none|record id>]",
+    "[SOC-<C|M|Me> abstain reason=<hypothesis_only|no_goal_value|object_mismatch|needs_adjudication|needs_resolution|unresolved_conflict|vague_text|absence_not_documented|other>]",
+    "Do not modify URs or DRs. Do not assign, assume or mention weights. Item statuses: proposed, needs_review or abstain only."
+  ],
+  "inputs": {
+    "approved_requirements": [
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E01",
+          "E02",
+          "E03",
+          "E18"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR11"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR01",
+        "requirement_text": "睡前提醒設定頁提供「每晚最多提醒次數」欄位，由使用者自行設定（可調高或調低，最少可設為 1 次）；系統當晚實際送出的睡前提醒數不得超過該設定值。（設定頁與「每晚最多提醒次數」欄位屬暫定設計假設（非直接由使用者證據得出的發現）：E01 只記錄受訪者希望自己決定一晚最多提醒幾次，E02 只記錄希望可以設定只在十一點後提醒一次，均未記錄設定頁或欄位。）驗證：設定上限為 N 後，記錄任一晚送出的睡前提醒數 ≤ N。預設值未由證據支持，待設計團隊決定。（設定頁與欄位屬設計假設，待設計團隊確認。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E02",
+          "E03",
+          "E19",
+          "E18",
+          "E20"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR11"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR02",
+        "requirement_text": "使用者可設定睡前提醒的允許時段（開始時間與結束時間，例如僅在 23:00 之後）；系統不在該時段以外送出睡前提醒。驗證：設定開始時間為 T 後，T 之前送出的睡前提醒數為 0；結束時間之後亦為 0。（結束時間與完整時段屬暫定設計假設（非直接由使用者證據得出的發現）：E02 只記錄希望可以設定只在十一點後提醒一次（僅起始時間），E03、E19 只說明剛到家時間不對，均未記錄結束時間；結束時間的設定與其驗證待設計團隊確認。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E12",
+          "E13",
+          "E19"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR03",
+          "UR04",
+          "UR12"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR12",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR03",
+        "requirement_text": "提供「今晚暫停睡前提醒」操作，可從每則睡前提醒通知及 App 內睡前提醒設定頁觸發；啟用後只停止當晚剩餘的睡前提醒，不關閉 App 的其他通知。（從每則睡前提醒通知觸發屬暫定設計假設（非直接由使用者證據得出的發現）：E12、E19 均未記錄從通知觸發暫停；E13 只記錄受訪者在設定頁尋找暫停功能，設定頁入口以 E13 為依據。）驗證：啟用後至當晚提醒時段結束（終點取決於 DR02 使用者設定的允許時段；DR01、DR02 皆無預設時段，未設定允許時段時的終點未由證據決定，屬設計假設，待設計團隊與 DR04 的恢復時點一併訂定），睡前提醒送出數為 0，App 其他通知仍可送達。（從通知觸發的入口屬設計假設，待設計團隊確認。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E12",
+          "E18"
+        ],
+        "linked_need_ids": [
+          "UR03",
+          "UR04",
+          "UR11"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR04",
+        "requirement_text": "「今晚暫停」於次日自動失效，恢復暫停前的提醒設定（次數上限、允許時段），使用者不需手動重新開啟；暫停期間 App 內顯示暫停狀態與預計恢復時間。驗證：啟用暫停且期間無任何使用者操作，次一晚的提醒行為與暫停前設定一致；暫停期間於 App 內顯示暫停狀態與預計恢復時間（此項為設計假設，待設計團隊確認）。確切恢復時點（例如次日中午或次晚提醒時段開始時）待設計團隊決定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E04"
+        ],
+        "linked_need_ids": [
+          "UR05"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR05",
+        "requirement_text": "提供由使用者當晚手動開啟的「加強提醒」模式：開啟後，當晚依使用者預先設定的加強次數送出睡前提醒，次日自動回到一般設定；系統不依任何資料自行判定或標記使用者「壓力大」。（使用者當晚手動開啟、預先設定加強次數與次日自動回到一般設定屬暫定設計假設（非直接由使用者證據得出的發現）：E04 只記錄受訪者在壓力大的那幾天希望多提醒幾次；次日自動回復只見於 E12，且針對暫停提醒。）驗證：未手動開啟時提醒行為與一般設定相同；開啟後當晚送出數等於使用者設定的加強次數；系統資料中不存在自動壓力判定欄位。與 DR01 次數上限、DR03 今晚暫停的優先規則待人工決定。（手動開啟、加強次數設定與次日回復屬設計假設，待設計團隊確認。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E05",
+          "E06",
+          "E07"
+        ],
+        "linked_need_ids": [
+          "UR06",
+          "UR13"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR13",
+            "strength": 5
+          }
+        ],
+        "requirement_id": "DR06",
+        "requirement_text": "每則睡眠建議須附帶產生該建議的具體理由，以使用者本人近期紀錄敘述（形式如 E06 所述「這三天都超過一點才睡」），在建議卡片或詳情頁直接可見，不需另行搜尋。（理由在「建議卡片」直接可見屬暫定設計假設（非直接由使用者證據得出的發現）：E08 只記錄受訪者點開建議詳情頁找不到說明資料來源的區塊，E05、E06、E07 均未記錄建議卡片。）驗證：逐一抽查所有建議類型，每則建議皆顯示至少一條引用使用者本人紀錄的理由文字，且理由內容與系統產生建議的實際條件一致。（「建議卡片」的呈現位置屬設計假設，待設計團隊確認。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E07",
+          "E08",
+          "E05"
+        ],
+        "linked_need_ids": [
+          "UR06",
+          "UR13"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR13",
+            "strength": 9
+          }
+        ],
+        "requirement_id": "DR07",
+        "requirement_text": "睡眠建議詳情頁設置固定位置的「資料來源」區塊，列出產生該建議所用的資料類別（例如入睡時間紀錄）。驗證：可用性測試中受測者能在詳情頁找到該區塊並說出建議使用的資料類別；每則建議列出的資料類別與系統實際使用的資料一致。（區塊「固定位置」屬暫定設計假設（非直接由使用者證據得出的發現）：E07、E08 只記錄受訪者想知道建議用了哪些資料，未記錄區塊位置是否固定；上述驗證不檢查位置是否固定，位置的固定方式待設計團隊確認。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E09",
+          "E10",
+          "E11"
+        ],
+        "linked_need_ids": [
+          "UR07",
+          "UR08"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR08",
+        "requirement_text": "提供每週回顧頁：以使用者自行設定的目標就寢時間為基準，顯示該週每晚實際入睡時間、每晚與目標的差值及一週彙總差距。（「每週回顧頁」的頁面形式屬暫定設計假設（非直接由使用者證據得出的發現）：E09、E10、E11 只記錄受訪者想每週看一次目標差距與進度，未記錄頁面。）驗證：輸入一週測試資料與目標時間，頁面顯示的每晚差值與彙總值與資料逐筆核算結果一致。（每週回顧頁屬暫定設計假設，須由設計團隊後續驗證。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E11",
+          "E09",
+          "E10"
+        ],
+        "linked_need_ids": [
+          "UR07",
+          "UR08"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR09",
+        "requirement_text": "使用者可選擇睡眠表現的呈現頻率（每日或僅每週）；選擇「僅每週」時，App 不推送每日分數通知、首頁不顯示每日分數，只在每週回顧時呈現。（不推送每日分數通知與首頁不顯示每日分數屬暫定設計假設（非直接由使用者證據得出的發現）：E09、E10、E11 只記錄受訪者想每週看一次、每天的分數讓人焦慮，均未記錄推播通知或首頁；每週回顧依賴 DR08 的每週回顧頁。）驗證：設定為「僅每週」後連續七天，無每日分數通知且首頁無每日分數，每週回顧照常呈現。（推播通知與首頁的處理屬設計假設，待設計團隊確認；本條文的每週回顧依賴 DR08。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E14"
+        ],
+        "linked_need_ids": [
+          "UR09"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR10",
+        "requirement_text": "睡前提醒文案採建議或邀請句式，不使用命令式祈使句；所有提醒文案上線前逐條通過語氣檢核清單（至少包含：無命令句）。驗證：文案庫逐條審查全數通過檢核清單；使用者測試中詢問受測者是否感到被命令。檢核清單完整內容待設計團隊訂定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E15"
+        ],
+        "linked_need_ids": [
+          "UR10"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR11",
+        "requirement_text": "使用者可選填自己早睡的個人理由（自由文字）；填寫後，系統在睡眠建議與每週回顧畫面中引用使用者原本填寫的理由；未填寫時不顯示任何理由，系統不自行推測或代填個人理由。（在每週回顧畫面引用理由屬暫定設計假設：E15 支持把睡眠建議與使用者的個人理由連結，但未直接顯示需要每週回顧介面；每週回顧畫面由 DR08 提供，此為設計依賴，非使用者證據。）驗證：填寫後建議與每週回顧畫面顯示該理由原文；未填寫時畫面中無任何個人理由文字。（每週回顧畫面部分的驗證屬設計假設，待設計團隊確認。）（使用者自行輸入自由文字的輸入欄位或流程屬暫定設計假設（非直接由使用者證據得出的發現）：E15 只記錄受訪者希望把早睡與陪小孩這件事連起來，未記錄由使用者自行輸入自由文字；輸入機制待設計團隊確認。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E18",
+          "E20",
+          "E02"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR11"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR12",
+        "requirement_text": "每晚第一則睡前提醒送出前，App 首頁與睡前提醒設定頁顯示當晚預定的提醒時間（依次數上限、允許時段、暫停或加強狀態於變更後更新）；此預告以 App 內顯示為之，不另以推播通知送出。（顯示於首頁與睡前提醒設定頁、以及不另以推播通知送出屬暫定設計假設（非直接由使用者證據得出的發現）：E18、E20 只記錄受訪者希望睡前先知道今晚大概幾點會提醒、先知道接下來會發生什麼；E02 只記錄希望可以設定只在十一點後提醒一次；均未記錄首頁、設定頁或推播。）驗證：顯示的預定時間與當晚實際送出時間一致；次數上限、允許時段變更，或暫停、加強狀態切換後，預告已更新（含再次開啟 App 時）。（首頁、設定頁與不另推播屬設計假設，待設計團隊確認。）（「更新」的時限與顯示時間的精確度未由證據決定，屬設計假設，待設計團隊訂定；E18 只記錄受訪者希望先知道今晚「大概幾點」會提醒。）",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "evidence_ids": [
+          "E13",
+          "E01",
+          "E02",
+          "E12",
+          "E04"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR03",
+          "UR05",
+          "UR12"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR12",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR13",
+        "requirement_text": "所有睡前提醒控制（次數上限、允許時段、今晚暫停、加強提醒）集中於 App 內單一「睡前提醒」設定頁，可從首頁及每則睡前提醒通知直接進入。（從首頁及每則睡前提醒通知直接進入屬暫定設計假設（非直接由使用者證據得出的發現）：E13 只記錄受訪者在設定頁尋找暫停提醒的功能，最後關閉整個 App 的通知才達成，E01、E02、E04、E12 均未記錄控制入口的位置。）驗證：可用性測試中受測者能在不關閉整個 App 的通知的情況下完成暫停或調整睡前提醒；最大點擊步數等量化門檻未由證據支持，待設計團隊訂定。（首頁與通知入口屬設計假設，待設計團隊確認。）（所有睡前提醒控制集中於 App 內單一設定頁屬暫定設計假設（非直接由使用者證據得出的發現），與有證據支持的使用者需求分開；其驗證方式待設計團隊訂定。）",
+        "status": "approved"
+      }
+    ],
+    "linked_needs": [
+      {
+        "ambiguity_note": "兩筆皆屬 CTX-SC1。E01 表示提醒過多會「覺得被催」並因此關閉通知（次分類 emotion 依此）。solution idea for Stage 2: 讓使用者設定一晚最多提醒幾次（E01）；只提醒一次、不要每半小時一次（E02）。與 UR05（CTX-SC2 壓力大時希望多提醒）方向相反，見 conflicts。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E01",
+          "E02"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR01",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "一般平日睡前，能自己決定一晚被提醒的次數"
+      },
+      {
+        "ambiguity_note": "E02 屬 CTX-SC1；E03、E19 屬 CTX-SC2。E03（觀察）與 E19（SC-P02 回顧同一觀察片段）指涉同一事件，非兩個獨立來源。E19 明言「不是不想睡，是時間不對」。solution idea for Stage 2: 可設定只在十一點後提醒（E02）。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E02",
+          "E03",
+          "E19"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR02",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "提醒的時間要符合自己的作息，不在時間不對時打斷"
+      },
+      {
+        "ambiguity_note": "E12 屬 CTX-SC2（SC-P06 訪談原話）。依 G1 人工裁決自原 UR03 拆出，只連結 E12；E13 改連結 UR12。E12 的恢復提醒部分見 UR04。與 UR05 同屬 CTX-SC2 但方向相反，見 conflicts。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E12"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR03",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "在不想被提醒的特定夜晚（如加班晚歸），能只停止當晚的睡前提醒"
+      },
+      {
+        "ambiguity_note": "單一受訪者（SC-P06，CTX-SC2）。需求依據為「我常忘記再打開」。solution idea for Stage 2: 明天自動恢復提醒（E12）。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E12"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR04",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "停止當晚提醒之後，不必靠自己記得重新開啟提醒"
+      },
+      {
+        "ambiguity_note": "單一受訪者（SC-P05，CTX-SC2）。solution idea for Stage 2: 壓力大的那幾天多提醒幾次（E04）。證據未說明由誰、如何判定「壓力大」。與 UR01（CTX-SC1 少提醒）及 UR03（CTX-SC2 晚歸時停止提醒）方向相反，不合併，見 conflicts。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "function",
+        "evidence_ids": [
+          "E04"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR05",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "壓力大的夜晚，能得到足以讓自己放下手機的提醒協助，不拖到深夜才睡"
+      },
+      {
+        "ambiguity_note": "皆屬 CTX-SC1。依 G1 人工裁決自原 UR06 拆出（建議的理由部分）。E05（SC-P04）與 E06（SC-P06）顯示知道建議理由與是否採納建議有關。分類沿用原 UR06 提案，惟次分類 use 已依 G1 人工裁決移除。solution idea for Stage 2: 在建議中說明原因，如「這三天都超過一點才睡」（E06）。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "function",
+        "evidence_ids": [
+          "E05",
+          "E06"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR06",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "secondary_levels": [
+          "behavioral"
+        ],
+        "status": "approved",
+        "text": "睡前查看睡眠建議時，能知道這個建議是根據什麼理由提出的"
+      },
+      {
+        "ambiguity_note": "皆屬 CTX-SC3。E10 表示每週看進度會比較有動力維持（次分類 emotion、behavioral 依此）。E09、E10 皆提及目標為自己訂的；「能自己設定目標」是否為獨立需求，證據未直接表述，未另立 UR。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "function",
+        "evidence_ids": [
+          "E09",
+          "E10"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR07",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "secondary_levels": [
+          "behavioral"
+        ],
+        "status": "approved",
+        "text": "每週回顧時，能看到這一週的作息與自己訂的目標差多少"
+      },
+      {
+        "ambiguity_note": "單一受訪者（SC-P05，問卷開放題，CTX-SC3）。solution idea for Stage 2: 一週看一次，取代每天的分數（E11）。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E11"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR08",
+        "secondary_categories": [
+          "use"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "查看睡眠表現的頻率不讓自己感到焦慮"
+      },
+      {
+        "ambiguity_note": "單一受訪者（SC-P02，CTX-SC1）。solution idea for Stage 2: 提醒文字口氣溫和一點（E14）。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E14"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR09",
+        "secondary_categories": [],
+        "secondary_levels": [
+          "visceral"
+        ],
+        "status": "approved",
+        "text": "睡前提醒的語氣不讓人覺得被命令"
+      },
+      {
+        "ambiguity_note": "單一受訪者（SC-P04）。E15 文字未提及週末或每週回顧，情境歸屬僅依 context_id（CTX-SC3）。「隔天好好陪小孩」為該受訪者個人理由，UR 不將其泛化為所有使用者的理由。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E15"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR10",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "睡眠建議能與自己早睡的個人理由連結起來"
+      },
+      {
+        "ambiguity_note": "皆屬 CTX-SC1，同一場焦點團體 FG-SC-1。E20 為 SC-P06 附和 E18 的發言，非獨立來源。E21（主持人非逐字摘要）記錄 SC-P04 未對此發言，未列為證據。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E18",
+          "E20"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR11",
+        "secondary_categories": [
+          "use"
+        ],
+        "secondary_levels": [
+          "visceral"
+        ],
+        "status": "approved",
+        "text": "睡前能事先知道當晚大致何時會被提醒，心裡有底、不被突然的提醒嚇到"
+      },
+      {
+        "ambiguity_note": "E13 屬 CTX-SC1（SC-P03 研究者觀察，非受訪者原話）。依 G1 人工裁決自原 UR03 拆出。E13 只顯示受訪者在設定頁尋找暫停提醒，最後改關閉整個 App 通知；無法判斷該功能不存在或不易找到，未提到「只停當晚」，也未記錄恢復提醒的行為，均不作推論。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E13"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR12",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "需要時，能在 App 內控制或暫時停止睡前提醒（依研究者單一觀察推論，非受訪者明確要求；觀察無法區分此功能不存在或不易找到）"
+      },
+      {
+        "ambiguity_note": "皆屬 CTX-SC1。依 G1 人工裁決自原 UR06 拆出（使用了哪些資料部分）。E07 為 SC-P02 問卷開放題；E08 為 SC-P04 研究者觀察（與 UR06 的 E05 同一受訪者）。分類沿用原 UR06 提案，惟次分類 emotion 已依 G1 人工裁決移除。solution idea for Stage 2: 詳情頁提供資料來源說明（E08 受訪者曾尋找此區塊）。",
+        "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+        "design_category": "function",
+        "evidence_ids": [
+          "E07",
+          "E08"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR13",
+        "secondary_categories": [
+          "use"
+        ],
+        "secondary_levels": [
+          "behavioral"
+        ],
+        "status": "approved",
+        "text": "睡前查看睡眠建議時，能知道建議是看自己的哪些資料得出的"
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E01",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P01",
+        "context_id": "CTX-SC1",
+        "text": "提醒一晚跳出四、五次，我會覺得被催，後來乾脆關掉通知。我希望自己決定一晚最多提醒幾次。"
+      },
+      {
+        "evidence_id": "E02",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P03",
+        "context_id": "CTX-SC1",
+        "text": "我想要可以設定只在十一點後提醒一次，不要每半小時一次。"
+      },
+      {
+        "evidence_id": "E03",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SC-P02",
+        "context_id": "CTX-SC2",
+        "text": "受訪者到家後約五分鐘內收到三則提醒，均未點開即滑掉，隨即進入浴室。"
+      },
+      {
+        "evidence_id": "E04",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P05",
+        "context_id": "CTX-SC2",
+        "text": "壓力大的那幾天，我反而希望它多提醒我幾次，不然我會一直滑手機到兩點。"
+      },
+      {
+        "evidence_id": "E05",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P04",
+        "context_id": "CTX-SC1",
+        "text": "它說我睡眠不足要早點睡，可是沒講根據什麼。我不知道它怎麼判斷的，就不太想照做。"
+      },
+      {
+        "evidence_id": "E06",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P06",
+        "context_id": "CTX-SC1",
+        "text": "如果它告訴我是因為我這三天都超過一點才睡，我比較會接受這個建議。"
+      },
+      {
+        "evidence_id": "E07",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SC-P02",
+        "context_id": "CTX-SC1",
+        "text": "問卷開放題（「睡前查看建議」段落，題目：「睡前查看睡眠建議時，你希望它告訴你什麼？」）：希望知道建議是看哪些資料算出來的。"
+      },
+      {
+        "evidence_id": "E08",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SC-P04",
+        "context_id": "CTX-SC1",
+        "text": "受訪者點開建議詳情頁，找不到說明資料來源的區塊，停留約十秒後返回。"
+      },
+      {
+        "evidence_id": "E09",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P01",
+        "context_id": "CTX-SC3",
+        "text": "週末我會想看這一週到底幾點睡，跟我自己定的目標差多少。"
+      },
+      {
+        "evidence_id": "E10",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P03",
+        "context_id": "CTX-SC3",
+        "text": "目標是我自己訂的，每週看一次進度，我會比較有動力維持。"
+      },
+      {
+        "evidence_id": "E11",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SC-P05",
+        "context_id": "CTX-SC3",
+        "text": "問卷開放題（「每週回顧」段落，題目：「你希望多久看一次自己的睡眠表現？為什麼？」）：每天的分數讓我焦慮，一週看一次比較剛好。"
+      },
+      {
+        "evidence_id": "E12",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P06",
+        "context_id": "CTX-SC2",
+        "text": "加班到很晚回家的那幾天，我只想今晚先不要提醒；可是我常忘記再打開，最好明天它自己恢復。"
+      },
+      {
+        "evidence_id": "E13",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SC-P03",
+        "context_id": "CTX-SC1",
+        "text": "受訪者在設定頁尋找暫停提醒的功能，最後是關閉整個 App 的通知才達成。"
+      },
+      {
+        "evidence_id": "E14",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P02",
+        "context_id": "CTX-SC1",
+        "text": "提醒的文字很像在命令我，如果口氣溫和一點，我比較不會反感。"
+      },
+      {
+        "evidence_id": "E15",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P04",
+        "context_id": "CTX-SC3",
+        "text": "早睡對我來說是為了隔天能好好陪小孩，它如果能把這件事連起來，我會更在意。"
+      },
+      {
+        "evidence_id": "E18",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SC-P01",
+        "context_id": "CTX-SC1",
+        "text": "（焦點團體 FG-SC-1 發言）如果睡前能先知道今晚大概幾點會提醒，我心裡比較有底，不會一直等它跳出來。"
+      },
+      {
+        "evidence_id": "E19",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SC-P02",
+        "context_id": "CTX-SC2",
+        "text": "（訪談中回顧 E03 觀察片段）那時候剛到家只想先洗澡，提醒一直跳出來我就直接滑掉，不是不想睡，是時間不對。"
+      },
+      {
+        "evidence_id": "E20",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SC-P06",
+        "context_id": "CTX-SC1",
+        "text": "（焦點團體 FG-SC-1 發言）我同意，先知道接下來會發生什麼，被提醒的時候比較不會嚇一跳。"
+      }
+    ],
+    "soc_rules": {
+      "candidate_anchors": true,
+      "dimensions": [
+        "comprehensibility",
+        "manageability",
+        "meaningfulness"
+      ],
+      "human_approval_policy": "D3 pending",
+      "missing_ratings_block": true,
+      "raw_rating_integer_range": [
+        1,
+        7
+      ],
+      "soc_norm": "(x_jd - 1)/6",
+      "soc_weighted": "w_C*C_j + w_M*M_j + w_Me*Me_j",
+      "weights_context_specific": true,
+      "weights_sum": 1
+    },
+    "approved_soc_weights_readonly": null,
+    "supplementary_context": [
+      {
+        "key": "stage1/context_analysis",
+        "version": 1,
+        "payload": {
+          "case_id": "SYN_C_SLEEP_COMPLETE_V2",
+          "conflicts": [],
+          "context_summaries": [
+            {
+              "context_id": "CTX-SC1",
+              "evidence_ids": [
+                "E01",
+                "E02",
+                "E05",
+                "E06",
+                "E07",
+                "E08",
+                "E13",
+                "E14",
+                "E16",
+                "E18",
+                "E20",
+                "E21"
+              ],
+              "participant_ids": [
+                "SC-P01",
+                "SC-P02",
+                "SC-P03",
+                "SC-P04",
+                "SC-P06"
+              ],
+              "summary": "情境（依 inputs.contexts）：一般平日夜晚，居家臥室 22:00–24:00；活動為躺在床上使用手機、收到睡前提醒、查看睡眠建議；使用者目標為準備入睡。證據顯示：(1) 提醒次數與時段：SC-P01 表示提醒一晚跳出四、五次會覺得被催，後來乾脆關掉通知，並表示希望自己決定一晚最多提醒幾次（E01）；SC-P03 表示想設定只在十一點後提醒一次、不要每半小時一次（E02）；觀察中 SC-P03 在設定頁尋找暫停提醒的功能，最後以關閉整個 App 的通知達成（E13）。(2) 建議的依據：SC-P04 表示建議說其睡眠不足要早點睡但沒講根據，不知道怎麼判斷，就不太想照做（E05）；觀察中 SC-P04 點開建議詳情頁，找不到說明資料來源的區塊，停留約十秒後返回（E08）；SC-P06 表示若告知是因為這三天都超過一點才睡，比較會接受建議（E06）；SC-P02 於問卷「睡前查看建議」段落開放題回答希望知道建議是看哪些資料算出來的（E07）。(3) 提醒文字口氣：SC-P02 表示提醒文字很像在命令，口氣溫和一點比較不會反感（E14）。(4) 事先得知提醒安排：焦點團體 FG-SC-1 中，SC-P01 表示睡前若能先知道今晚大概幾點會提醒，心裡比較有底，不會一直等它跳出來（E18）；SC-P06 表示同意，先知道接下來會發生什麼，被提醒時比較不會嚇一跳（E20）。研究者推論（非使用者原話）：E16 為研究者推論，認為反感可能與缺乏控制感有關，整理自 E01、E13；E21 為主持人非逐字摘要，記錄 SC-P01、SC-P06 表示事先知道提醒安排會比較安心，SC-P04 未對此發言。來源關係：E05 與 E08 為同一受訪者（SC-P04）的訪談與觀察，內容相互對應；E01 與 E13 為不同受訪者（SC-P01、SC-P03），皆提及關閉通知；E16 衍生自 E01、E13；E18 與 E20 出自同一場焦點團體，E20 為附和 E18 的發言；E21 摘要 E18、E20 所屬的同一場焦點團體。來源類型：訪談 5（E01、E02、E05、E06、E14）、觀察 2（E08、E13）、問卷 1（E07）、焦點團體 2（E18、E20）、研究者推論 2（E16、E21）。"
+            },
+            {
+              "context_id": "CTX-SC2",
+              "evidence_ids": [
+                "E03",
+                "E04",
+                "E12",
+                "E19"
+              ],
+              "participant_ids": [
+                "SC-P02",
+                "SC-P05",
+                "SC-P06"
+              ],
+              "summary": "情境（依 inputs.contexts）：加班晚歸或壓力大的夜晚，到家後（23:00 之後）；活動為盥洗、短暫滑手機、收到睡前提醒；使用者目標為放鬆後就寢。證據顯示：觀察中 SC-P02 到家後約五分鐘內收到三則提醒，均未點開即滑掉，隨即進入浴室（E03）；SC-P02 於訪談中回顧該觀察片段，表示剛到家只想先洗澡，提醒一直跳出來就直接滑掉，不是不想睡，是時間不對（E19）。SC-P06 表示加班到很晚回家的那幾天只想今晚先不要提醒，但常忘記再打開，最好明天它自己恢復（E12）。SC-P05 表示壓力大的那幾天反而希望它多提醒幾次，不然會一直滑手機到兩點（E04）。來源關係：E19 為同一受訪者（SC-P02）對 E03 觀察片段的回顧說明，兩者指涉同一事件、非獨立來源；E04 與 E12 來自不同受訪者，分別指涉「壓力大」與「加班晚歸」兩種情況，對提醒次數表達不同方向的偏好（見 uncertainties）。來源類型：觀察 1（E03）、訪談 3（E04、E12、E19）；無問卷、焦點團體或研究者推論。"
+            },
+            {
+              "context_id": "CTX-SC3",
+              "evidence_ids": [
+                "E09",
+                "E10",
+                "E11",
+                "E15"
+              ],
+              "participant_ids": [
+                "SC-P01",
+                "SC-P03",
+                "SC-P04",
+                "SC-P05"
+              ],
+              "summary": "情境（依 inputs.contexts）：週末早晨或每週固定回顧時；活動為查看一週睡眠與作息紀錄；使用者目標為了解作息是否接近自訂目標。證據顯示：SC-P01 表示週末會想看這一週到底幾點睡、跟自己定的目標差多少（E09）；SC-P03 表示目標是自己訂的，每週看一次進度會比較有動力維持（E10）；SC-P05 於問卷「每週回顧」段落開放題回答：「每天的分數讓我焦慮，一週看一次比較剛好。」（E11）；SC-P04 表示早睡是為了隔天能好好陪小孩，若它能把這件事連起來會更在意（E15）。來源關係：四筆各來自不同受訪者；E09 與 E10 皆提及自訂目標與每週查看，E11 亦提及一週一次的查看頻率；E15 文字未提及週末或每週回顧，其情境歸屬僅依 context_id 標記。來源類型：訪談 3（E09、E10、E15）、問卷 1（E11）；無觀察、焦點團體或研究者推論。"
+            }
+          ],
+          "data_gaps": [],
+          "excluded_evidence": [
+            {
+              "evidence_id": "E17",
+              "reason": "consent_status=restricted"
+            }
+          ],
+          "risks": [
+            "敏感內容：E11 含受訪者自述的焦慮情緒；E04 含自述壓力大及滑手機至兩點的作息；E15 透露受訪者有小孩的家庭資訊；E12 含加班晚歸的工作作息；整體屬睡眠與作息相關資料。建議確認去識別化與授權範圍，下游不得據此延伸心理或健康判斷。",
+            "研究者推論混用風險：E16、E21 的 evidence_type 為 researcher_inference，不得作為使用者原話引用；E16 內容為研究者對心理狀態（缺乏控制感）的推論，本代理僅轉述其存在，未採用為事實。",
+            "重複計算風險：E16 衍生自 E01、E13；E21 與 E18、E20 出自同一場焦點團體 FG-SC-1 且內容重疊；E19 與 E03 指涉同一事件；E05 與 E08 來自同一受訪者（SC-P04）。下游若以證據筆數衡量支持程度，需避免把衍生或同源證據計為獨立來源。",
+            "焦點團體非獨立性：E20 為同場附和 E18 的發言，兩者不宜視為兩個獨立來源。",
+            "樣本與方法覆蓋有限：各情境僅 3–5 位受訪者；CTX-SC3 全為自述資料（訪談、問卷），無觀察證據；CTX-SC2 無問卷資料；部分主題僅單一受訪者支持（E14 提醒口氣僅 SC-P02；E04 壓力情況僅 SC-P05；E15 僅 SC-P04）。"
+          ],
+          "status": "proposed",
+          "uncertainties": [
+            "CTX-SC2 內提醒次數偏好方向不一致：E04（SC-P05，壓力大的夜晚）希望多提醒；E12（SC-P06，加班晚歸）希望當晚不要提醒；E03／E19（SC-P02）表示提醒時間不對而滑掉。三者為不同受訪者、不同子情況，陳述可同時成立，未構成證據彼此矛盾，故未列入 conflicts。但 CTX-SC2 的情境定義合併「加班晚歸」與「壓力大」兩種條件，每一子條件僅有一至二位受訪者的證據，請研究者確認是否需分開處理。",
+            "E03、E19 文字只提及「到家後／剛到家」，未明示加班或壓力；歸入 CTX-SC2 僅依 context_id 標記。",
+            "E15 文字未提及週末或每週回顧情境；歸入 CTX-SC3 僅依 context_id 標記。",
+            "E13 未說明觀察發生的時段；E18、E20、E21 為焦點團體中的回顧性陳述，非臥室現場資料；歸入 CTX-SC1 均依 context_id 標記。",
+            "E21 記錄 SC-P04 未對「事先得知提醒安排」發言，無法得知 SC-P04 對此的看法，不得視為同意或反對。",
+            "E16 的心理推論尚未見覆核紀錄，下游使用前需研究者或品質檢核代理確認。",
+            "輸入的 Evidence ID 編號在 E16 與 E18 之間不連續；本代理未推測缺號項目的內容或排除原因，僅使用 inputs.evidence 提供的項目。"
+          ]
+        }
+      },
+      {
+        "key": "input/contexts",
+        "version": 1,
+        "payload": [
+          {
+            "context_id": "CTX-SC1",
+            "environment": "一般平日夜晚，居家臥室 22:00–24:00",
+            "task": "躺在床上使用手機、收到睡前提醒、查看睡眠建議",
+            "user_goal": "準備入睡"
+          },
+          {
+            "context_id": "CTX-SC2",
+            "environment": "加班晚歸或壓力大的夜晚，到家後（23:00 之後）",
+            "task": "盥洗、短暫滑手機、收到睡前提醒",
+            "user_goal": "放鬆後就寢"
+          },
+          {
+            "context_id": "CTX-SC3",
+            "environment": "週末早晨或每週固定回顧時",
+            "task": "查看一週睡眠與作息紀錄",
+            "user_goal": "了解作息是否接近自訂目標"
+          }
+        ]
+      },
+      {
+        "key": "input/need_clues",
+        "version": 1,
+        "payload": [
+          {
+            "clue_id": "CL01",
+            "evidence_ids": [
+              "E01",
+              "E02"
+            ],
+            "text": "能依自己的狀況決定一晚被提醒的次數"
+          },
+          {
+            "clue_id": "CL02",
+            "evidence_ids": [
+              "E02",
+              "E03",
+              "E19"
+            ],
+            "text": "提醒的時機配合自己的作息，不在還沒準備好時打斷"
+          },
+          {
+            "clue_id": "CL03",
+            "evidence_ids": [
+              "E12",
+              "E13"
+            ],
+            "text": "能在特定夜晚停止提醒，之後不必自己記得恢復"
+          },
+          {
+            "clue_id": "CL04",
+            "evidence_ids": [
+              "E04"
+            ],
+            "text": "壓力大的夜晚希望多被提醒、協助自己放下手機（與 CL01 方向相反，情境不同）"
+          },
+          {
+            "clue_id": "CL05",
+            "evidence_ids": [
+              "E05",
+              "E06"
+            ],
+            "text": "理解系統為什麼提出這個睡眠建議"
+          },
+          {
+            "clue_id": "CL06",
+            "evidence_ids": [
+              "E07",
+              "E08"
+            ],
+            "text": "知道建議用了哪些個人資料"
+          },
+          {
+            "clue_id": "CL07",
+            "evidence_ids": [
+              "E09",
+              "E10"
+            ],
+            "text": "每週回顧作息與自訂目標的差距"
+          },
+          {
+            "clue_id": "CL08",
+            "evidence_ids": [
+              "E11"
+            ],
+            "text": "以不引發焦慮的頻率回顧睡眠表現"
+          },
+          {
+            "clue_id": "CL09",
+            "evidence_ids": [
+              "E14"
+            ],
+            "text": "提醒的語氣不讓人覺得被命令"
+          },
+          {
+            "clue_id": "CL10",
+            "evidence_ids": [
+              "E15"
+            ],
+            "text": "建議與自己早睡的個人理由連結"
+          },
+          {
+            "clue_id": "CL11",
+            "evidence_ids": [
+              "E18",
+              "E20"
+            ],
+            "text": "睡前事先知道當晚會被如何提醒"
+          }
+        ]
+      }
+    ]
+  },
+  "inputs_hash": "0dc2f01f5c7b5cbcc8a0f8e1be8cb6da72cba6af1ec2fc826d98738e6037ce25",
+  "output_path": "C:\\Users\\YueLiao\\Downloads\\mountain\\SP\\SMPF MAS\\pilot\\d3b\\run1\\output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "assessments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "requirement_id",
+            "ratings",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "requirement_id": {
+              "type": "string"
+            },
+            "ratings": {
+              "type": "object",
+              "required": [
+                "comprehensibility",
+                "manageability",
+                "meaningfulness"
+              ],
+              "properties": {
+                "comprehensibility": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "manageability": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "meaningfulness": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "system_level_rationale": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "assessments"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -4,11 +4,17 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const num = (v, d = 3) => (typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toFixed(d)) : esc(v ?? ""));
-const badge = s => `<span class="badge ${esc(s)}">${esc(s)}</span>`;
+const STATUS = {completed: "已完成", awaiting_human: "等你決策", awaiting_agent: "等子代理", failed: "失敗", blocked: "被擋下", pass: "通過",
+  escalate_to_human: "需人工", abstain: "棄權", return_to_domain_agent: "退回代理", resolved: "已處理", open: "待處理"};
+const badge = s => `<span class="badge ${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+const store = {
+  get(k) { try { return localStorage.getItem("smpf." + k) || ""; } catch (e) { return ""; } },
+  set(k, v) { try { localStorage.setItem("smpf." + k, v); } catch (e) { /* storage may be blocked */ } },
+};
 const LEVEL = {visceral: "本能", behavioral: "行為", reflective: "反思"};
 const CAT = {form: "造形", function: "功能", use: "使用", emotion: "情感"};
 const METHOD = {multiplicative_step12: "乘法式 M（Step 12）", weighted_additive_step13: "加權加法式 P（Step 13）"};
-const S = {runId: null, tab: "overview", detail: null, cases: []};
+const S = {runId: null, tab: "overview", detail: null, cases: [], tabChosen: false, showAdv: false};
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json", "X-SMPF-Token": TOKEN}, body: JSON.stringify(body)};
@@ -48,8 +54,9 @@ async function loadRuns() {
 // ------------------------------------------------------------------ run view
 async function selectRun(id) {
   S.runId = id;
-  history.replaceState(null, "", `#run=${encodeURIComponent(id)}&tab=${S.tab}`);
   S.detail = await api(`/api/runs/${id}`);
+  if (!S.tabChosen && S.detail.status === "awaiting_human") S.tab = "review";   // go straight to what needs the person
+  history.replaceState(null, "", `#run=${encodeURIComponent(id)}&tab=${S.tab}`);
   $("#run-empty").classList.add("hidden");
   $("#run-view").classList.remove("hidden");
   renderHead();
@@ -60,7 +67,7 @@ function renderHead() {
   const d = S.detail;
   $("#run-head").innerHTML = `<div class="card"><h3>${esc(d.case_meta.title)}（${esc(d.case_id)}）</h3>
     <div>${badge(d.status)} 階段 <b>${esc(d.phase)}</b>｜條件 ${esc(d.condition)}｜後端 ${esc(d.backend.type)}｜run_id <code>${esc(d.run_id)}</code></div>
-    <div style="margin-top:6px"><button id="btn-advance">推進（決定性步驟）</button>
+    <div class="actions"><button id="btn-advance">推進（決定性步驟）</button>
     <button id="btn-export-draft" class="ghost">匯出草稿</button> <button id="btn-export-final" class="ghost">匯出正式成果</button>
     <label class="note"><input type="checkbox" id="chk-excerpts"> 匯出證據摘錄</label></div></div>`;
   $("#btn-advance").addEventListener("click", guard(async () => { S.detail = await api(`/api/runs/${S.runId}/advance`, {}); renderHead(); await renderTab(); msg("已推進", true); }));
@@ -74,10 +81,14 @@ async function doExport(draft) {
   msg(`已匯出（${r.status}，${r.page_size}，${r.pages} 頁）`, true);
 }
 async function renderTab() {
-  $$("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === S.tab));
+  $$("#tabs button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === S.tab));
+  const advActive = !!$(`#tabs button.adv[data-tab="${S.tab}"]`);
+  $("#tabs").classList.toggle("show-adv", S.showAdv || advActive);
+  $("#tabs-more").textContent = S.showAdv || advActive ? "收合 ▴" : "更多 ▾";
   const body = $("#tab-body");
   body.innerHTML = `<p class="muted">載入中…</p>`;
   body.innerHTML = await TABS[S.tab]();
+  $$("table", body).forEach(t => { const w = document.createElement("div"); w.className = "table-wrap"; t.replaceWith(w); w.appendChild(t); });
   if (BIND[S.tab]) BIND[S.tab]();
 }
 
@@ -105,7 +116,9 @@ const TABS = {
     const open = rq.requests.filter(r => r.status !== "resolved");
     const forms = open.map(r => requestForm(r, st)).join("") || `<p class="muted">目前沒有待決請求。</p>`;
     const hist = rq.decisions.slice().reverse().map(h => `<tr><td>${esc(h.decided_at)}</td><td>${esc(h.request_id)}</td><td>${esc(h.decision)}</td><td>${esc(h.reviewer_role)} / ${esc(h.reviewer_id)}</td><td>${esc(h.rationale)}</td><td>${esc(h.channel || "")}</td></tr>`).join("");
-    return `<div class="warnbox">每一筆決策都會以你填寫的審核人身分記錄於執行日誌（管道：ui），並在同一個 Gate 重新檢核。</div>${forms}
+    const help = open.length ? `<div class="helpbox"><b>怎麼做：</b>往下看每個待決請求 → 在「決策」選一個 → 填理由 → 按「送出決策」。不確定時選「暫停」。
+      想要白話逐項說明，也可以回 Claude Code 請它產生 G1／G2 裁決報告，用一句話回覆即可。</div>` : "";
+    return `${help}<div class="warnbox">每一筆決策都會以你填寫的審核人身分記錄於執行日誌（管道：ui），並在同一個 Gate 重新檢核。</div>${forms}
       <div class="card"><h3>決策紀錄</h3><table><tr><th>時間</th><th>請求</th><th>決策</th><th>角色／審核人</th><th>理由</th><th>管道</th></tr>${hist}</table></div>`;
   },
   async evidence() {
@@ -189,7 +202,8 @@ const TABS = {
 };
 
 function requestForm(r, st) {
-  const issues = r.issues.map(i => `<div class="issue ${i.waivable ? "" : "nw"}"><b>${esc(i.code)}</b>｜${esc(i.subject)}｜${esc(i.message)} ${i.waivable ? "（可接受豁免）" : "（不可豁免）"} ${i.requires_input ? "｜需要輸入：" + esc(i.requires_input) : ""}</div>`).join("");
+  const issues = r.issues.map(i => `<details class="issue ${i.waivable ? "" : "nw"}"><summary><b>${esc(i.code)}</b>｜${esc(i.subject)} <span class="muted">${i.waivable ? "可接受豁免" : "不可豁免"}</span></summary>
+    <div class="issue-body">${esc(i.message)} ${i.requires_input ? "<br>需要輸入：" + esc(i.requires_input) : ""}</div></details>`).join("");
   const subjects = Array.from(new Set(r.issues.map(i => i.subject.split("|")[0]).filter(s => /^(UR|DR)/.test(s))));
   const missingK = r.issues.filter(i => i.code === "IMPORTANCE_MISSING").map(i => i.subject);
   const need = new Set(r.required_inputs || []);
@@ -206,12 +220,13 @@ function requestForm(r, st) {
     <label>設計目標 <input type="text" data-md="design_goal"></label><label>理由 <textarea data-md="reason"></textarea></label>
     <label><input type="checkbox" data-md-pre> 預先登錄（預註冊）</label>
     <p class="note">權重自動帶入已核准紀錄：SOC ${esc(sw ? JSON.stringify(sw.weights) : "未核准")}；α/β ${esc(ab ? JSON.stringify(ab.weights) : "未核准")}</p></fieldset>`;
-  return `<div class="card form" data-req="${esc(r.request_id)}"><h3>${esc(r.gate_id)}（第 ${r.gate_attempt} 次檢核）｜${esc(r.kind)} ${badge(r.status)}</h3>${issues}
+  return `<div class="card form" data-req="${esc(r.request_id)}"><h3>${esc(r.gate_id)}（第 ${r.gate_attempt} 次檢核）｜${esc(r.kind)} ${badge(r.status)}</h3>
+    <details class="issues" open><summary>待處理議題（${r.issues.length} 項）</summary>${issues}</details>
     <label>決策 <select data-f="decision">${r.allowed_decisions.map(d => `<option value="${esc(d)}">${esc({accept: "接受（豁免可豁免議題）", request_revision: "要求修訂（退回負責代理）", explicitly_not_evaluate: r.gate_id === "G1" ? "明確不評估（排除指定 UR/DR）" : "明確不評估（只限 DR；移除 UR 須退回 G1，RD-OD19）", pause: "暫停", provide_input: "提供人工輸入"}[d] || d)}</option>`).join("")}</select></label>
     ${subjects.length ? `<fieldset><legend>不評估的對象（僅「明確不評估」使用）</legend>${subjects.map(s => `<label><input type="checkbox" data-subj value="${esc(s)}"> ${esc(s)}</label>`).join("")}</fieldset>` : ""}
     <label>退回階段（僅「要求修訂」；空白＝本 Gate 的階段） <select data-f="target_stage"><option value="">—</option><option>stage1</option><option>stage2</option><option>stage3</option></select></label>
     ${inputs}
-    <div class="grid2"><label>審核人代號 <input type="text" data-f="reviewer_id"></label><label>審核角色 <input type="text" data-f="reviewer_role" placeholder="researcher / design_team / expert"></label></div>
+    <div class="grid2"><label>審核人代號 <input type="text" data-f="reviewer_id" value="${esc(store.get("reviewer_id"))}"></label><label>審核角色 <input type="text" data-f="reviewer_role" value="${esc(store.get("reviewer_role"))}" placeholder="researcher / design_team / expert"></label></div>
     <label>理由（必填） <textarea data-f="rationale"></textarea></label>
     <button data-submit="${esc(r.request_id)}">送出決策</button></div>`;
 }
@@ -256,6 +271,7 @@ const BIND = {
       const dec = collectDecision(card);
       if (!confirm(`以 ${dec.reviewer_role}/${dec.reviewer_id} 身分送出「${dec.decision}」？此紀錄不可刪除。`)) return;
       S.detail = await api(`/api/runs/${S.runId}/decision`, dec);
+      store.set("reviewer_id", dec.reviewer_id); store.set("reviewer_role", dec.reviewer_role);   // convenience only; the server logs what is sent
       renderHead(); await renderTab(); msg("決策已記錄並在同一 Gate 重新檢核", true);
     })));
   },
@@ -275,13 +291,14 @@ document.addEventListener("DOMContentLoaded", guard(async () => {
   $("#case-select").addEventListener("change", noteCase);
   $("#refresh-runs").addEventListener("click", guard(loadRuns));
   $("#runs").addEventListener("click", guard(async e => { const li = e.target.closest("li[data-run]"); if (li) await selectRun(li.dataset.run); }));
-  $("#tabs").addEventListener("click", guard(async e => { const b = e.target.closest("button[data-tab]"); if (b) { S.tab = b.dataset.tab; history.replaceState(null, "", `#run=${encodeURIComponent(S.runId)}&tab=${S.tab}`); await renderTab(); } }));
+  $("#tabs").addEventListener("click", guard(async e => { const b = e.target.closest("button[data-tab]"); if (b) { S.tab = b.dataset.tab; S.tabChosen = true; history.replaceState(null, "", `#run=${encodeURIComponent(S.runId)}&tab=${S.tab}`); await renderTab(); } }));
+  $("#tabs-more").addEventListener("click", guard(async () => { S.showAdv = !($("#tabs").classList.contains("show-adv")); await renderTab(); }));
   $("#create-run").addEventListener("click", guard(async () => {
     const r = await api("/api/runs", {case: $("#case-select").value, condition: $("#cond-select").value, backend: $("#backend-select").value, config: $("#config-select").value});
     msg("已建立 " + r.run_id, true); await selectRun(r.run_id);
   }));
   await loadSidebar();
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("tab") && TABS[h.get("tab")]) S.tab = h.get("tab");
+  if (h.get("tab") && TABS[h.get("tab")]) { S.tab = h.get("tab"); S.tabChosen = true; }
   if (h.get("run")) await selectRun(h.get("run"));
 }));
