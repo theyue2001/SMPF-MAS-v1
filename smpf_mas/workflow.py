@@ -561,6 +561,7 @@ class MASRun:
         st["history"].append({"at": now_iso(), "event": f"{gate} check", "attempt": attempt,
                               "decision": report["decision"]})
         decision = report["decision"]
+        self._l1_audit(qc, gate, st, report)
         if decision == "pass":
             tr = st.get("targeted_revision") or {}
             if gate in ("G1", "G2") and tr.get("stage", "stage1") == STAGE_OF[gate]:
@@ -579,6 +580,7 @@ class MASRun:
                                                         for i in report["issues"]
                                                         if i["severity"] == "return" and i["resolution"] == "open"]
                 st["phase"] = STAGE_OF[gate]
+                self._l1_note_return(qc, gate, st, report)
                 self.ctx.log.event("return_to_domain_agent", gate_id=gate, agent_id="coordinator",
                                    status="return_to_domain_agent",
                                    details={"retry": st["domain_retries"][gate],
@@ -586,7 +588,70 @@ class MASRun:
                 return
             self.coord.open_request(st, gate, report, retries_exhausted=True)
             return
+        if self._auto_retry_semantic_qc(qc, gate, st, report):
+            return
         self.coord.open_request(st, gate, report, retries_exhausted=False)
+
+    def _l1_note_return(self, qc, gate: str, st: dict, report: dict) -> None:
+        """P2c: remember the output version and the returning issues of a return-to-domain-agent retry so the
+        next check can record a before/after audit (record only; no effect on any decision)."""
+        entry = qc.mem.get_entry(QualityChecker.SEMANTIC_KEYS[gate]) if gate in QualityChecker.SEMANTIC_KEYS else None
+        if entry is None:
+            return
+        st.setdefault("l1_pending", {})[gate] = {
+            "before": {"key": QualityChecker.SEMANTIC_KEYS[gate], "version": entry["version"]},
+            "issues": [{k: i[k] for k in ("issue_id", "code", "subject")} for i in report["issues"]
+                       if i["severity"] == "return" and i["resolution"] == "open"]}
+
+    def _l1_audit(self, qc, gate: str, st: dict, report: dict) -> None:
+        pend = (st.get("l1_pending") or {}).pop(gate, None)
+        if not pend or gate not in QualityChecker.SEMANTIC_KEYS:
+            return
+        from . import l1_audit
+        after = qc.mem.get_entry(QualityChecker.SEMANTIC_KEYS[gate])
+        before = qc.mem.get(pend["before"]["key"], pend["before"]["version"])
+        if after is None or before is None:
+            return
+        tries = st.setdefault("l1_tries", {}).setdefault(gate, {})
+        rec = l1_audit.audit(before, after["payload"], pend["issues"], report["issues"], previous_tries=tries)
+        st["l1_tries"][gate] = rec["tries"]
+        self.ctx.log.event("l1_correction_audit", gate_id=gate, agent_id="coordinator", status="running",
+                           details={"before_ref": pend["before"], "after_ref": {"key": pend["before"]["key"],
+                                                                               "version": after["version"]},
+                                    **{k: rec[k] for k in ("diff", "named_items", "outside_issue_scope",
+                                                           "persisting", "resolved", "tries", "decides_nothing")}})
+
+    def _auto_retry_semantic_qc(self, qc, gate: str, st: dict, report: dict) -> bool:
+        """Engine-run `retry-semantic-qc` (HIL-reduction P2b). Only when the sole open issue of the gate is
+        SEMANTIC_QC_NOT_PERFORMED because a review that was sent did not complete (not_performed / incomplete;
+        never the engine's own 'nothing to review' record). It waives nothing and skips nothing: the same gate is
+        checked again after a new review; after `semantic_qc_auto_retries` (config, 0 = off, max 2) tries for the
+        same output version the normal human request opens. Every try is logged."""
+        limit = min(2, int(self.ctx.config.get("semantic_qc_auto_retries", 0) or 0))
+        if limit <= 0 or report["decision"] != "escalate_to_human" or gate not in QualityChecker.SEMANTIC_KEYS:
+            return False
+        open_ = [i for i in report["issues"] if i["resolution"] == "open"]
+        if not open_ or {i["code"] for i in open_} != {"SEMANTIC_QC_NOT_PERFORMED"}:
+            return False
+        rec = qc.mem.get(f"gate/{gate}/semantic_qc") or {}
+        if rec.get("status") not in ("not_performed", "incomplete") or rec.get("trigger") == "empty_stage_output" \
+                or rec.get("provenance") in ("engine", "blocked"):  # blocked = authorization/PII guard: a person decides
+            return False
+        ref = rec.get("subject_ref") or {}
+        counter = st.setdefault("qc_auto_retries", {})
+        ck = f"{gate}:{ref.get('key')}@v{ref.get('version')}"
+        if counter.get(ck, 0) >= limit:
+            return False
+        counter[ck] = counter.get(ck, 0) + 1
+        reason = (f"engine auto-retry {counter[ck]}/{limit}: semantic QC {rec.get('status')} "
+                  f"({(rec.get('note') or '')[:200]})")
+        qc.request_semantic_retry(gate, reason)
+        self.ctx.log.event("semantic_qc_auto_retry", gate_id=gate, agent_id="coordinator", status="running",
+                           details={"try": counter[ck], "max": limit, "subject": ck,
+                                    "previous_status": rec.get("status"), "waives": False})
+        st["history"].append({"at": now_iso(), "event": f"semantic QC auto-retry {counter[ck]} at {gate}"})
+        st["phase"] = gate
+        return True
 
     def _start_stage2_carry_over(self, st: dict, tr: dict) -> None:
         """RD-OD19a (0.4.3): G1 was re-approved after a UR-removal return. When a
