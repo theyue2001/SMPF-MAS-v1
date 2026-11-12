@@ -519,13 +519,26 @@ class MASRun:
         st["history"].append({"at": now_iso(), "event": f"{stage} run", "attempt": attempt})
         return True
 
+    @staticmethod
+    def _returns_without_qc(qc, gate: str) -> bool:
+        """True when the deterministic check will return a non-empty output to its domain agent anyway (P2a).
+        An empty output still goes through semantic_review: it sends no packet and writes the engine's own
+        'nothing to review' record (0.4.6)."""
+        entry = qc.mem.get_entry(QualityChecker.SEMANTIC_KEYS[gate])
+        if entry is None or empty_stage_output(entry["payload"]):
+            return False
+        return qc.probe(gate)["decision"] == "return_to_domain_agent"
+
     def _run_gate(self, gate: str, st: dict) -> None:
         qc = QualityChecker(self.ctx)
         if gate == "G2":
             run_stage2_calc(self.ctx)
         elif gate == "G3":
             run_stage3_calc(self.ctx)
-        if gate in QualityChecker.SEMANTIC_KEYS and self.ctx.config.get("semantic_qc"):
+        if gate in QualityChecker.SEMANTIC_KEYS and self.ctx.config.get("semantic_qc") \
+                and not self._returns_without_qc(qc, gate):
+            # an output the deterministic check returns to its domain agent cannot pass this attempt; its
+            # semantic review would be spent on a version that is replaced (the corrected version is reviewed)
             try:
                 qc.semantic_review(gate)
             except AgentTaskPending as pending:

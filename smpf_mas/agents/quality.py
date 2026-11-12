@@ -373,6 +373,19 @@ class QualityChecker(Agent):
                                     "open_issue_codes": sorted({i["code"] for i in active})})
         return report
 
+    def probe(self, gate: str) -> dict:
+        """The report the deterministic Gate check would give now, written nowhere (no memory version, no
+        log event): `put` and `event` are replaced by no-ops for the duration of the call, so `_finish` and
+        the check_gX functions run unchanged. Used to see whether the current output will be returned to its
+        domain agent anyway."""
+        fn = {"G1": self.check_g1, "G2": self.check_g2, "G3": self.check_g3}[gate]
+        mem_put, log_event = self.mem.put, self.ctx.log.event
+        self.mem.put, self.ctx.log.event = (lambda *a, **k: 0), (lambda *a, **k: None)
+        try:
+            return fn(1)
+        finally:
+            self.mem.put, self.ctx.log.event = mem_put, log_event
+
     @staticmethod
     def _invalid_output_issues(gate, key, env):
         return [make_issue(gate, "AGENT_OUTPUT_INVALID", "return", key, u)

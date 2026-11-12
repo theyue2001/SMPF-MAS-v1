@@ -20,3 +20,11 @@ Claude Code 在本專案：
 - 專案內新增測試 74 項（1 項因需 R44 備份副本而 skip）通過；方法學雜湊清單 METHODOLOGY INVARIANT，資料包 72／72 與原資料夾相同；`validate-spec` 通過。
 - 69 份歷史 Gate 報告重放：新舊引擎結果 100% 相同。
 - B1：F 案以真子代理走完 G1–G4 並匯出（副本內，結果見 `backups/candidates/hil_p1_baseline/B1_F1_RESULT.md`）。
+
+## P2a：先確定性檢核、後語意 QC（引擎行為變更，版本號尚未提升）
+- `QualityChecker.probe(gate)`：不寫入報告與日誌，取得確定性檢核會給的 decision（`put`／`event` 暫換成空操作，`_finish` 與 `check_gX` 原文不動）。
+- `workflow._run_gate`：非空輸出若確定性檢核必退回領域代理，就不對該版本跑語意 QC（修正後的版本才審）。空輸出仍走 `semantic_review`（不送封包，寫引擎的「無可審查」紀錄，0.4.6）。
+- 不變：Gate 判定邏輯與門檻、放行前完整獨立審查（RD-Q3）、QC 不可豁免（RD-QC4）。會通過的版本一律仍須自己的完整審查。
+- 緣起：F 案 B1 的 G3 對 schema 無效的 SOC 輸出白跑 1 次 QC。
+- 驗證：副本全套 477 項通過；專案內相關 49 項通過；方法學雜湊清單通過；69 份歷史 Gate 報告重放仍 100% 相同。
+- 已知差異：這類退回在重試用盡而開人工請求時，議題清單會多一筆不可豁免的 SEMANTIC_QC_NOT_PERFORMED（該版本本來就必須修內容）。
