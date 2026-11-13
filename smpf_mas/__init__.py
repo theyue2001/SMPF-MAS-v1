@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.5.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.5.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -61,6 +61,9 @@ ENGINE_VERSION = "0.5.1"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # and become k_i only through human acceptance (default) or a researcher-approved policy; formulas,
                           # gates, seven agents, three rankings unchanged. Rubric anchors are an UNRATIFIED candidate.
                           # 0.5.1 RD-G3EXCL-20261113: DR explicitly not evaluated at G3 leaves the effective set (G2 re-check, no agent re-run)
+                          # 0.5.2 round-1 test review (2026-11-13, candidate): deterministic evidence-traceability checks
+                          # (trace_checks.py; severity per run config, default info), traceability / ranking-summary /
+                          # opt-in alpha sheets and PDF pages, domain prompt v6 rules; formulas and Min-Max unchanged
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

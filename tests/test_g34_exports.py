@@ -34,8 +34,9 @@ except ImportError:  # pragma: no cover - optional dev dependency
     ExcelCompiler = None
 
 METHOD_LABEL = {"multiplicative_step12": "乘法式 M（Step 12）", "weighted_additive_step13": "加權加法式 P（Step 13）"}
-SHEETS = ["說明", "使用者需求UR", "證據Evidence", "設計要求DR", "QFD矩陣", "屋頂Roof", "SOC", "三種排序", "團隊決策",
-          "閘門與人工審查"]
+# 0.5.2 (round-1 review): 排序摘要 after the README, the two traceability sheets after the rankings
+SHEETS = ["說明", "排序摘要", "使用者需求UR", "證據Evidence", "設計要求DR", "QFD矩陣", "屋頂Roof", "SOC", "三種排序",
+          "追溯鏈DR", "追溯鏈UR", "團隊決策", "閘門與人工審查"]
 PAGE = {"A3 landscape": (1190.55, 841.89), "A2 landscape": (1683.78, 1190.55), "A1 landscape": (2383.94, 1683.78)}
 
 
@@ -272,7 +273,8 @@ class TestG34OfficialExports(G34Assertions, _Runs):
         self.assertEqual(qm["D3"].value, 0)        # UR02 x DR01: an explicitly evaluated 0 stays 0
         self.assertIsInstance(qm["D3"].value, int)
         appx_b = squash(pdf_pages(d["export"]["pdf"])[2])
-        self.assertIn("DR03DR04未評估", appx_b)
+        # 0.5.2: unassessed pairs are grouped per first DR (each pair still named, never shown as 0 / none)
+        self.assertIn("DR03DR04,DR05未評估", appx_b)
         self.assertIn("DR04DR05未評估", appx_b)
         # the lowest-ranked DR keeps its mandatory review tag in both files
         self.assertEqual(wb["設計要求DR"]["E4"].value, "privacy")

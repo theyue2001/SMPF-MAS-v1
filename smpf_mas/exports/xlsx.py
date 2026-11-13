@@ -14,6 +14,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as L
 
 from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, rating_source_text
+from .review import (REVIEW_STATE_ZH, STATEMENT_SENS, dr_trace_rows, findings_text, ranking_rows, roof_summary,
+                     top_k_overlap, ur_trace_rows)
 
 HEAD = PatternFill("solid", fgColor="D9D9D9")
 INPUT = PatternFill("solid", fgColor="FFF2CC")
@@ -21,6 +23,7 @@ SYSTEM = PatternFill("solid", fgColor="E2EFDA")
 THIN = Side(style="thin", color="999999")
 BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 WRAP = Alignment(wrap_text=True, vertical="top")
+REVIEW = PatternFill("solid", fgColor="FCE4D6")  # 0.5.2: rows that need a person's review
 
 
 def _header(ws, row, values, col=1):
@@ -71,10 +74,15 @@ def write_xlsx(model: dict, path) -> None:
              "空白＝未評估，公式回傳「未評估」，不會當成 0；Min–Max 兩端相等時回傳「STOP: max=min」。",
              "QFD-only、乘法式 M、加權加法式 P 三種排序全部保留；最終方法只由設計團隊決策紀錄決定。",
              "本檔與 SMPF_Quality_House.pdf 以相同 case_id、run_id、method_version 與決策版本對照。",
-             "系統內部 JSON 與 Execution Log 留存於執行目錄，不屬正式交付成果。"]
+             "系統內部 JSON 與 Execution Log 留存於執行目錄，不屬正式交付成果。",
+             "「排序摘要」＝依設計團隊選定方法排列的精簡清單，並列 QFD-only／M／P 名次與名次差（0.5.2）。",
+             "「追溯鏈DR」「追溯鏈UR」＝原始證據 → UR → DR → SOC → 排序的追溯與審查狀態；"
+             "標【原始證據】者為受訪者資料，標【代理詮釋】者為代理產生的敘述或理由（0.5.2）。"]
     for i, t in enumerate(notes, len(rows) + 4):
         ws.cell(row=i, column=1, value=t)
     _widths(ws, [22, 90])
+
+    _ranking_summary_sheet(wb, model)
 
     # ---------------------------------------------------------------- UR
     ws = wb.create_sheet("使用者需求UR")
@@ -93,12 +101,14 @@ def write_xlsx(model: dict, path) -> None:
 
     # ---------------------------------------------------------------- Evidence
     ws = wb.create_sheet("證據Evidence")
-    _header(ws, 1, ["Evidence ID", "證據類型", "來源類型", "source_id", "來源定位", "同意狀態", "狀態", "被引用於", "摘錄"])
+    _header(ws, 1, ["Evidence ID", "證據類型", "來源類型", "source_id", "來源定位", "同意狀態", "狀態", "被引用於", "摘錄",
+                    "證據性質"])
     for i, e in enumerate(model["evidence"], 2):
         _row(ws, i, [e["evidence_id"], e["evidence_type"], e["source_type"], e["source_id"], e["source_locator"],
                      e["consent_status"], e["status"], ", ".join(e["cited_by"]),
-                     e["excerpt"] if e["excerpt"] is not None else "（未匯出摘錄）"])
-    _widths(ws, [12, 16, 12, 12, 30, 22, 10, 18, 50])
+                     e["excerpt"] if e["excerpt"] is not None else "（未匯出摘錄）",
+                     "原始證據（使用者資料）" if e.get("primary_user_evidence", True) else "研究者推論（非使用者原話）"])
+    _widths(ws, [12, 16, 12, 12, 30, 22, 10, 18, 50, 18])
 
     # ---------------------------------------------------------------- DR
     ws = wb.create_sheet("設計要求DR")
@@ -248,6 +258,8 @@ def write_xlsx(model: dict, path) -> None:
     _widths(r, [8, 11, 11, 11, 11, 11, 11, 13, 14, 10, 10, 13, 15, 11, 11, 10, 24])
     r.freeze_panes = "B5"
 
+    _trace_sheets(wb, model)
+
     # ---------------------------------------------------------------- Decision
     ws = wb.create_sheet("團隊決策")
     d = model["decision"]
@@ -289,6 +301,122 @@ def write_xlsx(model: dict, path) -> None:
                      prov.get("instruction_text"), prov.get("instruction_sha256"), prov.get("research_status")])
     _widths(ws, [24, 30, 22, 26, 40, 40, 10, 30, 18, 50, 20, 30])
 
+    if model.get("sensitivity"):
+        _sensitivity_sheet(wb, model)
+
     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
     wb.properties.subject = model["status"]
     wb.save(path)
+
+
+# ---------------------------------------------------------------- 0.5.2 round-1 review: readability / traceability
+def _findings_text(findings) -> str:
+    return findings_text(findings, "\n")
+
+
+def _ranking_summary_sheet(wb, model):
+    ws = wb.create_sheet("排序摘要")
+    fin = model.get("final")
+    ws["A1"] = ("排序摘要｜依設計團隊選定方法：" + METHOD_ZH[fin["method"]]) if fin else \
+        "排序摘要｜尚無設計團隊決策：依 QFD-only 名次列出，三種排序皆保留，不代表最終方法"
+    ws["A1"].font = Font(bold=True, size=12)
+    ws["A2"] = ("Q_j＝案例內 Min–Max 正規化（03/01 第 9 步）；M_j＝Q_j×S_j；P_j＝αQ_j＋βS_j。名次為競賽名次（1,1,3）。"
+                "名次差＝QFD-only 名次 − 該方法名次（正數＝前移）。本表只排列已保存的系統值，不重算、不提供建議。")
+    hdr = ["位置", "DR", "設計要求（簡稱）", "Q_j", "S_j", "M_j", "P_j", "QFD-only 名次", "S_j 名次", "M 名次", "P 名次",
+           "名次差 QFD→M", "名次差 QFD→P", "說明（事實描述）"]
+    _header(ws, 4, hdr)
+    for i, x in enumerate(ranking_rows(model), 5):
+        pos = "—" if x["position"] is None else (f"{x['position']}（並列）" if x["tied"] else x["position"])
+        _row(ws, i, [pos, x["requirement_id"], x["title"], x["q"], x["s"], x["m"], x["p"], x["qfd_only_rank"],
+                     x["soc_rank"], x["multiplicative_rank"], x["weighted_additive_rank"], x["delta_qfd_to_m"],
+                     x["delta_qfd_to_p"], x["note"]])
+        for c in range(4, 8):
+            ws.cell(row=i, column=c).number_format = "0.000"
+    row = 6 + len(model["dr_ids"])
+    ov = top_k_overlap(model, 5)
+    _header(ws, row, ["前 5 名重疊（描述）", "QFD-only 前 5", "M 前 5", "P 前 5", "QFD∩M", "QFD∩P", "M∩P"])
+    _row(ws, row + 1, ["名次 ≤ 5 的 DR（並列者一併列入）", ", ".join(ov["qfd_only"]), ", ".join(ov["m"]),
+                       ", ".join(ov["p"]), ov["qfd_only_and_m"], ov["qfd_only_and_p"], ov["m_and_p"]])
+    _widths(ws, [9, 7, 22, 8, 8, 8, 8, 10, 9, 8, 8, 10, 10, 70])
+    ws.freeze_panes = "C5"
+
+
+def _trace_sheets(wb, model):
+    ws = wb.create_sheet("追溯鏈DR")
+    ws["A1"] = ("追溯鏈（DR）｜原始證據 → UR → DR → SOC → 排序。【原始證據】＝受訪者資料的 Evidence ID；"
+                "【代理詮釋】＝代理產生的 DR 文字或 SOC 理由（非受訪者原話）。審查狀態依確定性追溯檢核（trace_checks）；"
+                "「可回溯」只表示 ID 鏈完整，不表示語意已驗證。")
+    ws["A1"].alignment = WRAP
+    ws.merge_cells("A1:P1")
+    ws.row_dimensions[1].height = 45
+    hdr = ["DR", "DR 文字【代理詮釋】", "對應 UR（k、r_ij）", "DR 證據 ID【原始證據】", "證據受訪者數", "受訪者",
+           "研究者推論證據", "必備覆核標記", "SOC C/M/Me", "SOC 證據 ID", "SOC 理由【代理詮釋】", "Q_j／S_j",
+           "QFD-only／M／P 名次", "最終位置", "審查狀態", "待審事項"]
+    _header(ws, 3, hdr)
+    for i, x in enumerate(dr_trace_rows(model), 4):
+        sr = x["soc_ratings"] or {}
+        _row(ws, i, [x["requirement_id"], x["text"], "\n".join(x["links"]), ", ".join(x["evidence_ids"]),
+                     len(x["participants"]), ", ".join(x["participants"]), ", ".join(x["inference_evidence"]) or "—",
+                     ", ".join(x["mandatory"]) or "—",
+                     "/".join(str(sr.get(d, "—")) for d in ("comprehensibility", "manageability", "meaningfulness")),
+                     ", ".join(x["soc_evidence_ids"]), x["soc_rationale"], f"{x['q']:.3f}／{x['s']:.3f}",
+                     f"{x['qfd_only_rank']}／{x['multiplicative_rank']}／{x['weighted_additive_rank']}",
+                     x["final_position"] if x["final_position"] is not None else "—",
+                     REVIEW_STATE_ZH[x["review_state"]], _findings_text(x["findings"])],
+             fill=REVIEW if x["review_state"] != "evidence_traced" else None)
+    row = 5 + len(model["requirements"])
+    _header(ws, row, ["排除項目", "Gate", "決定時間", "角色", "理由（人工紀錄原文）", "對計算的影響"])
+    ex = model["trace"]["exclusions"] or [{"subjects": []}]
+    for j, e in enumerate(ex, row + 1):
+        _row(ws, j, [", ".join(e["subjects"]) or "（無）", e.get("gate") or "—", e.get("decided_at") or "—",
+                     e.get("reviewer_role") or "—", e.get("rationale") or "—",
+                     "不在 h_j Min–Max 參考集合、SOC 與三種排序中；未評估不等於 0" if e["subjects"] else "—"])
+    _widths(ws, [7, 50, 26, 22, 8, 22, 12, 12, 10, 22, 50, 12, 12, 8, 11, 50])
+    ws.freeze_panes = "B4"
+
+    ws = wb.create_sheet("追溯鏈UR")
+    ws["A1"] = ("追溯鏈（UR）｜UR 敘述為需求結構化代理的整理【代理詮釋】；Evidence ID 指向受訪者資料【原始證據】；"
+                "k 理由若為 AI 候選亦屬代理詮釋。受訪者數只作描述，不設最低門檻。")
+    ws["A1"].alignment = WRAP
+    ws.merge_cells("A1:N1")
+    ws.row_dimensions[1].height = 32
+    hdr = ["UR", "UR 敘述【代理詮釋】", "經驗層次", "設計面向", "Evidence ID【原始證據】", "受訪者數", "受訪者", "k",
+           "k 分數來源", "k 審核狀態", "k 理由【代理詮釋】", "回應的 DR（r_ij，由強到弱）", "審查狀態", "待審事項"]
+    _header(ws, 3, hdr)
+    for i, x in enumerate(ur_trace_rows(model), 4):
+        _row(ws, i, [x["need_id"], x["text"], LEVEL_ZH[x["level"]], CATEGORY_ZH[x["category"]],
+                     ", ".join(x["evidence_ids"]), len(x["participants"]), ", ".join(x["participants"]), x["k"],
+                     x["k_score_source"], x["k_review_status"], x["k_rationale"],
+                     ", ".join(x["responding_drs"]) or "（無）", REVIEW_STATE_ZH[x["review_state"]],
+                     _findings_text(x["findings"])],
+             fill=REVIEW if x["review_state"] != "evidence_traced" else None)
+    rs = roof_summary(model)
+    ws.cell(row=5 + len(model["needs"]), column=1,
+            value=(f"屋頂：{rs['pairs']} 對 DR 中已評估 {rs['assessed']} 對、未評估 {rs['unassessed']} 對"
+                   f"（未評估≠無相關，不計入 h_j）；已評估中 {rs['needs_review']} 對標 needs_review。"))
+    _widths(ws, [7, 40, 8, 8, 30, 8, 22, 5, 12, 14, 40, 34, 11, 44])
+    ws.freeze_panes = "B4"
+
+
+def _sensitivity_sheet(wb, model):
+    sv = model["sensitivity"]
+    ws = wb.create_sheet("α敏感度（補充）")
+    ws["A1"] = STATEMENT_SENS
+    ws["A1"].alignment = WRAP
+    ws.merge_cells("A1:L1")
+    ws.row_dimensions[1].height = 30
+    ws["A2"] = (f"已核准 α/β＝{sv['approved_integration_weights']['alpha']}/{sv['approved_integration_weights']['beta']}；"
+                f"設計團隊方法：{METHOD_ZH.get(sv['final_method'], '未決定')}。"
+                + ("乘法式 M 不含 α/β，本表不影響最終排序。" if sv["final_method"] == "multiplicative_step12" else ""))
+    alphas = [x["alpha"] for x in sv["per_alpha"]]
+    _header(ws, 4, ["DR", "QFD-only 名次", "M 名次"] + [f"P 名次 α={a:g}" for a in alphas])
+    ref = sv["reference_ranks"]
+    for i, rid in enumerate(model["dr_ids"], 5):
+        _row(ws, i, [rid, ref["qfd_only"][rid], ref["multiplicative_step12"][rid]]
+             + [x["ranks"][rid] for x in sv["per_alpha"]])
+    row = 6 + len(model["dr_ids"])
+    ws.cell(row=row, column=1, value="排序不變的 α 區段：" + "；".join(
+        f"α {r['alpha_from']:g}–{r['alpha_to']:g}" + ("（同已核准 α 的排序）" if r["same_order_as_approved"] else "")
+        for r in sv["stable_order_runs"]))
+    ws.cell(row=row + 1, column=1, value="只在列出的 α 值上計算；相鄰兩值排序不同時，變化點位於該區間內，未精確定位。")
+    _widths(ws, [8, 12, 8] + [11] * len(alphas))

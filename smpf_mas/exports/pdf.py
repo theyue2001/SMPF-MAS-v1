@@ -24,6 +24,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, ROOF_SYMBOL, human_reviewed_dims
+from .review import (REVIEW_STATE_ZH, STATEMENT_SENS, dr_trace_rows, findings_text, ranking_rows, roof_summary,
+                     top_k_overlap, ur_trace_rows)
 
 FONT_CANDIDATES = [
     ("C:/Windows/Fonts/msjh.ttc", "C:/Windows/Fonts/msjhbd.ttc"),
@@ -617,15 +619,25 @@ def _appendix(p: Painter):
     y = p.table(24, y, [70, 110, 80, 330, 140, 160], ["Evidence ID", "證據類型", "來源類型", "來源定位", "同意狀態", "被引用於"],
                 ev_rows, title)
     y -= 16
-    roof = {tuple(sorted((r["requirement_a"], r["requirement_b"]))): r for r in m["roof"]}
+    # 0.5.2 (round-1 review, readability): list the assessed pairs; the unassessed ones are counted, never
+    # shown as "none" and never assumed. The full pair list stays in SMPF_Results.xlsx (屋頂Roof).
     dr = m["dr_ids"]
-    roof_rows = []
-    for i in range(len(dr)):
-        for j in range(i + 1, len(dr)):
-            rec = roof.get(tuple(sorted((dr[i], dr[j]))))
-            roof_rows.append([dr[i], dr[j], (rec or {}).get("correlation") or "未評估",
-                              ROOF_SYMBOL.get((rec or {}).get("correlation"), ""), (rec or {}).get("rationale") or ""])
-    p.table(24, y, [60, 60, 120, 40, 500], ["DR a", "DR b", "相關", "符號", "理由"], roof_rows, title)
+    pos = {d: i for i, d in enumerate(dr)}
+    rs = roof_summary(m)
+    roof_rows = [[r["requirement_a"], r["requirement_b"], r["correlation"], ROOF_SYMBOL.get(r["correlation"], ""),
+                  r.get("status") or "", r.get("rationale") or ""]
+                 for r in sorted((r for r in m["roof"] if r.get("correlation") is not None),
+                                 key=lambda r: (pos.get(r["requirement_a"], 0), pos.get(r["requirement_b"], 0)))]
+    # every unassessed pair is still named explicitly, grouped by its first DR (one row per DR)
+    done = {tuple(sorted((r["requirement_a"], r["requirement_b"]))) for r in m["roof"] if r.get("correlation") is not None}
+    for i, a in enumerate(dr):
+        rest = [b for b in dr[i + 1:] if tuple(sorted((a, b))) not in done]
+        if rest:
+            roof_rows.append([a, ", ".join(rest), "未評估", "", "", "未評估≠無相關，不計入 h_j"])
+    roof_rows.append(["合計", "", "", "", "", f"共 {rs['pairs']} 對 DR：已評估 {rs['assessed']} 對、未評估 {rs['unassessed']} 對"
+                      f"（已評估中 {rs['needs_review']} 對 needs_review）。"])
+    p.table(24, y, [60, 250, 110, 40, 80, 400], ["DR a", "DR b", "相關", "符號", "狀態", "理由"], roof_rows, title)
+    _review_pages(p)
 
 
 def write_pdf(model: dict, path) -> dict:
@@ -649,3 +661,91 @@ def write_pdf(model: dict, path) -> dict:
     p.c.save()
     names = {landscape(A3): "A3", landscape(A2): "A2", landscape(A1): "A1"}
     return {"page_size": names[size] + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font}
+
+
+# ---------------------------------------------------------------- 0.5.2 round-1 review: readability / traceability
+def _review_pages(p: Painter):
+    m = p.m
+    fin = m.get("final")
+    title = "附頁 C｜排序摘要與 QFD-only／乘法 M／加權加法 P 比較"
+    p.frame(title)
+    head = (("依設計團隊選定方法排列：" + METHOD_ZH[fin["method"]]) if fin else
+            "尚無設計團隊決策：依 QFD-only 名次列出，不代表最終方法") + \
+        "。Q_j 為案例內 Min–Max；M_j＝Q_j×S_j；P_j＝αQ_j＋βS_j；名次差＝QFD-only 名次 − 該方法名次（正數＝前移）。只排列已保存的系統值。"
+    y = p.table(24, p.H - 62, [p.W - 48], ["說明"], [[head]], title)
+    rows = []
+    for x in ranking_rows(m):
+        pos = "—" if x["position"] is None else (f"{x['position']}（並列）" if x["tied"] else str(x["position"]))
+        rows.append([pos, x["requirement_id"], x["title"], x["q"], x["s"], x["m"], x["p"], x["qfd_only_rank"],
+                     x["soc_rank"], x["multiplicative_rank"], x["weighted_additive_rank"],
+                     f"{x['delta_qfd_to_m']:+d}", f"{x['delta_qfd_to_p']:+d}", x["note"]])
+    widths = [50, 40, 150, 45, 45, 45, 45, 55, 50, 45, 45, 55, 55]
+    widths.append(max(160, p.W - 48 - sum(widths)))
+    y = p.table(24, y - 10, widths,
+                ["位置", "DR", "設計要求（簡稱）", "Q_j", "S_j", "M_j", "P_j", "QFD-only 名次", "S_j 名次", "M 名次",
+                 "P 名次", "名次差 QFD→M", "名次差 QFD→P", "說明（事實描述）"], rows, title)
+    ov = top_k_overlap(m, 5)
+    y = p.table(24, y - 12, [190, 200, 200, 200, 70, 70, 70],
+                ["前 5 名重疊（名次 ≤ 5，並列一併列入）", "QFD-only", "乘法 M", "加權加法 P", "QFD∩M", "QFD∩P", "M∩P"],
+                [["DR 集合與交集數", ", ".join(ov["qfd_only"]), ", ".join(ov["m"]), ", ".join(ov["p"]),
+                  ov["qfd_only_and_m"], ov["qfd_only_and_p"], ov["m_and_p"]]], title)
+
+    title = "附頁 D｜證據追溯與審查狀態（原始證據 → UR → DR → SOC → 排序）"
+    p.frame(title)
+    note = ("【原始證據】＝受訪者資料的 Evidence ID；【代理詮釋】＝代理產生的 UR／DR 敘述與 SOC／k 理由。"
+            "審查狀態來自確定性追溯檢核：「可回溯」只表示 ID 鏈完整，不表示語意已驗證；「需人工審查」列出待審事項。"
+            "受訪者數只作描述，不設門檻。")
+    y = p.table(24, p.H - 62, [p.W - 48], ["說明"], [[note]], title)
+    rows = []
+    for x in dr_trace_rows(m):
+        sr = x["soc_ratings"] or {}
+        rows.append([x["requirement_id"], (x["text"] or "")[:60] + ("…" if len(x["text"] or "") > 60 else ""),
+                     "、".join(l.split("（")[0] for l in x["links"]), len(x["evidence_ids"]), len(x["participants"]),
+                     ", ".join(x["mandatory"]) or "—",
+                     "/".join(str(sr.get(d, "—")) for d in ("comprehensibility", "manageability", "meaningfulness")),
+                     f"{x['qfd_only_rank']}/{x['multiplicative_rank']}/{x['weighted_additive_rank']}",
+                     REVIEW_STATE_ZH[x["review_state"]],
+                     findings_text(x["findings"])])
+    widths = [40, 230, 170, 40, 45, 70, 60, 70, 65]
+    widths.append(max(160, p.W - 48 - sum(widths)))
+    y = p.table(24, y - 10, widths, ["DR", "DR 文字【代理詮釋】（節錄）", "對應 UR", "證據數", "受訪者數", "必備覆核",
+                                     "SOC C/M/Me", "QFD/M/P 名次", "審查狀態", "待審事項"], rows, title)
+    rows = []
+    for x in ur_trace_rows(m):
+        rows.append([x["need_id"], x["text"], f"{LEVEL_ZH[x['level']]}／{CATEGORY_ZH[x['category']]}",
+                     len(x["evidence_ids"]), len(x["participants"]),
+                     f"{x['k']}（{x['k_score_source'] or '—'}；{x['k_review_status'] or '—'}）",
+                     ", ".join(x["responding_drs"][:6]) + ("…" if len(x["responding_drs"]) > 6 else "") or "（無）",
+                     REVIEW_STATE_ZH[x["review_state"]],
+                     findings_text(x["findings"])])
+    widths = [40, 260, 80, 40, 45, 150, 220, 65]
+    widths.append(max(160, p.W - 48 - sum(widths)))
+    y = p.table(24, y - 12, widths, ["UR", "UR 敘述【代理詮釋】", "層次／面向", "證據數", "受訪者數", "k（來源；審核）",
+                                     "回應的 DR（r_ij）", "審查狀態", "待審事項"], rows, title)
+    ex = m["trace"]["exclusions"]
+    if ex:
+        p.table(24, y - 12, [80, 50, 160, 90, 520, 300], ["排除項目", "Gate", "決定時間", "角色", "理由（人工紀錄原文）",
+                                                       "對計算的影響"],
+                [[", ".join(e["subjects"]), e.get("gate") or "—", e.get("decided_at") or "—",
+                  e.get("reviewer_role") or "—", e.get("rationale") or "—",
+                  "不在 h_j Min–Max 參考集合、SOC 與三種排序中；未評估不等於 0"] for e in ex], title)
+
+    sv = m.get("sensitivity")
+    if sv:
+        title = "附頁 E｜α 敏感度（補充比較，非正式結果）"
+        p.frame(title)
+        head = (STATEMENT_SENS + f" 已核准 α/β＝{sv['approved_integration_weights']['alpha']}/"
+                f"{sv['approved_integration_weights']['beta']}；設計團隊方法：{METHOD_ZH.get(sv['final_method'], '未決定')}。"
+                + ("乘法式 M 不含 α/β，本頁不影響最終排序。" if sv["final_method"] == "multiplicative_step12" else ""))
+        y = p.table(24, p.H - 62, [p.W - 48], ["說明"], [[head]], title)
+        alphas = [x["alpha"] for x in sv["per_alpha"]]
+        ref = sv["reference_ranks"]
+        rows = [[rid, ref["qfd_only"][rid], ref["multiplicative_step12"][rid]] + [x["ranks"][rid] for x in sv["per_alpha"]]
+                for rid in m["dr_ids"]]
+        w = min(70, (p.W - 48 - 50 - 140) / max(1, len(alphas)))
+        y = p.table(24, y - 10, [50, 70, 70] + [w] * len(alphas),
+                    ["DR", "QFD-only 名次", "M 名次"] + [f"P 名次 α={a:g}" for a in alphas], rows, title)
+        runs = "；".join(f"α {r['alpha_from']:g}–{r['alpha_to']:g}" + ("（同已核准 α）" if r["same_order_as_approved"] else "")
+                        for r in sv["stable_order_runs"])
+        p.table(24, y - 12, [p.W - 48], ["排序不變的 α 區段（只在列出的 α 值上計算）"], [[runs]], title)
+

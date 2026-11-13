@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, g2_targeted, handoff, importance, qc_scope, scoring,
-               soc_review)
+               soc_review, trace_checks)
 from .. import evidence as ev
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
@@ -700,6 +700,17 @@ class QualityChecker(Agent):
             if t.get("requirement_id") not in act and t.get("requirement_id") not in excluded:
                 issues.append(make_issue(g, "MANDATORY_TAG_UNKNOWN_DR", "return", str(t.get("requirement_id")),
                                          "mandatory review tag for a DR that is not active"))
+        # 0.5.2 (round-1 review): deterministic evidence-traceability facts; gate severity from the run config
+        # (`trace_check_severity`, default info = recorded, never stops the gate). Domain content is not changed.
+        act_reqs = [r for r in env.get("requirements", []) if r.get("requirement_id") in act]
+        rel_map = {(rel.get("need_id"), r.get("requirement_id")): rel.get("strength")
+                   for r in act_reqs for rel in r.get("relations", []) if rel.get("need_id") in needs}
+        act_roof = [rf for rf in env.get("roof", []) if {rf.get("requirement_a"), rf.get("requirement_b")} <= act]
+        for f in trace_checks.requirement_findings(list(needs.values()), act_reqs, rel_map, act_roof,
+                                                   excluded | g1_excluded):
+            issues.append(make_issue(g, f["code"], trace_checks.severity_for(self.ctx.config, f["code"]),
+                                     f["subject"], f["message"], waivable=True, content=f,
+                                     evidence_ids=f["evidence_ids"]))
         for c in env.get("conflicts", []):
             issues.append(make_issue(g, "AGENT_REPORTED_CONFLICT", "escalate", "qfd_translator", c,
                                      waivable=True, content=c))
@@ -910,6 +921,13 @@ class QualityChecker(Agent):
         for rid in active:
             if rid not in by_id and rid not in excluded:
                 issues.append(make_issue(g, "SOC_MISSING_FOR_DR", "return", rid, "no SOC assessment"))
+        # 0.5.2 (round-1 review): SOC evidence must lie on the DR's evidence chain (severity from the run config)
+        checked = set(active) - excluded
+        for f in trace_checks.soc_findings(approved_needs(self.mem), [r for r in reqs if r["requirement_id"] in checked],
+                                           [a for rid, a in by_id.items() if rid in checked]):
+            issues.append(make_issue(g, f["code"], trace_checks.severity_for(self.ctx.config, f["code"]),
+                                     f["subject"], f["message"], waivable=True, content=f,
+                                     evidence_ids=f["evidence_ids"]))
         for c in env.get("conflicts", []):
             issues.append(make_issue(g, "AGENT_REPORTED_CONFLICT", "escalate", "soc_evaluator", c,
                                      waivable=True, content=c))

@@ -6,10 +6,12 @@ pinned calculator produced during the run.
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from pathlib import Path
 
-from .. import ENGINE_VERSION, METHOD_VERSION, importance, scoring
+from .. import ENGINE_VERSION, METHOD_VERSION, importance, scoring, trace_checks
+from .. import evidence as ev_rules
 from ..util import now_iso, read_json
 from ..views import (approved_needs, approved_requirements, approved_soc, approved_stage2_aux, current_approval,
                      latest_weight_approval)
@@ -139,6 +141,9 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
             "cited_evidence": len(cited)},
         "evidence": [{**{k: evidence[e].get(k) for k in ("evidence_id", "evidence_type", "source_type", "source_id",
                                                            "source_locator", "consent_status", "status")},
+                      "participant_id": evidence[e].get("participant_id"),
+                      # 0.5.2: original user evidence vs researcher inference / summary (evidence.is_primary_user_evidence)
+                      "primary_user_evidence": ev_rules.is_primary_user_evidence(evidence[e]),
                       "excerpt": evidence[e]["text"] if include_excerpts else None,
                       "cited_by": sorted([n["need_id"] for n in needs if e in n["evidence_ids"]] +
                                          [r["requirement_id"] for r in reqs if e in r["evidence_ids"]])}
@@ -181,8 +186,32 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
                                         if d.get("decision") == "provide_input"
                                         and "method_decision" in (d.get("payload") or {})), None),
         "dr_ids": dr_ids,
+        # 0.5.2 (round-1 review): evidence-traceability facts and the people's exclusions, for the
+        # traceability sheet / page. Read-only: recomputed from the approved snapshots, nothing stored.
+        "trace": _trace(v, needs, reqs, rel, aux, soc_items, evidence),
+        "sensitivity": None,  # filled by export_run only when an explicit α list is passed (OD-21)
     }
     return model
+
+
+def _trace(v, needs, reqs, rel, aux, soc_items, evidence) -> dict:
+    excl_ids = set()
+    for ids in (v.get("workflow/exclusions") or {}).values():
+        excl_ids |= set(ids)
+    exclusions = [{"gate": (re.match(r"REQ-(G\d)-", h.get("request_id") or "") or [None, None])[1],
+                   "subjects": h.get("subjects") or [], "rationale": h.get("rationale"),
+                   "reviewer_role": h.get("reviewer_role"), "decided_at": h.get("decided_at"),
+                   "request_id": h.get("request_id")}
+                  for h in (v.get("human/decisions") or []) if h.get("decision") == "explicitly_not_evaluate"]
+    findings = trace_checks.requirement_findings(needs, reqs, rel, aux.get("roof", []), excl_ids) + \
+        trace_checks.soc_findings(needs, reqs, soc_items)
+
+    def people(ids):
+        return sorted({evidence[e].get("participant_id") or evidence[e].get("source_id")
+                       for e in ids if e in evidence} - {None})
+    return {"findings": findings, "exclusions": exclusions, "excluded_ids": sorted(excl_ids),
+            "need_participants": {n["need_id"]: people(n["evidence_ids"]) for n in needs},
+            "requirement_participants": {r["requirement_id"]: people(r["evidence_ids"]) for r in reqs}}
 
 
 def _gate_history(v) -> list:

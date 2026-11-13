@@ -124,7 +124,17 @@ def cmd_export(args):
     from .exports.runner import ExportNotReady, export_run
     try:
         with run_lock(args.run_dir):
-            _print(export_run(args.run_dir, args.out, draft=args.draft, include_excerpts=args.include_excerpts))
+            alphas = None
+            if args.sensitivity_alphas is not None or args.sensitivity_step is not None:
+                from .sensitivity import SensitivityError, alphas_from_step, parse_alphas
+                try:
+                    alphas = (parse_alphas(args.sensitivity_alphas) if args.sensitivity_alphas is not None
+                              else alphas_from_step(args.sensitivity_step))
+                except SensitivityError as exc:
+                    _print({"error": str(exc)})
+                    return 2
+            _print(export_run(args.run_dir, args.out, draft=args.draft, include_excerpts=args.include_excerpts,
+                              sensitivity_alphas=alphas))
     except ExportNotReady as exc:
         _print({"error": str(exc)})
         return 2
@@ -467,6 +477,9 @@ def build_parser():
     ex.add_argument("--out", help="output directory (default <run_dir>/exports)")
     ex.add_argument("--draft", action="store_true", help="watermarked review copy before the design-team decision")
     ex.add_argument("--include-excerpts", action="store_true", help="include de-identified evidence excerpts")
+    sx = ex.add_mutually_exclusive_group()  # 0.5.2: opt-in supplementary α comparison (no default grid, OD-21)
+    sx.add_argument("--sensitivity-alphas", help="comma-separated α values for the supplementary Step-13 comparison")
+    sx.add_argument("--sensitivity-step", type=float, help="α grid 0, step, 2·step, … ≤ 1 for the same comparison")
     ex.set_defaults(fn=cmd_export)
     ui = sub.add_parser("ui", help="start the local review interface (127.0.0.1 only)")
     ui.add_argument("--port", type=int, default=8765)
