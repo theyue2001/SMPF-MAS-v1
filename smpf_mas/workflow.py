@@ -1242,7 +1242,16 @@ class MASRun:
 
     def _validate_soc_review(self, records, dec: dict, gate: str | None) -> dict:
         """P1 (0.4.4, RD-P1-20261109): a person's own SOC ratings at G3, bound to the
-        SOC version under review. Nothing is filled for dimensions left out."""
+        SOC version under review. Nothing is filled for dimensions left out.
+
+        Scope (RD-P1-20261109 was approved in a synthetic-case context; use on real cases
+        is undecided): a non-synthetic case refuses this path unless the run config
+        carries soc_human_rating_review_decision_id (a recorded researcher decision)."""
+        meta = self.coord.mem.get("input/case_meta") or {}
+        if meta.get("case_type") != "synthetic" and not self.ctx.config.get("soc_human_rating_review_decision_id"):
+            raise DecisionError("soc_rating_review on a non-synthetic case needs a recorded researcher decision: set "
+                                "soc_human_rating_review_decision_id in the run config (RD-P1-20261109 covers synthetic "
+                                "cases; use on real cases is still undecided)")
         if gate != "G3":
             raise DecisionError("soc_rating_review is only accepted on a G3 request")
         human = self.ctx.memory.view("human")

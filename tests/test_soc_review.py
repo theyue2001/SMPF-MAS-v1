@@ -105,6 +105,25 @@ class TestSOCHumanReview(TmpCase):
         cur = soc_review.current_reviews([(1, entry), (2, later)], entry["soc_ref"])
         self.assertEqual(cur[("DR02", "meaningfulness")][0]["rating"], 6)  # later review replaces earlier
 
+    def test_real_case_refuses_human_rating_review_without_a_recorded_decision(self):
+        # RD-P1-20261109 was approved for synthetic cases; a real case needs a decision ID in the config
+        def to_real(f):
+            f["run_config.json"].pop("type")
+            f["run_config.json"]["authorization"] = {
+                "deidentified": True, "research_use_approved": True, "external_ai_processing_approved": True,
+                "verified_by": "test fixture", "verified_at": None}
+        folder = self.variant(SYN[0], "real_like", to_real)
+        records = [rec("DR02", "meaningfulness", 4)]
+        dec = {"reviewer_role": "researcher_test", "reviewer_id": "t1", "request_id": "x", "decided_at": "t"}
+        case, run = self.mas(folder)
+        self.assertEqual(case.case_type, "real")
+        with self.assertRaisesRegex(DecisionError, "soc_human_rating_review_decision_id"):
+            run._validate_soc_review(records, dec, "G3")
+        # with the decision ID set the check passes (the next refusal is a different one: no SOC output yet)
+        case2, run2 = self.mas(folder, config={"soc_human_rating_review_decision_id": "RD-TEST"})
+        with self.assertRaisesRegex(DecisionError, "no SOC output to review"):
+            run2._validate_soc_review(records, dec, "G3")
+
     def test_abstention_with_numbers_is_untouched_without_a_review(self):
         # the agent abstains although all three numbers are present: with no human review of
         # that DR the status must stay "abstain" (it blocks), exactly as before 0.4.4
