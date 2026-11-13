@@ -1,0 +1,1649 @@
+{
+  "task_id": "soc_evaluator__evaluate_soc__a1__ad247650",
+  "subagent": "smpf-soc-evaluator",
+  "agent_id": "soc_evaluator",
+  "task": "evaluate_soc",
+  "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-09T09:21:22.890+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "soc_evaluator/evaluate_soc@v3+30eaf71adc",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores.\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: evaluate_soc\nFor each approved DR, propose expected psychological-support ratings 1–7 for comprehensibility, manageability and meaningfulness, judged separately with evidence IDs and a `system_level_rationale`. These are candidate ratings of expected support, not measured user SOC or mental-health outcomes. Do not derive meaningfulness from the emotion category. Detailed anchors are unvalidated drafts: if a dimension cannot be judged, set it to `null` and `status: abstain`. Do not modify URs or DRs.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# SOC 評估代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\nSOC 評估代理，受約束處方型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\nG2 通過 DR、證據、SOC 三構面定義、已批准的權重。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n各 DR × 三構面 1–7 候選值、證據、待覆核理由與狀態。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n改上游需求或設計要求；將評分當作心理健康成效。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n證據不足/高分歧時需人工覆核；1–7 具體錨點目前為候選。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Method SOP (02_SMPF_Method_Rules)\n# 03｜SOC 三構面心理支持價值評估 SOP（G3）\n\n## 評估單位與理論邊界\n對象為 G2 通過的個別設計要求 DR，評估其在該使用情境下**預期能提供的心理支持**。不可將 DR 得分稱為使用者實際 SOC、心理健康或介入成效。\n\n## 三構面操作定義\n- 可理解性（comprehensibility）：DR 是否讓 AI 狀態、建議理由、互動與回饋可理解、較可預期。例如明確的狀態提示與推薦說明。\n- 可管理性（manageability）：DR 是否提供選擇、可用資源、調整、自主控制、拒絕或復原機制。\n- 意義感（meaningfulness）：DR 是否連結使用者明確表述的目標、價值、重要性及反思參與。\n\n## 1–7 量尺（已確認）\n1 表示很低的預期支持，7 表示很高的預期支持；2–6 為中間序位。每個構面都必須有有效整數 1…7，缺值不得當作 1 或 0。\n\n## 詳細錨點（候選草案；不宣稱已驗證）\n| 原始分數 | 暫定判讀詞 | 研究上的狀態 |\n|1|極低|需要案例證據檢視|\n|2|低|候選標籤|\n|3|偏低|候選標籤|\n|4|中等|候選標籤|\n|5|偏高|候選標籤|\n|6|高|候選標籤|\n|7|極高|需要案例證據檢視|\n這只是共通強度詞，不代表三構面已完成逐分、可重複操作的情境錨點。詳細範例仍應於試行階段審核核定。\n\n## 評估程序\n1. 讀取同一筆 DR、其關聯 UR、來源 Evidence 及情境。\n2. 各構面分別判斷，不從「情感分類」直接推定意義感分數。\n3. Claude 可提出候選 1–7 分數及「系統層級」證據與理由，但尚待人工核准政策確立。\n4. 不足以評估時合法 abstain，保留問題供人工補充，不得任意推估。\n5. 每構面 n=(x−1)/6，以專案核准的非負權重（總和1）求 S_j。\n6. 保留不同領域評分分歧與後續人工處理紀錄，不直接改寫上游 UR 或 DR。\n\n## G3 必要輸出\n每 DR 的三構面原始分數、正規化值、SOC 權重、加權值、Evidence ID、狀態、需人工介入的衝突／證據不足；系統層級理由另存。\n",
+  "revision_notes": [
+    "SOC-PROTO v0.3.2-candidate. PILOT ONLY (researcher round 47, T4): one isolated evaluation of the existing Case D task packet, run outside the engine. Provisional interpretation, not a validated or frozen method; the 1-7 anchors remain unvalidated candidates. SYNTHETIC TEST ONLY. Your output is a candidate record that stays in the pilot directory; it is not an approved research output and is not promoted into any run or case record.",
+    "Changes from v0.3.1 (D3B_revision_notes_v0.3.1.txt): only the meaningfulness goal_value rule (item-by-item records, fixed table in the Meaningfulness block) and the removal of the Case C specific DR09 line. Everything else is as in v0.3.1.",
+    "General",
+    "1. Re-evaluate all approved DRs. Keep the SOP definitions and the 1-7 scale. Never touch weights, QFD values, importance or normalization. Each DR record carries relation strengths (strength); do not derive any SOC level from them. You receive no importance or QFD scores; \"importance\" in the meaningfulness definition means importance the user expressed in evidence (for example a user saying they will care more).",
+    "2. Judge each dimension separately from the DR core text. Text the DR labels as a provisional design assumption is excluded and never supports a rating. If the only candidate characteristic of a dimension, or the whole core, lives inside such a label, abstain (hyp=1).",
+    "3. Missing evidence is never converted into a low score or zero. Levels 1 and 7 are reserved. Level 2 is a documented absence: the DR's specific, non-hypothesis core text contains none of the dimension's items (basis=N). If that core text is vague, lives entirely inside a design-assumption label, or you cannot tell whether an item is present, abstain (absence_not_documented). Audit recommendation, not a threshold: list the items you checked (checked=...); a missing or partial list is recorded as an audit warning and does not by itself force an abstention.",
+    "4. Credit each function once. A function belongs to the dimension whose SOP definition it serves. The same DR text counts in both comprehensibility and manageability only when it performs two different functions and you state both (for example a standing bound is predictable to the user [comprehensibility] while its adjustment is a user-operable mechanism [manageability]). Explanations, state cues, notices and announcements count for comprehensibility. Choice, adjustment, refusal, recovery and access count for manageability. Information, instructions, status and guidance are not excluded from manageability by category: they count there only under item e below. Item e means a standing bound in comprehensibility and a resource in manageability; they are different items.",
+    "5. Any DR with a null dimension has status abstain. Tag every cell inside system_level_rationale with the criteria you used (syntax below). Your rating must equal the ladder level of the criteria you declare, and the basis you declare must match the level; the checker verifies both.",
+    "6. Do not fabricate user goals, resources, design functions or supporting evidence. Cite only Evidence IDs that appear in the input. A design function must be stated in the DR text outside any provisional-assumption label; a user goal or value must be stated by a user in evidence.",
+    "7. Rationale format (reporting only; it changes no level). For every dimension of every DR, write in system_level_rationale, in this order: EVIDENCE: the user or researcher evidence you rely on, by Evidence ID, and what it shows (write \"none\" when there is none, or when the only candidate is not a goal_value record); APPRAISAL: your theory-informed appraisal of the expected psychological support, naming the DR clause it rests on and the SOP definition it applies; then the tag. Keep the two apart: an appraisal of the DR text is not user evidence, and missing evidence is not a finding about the design. List unresolved ambiguities and disagreements in uncertainties instead of settling them by guessing.",
+    "8. Pilot scope. Round-45 provisional decisions: the existing anchors apply with no new requirement; meaningfulness goal_value is decided item by item by the fixed record table below; there is no mandatory abstention threshold beyond this text. Abstention is always a legal result: where the assessment basis remains inadequate, abstain rather than estimate.",
+    "Comprehensibility (items: a state visible; b reason or source of the system's output; c advance notice; f clarity of presented content; e standing bound)",
+    "- 2: none of a, b, c, f, e in the DR's specific, non-hypothesis core text (basis N).",
+    "- 3: no a, b, c, f, but a standing bound e (a user-set or DR-stated limit, window, scope or schedule the system honours). A bound never lifts the level above 3 by itself.",
+    "- 4: an explicit a, b, c or f that is not central (not one of the DR's own explicit requirements) or has no verification clause.",
+    "- 5: an explicit a, b, c or f that is central and verified.",
+    "- 6: as 5, with explicit requirements of at least two distinct item types among a, b, c, f (count the different letters in main=; several requirements of the same letter count once), at least one non-duplicated user-evidence ID, and no open design decision that determines the content (basis U).",
+    "The user's own stated reason is not the system's reason (b).",
+    "Manageability (types: a choice; b adjustment; c refusal or stop; d recovery, all user-operable; A system-automatic recovery; e resource; narrow: one-shot toggle or binary choice)",
+    "- Item e (resource), provisional interpretation, option B: the DR text explicitly lets the user reach or keep data, functions or help (efunc=access); OR it provides information, instructions, status or guidance that the user needs in order to carry out or decide a task that the linked UR or evidence names (efunc=instruction or efunc=decision). Credit information, instructions, status or guidance as a resource only when you can record all four: (1) the user task or decision, quoted from the linked UR or evidence; (2) the DR clause that supplies what the user needs to do or decide it; (3) that the user can reach it when the need arises (the clause says where or how); (4) that this function differs from the comprehensibility credit you give the same text. If the linked UR or evidence only asks the user to know, see or understand something, that text counts for comprehensibility only. Never credit e merely because information is presented.",
+    "- 2: none of a-d, A, e in the DR's specific, non-hypothesis core text (basis N).",
+    "- 3: e only (no a-d, no A): level 3 at most. Tag e=1 efunc=<access|instruction|decision> and quote the DR clause and the UR or evidence wording in the rationale.",
+    "- 4: system-automatic recovery only; or one user-operable mechanism that is narrow or has no verification clause.",
+    "- 5: one user-operable mechanism type, verified, not narrow.",
+    "- 6: two or more user-operable mechanism types, verified, at least one non-duplicated user-evidence ID, and no open dependency (basis U).",
+    "Meaningfulness (rate only with goal_value evidence: the user's explicit goal, value, importance or reflective engagement, SOP line 9). Item-by-item records, v0.3.2: which evidence items are goal_value is fixed by the record table below. You do not decide it.",
+    "- Record table (analyst coding, not independent, not a researcher ruling). goal_value: E08, E09, E14. unadjudicated: E02, E04. not_goal_value: E01, E03, E05, E06, E07, E10, E11, E12, E13, E17, E19, E20.",
+    "- unadjudicated means the item may express a wish but does not explicitly state a goal, value, importance or reflective engagement. It is not a goal_value anchor until a researcher ruling exists. Treat it as absent: never cite it as the anchor of a rating, and never read its absence as evidence of low meaningfulness.",
+    "- Do not turn an unadjudicated or not_goal_value item into an anchor, and do not turn an anchor into a non-anchor. If you disagree with a record, say so in uncertainties; the record stays as given. Researcher inference and evidence under withdrawn consent are never goal_value.",
+    "- E14 was elicited by a survey question that names meaning, and E04 by a survey question about control. If you cite E14, say in EVIDENCE that it was prompted (disclosure only, no cap).",
+    "- tier S: the goal evidence is in the DR's own evidence list; L: only via a linked UR; C: only in the same context.",
+    "- link R: the DR realizes what the user stated; E: it enables or supports it; M: the object differs; P: it realizes only part of the statement; X: it works against it.",
+    "- Abstain when: no goal_value evidence in tier S or L; link M; tier C without a documented researcher ruling (none exists in this case); link P or X. A P or X link has no level in this protocol; do not rate it. Never a low score for a missing link or missing evidence.",
+    "- Levels: R with verification and no open dependency 6; R otherwise 5; E 4; tier L or C evidence caps at 4. Levels 2 and 3 are not assigned.",
+    "- No DR meaningfulness is pre-marked unresolved in this case. Do not assign a placeholder rating.",
+    "Tag syntax (inside system_level_rationale; commas but no spaces inside a tag value; no ] inside a tag; write ev= with nothing after it when you cite no evidence)",
+    "[SOC-C basis=<U|T|N> ev=<ids> main=<letters of a,b,c,f or -> central=<0|1> verified=<0|1> open=<0|1> e=<0|1> hyp=<0|1> checked=<letters of a,b,c,f,e; recommended when basis=N>]",
+    "[SOC-M basis=<U|T|N> ev=<ids> types=<letters of a,b,c,d or -> narrow=<0|1> verified=<0|1> open=<0|1> e=<0|1> efunc=<access|instruction|decision|none; required and not none when e=1> auto=<0|1> hyp=<0|1> checked=<letters of a,b,c,d,e,A; recommended when basis=N>]",
+    "[SOC-Me basis=U ev=<ids> tier=<S|L|C> link=<R|E> verified=<0|1> open=<0|1> adj=<none|record id>]",
+    "[SOC-<C|M|Me> abstain reason=<hypothesis_only|no_goal_value|object_mismatch|needs_adjudication|needs_resolution|unresolved_conflict|vague_text|absence_not_documented|other>]",
+    "Do not modify URs or DRs. Do not assign, assume or mention weights. Item statuses: proposed, needs_review or abstain only."
+  ],
+  "inputs": {
+    "approved_requirements": [
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E01",
+          "E03",
+          "E19"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR01",
+        "requirement_text": "分享前逐項預覽：使用者送出分享前，分享確認畫面須以逐項清單列出接收者（家人／教練）將可看到的每一個資料類別（例如步數、睡眠、心率、運動地點），並標示接收者身分；選擇『全部分享』時亦須展開列出其包含的所有類別；未顯示此清單前不能完成分享。驗證：(1) 清單所列類別與實際傳送給接收者的類別逐項一致；(2) 使用性測試中受測者可在確認分享前正確說出接收者將看到哪些資料類別（通過門檻由設計團隊訂定）。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E02",
+          "E03",
+          "E04",
+          "E19"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR03"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR02",
+        "requirement_text": "逐項選擇分享資料：分享設定須以資料類別為單位提供獨立勾選／開關，不限於『全部分享／不分享』兩種選項；使用者可只分享選定類別（例如分享步數但不分享運動地點），位置資料須為可單獨排除的類別。驗證：(1) 任一類別組合皆可設定並儲存；(2) 接收者端畫面與資料傳輸中只出現被勾選的類別，未勾選類別（含位置）不出現。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E04",
+          "E01"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR03",
+          "UR04"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR03",
+        "requirement_text": "分享管理與收回：提供分享管理頁，依接收者列出其目前可看到的資料類別；使用者可隨時、無需對方同意，對單一接收者收回整份分享或其中個別資料類別。收回後接收者自下一次資料同步起不再取得被收回類別的資料；對方先前已可看到的資料是否一併撤回，須由設計團隊依 UR03 範圍判定（見 conflicts）。驗證：(1) 執行收回後，接收者端不再顯示被收回類別的新資料（及依判定結果的既有資料）；(2) 分享管理頁所列類別與接收者實際可見類別一致。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E12"
+        ],
+        "linked_need_ids": [
+          "UR04"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR04",
+        "requirement_text": "分享紀錄的留言控制：使用者可針對每一筆分享紀錄或每位接收者設定是否允許留言，並可關閉該紀錄的留言通知；設定為不允許留言時，接收者端不顯示留言輸入功能。驗證：(1) 關閉留言後，接收者無法對該紀錄新增留言；(2) 關閉通知後，使用者不再收到該紀錄的留言推播。此控制方式為設計假設：E12 只描述壓力感受，未說明使用者希望如何處理留言，需覆核。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E05",
+          "E17",
+          "E20"
+        ],
+        "linked_need_ids": [
+          "UR05",
+          "UR06"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR05",
+        "requirement_text": "數字與縮寫的中文白話說明：每日摘要中每一個數值指標與英文縮寫（如 HRV）旁，須顯示一句中文白話說明其代表的意思（直接顯示或點一下展開）。驗證：(1) 盤點每日摘要所有數值與縮寫，每一項皆有對應中文說明（涵蓋率 100%）；(2) 使用性測試中受測者可說出 HRV 等指標的意思（通過門檻由設計團隊訂定）。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E06",
+          "E05",
+          "E13"
+        ],
+        "linked_need_ids": [
+          "UR05",
+          "UR07",
+          "UR08"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR06",
+        "requirement_text": "圖表判讀輔助：每日摘要中的每張圖表須標示座標軸名稱與單位、每條線／數列的圖例；使用者點選任一線條時，顯示該線代表的指標名稱、白話說明與該點數值；預設尺寸下圖例與標籤文字可直接閱讀，不需放大。驗證：(1) 檢查每張圖表皆具軸標、單位、圖例與點選說明；(2) 使用性測試中受測者不經詢問、不放大即可說出各線條代表的意思（通過門檻由設計團隊訂定）。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E07"
+        ],
+        "linked_need_ids": [
+          "UR05",
+          "UR06",
+          "UR08"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR07",
+        "requirement_text": "今日活動量一句話結論：每日摘要須顯示一句話，說明今天活動量相較使用者平常為『較多／差不多／較少』，並註明比較基準（『平常』的定義，例如近期平均，由設計團隊訂定）。此句為附加內容，不移除既有詳細資料；與詳細資料的呈現優先順序待決（見 conflicts）。驗證：(1) 每次開啟每日摘要皆顯示該句；(2) 句中多／少判定與所定基準的計算結果一致。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E13"
+        ],
+        "linked_need_ids": [
+          "UR07"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR08",
+        "requirement_text": "保留詳細活動資料：每日摘要須保留詳細圖表與各項活動數值，使用者可在摘要頁直接查看或由單一入口進入；任何簡化結論（如 DR07）不得取代或移除詳細資料。驗證：(1) 從每日摘要頁可到達完整詳細圖表與數值；(2) 加入簡化結論後，詳細資料所含指標與欄位不減少。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E14"
+        ],
+        "linked_need_ids": [
+          "UR08"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR09",
+        "requirement_text": "週比較的進步呈現：每日摘要中的本週與上週比較須同時顯示兩週數值、差值，並以文字明示差異方向（例如『本週步數比上週多 X 步』）；本週優於上週時明確標示為進步。各指標的「進步」方向須逐項明確定義，定義內容由設計團隊訂定。驗證：比較區塊顯示兩週數值、差值與方向文字，且與資料計算結果一致；進步標示須與該指標已定義的方向一致。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E08",
+          "E09"
+        ],
+        "linked_need_ids": [
+          "UR09",
+          "UR10",
+          "UR11"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 1
+          }
+        ],
+        "requirement_id": "DR10",
+        "requirement_text": "依使用者目標產生建議：活動建議（如每日步數）須依使用者自行設定的目標類型與目標值產生；使用者已設定目標時，不得以一般標準（如每天一萬步）取代；每則建議須標示其依據的使用者目標。驗證：(1) 設定不同目標的測試帳號得到對應不同的建議值；(2) 已設定目標的帳號不出現與其目標不符的一般標準建議；(3) 每則建議可追溯到其目標設定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E10",
+          "E08",
+          "E09"
+        ],
+        "linked_need_ids": [
+          "UR09",
+          "UR10"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR11",
+        "requirement_text": "可設定步數以外的目標類型：設定目標頁面除預設步數目標外，須提供其他目標類型或自訂目標的選項，且該選項在設定目標頁面上直接可見（同時處理『不存在』與『不易找到』兩種可能）。應提供哪些目標類型，證據未記錄，需研究者／設計團隊另定。驗證：(1) 可在設定目標頁面選擇步數以外的目標類型並儲存；(2) 使用性測試中受測者不經協助即可找到並完成自訂目標設定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "evidence_ids": [
+          "E11"
+        ],
+        "linked_need_ids": [
+          "UR11"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 9
+          }
+        ],
+        "requirement_id": "DR12",
+        "requirement_text": "單一下一步建議：活動建議畫面以一則明確的『下一步行動』為主要顯示（包含要做什麼與份量），其餘建議預設收合、需要時可展開。驗證：(1) 建議畫面預設只突出顯示一則行動建議，其餘可展開查看；(2) 使用性測試中受測者可說出下一步該做的事（通過門檻由設計團隊訂定）。",
+        "status": "approved"
+      }
+    ],
+    "linked_needs": [
+      {
+        "ambiguity_note": "E03 與 E19 為同一參與者（SD-P02）同一事件的觀察與事後回顧，不是兩筆獨立來源；E01 情境為教練要求分享。E03 的『只有全部分享／不分享』也可能支持 UR02，但 SD-P02 自述原因是不知道『全部分享』包含哪些（E19），故歸入本 UR。E15（研究者推論）把猶豫解讀為不確定資料會被如何使用，超出使用者所述『會看到哪些』，未作為本 UR 依據。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E01",
+          "E03",
+          "E19"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR01",
+        "secondary_categories": [],
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "分享紀錄前，能清楚知道對方會看到哪些資料"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 一項一項勾選要分享的資料（E04）。本 UR 僅取 E04 的逐項選擇部分；隨時收回部分拆至 UR03。E04 題目以『怎麼控制』提問，控制框架可能受題目引導。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E02",
+          "E04"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR02",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "分享紀錄時，能只分享自己選定的資料項目（例如分享步數但不讓對方看到運動地點）"
+      },
+      {
+        "ambiguity_note": "由 E04 拆出（E04 同時含逐項選擇與隨時收回兩項訴求）。僅一筆問卷開放題支持，題目以『怎麼控制』提問。『收回』的具體範圍（停止後續分享或撤回對方已可看到的資料）證據未說明。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E04"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR03",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "已分享出去的資料能隨時收回"
+      },
+      {
+        "ambiguity_note": "僅 E12 一筆訪談原話支持。證據只描述壓力感受，未說明希望如何處理留言（例如限制或關閉留言），因此不推論為特定控制需求。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E12"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR04",
+        "secondary_categories": [
+          "use"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "分享出去的紀錄不會因他人一直留言評論而讓自己感到壓力"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 數字旁加一句白話說明（E17）；HRV 等縮寫旁寫中文說明（E20）。E18 已依 G1 人工裁決自本 UR 的 evidence_ids 移除，不再作為本 UR 的證據（E18 仍保留於原始證據紀錄）；未另立『持續使用 App』需求。E06 多次放大圖表也可能反映圖表可辨識度問題，見 uncertainties。E21（主持人摘要、研究者整理）與 E17、E20 一致，未列為證據。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E05",
+          "E06",
+          "E17",
+          "E20"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR05",
+        "secondary_categories": [
+          "form"
+        ],
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "查看每日摘要時，能看懂其中數字、英文縮寫（如 HRV）與圖表的意思"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 直接用一句話告訴使用者今天活動量比平常多還是少（E07）。與 UR07（E13）偏好方向相反，見 conflicts。E21 記錄 SD-P02 在焦點團體未對白話說明發言，屬未發言，不構成反對。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E07"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR06",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "查看每日摘要時，能直接、快速知道今天活動量比平常多還是少"
+      },
+      {
+        "ambiguity_note": "與 UR06（E07）偏好方向相反，見 conflicts。E13 反對的是以一句話取代詳細資料；E17、E20 的附加白話說明未必與此相斥。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "function",
+        "evidence_ids": [
+          "E13"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR07",
+        "secondary_categories": [
+          "form"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "查看每日摘要時，能取得足夠詳細的活動資訊，而不只是一句話的結論"
+      },
+      {
+        "ambiguity_note": "單一問卷開放題；題目直接詢問本週與上週比較『對你有什麼意義』，回答可能受題目框架引導。CTX-SD1 中僅此一筆涉及週比較。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E14"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR08",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "能從看見自己本週比上週進步，感受到運動是有意義的"
+      },
+      {
+        "ambiguity_note": "身體狀況（膝蓋復健、不能走那麼多）僅來自 E08（SD-P05）；E09（SD-P01）只提到依自己設定的目標而非一般人標準。CTX-SD2 證據本身未描述運動後或健身房／戶外場所，情境僅來自標記。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "function",
+        "evidence_ids": [
+          "E08",
+          "E09"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR09",
+        "secondary_categories": [],
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "查看活動建議時，建議能依據自己設定的目標，而不是一般人的標準"
+      },
+      {
+        "ambiguity_note": "僅 E10 一筆觀察，無受訪者自述；觀察無法判斷自訂目標類型是不存在或不易找到，也未記錄受訪者想設定的目標類型。UR10 文字已依 G1 人工裁決改寫，標明為依研究者單一觀察推論、非受訪者明確要求。與 UR09 相關（E09 提到『自己設定的目標』），但本 UR 是設定目標類型的能力、UR09 是建議依據目標，分開保留。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E10"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR10",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "設定目標時，可選的目標類型不只限於預設的步數目標（依研究者單一觀察推論，非受訪者明確要求；觀察無法區分此選項不存在或不易找到，也未記錄想設定的目標類型）"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 只提示下一步該做的一件事（E11）。僅一筆訪談原話；『一件事』是受訪者提出的呈現方式，不作為 UR 的數量限制。",
+        "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+        "design_category": "use",
+        "evidence_ids": [
+          "E11"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR11",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "查看活動建議時，能清楚知道下一步該做的事，而不必面對過多建議"
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E01",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P01",
+        "context_id": "CTX-SD3",
+        "text": "教練叫我分享紀錄，但我不知道他會看到哪些，連睡眠跟心率都會給嗎？"
+      },
+      {
+        "evidence_id": "E02",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P03",
+        "context_id": "CTX-SD3",
+        "text": "我想分享步數給家人，但不想讓他們看到我在哪裡運動。"
+      },
+      {
+        "evidence_id": "E03",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SD-P02",
+        "context_id": "CTX-SD3",
+        "text": "受訪者在分享設定頁只看到全部分享或不分享兩個選項，猶豫後選擇不分享。"
+      },
+      {
+        "evidence_id": "E04",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SD-P05",
+        "context_id": "CTX-SD3",
+        "text": "問卷開放題（「分享紀錄」段落，題目：「分享活動紀錄給家人或教練時，你希望能怎麼控制？」）：希望可以一項一項勾選要分享的資料，而且隨時可以收回。"
+      },
+      {
+        "evidence_id": "E05",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P04",
+        "context_id": "CTX-SD1",
+        "text": "每日摘要一堆圖表跟英文縮寫，我看不懂 HRV 是什麼。"
+      },
+      {
+        "evidence_id": "E06",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SD-P06",
+        "context_id": "CTX-SD1",
+        "text": "受訪者晚上在家查看每日摘要時多次放大圖表，詢問研究者這條線代表什麼。"
+      },
+      {
+        "evidence_id": "E07",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P02",
+        "context_id": "CTX-SD1",
+        "text": "如果直接用一句話告訴我今天活動量比平常多還是少，我就懂了。"
+      },
+      {
+        "evidence_id": "E08",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P05",
+        "context_id": "CTX-SD2",
+        "text": "它建議我每天走一萬步，可是我的目標是膝蓋復健，不能走那麼多。"
+      },
+      {
+        "evidence_id": "E09",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P01",
+        "context_id": "CTX-SD2",
+        "text": "我希望建議是根據我自己設定的目標，不是一般人的標準。"
+      },
+      {
+        "evidence_id": "E10",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SD-P03",
+        "context_id": "CTX-SD2",
+        "text": "受訪者在設定目標頁面找不到自訂目標類型，只能選擇預設的步數目標。"
+      },
+      {
+        "evidence_id": "E11",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P06",
+        "context_id": "CTX-SD2",
+        "text": "建議太多了，我只想知道下一步該做的一件事就好。"
+      },
+      {
+        "evidence_id": "E12",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P04",
+        "context_id": "CTX-SD3",
+        "text": "分享出去的紀錄如果別人一直留言評論，我會有壓力。"
+      },
+      {
+        "evidence_id": "E13",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P03",
+        "context_id": "CTX-SD1",
+        "text": "我其實喜歡看詳細的圖表，簡化成一句話對我來說資訊太少。"
+      },
+      {
+        "evidence_id": "E14",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SD-P06",
+        "context_id": "CTX-SD1",
+        "text": "問卷開放題（「每日摘要」段落，題目：「摘要中的本週與上週比較對你有什麼意義？」）：看到自己這週比上週進步，會覺得運動是有意義的。"
+      },
+      {
+        "evidence_id": "E17",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SD-P05",
+        "context_id": "CTX-SD1",
+        "text": "（焦點團體 FG-SD-1 發言）數字旁邊如果有一句白話，我就知道它在說什麼。"
+      },
+      {
+        "evidence_id": "E19",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SD-P02",
+        "context_id": "CTX-SD3",
+        "text": "（訪談中回顧 E03 觀察片段）我不知道『全部分享』到底包含哪些東西，乾脆就不分享了。"
+      },
+      {
+        "evidence_id": "E20",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SD-P04",
+        "context_id": "CTX-SD1",
+        "text": "（焦點團體 FG-SD-1 發言）像 HRV 這種縮寫，旁邊寫中文說明就好。"
+      }
+    ],
+    "soc_rules": {
+      "candidate_anchors": true,
+      "dimensions": [
+        "comprehensibility",
+        "manageability",
+        "meaningfulness"
+      ],
+      "human_approval_policy": "D3 pending",
+      "missing_ratings_block": true,
+      "raw_rating_integer_range": [
+        1,
+        7
+      ],
+      "soc_norm": "(x_jd - 1)/6",
+      "soc_weighted": "w_C*C_j + w_M*M_j + w_Me*Me_j",
+      "weights_context_specific": true,
+      "weights_sum": 1
+    },
+    "approved_soc_weights_readonly": null,
+    "supplementary_context": [
+      {
+        "key": "stage1/context_analysis",
+        "version": 1,
+        "payload": {
+          "case_id": "SYN_D_ACTIVITY_COMPLETE_V2",
+          "conflicts": [
+            "[evidence_contradiction] CTX-SD1+SD-P02+SD-P03+每日摘要呈現方式：一句話摘要 vs 詳細圖表 | E07,E13 | CTX-SD1 每日摘要呈現方式的參與者偏好相左：SD-P02 表示若直接用一句話告知今天活動量比平常多或少就懂（E07）；SD-P03 表示喜歡看詳細圖表，簡化成一句話資訊太少（E13）。兩者為不同參與者對同一功能的相反陳述。E21 焦點團體摘要不涵蓋 SD-P03（未參加），不能用來消解此分歧。如何處理此分歧需研究者／設計團隊判定，本代理不作取捨。"
+          ],
+          "context_summaries": [
+            {
+              "context_id": "CTX-SD1",
+              "evidence_ids": [
+                "E05",
+                "E06",
+                "E07",
+                "E13",
+                "E14",
+                "E17",
+                "E18",
+                "E20",
+                "E21"
+              ],
+              "participant_ids": [
+                "SD-P01",
+                "SD-P02",
+                "SD-P03",
+                "SD-P04",
+                "SD-P05",
+                "SD-P06"
+              ],
+              "summary": "情境（依情境定義）：每晚在家查看當日活動摘要（含本週與上週比較），目標為知道今天活動量是否足夠、這週是否進步。E06 觀察記錄受訪者晚上在家查看每日摘要，與情境定義一致。證據內容：(1) 理解困難——SD-P04 表示每日摘要圖表與英文縮寫多，看不懂 HRV（E05）；SD-P06 查看時多次放大圖表並詢問研究者線條代表什麼（E06）；SD-P01 表示看不懂時直接跳過，久了不太打開 App（E18）。(2) 白話說明——SD-P02 表示若直接用一句話告知今天活動量比平常多或少就懂（E07，訪談）；焦點團體 FG-SD-1 中 SD-P05 表示數字旁有一句白話就知道意思（E17），SD-P04 表示 HRV 等縮寫旁寫中文說明即可（E20）；E21 為主持人摘要（研究者整理、非逐字、非使用者原話），記錄 SD-P04 與 SD-P05 表示數字旁加白話說明有幫助，SD-P02 未對此發言，SD-P03 未參加。(3) 相反偏好——SD-P03 表示喜歡看詳細圖表，簡化成一句話資訊太少（E13，訪談），與 E07 相左，見 conflicts。(4) 週比較——SD-P06 問卷開放題表示看到這週比上週進步會覺得運動有意義（E14）；此為本情境中唯一涉及本週與上週比較的證據。"
+            },
+            {
+              "context_id": "CTX-SD2",
+              "evidence_ids": [
+                "E08",
+                "E09",
+                "E10",
+                "E11"
+              ],
+              "participant_ids": [
+                "SD-P01",
+                "SD-P03",
+                "SD-P05",
+                "SD-P06"
+              ],
+              "summary": "情境（依情境定義）：運動後在健身房或戶外查看活動建議、安排下一次運動。四筆證據本身均未描述「運動後」或健身房／戶外場所，情境設定僅來自 context_id 標記。證據內容：SD-P05 表示 App 建議每天走一萬步，但其目標是膝蓋復健，不能走那麼多（E08）；SD-P01 希望建議根據自己設定的目標，而非一般人標準（E09）；觀察記錄 SD-P03 在設定目標頁面找不到自訂目標類型，只能選預設步數目標（E10）；SD-P06 表示建議太多，只想知道下一步該做的一件事（E11）。來源為三筆訪談原話與一筆觀察，各來自不同參與者，未見相互矛盾。"
+            },
+            {
+              "context_id": "CTX-SD3",
+              "evidence_ids": [
+                "E01",
+                "E02",
+                "E03",
+                "E04",
+                "E12",
+                "E15",
+                "E19"
+              ],
+              "participant_ids": [
+                "SD-P01",
+                "SD-P02",
+                "SD-P03",
+                "SD-P04",
+                "SD-P05"
+              ],
+              "summary": "情境（依情境定義）：家人或教練要求分享紀錄時決定分享範圍，目標為分享必要資料並保有隱私。證據內容：SD-P01 被教練要求分享紀錄，但不知道教練會看到哪些，詢問是否連睡眠與心率都會給（E01）；SD-P03 想分享步數給家人，但不想讓家人看到在哪裡運動（E02）；觀察記錄 SD-P02 在分享設定頁只看到「全部分享」或「不分享」兩個選項，猶豫後選擇不分享（E03），同一參與者於訪談回顧該觀察片段時表示不知道「全部分享」包含哪些，乾脆不分享（E19）；SD-P05 問卷開放題希望能逐項勾選要分享的資料，且隨時可以收回（E04）；SD-P04 表示分享出去的紀錄若別人一直留言評論會有壓力（E12）。E15 為研究者推論（整理自 E01–E04，非使用者原話）：分享猶豫可能來自不確定資料會被如何使用。"
+            }
+          ],
+          "data_gaps": [],
+          "excluded_evidence": [
+            {
+              "evidence_id": "E16",
+              "reason": "consent_status=restricted"
+            }
+          ],
+          "risks": [
+            "敏感健康資訊：E08 含參與者 SD-P05 的健康狀況（膝蓋復健）；E01 提及睡眠與心率；E05、E20 提及 HRV。下游輸出應以 Evidence ID 引用，避免與其他可識別資訊組合後外流。",
+            "位置隱私內容：E02 涉及運動地點不願被家人看到，屬位置相關敏感內容。",
+            "非獨立來源，有重複計數風險：E03（觀察）與 E19（訪談回顧 E03 片段）為同一參與者 SD-P02 的同一事件；E05 與 E20 為同一參與者 SD-P04 對 HRV 的重複陳述（訪談與焦點團體）；E21 為 E17、E20 所屬焦點團體的主持人摘要；E15 由 E01–E04 整理而來。不應視為彼此獨立的佐證。",
+            "研究者推論不得當作使用者原話：E15 與 E21 的 evidence_type 為 researcher_inference，E21 明示非逐字、非使用者原話。",
+            "E21 不代表全體共識：其明示 SD-P02 未對此發言、SD-P03 未參加 FG-SD-1；SD-P03 的相反偏好（E13）來自焦點團體以外的訪談，未反映在 E21 中。",
+            "CTX-SD1 參與者偏好分歧（E07 對 E13）：若下游把本情境視為一致偏好，會遺漏少數相反意見。",
+            "E12 為參與者自述的感受（「會有壓力」），只能依原話引用，不得延伸推論其心理狀態。"
+          ],
+          "status": "needs_review",
+          "uncertainties": [
+            "供給的 evidence 編號由 E15 直接跳到 E17，未提供 E16；本分析未考慮 E16，無法判斷其為刻意排除或缺漏。",
+            "CTX-SD2 四筆證據（E08–E11）均未描述「運動後在健身房或戶外」的場所或時點；E10 的觀察地點為設定目標頁面。該情境設定僅依 context_id 標記，無法由證據本身確認。",
+            "E18 談的是整個 App 的使用（看不懂就跳過、久了不太打開），未明指每日摘要；歸入 CTX-SD1 依 context_id 標記。",
+            "E12 談的是分享後他人留言評論，不是分享範圍的選擇本身；歸入 CTX-SD3 依 context_id 標記。",
+            "E21 將 E20（縮寫旁寫中文說明）概括為「數字旁加一句白話說明有幫助」，屬非逐字整理，與 E20 原話的對象（縮寫）略有差異。",
+            "E15 只整理 E01–E04，未涵蓋同情境的 E12、E19；其「不確定資料會被如何使用」的說法，使用者原話（E01、E19）表述的是不知道會被看到哪些、包含哪些。E15 本身以「可能」表述，屬待覆核的研究者推論。",
+            "E01、E19 顯示參與者不清楚分享內容，但證據未記錄 App 實際分享範圍（例如「全部分享」是否含睡眠、心率或位置），無法確認。",
+            "E17、E20 主張在數字或縮寫旁「加上」白話說明，E07 主張用一句話直接告知；兩者是否同一呈現方式、以及加註說明是否與 E13 偏好詳細圖表相容，證據不足以判定。",
+            "輸入未包含 UNSPECIFIED 群組；所有 evidence 皆帶 context_id，且與所屬 context_groups 一致。"
+          ]
+        }
+      },
+      {
+        "key": "input/contexts",
+        "version": 1,
+        "payload": [
+          {
+            "context_id": "CTX-SD1",
+            "environment": "每晚在家",
+            "task": "查看當日活動摘要（含本週與上週比較）",
+            "user_goal": "知道今天活動量是否足夠、這週是否進步"
+          },
+          {
+            "context_id": "CTX-SD2",
+            "environment": "運動後在健身房或戶外",
+            "task": "查看活動建議、安排下一次運動",
+            "user_goal": "安排下一次運動"
+          },
+          {
+            "context_id": "CTX-SD3",
+            "environment": "家人或教練要求分享紀錄時",
+            "task": "決定分享範圍",
+            "user_goal": "分享必要資料並保有隱私"
+          }
+        ]
+      },
+      {
+        "key": "input/need_clues",
+        "version": 1,
+        "payload": [
+          {
+            "clue_id": "CL01",
+            "evidence_ids": [
+              "E01",
+              "E03",
+              "E19"
+            ],
+            "text": "分享前知道對方會看到哪些資料"
+          },
+          {
+            "clue_id": "CL02",
+            "evidence_ids": [
+              "E02",
+              "E04"
+            ],
+            "text": "只分享自己選定的資料項目"
+          },
+          {
+            "clue_id": "CL03",
+            "evidence_ids": [
+              "E04"
+            ],
+            "text": "已分享的資料可以隨時收回"
+          },
+          {
+            "clue_id": "CL04",
+            "evidence_ids": [
+              "E12"
+            ],
+            "text": "分享後不因他人評論而有壓力"
+          },
+          {
+            "clue_id": "CL05",
+            "evidence_ids": [
+              "E05",
+              "E06",
+              "E17",
+              "E18",
+              "E20"
+            ],
+            "text": "看得懂每日摘要中的數字、縮寫與圖表"
+          },
+          {
+            "clue_id": "CL06",
+            "evidence_ids": [
+              "E07"
+            ],
+            "text": "快速知道今天活動量比平常多或少"
+          },
+          {
+            "clue_id": "CL07",
+            "evidence_ids": [
+              "E13"
+            ],
+            "text": "能看到詳細的活動資料（與 CL06 偏好相反）"
+          },
+          {
+            "clue_id": "CL08",
+            "evidence_ids": [
+              "E08",
+              "E09"
+            ],
+            "text": "建議符合自己的目標與身體狀況"
+          },
+          {
+            "clue_id": "CL09",
+            "evidence_ids": [
+              "E10"
+            ],
+            "text": "能設定符合自己情況的目標類型"
+          },
+          {
+            "clue_id": "CL10",
+            "evidence_ids": [
+              "E11"
+            ],
+            "text": "清楚知道下一步該做什麼"
+          },
+          {
+            "clue_id": "CL11",
+            "evidence_ids": [
+              "E14"
+            ],
+            "text": "從看見進步中感到運動有意義"
+          }
+        ]
+      }
+    ]
+  },
+  "inputs_hash": "ad247650b1de2535572f31af13517a14568a29fa76c9e3ecd3a9c1f71960c48b",
+  "output_path": "C:\\Users\\YueLiao\\Downloads\\mountain\\SP\\SMPF MAS\\pilot\\t4_r2\\run1\\output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "assessments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "requirement_id",
+            "ratings",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "requirement_id": {
+              "type": "string"
+            },
+            "ratings": {
+              "type": "object",
+              "required": [
+                "comprehensibility",
+                "manageability",
+                "meaningfulness"
+              ],
+              "properties": {
+                "comprehensibility": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "manageability": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "meaningfulness": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "system_level_rationale": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "assessments"
+    ],
+    "additionalProperties": false
+  }
+}
