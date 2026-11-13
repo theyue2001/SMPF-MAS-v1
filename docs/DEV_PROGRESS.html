@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMPF–MAS 開發進度</title>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --text: #1c2330;
+  --muted: #5d6676;
+  --border: #dde1e7;
+  --ok: #1f7a4d;
+  --ok-bg: #e3f3ea;
+  --warn: #9a5b00;
+  --warn-bg: #fdf0d9;
+  --risk: #b42318;
+  --risk-bg: #fde7e5;
+  --pend: #6b7280;
+  --pend-bg: #eceef1;
+  --accent: #2f5bd3;
+  --accent-bg: #e6edfc;
+  --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b;
+    --surface: #1a1e26;
+    --surface-2: #222733;
+    --text: #e6e9ef;
+    --muted: #9aa3b2;
+    --border: #2e3442;
+    --ok: #5cc98f;
+    --ok-bg: #173527;
+    --warn: #f0b45a;
+    --warn-bg: #3a2c12;
+    --risk: #f2857a;
+    --risk-bg: #3d1b18;
+    --pend: #9aa3b2;
+    --pend-bg: #262b36;
+    --accent: #8aa8f5;
+    --accent-bg: #1f2a47;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b;
+  --surface: #1a1e26;
+  --surface-2: #222733;
+  --text: #e6e9ef;
+  --muted: #9aa3b2;
+  --border: #2e3442;
+  --ok: #5cc98f;
+  --ok-bg: #173527;
+  --warn: #f0b45a;
+  --warn-bg: #3a2c12;
+  --risk: #f2857a;
+  --risk-bg: #3d1b18;
+  --pend: #9aa3b2;
+  --pend-bg: #262b36;
+  --accent: #8aa8f5;
+  --accent-bg: #1f2a47;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.6 "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+}
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 16px 56px; }
+header h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: .01em; }
+header .sub { color: var(--muted); font-size: 14px; }
+header .sub code { font-size: 13px; }
+h2 { font-size: 18px; margin: 36px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+h3 { font-size: 15px; margin: 0 0 8px; }
+p { margin: 6px 0; }
+code { font-family: var(--mono); font-size: .9em; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+/* KPI tiles */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 20px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.kpi .label { color: var(--muted); font-size: 13px; }
+.kpi .value { font-size: 26px; font-weight: 700; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.kpi .note { font-size: 12.5px; color: var(--muted); }
+
+/* chips */
+.chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.chip.ok { color: var(--ok); background: var(--ok-bg); }
+.chip.warn { color: var(--warn); background: var(--warn-bg); }
+.chip.risk { color: var(--risk); background: var(--risk-bg); }
+.chip.pend { color: var(--pend); background: var(--pend-bg); }
+.chip.acc { color: var(--accent); background: var(--accent-bg); }
+
+/* phases */
+.phases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.phase { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; border-top: 4px solid var(--pend); }
+.phase.done { border-top-color: var(--ok); }
+.phase.part { border-top-color: var(--warn); }
+.phase .n { color: var(--muted); font-size: 12px; font-weight: 600; }
+.phase h3 { margin: 2px 0 6px; }
+.phase ul { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
+
+/* case cards + pipeline */
+.case { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+.case-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin-bottom: 12px; }
+.case-head h3 { margin: 0; font-size: 16px; }
+.track { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; margin: 6px 0 14px; }
+.step { text-align: center; font-size: 12px; }
+.step .bar { height: 10px; border-radius: 3px; background: var(--pend-bg); border: 1px solid var(--border); }
+.step.done .bar { background: var(--ok); border-color: var(--ok); }
+.step.cur .bar { background: repeating-linear-gradient(45deg, var(--warn), var(--warn) 6px, var(--warn-bg) 6px, var(--warn-bg) 12px); border-color: var(--warn); }
+.step .lbl { margin-top: 4px; color: var(--muted); }
+.step.done .lbl { color: var(--ok); }
+.step.cur .lbl { color: var(--warn); font-weight: 700; }
+.step .att { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.facts { display: grid; grid-template-columns: 140px 1fr; gap: 4px 14px; font-size: 14px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+
+/* timeline */
+.tl { list-style: none; margin: 0; padding: 0; position: relative; }
+.tl li { position: relative; padding: 0 0 12px 104px; font-size: 14px; }
+.tl li::before { content: ""; position: absolute; left: 86px; top: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.tl li::after { content: ""; position: absolute; left: 90px; top: 18px; bottom: -2px; width: 1px; background: var(--border); }
+.tl li:last-child::after { display: none; }
+.tl li.bad::before { background: var(--risk); }
+.tl li.now::before { background: var(--warn); box-shadow: 0 0 0 4px var(--warn-bg); }
+.tl .t { position: absolute; left: 0; width: 76px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 13px; }
+
+/* workstreams */
+.ws { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.ws .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+.ws .card .who { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.ws .card ul { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; }
+
+/* SOC grid */
+.socwrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12.5px; background: var(--surface-2); }
+.tbl { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.soc { width: auto; min-width: 420px; }
+.soc th, .soc td { text-align: center; padding: 5px 6px; }
+.soc td.dr { text-align: left; font-family: var(--mono); font-weight: 600; }
+.cell { display: inline-block; min-width: 34px; padding: 3px 0; border-radius: 6px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cell.cand { background: var(--accent-bg); color: var(--accent); }
+.cell.flag { background: var(--warn-bg); color: var(--warn); }
+.cell.abst { border: 1.5px dashed var(--risk); color: var(--risk); background: transparent; font-weight: 500; font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.box ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
+.box li { margin: 3px 0; }
+.rdlist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.rdlist code { font-size: 12px; }
+footer { margin-top: 40px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 12px; }
+footer ul { padding-left: 18px; margin: 4px 0; }
+
+@media (max-width: 860px) {
+  .phases, .ws { grid-template-columns: 1fr 1fr; }
+  .two { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .phases, .ws { grid-template-columns: 1fr; }
+  .track { grid-template-columns: repeat(3, 1fr); row-gap: 10px; }
+  .facts { grid-template-columns: 1fr; }
+  .facts dt { margin-top: 6px; }
+  .tl li { padding-left: 84px; }
+  .tl .t { width: 60px; }
+  .tl li::before { left: 68px; }
+  .tl li::after { left: 72px; }
+  header h1 { font-size: 22px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>SMPF–MAS 開發進度</h1>
+  <div class="sub">快照：2026-11-10 20:50（台北時間）· 規格 v0.10 · 公式 0.7 · 專案 <code>C:\Users\YueLiao\Downloads\mountain\SP\SMPF MAS</code></div>
+  <div class="sub">本頁為唯讀快照：live run 只讀檔案與執行紀錄，未執行任何會寫入 run 的指令。</div>
+</header>
+
+<section class="kpis" aria-label="關鍵指標">
+  <div class="kpi"><div class="label">引擎版本</div><div class="value">0.4.6</div><div class="note">Git HEAD 仍是 0.4.3（未提交）</div></div>
+  <div class="kpi"><div class="label">回歸測試</div><div class="value" id="kpi-tests">328/328</div><div class="note" id="kpi-tests-note">全數通過（20:56 實跑，323 秒）</div></div>
+  <div class="kpi"><div class="label">v0.10 資料包一致</div><div class="value">72/74</div><div class="note">缺 2 個 cpython-313 .pyc（E-22）</div></div>
+  <div class="kpi"><div class="label">已核准研究者決議</div><div class="value">17</div><div class="note">登錄於 DECISION_REGISTER_SUPPLEMENT</div></div>
+  <div class="kpi"><div class="label">待決事項</div><div class="value">18</div><div class="note">OD-1～OD-18（OD-19～23 已核准）</div></div>
+</section>
+
+<h2>四階段開發計畫</h2>
+<div class="phases">
+  <div class="phase done">
+    <div class="n">Phase 1</div>
+    <h3>稽核與修復 <span class="chip ok">完成</span></h3>
+    <ul><li>規格完整性檢查（validate-spec）</li><li>原 11 項計算單元測試保留</li></ul>
+  </div>
+  <div class="phase done">
+    <div class="n">Phase 2</div>
+    <h3>引擎＋合成案例 <span class="chip ok">完成</span></h3>
+    <ul><li>QFD Min–Max、SOC (x−1)/6、Step12 乘法、Step13 加權加法</li><li>三種排序同時計算，不替團隊選</li></ul>
+  </div>
+  <div class="phase done">
+    <div class="n">Phase 3</div>
+    <h3>七代理工作流＋UI＋交付 <span class="chip ok">完成</span></h3>
+    <ul><li>Claude Code 子代理（無 API）</li><li>本機審查介面</li><li><code>SMPF_Quality_House.pdf</code>、<code>SMPF_Results.xlsx</code> 匯出</li></ul>
+  </div>
+  <div class="phase part">
+    <div class="n">Phase 4</div>
+    <h3>真實資料＋正式評估 <span class="chip warn">工具已建</span></h3>
+    <ul><li>匯入工具 <code>intake</code> 0.1.0（離線、去識別化）</li><li>評估工具 <code>evaluation</code> 0.1.0（公平比較、消融、盲評）</li><li>尚未讀取真實資料；正式案例分配（OD-8）未決</li></ul>
+  </div>
+</div>
+
+<h2>驗收案例：Stage Gate 進度</h2>
+<p class="muted small">兩個 run 皆為 B1（完整 MAS），專屬負責工作階段 smpf-mas-86（RD-OWN-20261110）。其他工作階段只可唯讀。</p>
+
+<div class="case">
+  <div class="case-head">
+    <h3>Case C · <code>SYN_C_SLEEP_COMPLETE_V2</code></h3>
+    <span class="chip warn">G2 第 14 輪修訂中</span>
+    <span class="muted small"><code>RUN-20261109T053145-8314ab</code> · 13 UR × 13 DR</span>
+  </div>
+  <div class="track" role="list" aria-label="Case C 階段">
+    <div class="step done" role="listitem"><div class="bar"></div><div class="lbl">Stage 1</div></div>
+    <div class="step done" role="listitem"><div class="bar"></div><div class="lbl">G1</div><div class="att">第 4 次通過</div></div>
+    <div class="step done" role="listitem"><div class="bar"></div><div class="lbl">Stage 2</div><div class="att">修訂中</div></div>
+    <div class="step cur" role="listitem"><div class="bar"></div><div class="lbl">G2</div><div class="att">已 21 次</div></div>
+    <div class="step" role="listitem"><div class="bar"></div><div class="lbl">Stage 3</div></div>
+    <div class="step" role="listitem"><div class="bar"></div><div class="lbl">G3</div></div>
+    <div class="step" role="listitem"><div class="bar"></div><div class="lbl">Stage 4</div></div>
+    <div class="step" role="listitem"><div class="bar"></div><div class="lbl">G4</div></div>
+    <div class="step" role="listitem"><div class="bar"></div><div class="lbl">交付</div></div>
+  </div>
+  <dl class="facts">
+    <dt>本輪決定</dt><dd>C-27=B：只改屋頂 DR04~DR12 的 rationale（刪除「恢復時間需反映於預告」），相關強度與 QFD 計算不變</dd>
+    <dt>目前等待</dt><dd>impact 語意 QC 任務 <code>quality_checker__semantic_qc__a15</code>（20:48 派出）</dd>
+    <dt>之後</dt><dd>impact QC 乾淨 → 完整 v4 QC → 無新議題則 G2 通過 → 進 Stage 3</dd>
+    <dt>已處理議題</dt><dd>C-1～C-27</dd>
+    <dt>執行紀錄</dt><dd>331 筆，最後一筆 2026-11-10 20:48</dd>
+  </dl>
+</div>
+
+<div class="case">
+  <div class="case-head">
+    <h3>Case D · <code>SYN_D_ACTIVITY_COMPLETE_V2</code></h3>
+    <span class="chip acc">G3 等研究者審查</span>
+    <span class="muted small"><code>RUN-20261109T053147-06b20b</code> · 11 UR × 12 DR</span>
+  </div>
+  <div class="track" role="list" aria-label="Case D 階段">
+    <div class="step done" role="listitem"><div class="bar"></div><div class="lbl">Stage 1</div></div>
+    <div class="step done" role="listitem"><div class="bar"></div><div class="lbl">G1</div><div class="att">通過</div></div>
+    <div class="step done" role="listitem"><div class="bar"></div><div class="lbl">Stage 2</div></div>
+    <div class="step done" role="listitem"><div class="bar"></div><div class="lbl">G2</div><div class="att">第 6 次通過</div></div>
+    <div class="step done" role="listitem"><div class="bar"></div><div class="lbl">Stage 3</div></div>
+    <div class="step cur" role="listitem"><div class="bar"></div><div class="lbl">G3</div><div class="att">第 5 次</div></div>
+    <div class="step" role="listitem"><div class="bar"></div><div class="lbl">Stage 4</div></div>
+    <div class="step" role="listitem"><div class="bar"></div><div class="lbl">G4</div></div>
+    <div class="step" role="listitem"><div class="bar"></div><div class="lbl">交付</div></div>
+  </div>
+  <dl class="facts">
+    <dt>開啟中的請求</dt><dd><code>REQ-G3-20261109T140733-942119</code>（重發後，可用 <code>soc_rating_review</code> 輸入人工評分）</dd>
+    <dt>目前等待</dt><dd>研究者填寫 36 格 SOC 審查（12 DR × 可理解性 C／可管理性 M／意義性 Me）；回覆範本已備妥，全部未填</dd>
+    <dt>另需決定</dt><dd>D-16 SOP 解讀確認、Q 一致性決定；SOC 三構面權重尚未核准</dd>
+    <dt>執行紀錄</dt><dd>182 筆，自 2026-11-09 22:07 起無變動</dd>
+  </dl>
+
+  <h3 style="margin-top:16px">G3 待審 36 格（候選值，未核准、不會自動採用）</h3>
+  <div class="socwrap">
+    <table class="soc">
+      <thead><tr><th>DR</th><th>C</th><th>M</th><th>Me</th></tr></thead>
+      <tbody>
+        <tr><td class="dr">DR01</td><td><span class="cell cand">6</span></td><td><span class="cell cand">3</span></td><td><span class="cell flag">4</span></td></tr>
+        <tr><td class="dr">DR02</td><td><span class="cell cand">5</span></td><td><span class="cell cand">6</span></td><td><span class="cell cand">6</span></td></tr>
+        <tr><td class="dr">DR03</td><td><span class="cell cand">5</span></td><td><span class="cell cand">6</span></td><td><span class="cell flag">4</span></td></tr>
+        <tr><td class="dr">DR04</td><td><span class="cell cand">4</span></td><td><span class="cell cand">6</span></td><td><span class="cell abst">棄權</span></td></tr>
+        <tr><td class="dr">DR05</td><td><span class="cell cand">6</span></td><td><span class="cell cand">2</span></td><td><span class="cell abst">棄權</span></td></tr>
+        <tr><td class="dr">DR06</td><td><span class="cell cand">6</span></td><td><span class="cell cand">2</span></td><td><span class="cell abst">棄權</span></td></tr>
+        <tr><td class="dr">DR07</td><td><span class="cell cand">5</span></td><td><span class="cell cand">2</span></td><td><span class="cell abst">棄權</span></td></tr>
+        <tr><td class="dr">DR08</td><td><span class="cell cand">4</span></td><td><span class="cell cand">3</span></td><td><span class="cell abst">棄權</span></td></tr>
+        <tr><td class="dr">DR09</td><td><span class="cell cand">5</span></td><td><span class="cell cand">2</span></td><td><span class="cell flag">6</span></td></tr>
+        <tr><td class="dr">DR10</td><td><span class="cell cand">5</span></td><td><span class="cell cand">5</span></td><td><span class="cell cand">6</span></td></tr>
+        <tr><td class="dr">DR11</td><td><span class="cell cand">4</span></td><td><span class="cell cand">5</span></td><td><span class="cell cand">5</span></td></tr>
+        <tr><td class="dr">DR12</td><td><span class="cell cand">5</span></td><td><span class="cell cand">4</span></td><td><span class="cell abst">棄權</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="legend">
+    <span><span class="cell cand">n</span> 代理候選值，待核准或改評</span>
+    <span><span class="cell flag">n</span> 需重新評估或待定（DR01、DR03、DR09 的 Me）</span>
+    <span><span class="cell abst">棄權</span> 代理不猜，需人工評分（P1）或排除該 DR</span>
+  </div>
+</div>
+
+<p class="muted small">較早的 run：synthetic_01/02 的 A/B 與 v1 C/D 停在 G1，作為負向測試保留，不再推進。</p>
+
+<h2>今日 Case C G2 時間軸（第 14 輪）</h2>
+<div class="box">
+<ol class="tl">
+  <li><span class="t">20:21</span>完整 v4 QC（v15，56/56 覆蓋）找到一項潛在議題：屋頂 DR04~DR12「恢復時間」說法無證據支持 → G2 第 18 次，請求 <code>…122119-76e179</code></li>
+  <li><span class="t">20:34</span>研究者決定 C-27=B，登錄定向修訂</li>
+  <li class="bad"><span class="t">20:34</span>轉錄理由引用的 QC 議題編號含 10 位連續數字，個資防護擋下 translator 封包；連續 3 次空輸出 → G2 第 21 次升級人工，請求 <code>…123449-33a086</code></li>
+  <li><span class="t">20:37</span>引擎 0.4.6 補充三：登錄前預檢 payload；空輸出時改以最後一個非空版本為基準</li>
+  <li><span class="t">20:44</span>以不含長數字的理由重新登錄同一授權（<code>g2_revision_C_r14b.json</code>）</li>
+  <li><span class="t">20:48</span>translator 第 15 次產出修訂提案；固定計算完成</li>
+  <li class="now"><span class="t">現在</span>等待 impact 語意 QC（a15）</li>
+</ol>
+</div>
+
+<h2>第 14 輪平行工作流</h2>
+<div class="ws">
+  <div class="card">
+    <div class="who">工作流 A · smpf-mas-86</div>
+    <h3>Case C：套用 C-27 並完成 G2 <span class="chip warn">進行中</span></h3>
+    <ul>
+      <li>修訂已產出，等 impact QC</li>
+      <li>G2 通過後才進 Stage 3</li>
+      <li>本輪尚無事後備份（最新：g2-round13-c，20:21）</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="who">工作流 B · smpf-mas-86</div>
+    <h3>Case D：G3 人工 SOC 審查 <span class="chip acc">等研究者</span></h3>
+    <ul>
+      <li>36 格回覆範本已備妥（<code>round14_D_reply_template.json</code>）</li>
+      <li>不自動指定或核准分數</li>
+      <li>人工決定後跑語意 QC，G3 通過才進 G4</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="who">工作流 C · smpf-mas-82</div>
+    <h3>工程：沙盒與 run 歸屬保護 <span class="chip pend">尚未見產出</span></h3>
+    <ul>
+      <li><code>tasks_dir</code> 防護：程式碼中尚無檢查</li>
+      <li>QC 一致性與首輪偵測率分析</li>
+      <li>隔離的回歸測試；改共用引擎檔前需協調</li>
+    </ul>
+  </div>
+</div>
+
+<h2>引擎版本沿革</h2>
+<div class="tbl">
+<table>
+  <thead><tr><th style="width:110px">版本</th><th>內容</th></tr></thead>
+  <tbody>
+    <tr><td><code>0.3.1</code></td><td>提示詞 v3：UR＝使用者需求（WHAT），DR 只在 Stage 2 出現</td></tr>
+    <tr><td><code>0.3.2–0.3.7</code></td><td>G1 定向人工裁決：逐項決定、部分紀錄、fidelity 檢查、<code>correct_note</code>、歷輪裁決延續</td></tr>
+    <tr><td><code>0.4.0–0.4.2</code></td><td>E-1 G2 定向修訂（關係值、DR 文字、屋頂 rationale）；整合平行工作流</td></tr>
+    <tr><td><code>0.4.3</code></td><td>OD-19/19a/21：G2–G4 不得將 UR 標為不評估；正式評估設定須凍結</td></tr>
+    <tr><td><code>0.4.4</code></td><td>P1：G3 人工 SOC 評分審查（<code>soc_rating_review</code>），不自動填值</td></tr>
+    <tr><td><code>0.4.5</code></td><td>QC v4（清單＋覆蓋帳、impact QC、需完整 full QC 才放行）；<code>reissue-request</code>；QC 不可略過；寫入指令持 <code>run_lock</code></td></tr>
+    <tr><td><code>0.4.6</code></td><td>E-1 屋頂相關強度由引擎確定性套用；個資防護相關修正三則（<code>[engine]</code> 註記、空輸出不送 QC、登錄前預檢）</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>決議與待決事項</h2>
+<div class="two">
+  <div class="box">
+    <h3>已核准研究者決議（17）</h3>
+    <div class="rdlist">
+      <code>RD-OD19</code><code>RD-OD19a</code><code>RD-OD20</code><code>RD-OD20a</code><code>RD-OD21</code><code>RD-OD21a</code><code>RD-OD22</code><code>RD-OD22a</code><code>RD-OD23</code><code>RD-R1</code><code>RD-P1</code><code>RD-Q1</code><code>RD-Q2</code><code>RD-Q3</code><code>RD-QC4</code><code>RD-OWN</code><code>RD-E1R</code>
+    </div>
+    <p class="muted small" style="margin-top:10px">位置：<code>docs/DECISION_REGISTER_SUPPLEMENT.md</code>（資料包內的 <code>DECISION_REGISTER.md</code> 不動）</p>
+  </div>
+  <div class="box">
+    <h3>主要待決事項（<code>docs/OPEN_DECISIONS.md</code>）</h3>
+    <ul>
+      <li><b>OD-1</b> QFD-only 能否當最終排序方法</li>
+      <li><b>OD-2</b> 新案例的 SOC 三構面權重與 α/β</li>
+      <li><b>OD-7</b> 各 Gate 數值門檻（目前標示 not_calibrated）</li>
+      <li><b>OD-8</b> 六組真實案例的試行／正式分配</li>
+      <li><b>OD-9</b> 正式評估模型、訂閱資料設定、倫理審查範圍</li>
+      <li><b>OD-16</b> 正式評估是否必開語意 QC</li>
+      <li><b>OD-18</b> 分類一致性檢查是否納入正式評估</li>
+    </ul>
+  </div>
+</div>
+
+<h2>風險與待處理</h2>
+<div class="tbl">
+<table>
+  <thead><tr><th style="width:120px">等級</th><th>項目</th><th>現況</th></tr></thead>
+  <tbody>
+    <tr><td><span class="chip risk">高</span></td><td>run 副本寫入 live</td><td><code>run.json</code> 的 <code>tasks_dir</code> 是絕對路徑，在副本上 advance 會把任務寫進 live 的 <code>agent_tasks</code>（已發生一次）。防護屬工作流 C，尚未實作。</td></tr>
+    <tr><td><span class="chip risk">高</span></td><td>Git 狀態</td><td>HEAD <code>665e0d3</code> 是引擎 0.4.3；43 個檔案未提交。HEAD 的 <code>DECISION_REGISTER.md</code> 仍有 23 行非資料包內容；<code>core.autocrlf=true</code> 且無 <code>.gitattributes</code>，checkout 可能把 LF 資料包檔改成 CRLF。等使用者決定。</td></tr>
+    <tr><td><span class="chip warn">中</span></td><td>QC 收斂</td><td>每次完整 v4 QC（v7、v12、v15）都在未變動的內容上找到新潛在議題；C 的 G2 已 21 次。QC 一致性分析屬工作流 C。</td></tr>
+    <tr><td><span class="chip warn">中</span></td><td>個資防護連帶阻擋</td><td>0.4.6 已修三次（引擎註記、translator 封包、決定理由）。登錄理由請避免連續 8 位以上數字。</td></tr>
+    <tr><td><span class="chip warn">中</span></td><td>live run 位置</td><td>C/D 放在工作階段 1fa9be18 的系統暫存資料夾；已驗證備份在 <code>backups/runs/</code>（34 組 zip＋manifest）。</td></tr>
+    <tr><td><span class="chip pend">低</span></td><td>E-22</td><td>資料包內 2 個 cpython-313 <code>.pyc</code> 未複製到專案（72/74）。</td></tr>
+  </tbody>
+</table>
+</div>
+
+<footer>
+  資料來源（皆唯讀）：
+  <ul>
+    <li>C/D 的 <code>run.json</code> 與 <code>execution_log.jsonl</code>（工作階段 1fa9be18 的 <code>scratchpad/live/</code>）</li>
+    <li><code>scratchpad/acceptance/instr_round14.txt</code>、<code>round14_D_reply_template.json</code>、<code>g2_revision_C_r14b.json</code></li>
+    <li><code>smpf_mas/__init__.py</code>、<code>docs/</code>（OPEN_DECISIONS、DECISION_REGISTER_SUPPLEMENT、G2_ADJUDICATION、RUN_OWNERSHIP、PHASE4_*）</li>
+    <li>測試：<code>python -B -m unittest discover -s tests -t .</code>；資料包：逐位元組 SHA-256 比對</li>
+  </ul>
+</footer>
+
+</div>
+</body>
+</html>
