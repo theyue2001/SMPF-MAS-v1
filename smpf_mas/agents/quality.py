@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 
-from .. import FORMULA_VERSION, METHOD_VERSION, adjudication, g2_targeted, handoff, qc_scope, scoring, soc_review
+from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, g2_targeted, handoff, importance, qc_scope, scoring,
+               soc_review)
 from .. import evidence as ev
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
@@ -597,7 +598,7 @@ class QualityChecker(Agent):
         env = self.mem.get("stage2/requirements")
         calc = self.mem.get("stage2/qfd_calc")
         refs = {"requirements": self._ref("stage2/requirements"), "qfd_calc": self._ref("stage2/qfd_calc"),
-                "approved_G1": self._ref("approved/G1")}
+                "approved_G1": self._ref("approved/G1"), "importance": self._ref("stage2/importance")}
         if env is None:
             issues.append(make_issue(g, "NO_STAGE_OUTPUT", "return", "stage2/requirements", "QFD output missing"))
             return self._finish(g, attempt, issues, refs)
@@ -734,10 +735,7 @@ class QualityChecker(Agent):
             issues.append(make_issue(g, "CALC_STALE", "blocked", "stage2/qfd_calc",
                                      "QFD calculation missing or not computed from the current DR version"))
         else:
-            for nid in calc["importance_missing"]:
-                issues.append(make_issue(g, "IMPORTANCE_MISSING", "blocked", nid,
-                                         f"no recorded 1–5 importance for {nid}; k_i is never generated",
-                                         requires_input="importance_records"))
+            issues += self._importance_issues(g, calc, needs)
             st = calc["status"]
             if st == "minmax_undefined":
                 issues.append(make_issue(g, "MINMAX_UNDEFINED", "escalate", "qfd_calc",
@@ -753,7 +751,77 @@ class QualityChecker(Agent):
                 issues.append(make_issue(g, "ACTIVE_SET_MISMATCH", "blocked", "qfd_calc", "h and Q sets differ"))
         return self._finish(g, attempt, issues, refs,
                             {"active_requirement_ids": active_ids, "excluded": sorted(excluded),
-                             "calc_status": calc.get("status") if calc else None})
+                             "calc_status": calc.get("status") if calc else None,
+                             "importance": self._importance_summary(needs)})
+
+    # 0.5.0 (RD-G2IMP-20261113) ---- UR importance k_i: user rating > evidence-bound AI candidate > human review
+    def _importance_context(self, needs: dict):
+        entry = self.mem.get_entry("stage2/importance")
+        payload = entry["payload"] if entry else None
+        usable, _ = self.usable_evidence()
+        usable_ids = {e["evidence_id"] for e in usable}
+        offered = {e for n in needs.values() for e in n.get("evidence_ids") or []}  # what the agent was shown
+        user_rated = {r["need_id"] for r in self.mem.get("input/importance_records") or []}
+        res = importance.assess(payload, list(needs), needs, usable_ids & offered, user_rated)
+        return payload, entry, res
+
+    def _importance_summary(self, needs: dict) -> dict:
+        payload, entry, res = self._importance_context(needs)
+        states = {}
+        for v in res["per_need"].values():
+            states[v["state"]] = states.get(v["state"], 0) + 1
+        return {"rubric_version": importance.RUBRIC_VERSION, "rubric_ratified": False,
+                "proposal_ref": {"key": "stage2/importance", "version": entry["version"]} if entry else None,
+                "unrated_states": states, "review_policy": self.ctx.config.get(
+                    "importance_human_review_policy", importance.DEFAULT_POLICY)}
+
+    def _importance_issues(self, g: str, calc: dict, needs: dict) -> list:
+        issues = []
+        g_policy = importance.policy_problem(self.ctx.config)
+        if g_policy:
+            issues.append(make_issue(g, "IMPORTANCE_POLICY_NOT_APPROVED", "blocked", "config", g_policy))
+        payload, entry, res = self._importance_context(needs)
+        for nid in res["duplicate_need_ids"]:
+            issues.append(make_issue(g, "DUPLICATE_ID", "return", nid, f"two importance candidates for {nid}"))
+        g1_excluded = set((current_approval(self.mem, "G1") or {}).get("excluded_need_ids", []))
+        for nid in res["unknown_need_ids"]:
+            if nid in g1_excluded:  # the UR was removed at G1 after the proposal was made; its candidate is just unused
+                issues.append(make_issue(g, "IMPORTANCE_CANDIDATE_FOR_REMOVED_UR_IGNORED", "info", nid,
+                                         f"{nid} was removed at G1; its importance candidate is ignored"))
+            else:
+                issues.append(make_issue(g, "IMPORTANCE_UNKNOWN_NEED", "return", nid,
+                                         f"importance candidate for {nid}, which is not an approved UR"))
+        for nid in res["ignored_user_rated"]:
+            issues.append(make_issue(g, "IMPORTANCE_AI_IGNORED_USER_RATING", "info", nid,
+                                     f"the research team already rated {nid}; the AI candidate is ignored and the "
+                                     "user rating is kept"))
+        mode = importance.review_mode(self.ctx.config, self.ctx.condition_id)
+        for nid in calc.get("importance_missing") or []:
+            v = res["per_need"].get(nid)
+            if res["legacy"] or v is None:
+                issues.append(make_issue(g, "IMPORTANCE_MISSING", "blocked", nid,
+                                         f"no recorded 1–5 importance for {nid} and no AI candidate was produced; "
+                                         "k_i is never generated", requires_input="importance_records"))
+                continue
+            p, state = v["proposal"], v["state"]
+            if state in ("absent", "invalid"):
+                why = "no importance candidate for this UR" if state == "absent" else "; ".join(v["problems"])
+                issues.append(make_issue(g, "IMPORTANCE_PROPOSAL_INVALID", "return", nid,
+                                         f"importance candidate for {nid} unusable: {why}", content=p))
+                continue
+            brief = (f"AI candidate {p.get('candidate_score')} (source ai_estimate, rubric "
+                     f"{importance.RUBRIC_VERSION}, unratified): {(p.get('rationale') or '').strip()[:240]}")
+            code = {"valid": "IMPORTANCE_AI_CANDIDATE_REVIEW", "flagged": "IMPORTANCE_AI_NEEDS_REVIEW",
+                    "abstain": "IMPORTANCE_AI_ABSTAIN"}[state]
+            if state == "abstain":
+                brief = f"the AI abstained ({(p.get('rationale') or p.get('uncertainty_note') or 'insufficient evidence')[:240]})"
+            elif state == "valid" and mode != "human":  # cannot happen: qualified candidates are already k_i
+                continue
+            issues.append(make_issue(g, code, "blocked", nid, f"{nid}: {brief}. A person accepts the candidate or enters "
+                                     "a score (importance_review); nothing is filled automatically.",
+                                     content=p, requires_input="importance_review",
+                                     evidence_ids=p.get("evidence_ids") or []))
+        return issues
 
     # ----------------------------------------------------------------- G3
     def check_g3(self, attempt: int) -> dict:
@@ -778,10 +846,13 @@ class QualityChecker(Agent):
         g2_excluded = set((ap2 or {}).get("excluded_requirement_ids", []))
         reviews = soc_review.reviews_for(self.mem, refs["soc"])  # P1 (0.4.4): bound to this SOC version
         excluded = self._exclusions(g)
-        for rid in sorted(excluded):
+        # RD-G3EXCL-20261113: a G3 exclusion is carried into G2 (the engine re-checks G2 without the DR), so a DR that
+        # is excluded here and no longer active needs no issue. The guard remains only for a DR that is still in the
+        # approved G2 set (e.g. a run recorded before 0.5.1): M/P need SOC for every active DR, so it never passes silently.
+        for rid in sorted(excluded & set(active)):
             issues.append(make_issue(g, "SOC_EXCLUDED_REQUIRES_G2_REVISION", "escalate", rid,
-                                     f"{rid} explicitly not SOC-evaluated; M/P need SOC for every active DR, so the DR "
-                                     "set must be revised through G2 (request_revision target_stage=stage2). See OD-4."))
+                                     f"{rid} explicitly not SOC-evaluated but still in the approved G2 DR set; M/P need SOC "
+                                     "for every active DR, so G2 must be re-checked without it. See OD-4."))
         policy = self.ctx.config.get("soc_human_approval_policy", "all_candidates")
         if policy == "flagged_only" and not self.ctx.config.get("soc_human_approval_policy_decision_id"):
             issues.append(make_issue(g, "SOC_APPROVAL_POLICY_NOT_APPROVED", "blocked", "config",
@@ -795,10 +866,12 @@ class QualityChecker(Agent):
             if rid not in active:
                 if rid in g2_excluded:
                     issues.append(make_issue(g, "SOC_FOR_EXCLUDED_DR_IGNORED", "info", rid,
-                                             "assessment for a DR excluded at G2 is ignored"))
+                                             "assessment for a DR excluded at G2 (or at G3, carried into G2) is ignored"))
                 else:
                     issues.append(make_issue(g, "SOC_UNKNOWN_REQUIREMENT", "return", rid, "not an active approved DR"))
                 continue
+            if rid in excluded:
+                continue  # excluded by a person at G3: its ratings are not checked (the guard above reports it)
             if a.get("case_id") != self.ctx.case_id:
                 issues.append(make_issue(g, "CASE_MISMATCH", "return", rid, f"case_id {a.get('case_id')}"))
             ratings = a.get("ratings") or {}

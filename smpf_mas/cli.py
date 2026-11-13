@@ -437,7 +437,7 @@ def build_parser():
     d.add_argument("--issue-ids", nargs="*")
     d.add_argument("--subjects", nargs="*")
     d.add_argument("--target-stage", choices=["stage1", "stage2", "stage3", "stage4"])
-    d.add_argument("--payload", help="JSON file: importance_records / *_weights_approval / method_decision")
+    d.add_argument("--payload", help="JSON file: importance_records / importance_review / *_weights_approval / method_decision")
     d.add_argument("--no-advance", action="store_true")
     d.add_argument("--channel", choices=["cli", "claude_code_transcription"],
                    help="default: cli in a normal terminal; inside Claude Code only claude_code_transcription is accepted")

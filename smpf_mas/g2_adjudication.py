@@ -30,6 +30,10 @@ E1_NOTE = ("G2 逐項修訂（E-1，引擎 0.4.0–0.4.1，範圍受限）：只
            "見 docs/G2_ADJUDICATION.md §4）。")
 
 
+# a candidate with a score can be accepted; an abstained one is answered with importance_records (own score)
+REVIEWABLE = ("IMPORTANCE_AI_CANDIDATE_REVIEW", "IMPORTANCE_AI_NEEDS_REVIEW")
+
+
 def pair_key(a, b) -> tuple:
     return tuple(sorted([str(a), str(b)]))
 
@@ -37,7 +41,7 @@ def pair_key(a, b) -> tuple:
 def classify(issue: dict) -> tuple[str, object]:
     """What kind of item an open G2 issue is about, and its key."""
     s = issue.get("subject") or ""
-    if issue.get("code") == "IMPORTANCE_MISSING":
+    if (issue.get("code") or "").startswith("IMPORTANCE_") and issue.get("code") != "IMPORTANCE_POLICY_NOT_APPROVED":
         return "importance", s
     m = CELL_RX.match(s)
     if m:
@@ -104,8 +108,9 @@ CONSEQUENCE = {
     "targeted": "`request_revision` + payload `{{\"revision_scope\":\"targeted\",\"g2_revision\":…}}`（E-1）："
                 "只套用人指定的關係值或 DR 文字（{what}），其餘 DR、格子、屋頂不變，確定性檢查後回同一 G2；"
                 "必須涵蓋本請求每一項開啟議題，否則整筆被拒（見 docs/G2_ADJUDICATION.md §3）。",
-    "importance": "`provide_input`（payload `importance_records`）：k_i 寫入 `human/importance`（provenance `human_entry`），"
-                  "回同一 G2 重新計算 h_j；系統不產生 k_i，缺值時 G2 持續阻擋。",
+    "importance": "`provide_input`：payload `importance_review`（每個 UR 一筆 `accept` AI 候選分數，或 `override` 自填 1–5 分並附理由）"
+                  "或 `importance_records`（自填，provenance `human_entry`）；寫入 `human/importance`，回同一 G2 重新計算 h_j。"
+                  "AI 候選分數永遠標 `ai_estimate`，未經接受不會成為 k_i；系統不補值，缺值時 G2 持續阻擋。",
 }
 
 
@@ -119,7 +124,7 @@ def _options(issues: list, request: dict, excl: set, roof_pairs: set | None = No
     waivable = [i["issue_id"] for i in issues if i["waivable"]]
     if waivable and "accept" in allowed:
         out.append(CONSEQUENCE["accept"].format(ids="、".join(f"`{x}`" for x in waivable)))
-    fixed = sorted({i["code"] for i in issues if not i["waivable"] and i["code"] != "IMPORTANCE_MISSING"})
+    fixed = sorted({i["code"] for i in issues if not i["waivable"] and not i["code"].startswith("IMPORTANCE_")})
     if fixed:
         out.append(f"不可接受（豁免無效）：{'、'.join(fixed)}")
     drs = sorted({d for k, key in kinds for d in ([key[0]] if k == "cell" else key if k in ("requirement", "roof") else [])
@@ -156,7 +161,7 @@ def _base_version(v, request) -> int:
 def render_report(run, request: dict) -> tuple[str, dict]:
     """Markdown report + JSON decision worksheet for one open G2 request. Content is
     copied from the run; nothing is proposed. null is shown as 未評估, never 0."""
-    from . import calc
+    from . import calc, importance
     from .views import approved_needs, human_importance
     if request.get("gate_id") != "G2":
         raise ValueError(f"{request.get('request_id')} is not a G2 request")
@@ -183,6 +188,8 @@ def render_report(run, request: dict) -> tuple[str, dict]:
     for i in issues:
         groups[classify(i)[0]].append(i)
     imp_missing = {i["subject"]: i for i in groups["importance"]}
+    ip_entry = v.get_entry("stage2/importance")
+    ai_cand = {p.get("need_id"): p for p in ((ip_entry or {}).get("payload") or {}).get("proposals", [])}
     dr_issues: dict[str, list] = {}
     for i in groups["requirement"]:
         for d in classify(i)[1]:
@@ -223,7 +230,12 @@ def render_report(run, request: dict) -> tuple[str, dict]:
     for nid, n in by_need.items():
         L += [f"### {nid}：{n.get('text')}", f"- 雙層分類：{_classification(n)}"]
         if nid in imp_missing:
-            L.append(f"- k_i：**缺**（`IMPORTANCE_MISSING`，`{imp_missing[nid]['issue_id']}`）")
+            L.append(f"- k_i：**缺**（`{imp_missing[nid]['code']}`，`{imp_missing[nid]['issue_id']}`）")
+            cand = ai_cand.get(nid)
+            if cand:  # 0.5.0: AI candidate, copied from stage2/importance; labelled, never a user rating
+                L.append(f"- AI 候選（`ai_estimate`，rubric `{importance.RUBRIC_VERSION}`〔未核定〕，狀態 `{cand.get('status')}`）："
+                         f"分數 {_cell(cand.get('candidate_score'))}；引用證據 {'、'.join(cand.get('evidence_ids') or []) or '—'}；"
+                         f"理由：{_cell(cand.get('rationale'))}；不確定：{_cell(cand.get('uncertainty_note'))}")
         elif nid in used_by:
             r = used_by[nid]
             L.append(f"- k_i：已登錄 {r['score']}（provenance `{r['provenance']}`；{_cell(r.get('source_or_protocol'))}）")
@@ -354,7 +366,11 @@ def render_report(run, request: dict) -> tuple[str, dict]:
                 "G2 revision (E-1, engine 0.4.0, docs/G2_ADJUDICATION.md §3). null is not evaluated, never 0.",
         "provide_input_payload": {"importance_records": [
             {"need_id": u, "score": None, "source_or_protocol": "", "provenance": "human_entry"}
-            for u in sorted(imp_missing)]},
+            for u in sorted(imp_missing) if imp_missing[u]["code"] in ("IMPORTANCE_MISSING", "IMPORTANCE_AI_ABSTAIN")],
+            **({"importance_review": [
+                {"need_id": u, "action": None, "score": None, "note": ""}
+                for u in sorted(imp_missing) if imp_missing[u]["code"] in REVIEWABLE]}
+               if any(i["code"] in REVIEWABLE for i in groups["importance"]) else {})},
         "item_decisions": {
             "requirements": [{"requirement_id": d, "issue_ids": [i["issue_id"] for i in dr_issues[d]],
                               "decision": None, "rationale": ""} for d in dr_list],

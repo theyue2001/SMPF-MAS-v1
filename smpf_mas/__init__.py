@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.4.9"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.5.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -55,6 +55,12 @@ ENGINE_VERSION = "0.4.9"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # semantic_qc_auto_retries (<=2) re-runs an incomplete semantic QC, waives nothing; P2c l1_audit
                           # before/after record of return-to-domain retries; authority triage / decision package tooling.
                           # NOTE: docs name a separate 'v6 roof-QC candidate' 0.4.9 (dev copy only); renumber it on integration.
+                          # 0.5.0 RD-G2IMP-20261113 (researcher instruction 2026-11-13; G0 was already removed in v0.9): the QFD
+                          # translator makes an evidence-bound first importance assessment (k_i, 1-5) at G2 for URs the research
+                          # team did not rate; user ratings are kept and win; AI candidates are labelled ai_estimate, QC-checked,
+                          # and become k_i only through human acceptance (default) or a researcher-approved policy; formulas,
+                          # gates, seven agents, three rankings unchanged. Rubric anchors are an UNRATIFIED candidate.
+                          # 0.5.1 RD-G3EXCL-20261113: DR explicitly not evaluated at G3 leaves the effective set (G2 re-check, no agent re-run)
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

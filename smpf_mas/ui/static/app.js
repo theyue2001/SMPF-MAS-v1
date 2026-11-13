@@ -210,7 +210,10 @@ function requestForm(r, st) {
   const missingK = r.issues.filter(i => i.code === "IMPORTANCE_MISSING").map(i => i.subject);
   const need = new Set(r.required_inputs || []);
   const sw = st.human_weights_soc, ab = st.human_weights_integration;
+  const aiIssues = r.issues.filter(i => (i.code || "").startsWith("IMPORTANCE_AI_"));
+  const cands = Object.fromEntries((((st.stage2_importance || {}).proposals) || []).map(p => [p.need_id, p]));
   let inputs = "";
+  if (need.has("importance_review")) inputs += `<fieldset><legend>UR 重要度：AI 候選分數審查（來源 ai_estimate；評分規準為未核定候選；未接受的不會成為 k_i）</legend>${aiIssues.map(i => { const p = cands[i.subject] || {}; const n = esc(i.subject); return `<div class="card"><b>${n}</b> 候選分數 ${esc(p.candidate_score ?? "—")}（${esc(p.status || "")}）｜引用證據 ${esc((p.evidence_ids || []).join("、") || "—")}<br>理由：${esc(p.rationale || "—")}<br>不確定：${esc(p.uncertainty_note || "—")}<br><label>動作 <select data-impact="${n}"><option value="">未決</option><option value="accept">接受 AI 候選（需有候選分數）</option><option value="override">自填分數</option></select></label> <label>自填 <select data-impscore="${n}"><option value="">—</option>${[1, 2, 3, 4, 5].map(v => `<option>${v}</option>`).join("")}</select></label> <label>備註／理由（自填必填） <input type="text" data-impnote="${n}"></label></div>`; }).join("")}</fieldset>`;
   if (need.has("importance_records")) inputs += `<fieldset><legend>UR 重要度（1–5，需有既有評分來源或核准程序）</legend>${missingK.map(n => `<label>${esc(n)} <select data-imp="${esc(n)}"><option value="">—</option>${[1, 2, 3, 4, 5].map(v => `<option>${v}</option>`).join("")}</select> 來源／程序 <input type="text" data-impsrc="${esc(n)}"></label>`).join("")}</fieldset>`;
   if (need.has("soc_weights_approval")) inputs += weightFields("soc", [["comprehensibility", "w_C 可理解性"], ["manageability", "w_M 可管理性"], ["meaningfulness", "w_Me 意義感"]], "SOC 權重核准（本案例專屬；總和須為 1）");
   if (need.has("integration_weights_approval")) inputs += weightFields("ab", [["alpha", "α（QFD）"], ["beta", "β（SOC）"]], "α/β 核准（本案例專屬；總和須為 1）");
@@ -246,6 +249,11 @@ function collectDecision(card) {
     const payload = {}, now = new Date().toISOString();
     const imp = $$("[data-imp]", card).filter(s => s.value).map(s => ({need_id: s.dataset.imp, score: Number(s.value), source_or_protocol: $(`[data-impsrc="${s.dataset.imp}"]`, card).value.trim()}));
     if (imp.length) { if (imp.some(x => !x.source_or_protocol)) throw new Error("每個重要度都需要來源／程序"); payload.importance_records = imp; }
+    const rev = $$("[data-impact]", card).filter(s => s.value).map(s => {
+      const n = s.dataset.impact, o = {need_id: n, action: s.value, note: $(`[data-impnote="${n}"]`, card).value.trim()};
+      if (s.value === "override") { const sc = $(`[data-impscore="${n}"]`, card).value; if (!sc || !o.note) throw new Error(`${n}：自填分數需有分數與理由`); o.score = Number(sc); }
+      return o; });
+    if (rev.length) payload.importance_review = rev;
     for (const [prefix, key] of [["soc", "soc_weights_approval"], ["ab", "integration_weights_approval"]]) {
       const fs = $(`[data-w="${prefix}"]`, card); if (!fs) continue;
       const weights = {}; $$("[data-wk]", fs).forEach(i => { if (i.value !== "") weights[i.dataset.wk] = Number(i.value); });

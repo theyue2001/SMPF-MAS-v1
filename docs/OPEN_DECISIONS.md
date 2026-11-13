@@ -9,8 +9,8 @@
 | OD-1 | **QFD-only 能否被選為最終排序方法？** 規格文字「三種排序…由團隊選擇」與公式文件／程式／Schema「僅乘法或加權加法」不一致；參考圖與 v0.6 閘門草稿把 P 寫死為最終 | 三種全算全留；可選僅 M、P；QFD-only 為比較排序；未有人類決策前 `final_method = null` | 03/01 §13、`select_final_order`、`prioritization_output.schema.json`、`stage_gates_v06_draft.json`、參考 PNG |
 | OD-2 | 新案例的 SOC 三構面權重與 α/β | 無預設值；必須有核准紀錄才計算（G3／G4 阻擋）。歷史 0.3/0.3/0.4、0.5/0.5 不自動套用 | DR 待確認 #5 |
 | OD-3 | SOC 候選分數是否每筆都需人工核准（D3） | 預設 `all_candidates`：每個 DR 的 SOC 候選分數都要審核人接受。改為 `flagged_only` 需在設定檔填入研究者決議編號，否則 G3 阻擋 | DR 待確認 #3 |
-| OD-4 | G3 對某 DR「明確不評估」SOC 時，該 DR 如何處理？M/P 需要每個有效 DR 都有 S；若移除該 DR，Min–Max 的有效集合也會改變 | G3 不放行，要求退回 G2 由審核人排除該 DR，Q 重新正規化後再走 G3 | 03/01 §9、05/02 |
-| OD-5 | 匯入資料的重要度若以需求線索（CL）登錄，能否轉為 UR 的 k_i？對映規則為何？ | 不自動對映；缺 k_i 時 G2 阻擋並請研究者輸入（provide_input），紀錄 provenance=`human_entry` | 00/01、02/02 |
+| OD-4 | G3 對某 DR「明確不評估」SOC 時，該 DR 如何處理？M/P 需要每個有效 DR 都有 S；若移除該 DR，Min–Max 的有效集合也會改變 | G3 不放行，要求退回 G2 由審核人排除該 DR，Q 重新正規化後再走 G3。**引擎 0.5.1 更新（RD-G3EXCL-20261113）**：G3 的 `explicitly_not_evaluate` 由引擎自動記入 G2 排除集合並重檢 G2（不重跑代理、不作廢人工 SOC 評分），重新通過後回 G3；規則本身（M/P 需每個有效 DR 都有 S、Min–Max 只算有效集合）不變，仍待研究者正式核定 | 03/01 §9、05/02 |
+| OD-5 | 匯入資料的重要度若以需求線索（CL）登錄，能否轉為 UR 的 k_i？對映規則為何？ | 不自動對映；缺 k_i 時 G2 阻擋並請研究者輸入（provide_input），紀錄 provenance=`human_entry`。**0.5.0 起（RD-G2IMP-20261113）：** G2 由 QFD 代理對缺 k_i 的 UR 提出 AI 候選分數（`ai_estimate`），經人工接受或核准政策才成為 k_i；仍不自動對映 CL 分數；`importance_records` 人工輸入路徑保留 | 00/01、02/02 |
 | OD-6 | UR–DR 負向關係如何在數值矩陣中呈現？Schema 允許 `direction: negative` 配正數強度 | G2 升級人工覆核（可接受並留紀錄）；數值矩陣仍只收非負值 | 02/02 步驟 5、method_rules stage2 |
 | OD-7 | 各 Gate 數值門檻（Evidence 覆蓋率、人工覆核比例等） | 只實作可確認的硬性規則；報告欄位固定標示 `numeric_thresholds: not_calibrated` | DR 待確認 #2 |
 | OD-8 | 六組真實案例中哪兩組作開發試行、哪四組作正式評估 | 不分配；正式案例鎖定前不得用於調整 Prompt | DR 待確認 #4 |
@@ -26,9 +26,14 @@
 | OD-10 | 安全／隱私／可近性／法規必備要求由誰標記？ | QFD 轉譯代理可提議標記；G4 一律要求人工確認該清單（即使清單為空） | method_rules stage4、05/01 G4 |
 | OD-11 | 只有研究者推論支持的 UR 是否可保留？ | G1 升級人工覆核，接受後留紀錄 | 00/01 步驟 4 |
 | OD-12 | A 條件（單一 LLM）在交接驗證失敗時可否重試？重試次數是否需與 B 對等？ | A 無 QC、無重試、無人工升級；失敗即記錄 `failed`。B 的代理重試上限預設 2（工程限制，非品質門檻） | 08/04 |
-| OD-13 | B 條件審核人可在 G2 補登重要度，A 條件不能。正式實驗是否要求所有 k_i 於執行前完整登錄？ | 引擎支援以設定檔預先登錄權重與決策；建議正式實驗前完成全部 k_i，避免條件不對等 | 08/04 共用條件 |
+| OD-13 | B 條件審核人可在 G2 補登重要度，A 條件不能。正式實驗是否要求所有 k_i 於執行前完整登錄？ | 引擎支援以設定檔預先登錄權重與決策；建議正式實驗前完成全部 k_i，避免條件不對等。**0.5.0 起：** 研究團隊不再被要求預先提供全部 k_i；A、B 都由 QFD 代理初評，B 另有人工接受／覆核，A 只採用 `valid` 候選（見 OD-28） | 08/04 共用條件 |
 | OD-14 | 合成 fixture 沒有合併／拆分紀錄 | G1 請審核人確認（可接受）；真實執行由需求結構化代理提供 | 02/01 步驟 7 |
 | OD-15 | SOC 1–7 細部錨點仍為候選 | 提示詞與報告均標示「未驗證草案」，不宣稱已驗證 | DR 待確認 #1 |
+| OD-24 | **UR 重要度評分錨點（1–5）與 abstain 條件**（RD-G2IMP-20261113） | 候選規準 `UR-IMPORTANCE-RUBRIC-CANDIDATE-0.1`（`smpf_mas/importance.py`）提供給 QFD 代理；標示未核定、`rubric_ratified: false`；引擎不強制其中數字 | 02/02、`docs/G2_IMPORTANCE_AI_CANDIDATE_20261113.md` |
+| OD-25 | **AI 初評的通過條件與人工覆核觸發規則**：逐筆接受或 `flagged_only`；證據筆數／來源多樣性門檻；衝突處理 | 預設 `importance_human_review_policy: all_candidates`（逐筆接受）；`flagged_only` 需 `importance_policy_decision_id`，否則 G2 `IMPORTANCE_POLICY_NOT_APPROVED` 阻擋；無數值門檻 | 同上 |
+| OD-26 | 研究團隊若提供的是優先順序／偏好資料而非 1–5 分，如何轉為 k_i | 不自動轉換；代理可在理由中引用，仍標 `ai_estimate` | 同上 |
+| OD-27 | 語意 QC（預設關閉）是否加入重要度檢查項目 | 未改；重要度只有確定性檢核（整數 1–5、證據存在且支持該 UR、理由、來源標示） | 04/quality_checker.md、`qc_scope` |
+| OD-28 | 正式比較時條件 A 對 abstain／needs_review 的處理 | A 無人工升級：只採用 `valid` 候選（標 `ai_candidate_unreviewed`），其餘缺值使 QFD 計算失敗並記錄，不補值；評估工具以 `importance_k_sources` 旗標揭露來源差異 | 08/04 |
 
 ## 合成測試的人工決策
 自動化測試中的人工決策一律由 `smpf_mas/reviewer.py` 以 `reviewer_role = synthetic_test_reviewer` 產生，僅能用於合成案例（對真實案例會拒絕執行），且不會自行產生最終方法決策；測試需要時由測試碼明確傳入並標記 `synthetic_test_only: true`。這些紀錄不是研究核准。

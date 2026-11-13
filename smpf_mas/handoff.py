@@ -12,6 +12,7 @@ STAGE_SCHEMAS = {
     "stage1/context_analysis": ("context_analysis_output", None, None),
     "stage1/needs": ("stage1_output", "needs", "structured_need"),
     "stage2/requirements": ("stage2_output", "requirements", "qfd_requirement"),
+    "stage2/importance": ("stage2_importance_output", "proposals", "importance_proposal"),
     "stage3/soc": ("stage3_output", "assessments", "soc_assessment"),
     "stage4/prioritization": ("prioritization_output", None, None),
 }

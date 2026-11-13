@@ -20,7 +20,7 @@ runs/<case>/<條件>/<run_id>/
 |---|---|---|---|
 | 情境分析（預期型） | `smpf-context-analyst` | Read, Write | 只寫自己的 output.json；引擎只收 `stage1/context_analysis` |
 | 需求結構化（受約束處方型） | `smpf-need-structurer` | Read, Write | 重要度一律被丟棄；不得自我核准 |
-| QFD 轉譯（處方型） | `smpf-qfd-translator` | Read, Write | 只提 DR 與關係；h_j、Min–Max 由程式算 |
+| QFD 轉譯（處方型） | `smpf-qfd-translator` | Read, Write | 提 DR 與關係，並對無使用者評分的 UR 提 AI 重要度候選（`ai_estimate`，綁證據，須人工接受或核准政策）；h_j、Min–Max 由程式算 |
 | SOC 評估（受約束處方型） | `smpf-soc-evaluator` | Read, Write | 只提 1–7 候選分數；權重、正規化由程式算 |
 | 優先排序（反應／規則型） | `smpf-prioritizer` | Bash, Read | 只讀 `rankings`；排序由程式算；不推薦方法 |
 | 品質檢核（監督型） | 引擎硬檢核＋`smpf-quality-checker` | Read, Write | 語意審查只產生「議題」，不能改領域答案 |

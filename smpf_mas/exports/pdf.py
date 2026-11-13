@@ -177,6 +177,15 @@ class Painter:
                 f"{ids['method_version']} ｜ 決策 {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'} ｜ "
                 f"計算模組 sha256 {ids['scoring_sha256'][:12]}… ｜ 第 {self.page} 頁")
         self.text(18, 10, foot, size=6.5, color=(0.35, 0.35, 0.35))
+        if self.m.get("dev_test"):  # 0.5.1: development-test result, simulated data (never formal research evidence)
+            self.text(30, H - 39, "開發測試結果｜模擬資料，非正式研究證據", size=9, bold=True, color=(0.75, 0.1, 0.1))
+            self.c.saveState()
+            self.c.setFillColorRGB(0.8, 0.1, 0.1, alpha=0.07)
+            self.c.translate(W / 2, H / 2 - 120)
+            self.c.rotate(25)
+            self.c.setFont(self.bold, 60)
+            self.c.drawCentredString(0, 0, "開發測試結果")
+            self.c.restoreState()
         if self.m["status"] == "DRAFT":
             self.c.saveState()
             self.c.setFillColorRGB(0.8, 0.1, 0.1, alpha=0.10)
@@ -584,7 +593,8 @@ def _appendix(p: Painter):
         info = [["狀態", "尚無設計團隊決策。三種排序皆已計算並保留；本檔為草稿，不可視為最終決策。"]]
     for k, wa in (("SOC 權重核准", m["weight_approvals"]["soc"]), ("α/β 核准", m["weight_approvals"]["integration"])):
         if wa:
-            info.append([k, f"{wa['decision_id']}｜{wa['approved_by_role']}｜{wa['approved_at']}｜{wa['provenance']}"])
+            info.append([k, f"{wa['decision_id']}｜{wa['approved_by_role']}｜{wa['approved_at']}｜{wa['provenance']}"
+                    + ("｜開發測試參數（非正式案例權重）" if wa.get("parameter_status") == "development_test" else "")])
     y = p.table(24, y, [140, 700], ["設計團隊決策紀錄", "內容"], info, title)
     y -= 16
     gate_rows = [[g["gate"], g["attempt"], g["decision"], ", ".join(g["open"]) or "—", ", ".join(g["waived"]) or "—"]
@@ -596,7 +606,9 @@ def _appendix(p: Painter):
     p.frame(title)
     rows = [[u["need_id"], u["text"], LEVEL_ZH[u["experience_level"]], CATEGORY_ZH[u["design_category"]],
              ", ".join(u["secondary_levels"] + u["secondary_categories"]) or "—", u["k"],
-             f"{u['k_provenance']}：{u['k_source']}", ", ".join(u["evidence_ids"])] for u in m["needs"]]
+             f"{u['k_provenance']}：{u['k_source']}"
+             + (f"（{u['k_score_source']}）" if u.get("k_score_source") in ("ai_estimate", "human_reviewed") else ""),
+             ", ".join(u["evidence_ids"])] for u in m["needs"]]
     y = p.table(24, p.H - 62, [45, 330, 50, 50, 70, 30, 220, 120],
                 ["UR", "需求描述", "經驗層次", "設計面向", "次分類", "k", "k 來源", "Evidence ID"], rows, title)
     y -= 16

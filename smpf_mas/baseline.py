@@ -86,8 +86,13 @@ class BaselineRun:
             env2 = v.get("stage2/requirements")
             # Same resolution path as B. human/importance stays empty in A because the
             # baseline has no in-run human escalation through which k_i could be added.
-            c2 = calc.compute_qfd(QFDTranslator(ctx, AGENT)._needs(), env2["requirements"],
-                                  v.get("input/importance_records"), human_importance(v), [])
+            from .workflow import ai_importance_records  # late import: workflow imports this module's peers
+            needs2 = QFDTranslator(ctx, AGENT)._needs()
+            # 0.5.0: same k_i resolution as B (user rating > human entry; AI candidate lowest). Condition A has no
+            # in-run reviewer, so only a `valid` candidate is used, labelled unreviewed_single_llm; an abstained,
+            # flagged or invalid one stays missing and the QFD calculation fails (nothing is filled).
+            c2 = calc.compute_qfd(needs2, env2["requirements"], v.get("input/importance_records"),
+                                  human_importance(v), [], ai_importance=ai_importance_records(ctx, v, needs2))
             v.put("stage2/qfd_calc", c2)
             ctx.log.event("calculation", stage="stage2", status=c2["status"], model_version="deterministic:smpf_scoring",
                           error=c2["error"], details={"step": "8-9"})

@@ -3,6 +3,7 @@ import unittest
 
 from smpf_mas.agents.backends import NullBackend
 from smpf_mas.reviewer import review_until_blocked
+from smpf_mas.views import current_approval
 from smpf_mas.workflow import DecisionError
 
 from tests.helpers import SYN, TmpCase, decide, log_events, open_codes, test_decision
@@ -184,7 +185,19 @@ class TestG3G4(TmpCase):
         self.assertIsNone(calc["s"])
         decide(run, "explicitly_not_evaluate", subjects=["DR02"])
         run.advance()
-        self.assertIn("SOC_EXCLUDED_REQUIRES_G2_REVISION", open_codes(run))
+        # RD-G3EXCL-20261113: the exclusion is carried into G2 and G2 is re-checked; DR02 leaves the effective set
+        self.assertNotIn("SOC_EXCLUDED_REQUIRES_G2_REVISION", open_codes(run))
+        self.assertNotIn("SOC_ABSTAIN", open_codes(run))
+        v = run.ctx.memory.view("human")
+        self.assertNotIn("DR02", current_approval(v, "G2")["active_requirement_ids"])
+        self.assertEqual(run.state()["phase"], "G4")  # G2 re-checked, G3 re-checked on the same SOC output, no agent re-run
+        review_until_blocked(run, case, method_decision=test_decision(case))
+        self.assertEqual(run.state()["status"], "completed")
+        pri = run.ctx.memory.get("human", case.case_id, "stage4/prioritization")
+        self.assertNotIn("DR02", [r["requirement_id"] for r in pri["requirements"]])
+        self.assertNotIn("DR02", run.ctx.memory.get("human", case.case_id, "stage4/final_selection")["ordered_requirement_ids"])
+        self.assertIn(("SOC_FOR_EXCLUDED_DR_IGNORED", "DR02"),
+                      {(i["code"], i["subject"]) for i in v.get("gate/G3/report")["issues"]})
 
     def test_weights_must_be_approved_and_valid(self):
         case, run = self.mas(SYN[0])

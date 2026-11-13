@@ -80,7 +80,8 @@ python -m smpf_mas eval check-fairness | compare | ablation-check | metrics | bl
 ## 5. 設定檔
 - `configs/synthetic_engineering_test.json`：合成案例專用的預先核准權重（標記 `synthetic_test_reviewer`，不可用於真實案例）。
 - `configs/experiment_config.TEMPLATE.json`：正式實驗範本；填入真實核准紀錄、設 `frozen: true`。`semantic_qc: true` 會在 G1–G3 加入 smpf-quality-checker 的語意審查。
-- `configs/examples/`：人工輸入 payload 範本（重要度、權重、最終方法決策）。
+- `configs/examples/`：人工輸入 payload 範本（重要度、權重、最終方法決策；`importance_review.EXAMPLE.json` 為 G2 對 AI 候選分數的接受／自填範本）。
+- G2 重要度（0.5.0）：研究團隊不必預先評分；QFD 代理對無評分的 UR 提 AI 候選分數，預設逐筆人工接受（`importance_human_review_policy: all_candidates`）。詳見 `docs/G2_IMPORTANCE_AI_CANDIDATE_20261113.md`；評分錨點與覆核規則為未核定候選。
 
 ## 6. 正式交付
 - `SMPF_Quality_House.pdf`：主頁依參考圖版型（A3 橫式；內容過多時改 A2／A1 而不截斷），附頁 A 為三種排序比較與設計團隊決策，附頁 B 為需求分類、證據追溯與屋頂相關。最終排序列標示團隊選定的方法；尚無決策時只能匯出浮水印草稿。

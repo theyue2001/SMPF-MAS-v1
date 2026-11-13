@@ -110,9 +110,18 @@ def run_profile(r: RunReader) -> dict:
         "weights": {k: {"weights": w.get("weights"), "decision_id": w.get("decision_id"),
                         "provenance": w.get("provenance")} if w else None for k, w in weights.items()},
         "human_importance_entries": len(r.get("human/importance") or []),
+        # 0.5.0 (RD-G2IMP-20261113): where each k_i that entered QFD came from (user rating / AI candidate / human)
+        "importance_k_provenance": _k_provenance(r.get("stage2/qfd_calc")),
         "reviewer_roles": sorted({e.get("reviewer_role") for e in r.events("human_decision", "preregistered_human_record")
                                   if e.get("reviewer_role")}),
     }
+
+
+def _k_provenance(calc_out) -> dict:
+    out: dict = {}
+    for rec in (calc_out or {}).get("importance_used") or []:
+        out[rec.get("provenance")] = out.get(rec.get("provenance"), 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: str(kv[0])))
 
 
 class _Checks:
@@ -280,6 +289,14 @@ def fairness_from_profiles(profiles: dict, formal: bool = False) -> dict:
     if any(kin.values()):
         checks.add("in_run_importance", "flag", "importance ratings (k_i) were added by a human during a MAS run; "
                    "condition A has no such channel (OD-13)", kin)
+    kprov = {c: p.get("importance_k_provenance") or {} for c, p in profiles.items()}
+    if len({sha256_obj(v) for v in kprov.values()}) > 1:
+        checks.add("importance_k_sources", "flag", "the k_i that entered QFD come from different sources across "
+                   "conditions (e.g. AI candidates accepted by a person in B vs used unreviewed in A, or user "
+                   "ratings in only some runs); the comparison is not like-for-like on importance", kprov)
+    if any(k and str(k).startswith("ai_candidate") for v in kprov.values() for k in v):
+        checks.add("ai_importance_unvalidated", "flag", "some k_i are AI candidates from an unratified rubric; "
+                   "their validity against real research data has not been tested (RD-G2IMP-20261113)", kprov)
     # limitations that do not make the comparison unfair but must be reported
     frozen = {c: bool(p["config"].get("frozen")) for c, p in profiles.items()}
     if not all(frozen.values()):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .. import METHOD_VERSION, SCHEMA_VERSION, calc, handoff
+from .. import METHOD_VERSION, SCHEMA_VERSION, calc, handoff, importance
 from .. import evidence as ev
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
@@ -405,9 +405,17 @@ class QFDTranslator(Agent):
         usable, _ = self.usable_evidence()
         k, _, missing = calc.resolve_importance([n["need_id"] for n in needs],
                                                 self.mem.get("input/importance_records"), human_importance(self.mem))
+        # 0.5.0 (RD-G2IMP-20261113): importance is assessed here from evidence. A rating the research team already
+        # supplied (existing rating / approved protocol) is read-only and is never re-scored.
+        user_k, user_used, unrated = calc.resolve_importance([n["need_id"] for n in needs],
+                                                             self.mem.get("input/importance_records"), [])
         inputs = {"approved_needs": needs,
                   "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
                   "importance_readonly": k, "importance_missing": missing,
+                  "user_importance_ratings": [{"need_id": r["need_id"], "score": r["score"],
+                                               "provenance": r["provenance"],
+                                               "source_or_protocol": r["source_or_protocol"]} for r in user_used],
+                  "importance_needed_for": unrated, "importance_rubric": importance.RUBRIC,
                   "relation_scale": [0, 1, 3, 5, 7, 9],
                   "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
@@ -418,12 +426,34 @@ class QFDTranslator(Agent):
                                       extra={"roof": [], "mandatory_review_tags": []})
         ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
         version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self._store_importance(result, version, unrated)
         self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
                         prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
                         conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
                         provenance=result.provenance, started_at=started,
                         revision_note="; ".join(notes or []) or None)
         return version
+
+    IMPORTANCE_KEY = "stage2/importance"
+
+    def _store_importance(self, result, requirements_version: int, unrated: list) -> None:
+        """Keep the agent's importance candidates apart from the DR proposal (a DR revision never touches them).
+        A backend output without the field (legacy fixture) writes nothing: the Gate then reports
+        IMPORTANCE_MISSING exactly as before. The engine records candidates as given; it never fills a gap."""
+        raw = result.payload.get("importance_proposals") if isinstance(result.payload, dict) else None
+        if raw is None and isinstance(result.payload, dict) and result.provenance == "claude_code_subagent":
+            raw = []  # a live agent must answer the field; leaving it out is a gap the Gate returns, not a legacy output
+        if raw is None:
+            return
+        props = [dict(p, need_id=p.get("need_id")) for p in raw if isinstance(p, dict)]
+        payload = {"case_id": self.ctx.case_id, "proposals": props, "rubric_version": importance.RUBRIC_VERSION,
+                   "rubric_ratified": False, "requirements_ref": {"key": self.KEY, "version": requirements_version}}
+        ids = sorted({e for p in props for e in (p.get("evidence_ids") or []) if isinstance(e, str)})
+        v = self.mem.put(self.IMPORTANCE_KEY, payload, evidence_ids=ids)
+        self.ctx.log.event("importance_proposed", stage="stage2", agent_id=self.agent_id, status="proposed",
+                           details={"ref": f"{self.IMPORTANCE_KEY}@v{v}", "proposals": len(props),
+                                    "needed_for": unrated, "rubric_version": importance.RUBRIC_VERSION,
+                                    "rubric_ratified": False})
 
     def run_targeted(self, attempt: int, notes: list | None, revision_version: int) -> int:
         """Targeted revision after a G2 human decision (E-1, 0.4.0; roof rationale

@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
-from .. import ENGINE_VERSION, METHOD_VERSION, scoring
+from .. import ENGINE_VERSION, METHOD_VERSION, importance, scoring
 from ..util import now_iso, read_json
 from ..views import (approved_needs, approved_requirements, approved_soc, approved_stage2_aux, current_approval,
                      latest_weight_approval)
@@ -121,6 +121,9 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     ab_w = latest_weight_approval(v, "integration_weights")
     model = {
         "status": "FINAL" if official else "DRAFT",
+        # 0.5.1: both weight approvals are development-test parameters (RD-DEVW-20261113) -> the deliverables say so
+        "dev_test": bool(soc_w and ab_w and soc_w.get("parameter_status") == "development_test"
+                         and ab_w.get("parameter_status") == "development_test"),
         "ids": {"case_id": info["case_id"], "run_id": info["run_id"], "condition": cond,
                 "method_version": METHOD_VERSION, "formula_version": pri["formula_version"],
                 "scoring_sha256": scoring.PINNED_SHA256, "engine_version": ENGINE_VERSION,
@@ -145,7 +148,12 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
                    "secondary_categories": n.get("secondary_categories") or [], "evidence_ids": n["evidence_ids"],
                    "k": k_by_need.get(n["need_id"], {}).get("score"),
                    "k_source": k_by_need.get(n["need_id"], {}).get("source_or_protocol"),
-                   "k_provenance": k_by_need.get(n["need_id"], {}).get("provenance")} for n in needs],
+                   "k_provenance": k_by_need.get(n["need_id"], {}).get("provenance"),
+                   # 0.5.0 (RD-G2IMP-20261113): where the number came from and whether a person reviewed it
+                   "k_score_source": importance.score_source_of(k_by_need[n["need_id"]]) if n["need_id"] in k_by_need else None,
+                   "k_review_status": k_by_need.get(n["need_id"], {}).get("review_status"),
+                   "k_evidence_ids": k_by_need.get(n["need_id"], {}).get("evidence_ids") or [],
+                   "k_rationale": k_by_need.get(n["need_id"], {}).get("rationale")} for n in needs],
         "classification_counts": Counter((n["experience_level"], n["design_category"]) for n in needs),
         "dedup": dedup,
         "requirements": [{"requirement_id": r["requirement_id"], "text": r["requirement_text"],

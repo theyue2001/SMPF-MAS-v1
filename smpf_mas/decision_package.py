@@ -99,8 +99,9 @@ def _l3_observations(l3_issues: list[dict]) -> list[dict]:
              "requires_input": sorted({i["requires_input"] for i in items if i.get("requires_input")}),
              "note": "researcher-only: decided issue by issue; the system only reports it"}
         if code == "SOC_ABSTAIN" and o["not_waivable"]:
-            o["note"] += ("; SOC_ABSTAIN cannot be accepted (waivable=false); explicitly_not_evaluate leads to the "
-                          "existing SOC_EXCLUDED_REQUIRES_G2_REVISION rule (reported only, no rule change proposed)")
+            o["note"] += ("; SOC_ABSTAIN cannot be accepted (waivable=false); explicitly_not_evaluate (RD-G3EXCL-20261113) "
+                          "carries the DR into the G2 exclusion set and re-checks G2 without it; "
+                          "SOC_EXCLUDED_REQUIRES_G2_REVISION remains only as a guard for a DR still in the G2 set")
         obs.append(o)
     return obs
 

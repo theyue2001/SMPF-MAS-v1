@@ -40,7 +40,7 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                                 "human/importance", "input/case_meta", "rules/",
                                 # targeted G2 revision (E-1, 0.4.0): its own proposal + the decision addressed to it
                                 "stage2/requirements", "human/G2/revision"),
-                       "write": ("stage2/requirements",),
+                       "write": ("stage2/requirements", "stage2/importance"),
                        "retrieve": ("stage1/context_analysis", "input/contexts", "input/need_clues")},
     "soc_evaluator": {"read": ("approved/G1", "approved/G2", "stage1/needs", "stage2/requirements",
                                "stage2/qfd_calc", "input/evidence", "input/case_meta", "human/weights", "rules/"),
@@ -50,7 +50,8 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                              "human/weights", "human/method_decision", "input/case_meta"),
                     "write": ("stage4/prioritization", "stage4/final_selection"), "retrieve": ()},
     "deterministic_calculator": {"read": ("approved/", "stage1/needs", "stage2/requirements", "stage2/qfd_calc",
-                                          "stage3/soc", "input/importance_records", "human/", "workflow/exclusions"),
+                                          "stage3/soc", "stage2/importance", "input/importance_records", "input/evidence",
+                                          "input/case_meta", "human/", "workflow/exclusions"),
                                  "write": ("stage2/qfd_calc", "stage3/soc_calc"), "retrieve": ()},
     "quality_checker": {"read": ("input/", "stage1/", "stage2/", "stage3/", "stage4/", "approved/", "human/",
                                  "rules/", "gate/", "workflow/exclusions", "workflow/waivers", "workflow/config"),
@@ -65,7 +66,7 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
     "single_llm": {"read": ("input/", "stage1/", "stage2/", "stage3/", "stage4/", "human/weights", "human/method_decision",
                             "human/importance", "rules/"),
                    "write": ("stage1/context_analysis", "stage1/needs", "stage2/requirements",
-                             "stage2/qfd_calc", "stage3/soc", "stage3/soc_calc", "stage4/prioritization",
+                             "stage2/qfd_calc", "stage2/importance", "stage3/soc", "stage3/soc_calc", "stage4/prioritization",
                              "stage4/final_selection"),
                    "retrieve": ("stage1/context_analysis", "input/contexts", "input/need_clues")},
 }

@@ -84,7 +84,8 @@ class App:
                 "stage1/context_analysis", "stage1/needs", "stage2/requirements", "stage2/qfd_calc", "stage3/soc",
                 "stage3/soc_calc", "stage4/prioritization", "stage4/final_selection", "approved/G1", "approved/G2",
                 "approved/G3", "approved/G4", "human/weights/soc", "human/weights/integration",
-                "human/method_decision", "input/importance_records", "human/importance", "input/need_clues")}
+                "human/method_decision", "input/importance_records", "human/importance", "input/need_clues",
+                "stage2/importance")}
             out["semantic_qc"] = {g: v.get(f"gate/{g}/semantic_qc") for g in ("G1", "G2", "G3")}
             return out
         return self.with_run(rid, fn)

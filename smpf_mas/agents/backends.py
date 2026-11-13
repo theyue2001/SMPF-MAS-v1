@@ -221,9 +221,11 @@ def llm_output_schema(task: str) -> dict:
                 "required": ["need_id", "applied", "note"]}}
             sch["required"].append("revision_log")
     elif task in ("translate_qfd", "revise_requirements"):
-        sch = _envelope("requirements", get_schema("qfd_requirement"), {
-            "roof": {"type": "array", "items": get_schema("roof_correlation")},
-            "mandatory_review_tags": {"type": "array", "items": get_schema("mandatory_review_tag")}})
+        extra = {"roof": {"type": "array", "items": get_schema("roof_correlation")},
+                 "mandatory_review_tags": {"type": "array", "items": get_schema("mandatory_review_tag")}}
+        if task == "translate_qfd":  # 0.5.0 (RD-G2IMP-20261113): AI importance candidates, one per UR without a user rating
+            extra["importance_proposals"] = {"type": "array", "items": get_schema("importance_proposal")}
+        sch = _envelope("requirements", get_schema("qfd_requirement"), extra)
         if task == "revise_requirements":  # targeted revision after a G2 human decision (E-1)
             sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
                 "subject": {"type": "string"}, "applied": {"type": "boolean"}, "note": {"type": "string"}},
@@ -289,7 +291,8 @@ class FileBackend:
         "context_analysis": ("context_analysis.json",),
         "structure_needs": ("structured_needs.json",),
         "revise_needs": ("revised_needs.json",),
-        "translate_qfd": ("qfd_requirements.json", "roof_correlations.json", "mandatory_review_tags.json"),
+        "translate_qfd": ("qfd_requirements.json", "roof_correlations.json", "mandatory_review_tags.json",
+                          "importance_proposals.json"),
         "revise_requirements": ("revised_requirements.json",),
         "evaluate_soc": ("soc_assessments.json",),
         "semantic_qc": ("semantic_qc.json",),
@@ -332,6 +335,9 @@ class FileBackend:
             payload = {"requirements": reqs,
                        "roof": raw.get("roof_correlations.json", []),
                        "mandatory_review_tags": raw.get("mandatory_review_tags.json", [])}
+            if "importance_proposals.json" in raw:  # optional: absent = a legacy output with no AI importance
+                ip = raw["importance_proposals.json"]
+                payload["importance_proposals"] = ip["proposals"] if isinstance(ip, dict) else ip
         if self.provenance == "synthetic_fixture":
             payload, n = _demote_fixture_approvals(payload)
             if n:

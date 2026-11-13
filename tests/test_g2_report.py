@@ -38,6 +38,12 @@ class G2Driver:
         for t in pending:
             pk = read_json(t["packet_path"])
             ans = fixture_answer(self.folder, pk, {"G2": [QC_FINDING]})
+            if pk["task"] == "translate_qfd":  # 0.5.0 contract: the agent answers for every unrated UR (here: abstains)
+                ans["importance_proposals"] = [
+                    {"need_id": n, "candidate_score": None, "evidence_ids": [], "rationale": "",
+                     "score_source": "ai_estimate", "status": "abstain",
+                     "uncertainty_note": "synthetic stand-in: no importance judgement", "rubric_anchor": None}
+                    for n in pk["inputs"]["importance_needed_for"]]
             if pk["task"] == "translate_qfd":
                 reqs = {r["requirement_id"]: r for r in ans["requirements"]}
                 reqs["DR01"]["status"] = "needs_review"
@@ -93,13 +99,13 @@ class TestG2Report(TmpCase):
         case, run, req = self._to_g2()
         md, ws = g2.render_report(run, req)
         codes = {i["code"] for i in req["issues"] if i["resolution"] == "open"}
-        self.assertTrue({"IMPORTANCE_MISSING", "REQUIREMENT_NEEDS_REVIEW", "RELATION_NOT_EVALUATED",
+        self.assertTrue({"IMPORTANCE_AI_ABSTAIN", "REQUIREMENT_NEEDS_REVIEW", "RELATION_NOT_EVALUATED",
                          "ROOF_NEEDS_REVIEW", "AGENT_REPORTED_CONFLICT", "SEMANTIC_QC_RELATION_DOUBT"} <= codes)
         for i in req["issues"]:
             if i["resolution"] == "open":
                 self.assertIn(i["issue_id"], md, i["code"])
         listed = {x for sect in ws["item_decisions"].values() for e in sect for x in e.get("issue_ids", [e.get("issue_id")])}
-        listed |= {next(i["issue_id"] for i in req["issues"] if i["code"] == "IMPORTANCE_MISSING" and i["subject"] == r["need_id"])
+        listed |= {next(i["issue_id"] for i in req["issues"] if i["code"] == "IMPORTANCE_AI_ABSTAIN" and i["subject"] == r["need_id"])
                    for r in ws["provide_input_payload"]["importance_records"]}
         self.assertEqual(listed, {i["issue_id"] for i in req["issues"] if i["resolution"] == "open"})
         self.assertEqual([e["requirement_id"] for e in ws["item_decisions"]["requirements"]], ["DR01", "DR02"])

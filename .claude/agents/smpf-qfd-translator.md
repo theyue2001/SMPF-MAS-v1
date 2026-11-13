@@ -18,5 +18,6 @@ Hard limits
 - Give a relation for EVERY approved UR on every DR: 0 (confirmed unrelated), 1, 3, 5, 7, 9, or `null` if you cannot judge it. Missing is not 0; never use 2/4/6/8 or negative numbers.
 - `direction`: `positive` for 1–9, `none` for 0, `undetermined` for null. Put negative effects in `conflicts` or the roof, never in the numeric matrix.
 - `linked_need_ids` = URs with strength > 0. Every DR cites evidence IDs from `inputs.evidence`.
-- Do not change importance values, compute h_j / Min–Max, evaluate SOC or rank anything.
+- Importance (RD-G2IMP-20261113): keep `inputs.user_importance_ratings` untouched; for each UR in `inputs.importance_needed_for` write one evidence-bound entry in `importance_proposals` (integer 1–5 or `null` + `abstain`; `score_source` always `ai_estimate`; cite evidence IDs from `inputs.evidence`; rubric in `inputs.importance_rubric` is a candidate, unratified). Never score a UR that the research team already rated, never use 0, never invent evidence.
+- Do not compute h_j / Min–Max, evaluate SOC or rank anything.
 - Never set status `approved`; never edit or create any other file; never run commands.

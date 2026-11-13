@@ -53,7 +53,11 @@ def write_xlsx(model: dict, path) -> None:
     ws.title = "說明"
     ws["A1"] = "SMPF_Results.xlsx — 可編輯品質屋與完整計算紀錄"
     ws["A1"].font = Font(bold=True, size=14)
-    rows = [("狀態", model["status"] + ("（尚無設計團隊決策，不可作為最終成果）" if model["status"] == "DRAFT" else "")),
+    if model.get("dev_test"):  # 0.5.1
+        ws["A2"] = "開發測試結果｜模擬資料，非正式研究證據；權重為開發測試參數，不可作為正式案例結論"
+        ws["A2"].font = Font(bold=True, size=11, color="C00000")
+    rows = [("狀態", model["status"] + ("（尚無設計團隊決策，不可作為最終成果）" if model["status"] == "DRAFT" else "")
+                    + ("（開發測試結果：模擬資料，非正式研究證據）" if model.get("dev_test") else "")),
             ("case_id", ids["case_id"]), ("run_id", ids["run_id"]), ("實驗條件", ids["condition"]),
             ("method_version", ids["method_version"]), ("formula_version", ids["formula_version"]),
             ("計算模組 SHA-256", ids["scoring_sha256"]), ("引擎版本", ids["engine_version"]),
@@ -75,14 +79,17 @@ def write_xlsx(model: dict, path) -> None:
     # ---------------------------------------------------------------- UR
     ws = wb.create_sheet("使用者需求UR")
     _header(ws, 1, ["UR", "需求描述", "經驗層次（主）", "設計面向（主）", "次分類", "Evidence ID",
-                    "重要度 k (1–5)", "k 來源／程序", "k provenance"])
+                    "重要度 k (1–5)", "k 來源／程序", "k provenance", "k 分數來源",
+                    "k 審核狀態", "k 依據證據（AI）", "k 理由（AI）"])
     for i, nd in enumerate(model["needs"], 2):
         _row(ws, i, [nd["need_id"], nd["text"], LEVEL_ZH[nd["experience_level"]],
                      CATEGORY_ZH[nd["design_category"]],
                      ", ".join([LEVEL_ZH.get(x, x) for x in nd["secondary_levels"]] +
                                [CATEGORY_ZH.get(x, x) for x in nd["secondary_categories"]]),
-                     ", ".join(nd["evidence_ids"]), nd["k"], nd["k_source"], nd["k_provenance"]])
-    _widths(ws, [8, 40, 12, 12, 14, 18, 12, 36, 16])
+                     ", ".join(nd["evidence_ids"]), nd["k"], nd["k_source"], nd["k_provenance"],
+                     nd.get("k_score_source"), nd.get("k_review_status"), ", ".join(nd.get("k_evidence_ids") or []),
+                     nd.get("k_rationale")])
+    _widths(ws, [8, 40, 12, 12, 14, 18, 12, 36, 16, 14, 18, 18, 40])
 
     # ---------------------------------------------------------------- Evidence
     ws = wb.create_sheet("證據Evidence")
@@ -259,7 +266,8 @@ def write_xlsx(model: dict, path) -> None:
     for k, wa in (("SOC 權重核准", model["weight_approvals"]["soc"]),
                   ("α/β 核准", model["weight_approvals"]["integration"])):
         if wa:
-            items.append((k, f"{wa['decision_id']} / {wa['approved_by_role']} / {wa['approved_at']} / {wa['provenance']}"))
+            items.append((k, f"{wa['decision_id']} / {wa['approved_by_role']} / {wa['approved_at']} / {wa['provenance']}"
+                     + (" / 開發測試參數（非正式案例權重）" if wa.get("parameter_status") == "development_test" else "")))
     for i, (k, v_) in enumerate(items, 2):
         _row(ws, i, [k, v_])
     _widths(ws, [20, 90])

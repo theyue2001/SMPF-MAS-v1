@@ -10,7 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, g2_targeted, scoring, soc_review
+from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, g2_targeted, importance, scoring,
+               soc_review)
 from . import evidence as ev
 from . import runguard
 from .agents.backends import AgentTaskPending, backend_from_spec
@@ -173,7 +174,8 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
             rec = _validate_weight_approval(cfg[key], kind)
             human.put(WEIGHT_KEYS[kind], rec)
             log.event("preregistered_human_record", reviewer_role=rec["approved_by_role"], decision="weights",
-                      details={"kind": kind, "decision_id": rec["decision_id"], "provenance": rec["provenance"]})
+                      details={"kind": kind, "decision_id": rec["decision_id"], "provenance": rec["provenance"],
+                               "parameter_status": rec.get("parameter_status"), "weights_version": rec.get("weights_version")})
     if cfg.get("method_decision"):
         dec = _validate_method_decision(cfg["method_decision"])
         human.put("human/method_decision", dec)
@@ -198,12 +200,32 @@ def open_context(run_dir, backend=None) -> RunContext:
 
 
 # ---------------------------------------------------------------- deterministic calculation steps
+def ai_importance_records(ctx: RunContext, v, needs: list) -> list:
+    """AI importance candidates that qualify as k_i without a person (importance.qualified_ai_records): none
+    under the default policy (a person accepts each one), `valid` ones under a researcher-approved
+    flagged_only policy, and `valid` ones in condition A (no in-run reviewer). Never fills a gap."""
+    entry = v.get_entry("stage2/importance")
+    if entry is None:
+        return []
+    usable = {e["evidence_id"] for e in (v.get("input/evidence") or [])
+              if ev.usable_for_analysis(e, ctx.authorization)[0]}
+    offered = {e for n in needs for e in n.get("evidence_ids") or []}
+    by_id = {n["need_id"]: n for n in needs}
+    user_rated = {r["need_id"] for r in v.get("input/importance_records") or []}
+    mode = importance.review_mode(ctx.config, ctx.condition_id)
+    if importance.policy_problem(ctx.config):
+        mode = "human"  # an unapproved policy never auto-passes anything (the Gate also blocks on it)
+    return importance.qualified_ai_records(entry["payload"], {"key": "stage2/importance", "version": entry["version"]},
+                                           list(by_id), by_id, usable & offered, user_rated, mode)
+
+
 def run_stage2_calc(ctx: RunContext) -> dict:
     v = ctx.memory.view("deterministic_calculator")
     entry = v.get_entry("stage2/requirements")
     excluded = (v.get("workflow/exclusions") or {}).get("G2", [])
-    res = calc.compute_qfd(approved_needs(v), entry["payload"]["requirements"], v.get("input/importance_records"),
-                           human_importance(v), excluded)
+    needs = approved_needs(v)
+    res = calc.compute_qfd(needs, entry["payload"]["requirements"], v.get("input/importance_records"),
+                           human_importance(v), excluded, ai_importance=ai_importance_records(ctx, v, needs))
     res["requirements_ref"] = {"key": "stage2/requirements", "version": entry["version"]}
     ver = v.put("stage2/qfd_calc", res)
     ctx.log.event("calculation", stage="stage2", agent_id=None, status=res["status"],
@@ -272,6 +294,7 @@ class Coordinator(Agent):
                        "approved_need_ids": summ["candidate_need_ids"], "excluded_need_ids": summ["excluded"]}
         elif gate == "G2":
             payload = {"requirements_ref": refs["requirements"], "calc_ref": refs["qfd_calc"],
+                       "importance_ref": refs.get("importance"),
                        "active_requirement_ids": summ["active_requirement_ids"],
                        "excluded_requirement_ids": summ["excluded"]}
         elif gate == "G3":
@@ -570,6 +593,17 @@ class MASRun:
             if gate == "G1" and tr.get("ur_removal") and tr.get("stage", "stage1") == "stage1":
                 self._start_stage2_carry_over(st, tr)
             st["phase"] = NEXT[gate]
+            if gate == "G2" and st.get("g3_exclusion_return"):
+                ret = st.pop("g3_exclusion_return")
+                refs = self.ctx.memory.view("human")
+                if ret.get("requirements_version") == refs.latest_version("stage2/requirements") \
+                        and ret.get("soc_version") == refs.latest_version("stage3/soc"):
+                    st["phase"] = "G3"  # RD-G3EXCL-20261113: the SOC output is unchanged; re-check it at G3 only
+                    self.ctx.log.event("g3_exclusion_resume_g3", gate_id="G2", agent_id="coordinator", status="running",
+                                       details={"excluded_requirement_ids": ret["excluded"], "stage3_rerun": False})
+                else:  # DR wording changed meanwhile: the normal path (Stage 3 re-runs) applies
+                    self.ctx.log.event("g3_exclusion_resume_skipped", gate_id="G2", agent_id="coordinator",
+                                       status="running", details={"reason": "stage2/stage3 output changed since the return"})
             if gate == "G4":
                 st["phase"] = "completed"
             return
@@ -757,7 +791,7 @@ class MASRun:
             adj_record = self._validate_adjudication(dec.get("payload") or {}, req)
         elif dec["decision"] == "provide_input":
             inputs = self._validate_inputs(dec.get("payload") or {}, dec, gate)
-        g2_record = ur_return = None
+        g2_record = ur_return = g3_exclusion = None
         if dec["decision"] == "request_revision" and (dec.get("payload") or {}).get("revision_scope") == "targeted":
             if gate == "G2" and req["kind"] == "gate_issues" and dec.get("target_stage") in (None, "stage2"):
                 g2_record = self._validate_g2_revision(dec.get("payload") or {}, req)
@@ -778,6 +812,13 @@ class MASRun:
             bad = [s for s in subjects if s not in valid]
             if bad:
                 raise DecisionError(f"subjects {bad} are not subjects of this request")
+            if gate == "G3":  # RD-G3EXCL-20261113: only a DR that is in the current G2 active set can be removed here
+                ap2 = current_approval(human, "G2")
+                active2 = set((ap2 or {}).get("active_requirement_ids", []))
+                not_active = sorted({s.split("|")[0] for s in subjects} - active2)
+                if not_active:
+                    raise DecisionError(f"{not_active} are not active DRs of the current G2 approval; nothing to exclude at G3")
+                g3_exclusion = sorted({s.split("|")[0] for s in subjects})
         if dec["decision"] == "request_revision" and gate == "G4" and not dec.get("target_stage"):
             raise DecisionError("G4 revision needs target_stage (stage1–stage3)")
         decisions = list(human.get("human/decisions") or [])
@@ -806,6 +847,8 @@ class MASRun:
         elif dec["decision"] == "explicitly_not_evaluate":
             excl = dict(coord.mem.get("workflow/exclusions") or {})
             excl[gate] = sorted(set(excl.get(gate, [])) | set(dec["subjects"]))
+            if g3_exclusion:  # the DR leaves the effective set: the G2 Min–Max set is recomputed without it
+                excl["G2"] = sorted(set(excl.get("G2", [])) | set(g3_exclusion))
             coord.mem.put("workflow/exclusions", excl)
         elif dec["decision"] == "provide_input" and adj_record is not None and adj_record.get("partial"):
             return self._record_partial_adjudication(st, req, dec, adj_record)
@@ -824,6 +867,8 @@ class MASRun:
             return self._start_targeted_g2_revision(st, req, dec, g2_record)
         if ur_return is not None:
             return self._start_ur_removal_return(st, req, ur_return)
+        if g3_exclusion:
+            return self._start_g3_exclusion_return(st, req, g3_exclusion)
         if targeted:
             coord.open_adjudication_request(st, req)
             st["history"].append({"at": now_iso(), "event": "human request_revision (targeted) at G1",
@@ -886,7 +931,9 @@ class MASRun:
 
     # issue codes the current engine answers with an input path, per gate
     # (0.4.4 P1: SOC issues at G3 take a human SOC rating review)
-    INPUT_PATHS = {"G3": {"soc_rating_review": frozenset({"SOC_ABSTAIN", "SOC_NEEDS_REVIEW", "SOC_CANDIDATE_APPROVAL",
+    INPUT_PATHS = {"G2": {"importance_review": frozenset({"IMPORTANCE_AI_CANDIDATE_REVIEW", "IMPORTANCE_AI_NEEDS_REVIEW",
+                                                          "IMPORTANCE_AI_ABSTAIN"})},
+                   "G3": {"soc_rating_review": frozenset({"SOC_ABSTAIN", "SOC_NEEDS_REVIEW", "SOC_CANDIDATE_APPROVAL",
                                                           "SOC_RATING_MISSING"})}}
 
     def reissue_request(self, request_id: str, reason: str, instruction: str | None = None) -> dict:
@@ -975,6 +1022,28 @@ class MASRun:
             base = ap2["requirements_ref"] if ap2 else None
         return {"g1_approval_ref": {"key": "approved/G1", "version": entry["version"]}, "needs_ref": ap["needs_ref"],
                 "approved_need_ids": list(ap["approved_need_ids"]), "stage2_base_ref": dict(base) if base else None}
+
+    def _start_g3_exclusion_return(self, st, req, drs: list) -> dict:
+        """RD-G3EXCL-20261113: a DR excluded at G3 leaves the effective set. The exclusion is also recorded at G2
+        (already written by submit_decision), the G2 approval is superseded, and G2 is re-checked at the same gate:
+        the QFD calculation is recomputed over the remaining DRs (Min–Max over the active set). No agent runs; the
+        SOC output stays as it is, and when G2 passes again the run goes straight back to G3 (see _run_gate)."""
+        coord = self.coord
+        coord.supersede_approvals("G2", reason=f"G3 explicitly_not_evaluate {drs}: effective DR set changes, "
+                                               "G2 is re-checked without them", request_id=req["request_id"])
+        refs = self.ctx.memory.view("human")  # the coordinator may not read domain output; the reference is read-only
+        st["g3_exclusion_return"] = {"request_id": req["request_id"], "excluded": list(drs),
+                                     "requirements_version": refs.latest_version("stage2/requirements"),
+                                     "soc_version": refs.latest_version("stage3/soc")}
+        st["phase"], st["status"] = "G2", "running"
+        st["domain_retries"]["G2"] = 0
+        self.ctx.log.event("g3_exclusion_returned_to_g2", gate_id="G3", agent_id="coordinator", status="running",
+                           details={"request_id": req["request_id"], "excluded_requirement_ids": list(drs),
+                                    "agents_rerun": [], "soc_output_kept": True})
+        st["history"].append({"at": now_iso(), "event": f"human explicitly_not_evaluate {drs} at G3 -> G2 re-check",
+                              "request_id": req["request_id"]})
+        coord.save(st)
+        return st
 
     def _start_ur_removal_return(self, st, req, info) -> dict:
         """Open the G1 removal request and supersede every approval from G1 on (the
@@ -1214,8 +1283,8 @@ class MASRun:
     def _validate_inputs(self, payload: dict, dec: dict, gate: str | None = None) -> dict:
         human = self.ctx.memory.view("human")
         out = {}
-        allowed = {"importance_records", "soc_weights_approval", "integration_weights_approval", "method_decision",
-                   "soc_rating_review"}
+        allowed = {"importance_records", "importance_review", "soc_weights_approval", "integration_weights_approval",
+                   "method_decision", "soc_rating_review"}
         unknown = set(payload) - allowed
         if unknown or not payload:
             raise DecisionError(f"provide_input payload keys must be among {sorted(allowed)}")
@@ -1231,6 +1300,9 @@ class MASRun:
                     raise DecisionError(f"importance record invalid: {errs}")
                 recs.append(r)
             out["human/importance"] = list(human.get("human/importance") or []) + recs
+        if "importance_review" in payload:
+            recs = self._validate_importance_review(payload["importance_review"], dec, human)
+            out["human/importance"] = list(out.get("human/importance") or human.get("human/importance") or []) + recs
         for kind, key in (("soc_weights", "soc_weights_approval"), ("integration_weights", "integration_weights_approval")):
             if key in payload:
                 out[WEIGHT_KEYS[kind]] = _validate_weight_approval(payload[key], kind)
@@ -1239,6 +1311,62 @@ class MASRun:
         if "soc_rating_review" in payload:
             out[soc_review.KEY] = self._validate_soc_review(payload["soc_rating_review"], dec, gate)
         return out
+
+    def _validate_importance_review(self, items, dec: dict, human) -> list:
+        """RD-G2IMP-20261113: a person's decision on the AI importance candidate of each UR.
+        accept   -> the candidate score becomes k_i (provenance ai_candidate_accepted, source ai_estimate,
+                    review_status human_accepted); only a valid or needs_review candidate can be accepted.
+        override -> the person's own 1–5 score with a note (provenance human_entry, source human_reviewed).
+        Nothing is filled for a UR left out; a UR the research team already rated cannot be changed here."""
+        if not isinstance(items, list) or not items:
+            raise DecisionError("importance_review must be a non-empty list of {need_id, action, score?, note?}")
+        entry = human.get_entry("stage2/importance")
+        needs = {n["need_id"]: n for n in approved_needs(human)}
+        usable = {e["evidence_id"] for e in (human.get("input/evidence") or [])
+                  if ev.usable_for_analysis(e, self.ctx.authorization)[0]}
+        offered = {e for n in needs.values() for e in n.get("evidence_ids") or []}
+        user_rated = {r["need_id"] for r in human.get("input/importance_records") or []}
+        res = importance.assess(entry["payload"] if entry else None, list(needs), needs, usable & offered, user_rated)
+        ref = {"key": "stage2/importance", "version": entry["version"]} if entry else None
+        recs, seen = [], set()
+        for it in items:
+            nid, action = it.get("need_id"), it.get("action")
+            if nid not in needs:
+                raise DecisionError(f"importance_review: {nid!r} is not an approved UR")
+            if nid in user_rated:
+                raise DecisionError(f"importance_review: {nid} already has a rating from the research team")
+            if nid in seen:
+                raise DecisionError(f"importance_review: {nid} listed twice")
+            seen.add(nid)
+            v = res["per_need"].get(nid) or {"state": "absent", "problems": [], "proposal": None}
+            note = (it.get("note") or "").strip()
+            if action == "accept":
+                if v["state"] not in ("valid", "flagged"):
+                    raise DecisionError(f"importance_review: the AI candidate for {nid} is {v['state']} "
+                                        f"{v['problems']}; it cannot be accepted - use action 'override' with your own score")
+                recs.append(dict(importance.record_from_proposal(v["proposal"], importance.PROV_ACCEPTED, ref,
+                                                                 "human_accepted", dec["reviewer_role"], dec["decided_at"]),
+                                 review_note=note or None))
+            elif action == "override":
+                if not importance.is_valid_score(it.get("score")):
+                    raise DecisionError(f"importance_review: {nid} needs an integer score 1-5")
+                if not note:
+                    raise DecisionError(f"importance_review: an override of {nid} needs a note (the reason or source)")
+                p = v["proposal"] or {}
+                recs.append({"need_id": nid, "score": it["score"], "source_or_protocol": note,
+                             "provenance": "human_entry", "score_source": "human_reviewed",
+                             "review_status": "human_override", "rater_role": dec["reviewer_role"],
+                             "rated_at": dec["decided_at"],
+                             "ai_candidate_score": p.get("candidate_score")
+                             if importance.is_valid_score(p.get("candidate_score")) else None,
+                             "proposal_ref": ref, "review_note": note})
+            else:
+                raise DecisionError(f"importance_review: action for {nid} must be 'accept' or 'override'")
+        for r in recs:
+            errs = validate_named("importance_record", r)
+            if errs:
+                raise DecisionError(f"importance record invalid: {errs}")
+        return recs
 
     def _validate_soc_review(self, records, dec: dict, gate: str | None) -> dict:
         """P1 (0.4.4, RD-P1-20261109): a person's own SOC ratings at G3, bound to the

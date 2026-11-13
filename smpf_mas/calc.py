@@ -12,10 +12,16 @@ from .util import sha256_obj
 ONE_HOT = {d: {k: (1.0 if k == d else 0.0) for k in scoring.SOC_DIMS} for d in scoring.SOC_DIMS}
 
 
-def resolve_importance(need_ids, input_records, human_records) -> tuple[dict, list, list]:
+def resolve_importance(need_ids, input_records, human_records, ai_records=None) -> tuple[dict, list, list]:
     """k_i comes only from recorded ratings. A human entry for the same UR
-    supersedes an imported one; both stay in memory. Returns (k, used, missing)."""
+    supersedes an imported one; both stay in memory. Returns (k, used, missing).
+
+    0.5.0 (RD-G2IMP-20261113): `ai_records` are AI candidates that already qualified under the run's review
+    policy (importance.qualified_ai_records). They rank LOWEST: a user/protocol rating or a human entry
+    for the same UR always wins, so an AI estimate never replaces a rating a person supplied."""
     by_need = {}
+    for rec in ai_records or []:
+        by_need[rec["need_id"]] = rec
     for rec in input_records or []:
         by_need[rec["need_id"]] = rec
     for rec in human_records or []:
@@ -32,12 +38,12 @@ def resolve_importance(need_ids, input_records, human_records) -> tuple[dict, li
 
 
 def compute_qfd(needs: list, requirements: list, input_importance: list, human_importance: list,
-                excluded_requirement_ids=()) -> dict:
+                excluded_requirement_ids=(), ai_importance=None) -> dict:
     """Steps 8–9 + QFD-only ranking over the active, evaluated DR set of one case."""
     need_ids = [n["need_id"] for n in needs]
     active = [r for r in requirements if r["requirement_id"] not in set(excluded_requirement_ids)]
     active_ids = [r["requirement_id"] for r in active]
-    k, used, missing_k = resolve_importance(need_ids, input_importance, human_importance)
+    k, used, missing_k = resolve_importance(need_ids, input_importance, human_importance, ai_importance)
     relations, missing_rel = {}, []
     for r in active:
         given = {rel["need_id"]: rel.get("strength") for rel in r.get("relations", [])}

@@ -83,6 +83,12 @@ class OD19Driver:
                     self.tamper = None
             else:
                 ans = fixture_answer(Path(self.folder), pk)
+                if pk["task"] == "translate_qfd":  # 0.5.0 contract: an answer for every UR without a user rating
+                    ans["importance_proposals"] = [
+                        {"need_id": n, "candidate_score": None, "evidence_ids": [], "rationale": "",
+                         "score_source": "ai_estimate", "status": "abstain",
+                         "uncertainty_note": "synthetic stand-in: no importance judgement", "rubric_anchor": None}
+                        for n in pk["inputs"]["importance_needed_for"]]
             Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
 
     def tasks(self, name):
@@ -116,7 +122,7 @@ class Base(TmpCase):
         st = self.settle(run, drv, case, stop=lambda r: r["gate_id"] == "G2")
         self.assertEqual((st["phase"], st["status"]), ("G2", "awaiting_human"))
         self.assertEqual({(i["code"], i["subject"]) for i in run.requests()[0]["issues"]},
-                         {("IMPORTANCE_MISSING", "UR03")})
+                         {("IMPORTANCE_AI_ABSTAIN", "UR03")})
         return case, run, drv
 
 

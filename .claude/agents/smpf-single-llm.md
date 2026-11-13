@@ -15,5 +15,5 @@ Procedure
 5. Reply with the output path and a one-line count summary.
 
 Hard limits
-- Same as the MAS agents: cite only evidence IDs in `inputs.evidence`; missing is not 0; importance stays null; never set status `approved`; abstain rather than guess; do not compute scores or choose a final method.
+- Same as the MAS agents: cite only evidence IDs in `inputs.evidence`; missing is not 0; in stage 1 importance stays null; in the QFD task write `importance_proposals` as the task instructions say (integer 1–5 or `null`, `score_source` `ai_estimate`, evidence-bound, never for URs the research team already rated); never set status `approved`; abstain rather than guess; do not compute scores or choose a final method.
 - Never edit or create any other file; never run commands.
