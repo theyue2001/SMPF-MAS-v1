@@ -33,7 +33,7 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { msg(e.
 // ------------------------------------------------------------------ sidebar
 async function loadSidebar() {
   S.cases = await api("/api/cases");
-  $("#case-select").innerHTML = S.cases.filter(c => c.loadable).map(c =>
+  $("#case-select").innerHTML = S.cases.filter(c => c.loadable && (!c.intake_confirmation_required || c.intake_confirmed)).map(c =>
     `<option value="${esc(c.path)}">${esc(c.case_id)}｜${esc(c.title)}（${esc(c.case_type)}）</option>`).join("");
   const cfgs = await api("/api/configs");
   $("#config-select").innerHTML = `<option value="">（互動式，不預先登錄）</option>` + cfgs.map(c => `<option>${esc(c)}</option>`).join("");
@@ -58,6 +58,7 @@ async function selectRun(id) {
   if (!S.tabChosen && S.detail.status === "awaiting_human") S.tab = "review";   // go straight to what needs the person
   history.replaceState(null, "", `#run=${encodeURIComponent(id)}&tab=${S.tab}`);
   $("#run-empty").classList.add("hidden");
+  $("#intake-view")?.classList.add("hidden");
   $("#run-view").classList.remove("hidden");
   renderHead();
   await renderTab();
@@ -123,8 +124,9 @@ const TABS = {
   },
   async evidence() {
     const ev = await api(`/api/runs/${S.runId}/evidence`);
+    if (typeof ensureWho === "function") await ensureWho();      // local who-is-who (names stay in this browser)
     return `<table><tr><th>ID</th><th>類型</th><th>來源</th><th>參與者／情境</th><th>同意</th><th>狀態</th><th>可分析</th><th>可送 Claude Code</th><th>疑似個資</th><th>摘錄</th><th>定位</th></tr>
-      ${ev.map(e => `<tr><td>${esc(e.evidence_id)}</td><td>${esc(e.evidence_type)}</td><td>${esc(e.source_type)}</td><td>${esc(e.participant_id || "")} / ${esc(e.context_id || "")}</td>
+      ${ev.map(e => `<tr><td>${esc(e.evidence_id)}</td><td>${esc(e.evidence_type)}</td><td>${esc(e.source_type)}</td><td>${esc(typeof whoLabel === "function" ? whoLabel(e.participant_id) : (e.participant_id || ""))} / ${esc(e.context_id || "")}</td>
       <td>${esc(e.consent_status)}</td><td>${esc(e.status)}</td><td>${e.usable ? "是" : "否：" + esc(e.reason)}</td><td>${e.sent_to_claude_code_allowed ? "是" : "否：" + esc(e.external_reason)}</td>
       <td>${esc((e.pii_flags || []).join(", "))}</td><td>${esc(e.text)}</td><td><code>${esc(e.source_locator || "")}</code></td></tr>`).join("")}</table>`;
   },

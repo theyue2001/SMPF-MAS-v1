@@ -7,6 +7,9 @@
 - **不補造。** 不產生引述、參與者、情境或重要度；問卷分數不會變成重要度。
 - **授權旗標只來自研究者。** `deidentified`、`research_use_approved`、`external_ai_processing_approved` 由表單的授權題（或附件清單內研究者確認區塊）提供，工具從不設定。
 
+> **一站式入口**：一般使用者請用 `python -m smpf_mas intake run`（或介面「匯入研究資料」），自動依序執行下列四步並產生確認摘要；
+> 研究者確認後才能啟動第一階段。見 [INTAKE_ONE_ENTRY.md](INTAKE_ONE_ENTRY.md)。以下四個分步指令保留，輸出相同。
+
 ## 1. 準備的檔案
 
 | 檔案 | 內容 | 存放位置 |

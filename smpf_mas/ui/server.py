@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from ..baseline import BaselineRun
 from ..cases import load_case
+from ..intake.common import IntakeError
 from ..exports.runner import ExportNotReady, export_run
 from ..runlock import RunBusy, run_lock
 from ..runs import evidence_view, find_run, list_cases, list_runs, make_backend, next_actions, open_run, summarize
@@ -39,9 +40,10 @@ class ApiError(Exception):
 
 
 class App:
-    def __init__(self, runs_dir, port):
+    def __init__(self, runs_dir, port, workspace=None):
         self.runs_dir = Path(runs_dir)
         self.port = port
+        self.workspace = Path(workspace) if workspace else None   # intake workspace (default data/intake/)
         self.token = secrets.token_urlsafe(24)
 
     # ---------------------------------------------------------- read endpoints
@@ -116,6 +118,11 @@ class App:
         if ROOT not in case_path.resolve().parents:
             raise ApiError(400, "case must be inside the project")
         case = load_case(case_path)
+        from ..intake.pipeline import MESSAGES, require_confirmed
+        try:
+            require_confirmed(case)          # no Stage 1 for an intake-built bundle without researcher confirmation
+        except IntakeError as exc:
+            raise ApiError(409, f"{exc.code}: {MESSAGES[exc.code][0]}。{MESSAGES[exc.code][1]}") from exc
         cond = body.get("condition", "B1")
         config = read_json(ROOT / body["config"]) if body.get("config") else {}
         backend = make_backend(body.get("backend", "claude_code"), case)
@@ -154,6 +161,43 @@ class App:
             finally:
                 run.ctx.memory.close()
         return self.detail(rid)
+
+    # ---------------------------------------------------------- intake (one-entry workflow)
+    @staticmethod
+    def _case_path(summary):
+        """Project-relative bundle path the UI can pass to create_run (None when outside the project)."""
+        bp = summary.get("bundle_path")
+        if bp:
+            try:
+                summary["case_path"] = str(Path(bp).resolve().relative_to(ROOT.resolve())).replace("\\", "/")
+            except ValueError:
+                summary["case_path"] = None
+        return summary
+
+    def intake_check(self, body):
+        from ..intake import pipeline as ip
+        raw = {k: body.get(k) for k in ip.JOB_KEYS if k != "workspace" and body.get(k) not in (None, "")}
+        raw["workspace"] = self.workspace            # the UI never writes outside the one intake workspace
+        job = ip.normalize_job(raw, ROOT)             # relative paths (e.g. the mapping list) are project-relative
+        return self._case_path(ip.run_intake(job, replace=bool(body.get("replace"))))
+
+    def wizard_run(self, body):
+        from ..intake import pipeline as ip, wizard
+        raw = wizard.compose(body["spec"])
+        raw["workspace"] = self.workspace
+        job = ip.normalize_job({k: v for k, v in raw.items() if k != "generated_in" and v not in (None, "")}, ROOT)
+        out = self._case_path(ip.run_intake(job, replace=bool(body.get("replace"))))
+        out["generated_in"] = raw["generated_in"]
+        return out
+
+    def intake_confirm(self, body):
+        from ..intake import pipeline as ip
+        ip.confirm_intake(body.get("case_id"), reviewer_id=body.get("reviewer_id", ""),
+                          reviewer_role=body.get("reviewer_role", ""),
+                          acknowledge_warnings=bool(body.get("acknowledge_warnings")),
+                          note=body.get("note"), workspace=self.workspace, channel="ui",
+                          explanations=body.get("explanations") or {})
+        return self._case_path(ip.read_status(body.get("case_id"), self.workspace))
 
     def export(self, rid, body):
         rd = self.run_dir(rid)
@@ -208,6 +252,53 @@ def make_handler(app: App):
                 if parts[:1] != ["api"]:
                     raise ApiError(404, "not found")
                 r = parts[1:]
+                if method == "POST" and r == ["fs", "list"]:
+                    from . import fsbrowse
+                    try:
+                        return self._json(200, fsbrowse.list_dir(body.get("path"), body.get("exts"),
+                                                                 "dir" if body.get("want") == "dir" else "file"))
+                    except fsbrowse.BrowseError as exc:
+                        raise ApiError(400, str(exc)) from exc
+                if method == "POST" and r[:1] == ["wizard"] and len(r) == 2:
+                    from ..intake import wizard as wz
+                    if r[1] == "scan-form":
+                        return self._json(200, wz.scan_form(body["path"], body.get("row")))
+                    if r[1] == "scan-folder":
+                        return self._json(200, wz.scan_folder(body["path"]))
+                    if r[1] == "column-values":
+                        return self._json(200, wz.column_values(body["path"], int(body.get("header_row") or 1),
+                                                                body["column"]))
+                    if r[1] == "pair":
+                        return self._json(200, {"pairs": wz.pair_refs(body["refs"], body["files"])})
+                    if r[1] == "run":
+                        return self._json(200, app.wizard_run(body))
+                if method == "POST" and r[:1] == ["identity"] and len(r) == 2:
+                    from ..intake import idmap_builder as ib
+                    if r[1] == "headers":
+                        return self._json(200, ib.headers_of(body["path"], int(body.get("header_row") or 1),
+                                                             body.get("sheet") or None))
+                    if r[1] == "build":
+                        return self._json(200, ib.build_identity_map(
+                            body["source"], body["name_column"], body.get("out") or None,
+                            header_row=int(body.get("header_row") or 1), sheet=body.get("sheet") or None,
+                            alias_columns=[a for a in body.get("alias_columns", []) if a],
+                            student_id_column=body.get("student_id_column") or None,
+                            id_column=body.get("id_column") or None))
+                    if r[1] == "lookup":          # names go to the local browser only
+                        return self._json(200, {"who": ib.lookup(body["path"])})
+                if r[:1] == ["intake"]:
+                    from ..intake import pipeline as ip
+                    if method == "GET" and r == ["intake"]:
+                        return self._json(200, {"cases": ip.list_intakes(app.workspace), "mappings": sorted(
+                            str(p.relative_to(ROOT)).replace("\\", "/") for p in (ROOT / "configs" / "intake").glob(
+                                "google_form_mapping*.json"))})
+                    if method == "GET" and len(r) == 2:
+                        return self._json(200, app._case_path(ip.read_status(r[1], app.workspace)))
+                    if method == "POST" and r == ["intake", "check"]:
+                        return self._json(200, app.intake_check(body))
+                    if method == "POST" and r == ["intake", "confirm"]:
+                        return self._json(200, app.intake_confirm(body))
+                    raise ApiError(404, "not found")
                 if method == "GET" and r == ["cases"]:
                     return self._json(200, list_cases())
                 if method == "GET" and r == ["configs"]:
@@ -250,6 +341,10 @@ def make_handler(app: App):
                 raise ApiError(404, "not found")
             except ApiError as exc:
                 return self._json(exc.status, {"error": str(exc)})
+            except IntakeError as exc:
+                from ..intake.pipeline import MESSAGES
+                what, fix = MESSAGES.get(exc.code, (exc.code, ""))
+                return self._json(400, {"error": f"{exc.code}: {what}。{fix}", "code": exc.code})
             except (DecisionError, ExportNotReady, RunBusy, ValueError, KeyError, FileNotFoundError) as exc:
                 return self._json(400, {"error": f"{type(exc).__name__}: {exc}"})
             except Exception as exc:  # pragma: no cover - surfaced to the reviewer
@@ -265,8 +360,8 @@ def make_handler(app: App):
     return Handler
 
 
-def make_server(runs_dir, port: int = 8765):
-    app = App(runs_dir, port)
+def make_server(runs_dir, port: int = 8765, workspace=None):
+    app = App(runs_dir, port, workspace)
     httpd = HTTPServer(("127.0.0.1", port), make_handler(app))
     app.port = httpd.server_address[1]
     return httpd, app

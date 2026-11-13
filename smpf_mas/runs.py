@@ -28,19 +28,25 @@ def make_backend(kind: str, case, fixtures=None, provenance=None):
 
 
 def list_cases() -> list[dict]:
+    from .intake.pipeline import DEFAULT_WORKSPACE, confirmation_status
     out = []
-    for root in CASE_ROOTS:
+    for root in CASE_ROOTS + [DEFAULT_WORKSPACE]:
         if not root.exists():
             continue
-        cands = [p.parent for p in root.glob("*/run_config.json")] + \
-                [p for p in root.glob("*.json") if p.name not in ("six_section_intake_blank.json",)]
+        if root == DEFAULT_WORKSPACE:    # bundles built by `intake run` (one folder per case)
+            cands = list(root.glob("*/*.bundle.json"))
+        else:
+            cands = [p.parent for p in root.glob("*/run_config.json")] + \
+                    [p for p in root.glob("*.json") if p.name not in ("six_section_intake_blank.json",)]
         for p in sorted(cands):
             try:
                 c = load_case(p)
             except (CaseLoadError, KeyError, ValueError) as exc:
                 out.append({"path": str(p.relative_to(ROOT)), "loadable": False, "error": str(exc)[:200]})
                 continue
+            conf = confirmation_status(p) if p.is_file() else {"required": False, "confirmed": True}
             out.append({"path": str(p.relative_to(ROOT)), "loadable": True, "case_id": c.case_id, "title": c.title,
+                        "intake_confirmation_required": conf["required"], "intake_confirmed": conf["confirmed"],
                         "case_type": c.case_type, "format": c.source_format, "evidence": len(c.evidence),
                         "has_fixtures": bool(c.fixture_dir), "notes": c.load_notes,
                         "external_ai_processing_approved": bool(c.authorization.get("external_ai_processing_approved"))})

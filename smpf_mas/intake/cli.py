@@ -6,6 +6,12 @@ register(subparsers)). Offline only: no network, no LLM.
   intake build-bundle  form + attachments + consent (+ identity map) -> bundle + intake manifest + report
   intake trace-check   bundle + intake manifest -> evidence/source/locator traceability report
 
+One-entry workflow (runs the four steps above in order, then waits for the researcher):
+  intake run           form + attachments + consent -> validate -> bundle -> trace-check -> summary
+  intake status        show the stored summary and confirmation state of a case
+  intake make-identity-map  questionnaire export -> identity map (name -> P01..) outside the project
+  intake confirm       researcher confirmation (required before Stage 1 for intake-built bundles)
+
 Exit codes: 0 ok, 1 completed with blocking findings, 2 refused (IntakeError).
 """
 from __future__ import annotations
@@ -104,6 +110,69 @@ def cmd_trace(args):
     return 0 if res["ok"] else 1
 
 
+def _job_from_args(args) -> dict:
+    from .pipeline import load_job, normalize_job
+    if args.job:
+        job = load_job(args.job)
+    else:
+        raw = {"form_export": args.form, "mapping": args.mapping, "attachment_manifest": args.attachments,
+               "consent_register": args.consent}
+        job = normalize_job({**{k: v for k, v in raw.items() if v}, "identity_map": args.identity_map,
+                             "vault": args.vault, "case_id": args.case_id, "row": args.row,
+                             "workspace": args.workspace})
+        return job
+    for key, val in (("case_id", args.case_id), ("row", args.row), ("identity_map", args.identity_map),
+                     ("vault", args.vault), ("workspace", args.workspace)):
+        if val is not None:
+            job[key] = Path(val) if key in ("identity_map", "vault", "workspace") else val
+    return job
+
+
+@_guard
+def cmd_run(args):
+    from .pipeline import render_text, run_intake
+    summary = run_intake(_job_from_args(args), replace=args.replace)
+    if args.json:
+        _print(summary)
+    else:
+        sys.stdout.write(render_text(summary) + chr(10))
+    return 0 if summary["ready_to_confirm"] else 1
+
+
+@_guard
+def cmd_status(args):
+    from .pipeline import read_status, render_text
+    s = read_status(args.case, args.workspace, args.bundle)
+    s.setdefault("outcome", "stored")
+    if args.json:
+        _print(s)
+    else:
+        sys.stdout.write(render_text(s) + chr(10))
+    c = s.get("confirmation") or {}
+    return 0 if c.get("confirmed") else 1
+
+
+@_guard
+def cmd_confirm(args):
+    from .pipeline import confirm_intake
+    res = confirm_intake(args.case, reviewer_id=args.reviewer_id, reviewer_role=args.reviewer_role,
+                         acknowledge_warnings=args.acknowledge_warnings, note=args.note,
+                         explanations=dict(x.split("=", 1) for x in (args.explain or []) if "=" in x),
+                         workspace=args.workspace, bundle=args.bundle, channel="cli")
+    _print(res)
+    return 0
+
+
+@_guard
+def cmd_idmap(args):
+    from .idmap_builder import build_identity_map
+    res = build_identity_map(args.source, args.name_column, args.out, header_row=args.header_row, sheet=args.sheet,
+                             alias_columns=args.alias_column or (), student_id_column=args.student_id_column,
+                             id_column=args.id_column)
+    _print(res)
+    return 0
+
+
 def register(subparsers):
     p = subparsers.add_parser("intake", help="offline Phase 4 intake: Google Form export + attachments -> bundle "
                                              "(no network, no LLM, no pre-Stage-1 gate)")
@@ -146,4 +215,54 @@ def register(subparsers):
     t.add_argument("--vault", help="vault directory used for the build")
     t.add_argument("--out")
     t.set_defaults(fn=cmd_trace)
+
+    r = sub.add_parser("run", help="ONE ENTRY: form -> attachments -> bundle -> trace-check -> summary; "
+                                   "then confirm, then Stage 1")
+    r.add_argument("--job", help="job file listing every input path (configs/intake/intake_job.TEMPLATE.json)")
+    r.add_argument("--form", help="form response export (.csv UTF-8 / .xlsx); alternative to --job")
+    r.add_argument("--mapping")
+    r.add_argument("--attachments", help="attachment manifest")
+    r.add_argument("--consent", help="consent register")
+    r.add_argument("--identity-map", help="identity map OUTSIDE the project")
+    r.add_argument("--vault", help="read-only copy of originals OUTSIDE the project")
+    r.add_argument("--case-id")
+    r.add_argument("--row", type=int)
+    r.add_argument("--workspace", help="default: data/intake/ (git-ignored)")
+    r.add_argument("--replace", action="store_true",
+                   help="allow replacing an already confirmed case with different data (old version is archived)")
+    r.add_argument("--json", action="store_true", help="print the full summary JSON instead of the readable report")
+    r.set_defaults(fn=cmd_run)
+
+    st = sub.add_parser("status", help="show a case's stored summary and confirmation state")
+    st.add_argument("--case")
+    st.add_argument("--bundle", help="a <case>.bundle.json instead of --case")
+    st.add_argument("--workspace")
+    st.add_argument("--json", action="store_true")
+    st.set_defaults(fn=cmd_status)
+
+    m = sub.add_parser("make-identity-map", help="build the identity map (real name -> anonymous ID) from a "
+                                                 "questionnaire export; written OUTSIDE the project, names never printed")
+    m.add_argument("--source", required=True, help="questionnaire export (.csv UTF-8 or .xlsx)")
+    m.add_argument("--name-column", required=True, help="exact header of the column holding each person's name")
+    m.add_argument("--alias-column", action="append", help="column with nicknames (repeatable)")
+    m.add_argument("--student-id-column")
+    m.add_argument("--id-column", help="use an existing participant-ID column instead of P01, P02, ...")
+    m.add_argument("--header-row", type=int, default=1)
+    m.add_argument("--sheet")
+    m.add_argument("--out", help="default: ~/SMPF_secure/identity_map_<file>.json (never overwrites a different file)")
+    m.set_defaults(fn=cmd_idmap)
+
+    c = sub.add_parser("confirm", help="RESEARCHER confirmation of an intake result (a person types this; "
+                                       "Claude Code must not confirm on anyone's behalf)")
+    c.add_argument("--case")
+    c.add_argument("--bundle")
+    c.add_argument("--workspace")
+    c.add_argument("--reviewer-id", required=True)
+    c.add_argument("--reviewer-role", required=True)
+    c.add_argument("--acknowledge-warnings", action="store_true",
+                   help="you have read every warning in the summary and accept them")
+    c.add_argument("--explain", action="append", metavar="CODE=TEXT",
+                   help="written explanation for a warning that requires one (e.g. PARTICIPANT_COUNT_MISMATCH=...)")
+    c.add_argument("--note")
+    c.set_defaults(fn=cmd_confirm)
     return p

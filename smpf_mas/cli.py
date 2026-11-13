@@ -49,8 +49,24 @@ def cmd_validate_spec(args):
     return 0 if out["scoring_sha256_ok"] else 1
 
 
+def _intake_guard(case) -> bool:
+    """Stage 1 must not start for an intake-built bundle without the researcher's confirmation."""
+    from .intake.common import IntakeError
+    from .intake.pipeline import MESSAGES, require_confirmed
+    try:
+        require_confirmed(case)
+        return True
+    except IntakeError as exc:
+        sys.stderr.write(json.dumps({"error": exc.code, "detail": exc.detail, "fix": MESSAGES[exc.code][1]},
+                                    ensure_ascii=False, indent=2))
+        sys.stderr.write(chr(10))
+        return False
+
+
 def cmd_run(args):
     case = load_case(args.case)
+    if not _intake_guard(case):
+        return 2
     config = read_json(args.config) if args.config else {}
     backend = _backend(args, case)
     if args.condition == "A":
@@ -371,6 +387,8 @@ def cmd_experiment(args):
     from .experiment import run_experiment
     from .reviewer import review_until_blocked
     case = load_case(args.case)
+    if not _intake_guard(case):
+        return 2
     config = read_json(args.config)
     reviewer = None
     if args.synthetic_review:

@@ -58,9 +58,11 @@ python tools/backup_runs.py snapshot --label <標籤> <case 或 run 資料夾>  
 ```
 
 ## 3a. Phase 4：匯入與評估（離線、無 LLM）
-詳見 [PHASE4_INTAKE.md](PHASE4_INTAKE.md)、[PHASE4_EVALUATION.md](PHASE4_EVALUATION.md)、[G3G4_EXPORT_TESTS.md](G3G4_EXPORT_TESTS.md)、[G2_ADJUDICATION.md](G2_ADJUDICATION.md)。
+一般操作見 [INTAKE_ONE_ENTRY.md](INTAKE_ONE_ENTRY.md)（一站式流程，建議）。詳見 [PHASE4_INTAKE.md](PHASE4_INTAKE.md)、[PHASE4_EVALUATION.md](PHASE4_EVALUATION.md)、[G3G4_EXPORT_TESTS.md](G3G4_EXPORT_TESTS.md)、[G2_ADJUDICATION.md](G2_ADJUDICATION.md)。
 ```powershell
-python -m smpf_mas intake form | attachments | build-bundle | trace-check ...   # Google 表單匯出＋附件 → 八模組資料包＋manifest
+python -m smpf_mas intake run --job 工作檔.json      # 一站式：驗證 → 資料包 → 追溯檢查 → 摘要（見 INTAKE_ONE_ENTRY.md）
+python -m smpf_mas intake confirm --case <案例> --reviewer-id <誰> --reviewer-role <角色> [--acknowledge-warnings]   # 研究者確認；之後才能 run
+python -m smpf_mas intake form | attachments | build-bundle | trace-check ...   # 分步指令（保留）：Google 表單匯出＋附件 → 八模組資料包＋manifest
 python -m smpf_mas eval check-fairness | compare | ablation-check | metrics | blind-export | blind-import | leak-scan ...
 ```
 - 匯入：不下載連結；身分對照表必須放在專案外；三個授權旗標只來自研究者確認；資料包直接進 Stage 1／G1（無前置閘門）。
