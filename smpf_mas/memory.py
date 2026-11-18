@@ -34,8 +34,11 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
     "need_structurer": {"read": ("input/evidence", "input/contexts", "input/need_clues", "input/case_meta",
                                  "stage1/context_analysis", "rules/",
                                  # targeted G1 revision (0.3.2): its own proposal + the decision addressed to it
-                                 "stage1/needs", "human/G1/adjudication"),
-                        "write": ("stage1/needs",), "retrieve": ()},
+                                 "stage1/needs", "human/G1/adjudication",
+                                 # 0.6.0 handbook v0.10.7 G2-01: k candidates for the G1-approved URs (used only by
+                                 # runs created with handbook_rules v0.10.7)
+                                 "approved/G1", "input/importance_records", "stage2/importance"),
+                        "write": ("stage1/needs", "stage2/importance"), "retrieve": ()},
     "qfd_translator": {"read": ("approved/G1", "stage1/needs", "input/evidence", "input/importance_records",
                                 "human/importance", "input/case_meta", "rules/",
                                 # targeted G2 revision (E-1, 0.4.0): its own proposal + the decision addressed to it
@@ -60,6 +63,8 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                     "write": ("workflow/", "approved/", "human/requests"), "retrieve": ()},
     "human": {"read": ("",), "write": ("human/decisions", "human/importance", "human/weights",
                                        "human/method_decision", "human/G1/adjudication", "human/G2/revision",
+                                       # 0.6.2: researcher's over-limit review (pilot sandbox only)
+                                       "human/G1/limit_review",
                                        # human SOC rating review (P1, 0.4.4)
                                        "human/G3/soc_review"),
               "retrieve": ()},

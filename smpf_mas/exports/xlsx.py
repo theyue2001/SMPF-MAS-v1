@@ -24,6 +24,15 @@ THIN = Side(style="thin", color="999999")
 BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 WRAP = Alignment(wrap_text=True, vertical="top")
 REVIEW = PatternFill("solid", fgColor="FCE4D6")  # 0.5.2: rows that need a person's review
+SPEC_SOURCE_ZH = {"user_statement": "使用者原文", "design_derivation": "設計推導", "design_team_decision": "設計團隊決策",
+                  "external_standard": "外部規範"}
+SPEC_STATUS_ZH = {"candidate": "候選", "approved": "核准"}
+COVERAGE_ZH = {"full": "完整 full", "partial": "部分 partial", "unaddressed": "未回應 unaddressed",
+               "uncertain": "不確定 uncertain"}
+SUPPORT_ZH = {"direct": "直接需求", "inferred": "合理推論", "insufficient": "證據不足"}
+DISPOSITION_ZH = {"kept": "保留", "merged": "合併", "split": "拆分", "not_carried": "未納入"}
+SCREEN_ZH = {"no_flag": "無旗標", "synergy": "顯著協同", "conflict": "可能衝突", "dependency": "重要依賴",
+             "uncertain": "不確定", "high_risk": "高風險"}
 
 
 def _header(ws, row, values, col=1):
@@ -66,7 +75,19 @@ def write_xlsx(model: dict, path) -> None:
             ("計算模組 SHA-256", ids["scoring_sha256"]), ("引擎版本", ids["engine_version"]),
             ("輸入資料雜湊", ids["input_hash"]), ("決策編號", ids["decision_id"]),
             ("決策版本", ids["decision_version"]), ("產生時間", ids["generated_at"]),
-            ("案例名稱", model["case"]["title"]), ("案例類型", model["case"]["case_type"])]
+            ("案例名稱", model["case"]["title"]), ("案例類型", model["case"]["case_type"]),
+            ("規則版本（手冊）", model.get("handbook_rules") or "v0.10")]
+    if model.get("ur_limit_trial"):  # 0.7.0: the UR count passed G1 only through the researcher's per-UR review
+        t = model["ur_limit_trial"]
+        rows.append(("UR 數量規則（開發試行）", f"{t['policy_id']}（{t['status']}）：{t['formal_urs']} 項 UR 經研究者逐項審查 "
+                                         f"{t['review_decision_id']} 放行；非正式評估規則"))
+    if model.get("sandbox"):  # 0.6.2 (RD-ULC-20261118): pilot sandbox marking, first rows of the description sheet
+        sb = model["sandbox"]
+        rows = [("PILOT SANDBOX", sb["banner"]), ("沙盒來源 Run", sb["parent_run_id"]),
+                ("沙盒決議編號", f"{sb['decision_id']}（{sb['approved_by']}，{sb['forked_at']}）")] + rows
+        ws["A2"] = "PILOT SANDBOX — 非 G1 核准結果；試行用途，不是正式評估成果" + (
+            "｜開發測試結果：模擬資料" if model.get("dev_test") else "")
+        ws["A2"].font = Font(bold=True, size=11, color="C00000")
     for i, (k, v) in enumerate(rows, 3):
         _row(ws, i, [k, v])
     notes = ["綠底「系統值」＝固定 Python 計算模組在本次執行產生的正式值（權威值）。",
@@ -78,6 +99,11 @@ def write_xlsx(model: dict, path) -> None:
              "「排序摘要」＝依設計團隊選定方法排列的精簡清單，並列 QFD-only／M／P 名次與名次差（0.5.2）。",
              "「追溯鏈DR」「追溯鏈UR」＝原始證據 → UR → DR → SOC → 排序的追溯與審查狀態；"
              "標【原始證據】者為受訪者資料，標【代理詮釋】者為代理產生的敘述或理由（0.5.2）。"]
+    if model.get("v0107"):  # 0.6.0 handbook v0.10.7
+        notes += ["手冊 v0.10.7：乘法式 M 為主要聯合排序，加權加法式 P 為敏感度分析；QFD-only 保留比較。",
+                  "「設計要求DR」分頁：A 欄 DR ID、B 欄核心解方名稱、C 欄詳細說明，其餘欄位順延。",
+                  "「候選UR對照」「UR覆蓋」「關係理由」「負向影響」「屋頂初篩」＝ v0.10.7 G1/G2 檢核紀錄"
+                  f"（UR≤{model['v0107']['ur_limit']}、DR≤{model['v0107']['dr_limit']}；k 錨點、r 錨點、屋頂初篩規則為候選，須試行校準）。"]
     for i, t in enumerate(notes, len(rows) + 4):
         ws.cell(row=i, column=1, value=t)
     _widths(ws, [22, 90])
@@ -111,20 +137,34 @@ def write_xlsx(model: dict, path) -> None:
     _widths(ws, [12, 16, 12, 12, 30, 22, 10, 18, 50, 18])
 
     # ---------------------------------------------------------------- DR
+    # 0.6.0 handbook v0.10.7: A = DR ID, B = single core solution name, C = detailed description; the other
+    # columns follow (no other sheet refers to this one, so no cross-sheet reference moves)
     ws = wb.create_sheet("設計要求DR")
-    _header(ws, 1, ["DR", "設計要求", "對應 UR", "Evidence ID", "必備覆核標記", "h_j（系統值）", "Q_j（系統值）",
-                    "QFD-only 名次"])
+    _header(ws, 1, ["DR ID", "核心解方名稱", "詳細說明", "主要 UR", "次要 UR", "對應 UR（r>0 全部）", "Evidence ID",
+                    "設計目的", "觸發情境／適用條件", "系統行為", "可觀察結果", "驗收方式", "規格項目（來源｜狀態）",
+                    "未定之處", "必備覆核標記", "h_j（系統值）", "Q_j（系統值）", "QFD-only 名次"])
     for i, r in enumerate(model["requirements"], 2):
         rid = r["requirement_id"]
-        _row(ws, i, [rid, r["text"], ", ".join(r["linked_need_ids"]), ", ".join(r["evidence_ids"]),
-                     ", ".join(r["mandatory"]) or "—", model["h"][rid], model["q"][rid], model["qfd_only_rank"][rid]],
+        d = r.get("details") or {}
+        specs = "；".join(f"{s.get('item')}={s.get('value') if s.get('value') is not None else '未定'}"
+                         f"（{SPEC_SOURCE_ZH.get(s.get('source'), s.get('source'))}｜{SPEC_STATUS_ZH.get(s.get('status'), s.get('status'))}）"
+                         for s in d.get("specification_items") or [] if isinstance(s, dict))
+        _row(ws, i, [rid, r.get("core_name") or "（未提供核心名稱：v0.10.7 之前的 Run）", r["text"],
+                     ", ".join(d.get("primary_need_ids") or []) or "—", ", ".join(d.get("secondary_need_ids") or []) or "—",
+                     ", ".join(r["linked_need_ids"]), ", ".join(r["evidence_ids"]),
+                     d.get("design_objective") or "—", d.get("trigger_context") or "—", d.get("system_behavior") or "—",
+                     d.get("observable_result") or "—", d.get("verification") or "—", specs or "—",
+                     d.get("open_points") or "—", ", ".join(r["mandatory"]) or "—", model["h"][rid], model["q"][rid],
+                     model["qfd_only_rank"][rid]],
              fill=None)
-    _widths(ws, [8, 44, 16, 18, 14, 12, 12, 12])
+    _widths(ws, [8, 24, 50, 12, 14, 16, 18, 30, 30, 36, 28, 36, 36, 24, 14, 12, 12, 12])
+    ws.freeze_panes = "C2"
 
     # ---------------------------------------------------------------- QFD matrix
     ws = wb.create_sheet("QFD矩陣")
     q = ws
-    _header(q, 1, ["UR", "需求描述", "k_i"] + drs)
+    names = model.get("core_names") or {}
+    _header(q, 1, ["UR", "需求描述", "k_i"] + [f"{rid}\n{names[rid]}" if names.get(rid) else rid for rid in drs])
     first, last = 2, m + 1
     for i, nd in enumerate(model["needs"], first):
         _row(q, i, [nd["need_id"], nd["text"]])
@@ -160,6 +200,8 @@ def write_xlsx(model: dict, path) -> None:
     q.cell(row=1, column=3).comment = Comment("UR 重要度 1–5（研究者核准紀錄）", "SMPF")
     q.cell(row=first, column=4).comment = Comment("r_ij：0=確認無關；1/3/5/7/9；空白=未評估（不得當 0）", "SMPF")
     _widths(q, [8, 36, 8] + [10] * n)
+    if model.get("core_names"):  # 0.6.0: DR ID + core name in the header
+        q.row_dimensions[1].height = 64
     q.freeze_panes = "D2"
 
     # ---------------------------------------------------------------- Roof
@@ -303,6 +345,8 @@ def write_xlsx(model: dict, path) -> None:
 
     if model.get("sensitivity"):
         _sensitivity_sheet(wb, model)
+    if model.get("v0107"):
+        _v0107_sheets(wb, model)
 
     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
     wb.properties.subject = model["status"]
@@ -322,8 +366,11 @@ def _ranking_summary_sheet(wb, model):
     ws["A1"].font = Font(bold=True, size=12)
     ws["A2"] = ("Q_j＝案例內 Min–Max 正規化（03/01 第 9 步）；M_j＝Q_j×S_j；P_j＝αQ_j＋βS_j。名次為競賽名次（1,1,3）。"
                 "名次差＝QFD-only 名次 − 該方法名次（正數＝前移）。本表只排列已保存的系統值，不重算、不提供建議。")
-    hdr = ["位置", "DR", "設計要求（簡稱）", "Q_j", "S_j", "M_j", "P_j", "QFD-only 名次", "S_j 名次", "M 名次", "P 名次",
-           "名次差 QFD→M", "名次差 QFD→P", "說明（事實描述）"]
+    if model.get("v0107"):  # 0.6.0 handbook v0.10.7: M primary, P sensitivity
+        ws["A3"] = "手冊 v0.10.7：" + ("主要排序＝" + METHOD_ZH[fin["method"]] + "；P 為敏感度分析" if fin
+                                       else "主要排序（M）待設計團隊核准；P 為敏感度分析")
+    hdr = ["位置", "DR", "核心解方名稱" if model.get("core_names") else "設計要求（簡稱）", "Q_j", "S_j", "M_j", "P_j",
+           "QFD-only 名次", "S_j 名次", "M 名次", "P 名次", "名次差 QFD→M", "名次差 QFD→P", "說明（事實描述）"]
     _header(ws, 4, hdr)
     for i, x in enumerate(ranking_rows(model), 5):
         pos = "—" if x["position"] is None else (f"{x['position']}（並列）" if x["tied"] else x["position"])
@@ -370,7 +417,8 @@ def _trace_sheets(wb, model):
     for j, e in enumerate(ex, row + 1):
         _row(ws, j, [", ".join(e["subjects"]) or "（無）", e.get("gate") or "—", e.get("decided_at") or "—",
                      e.get("reviewer_role") or "—", e.get("rationale") or "—",
-                     "不在 h_j Min–Max 參考集合、SOC 與三種排序中；未評估不等於 0" if e["subjects"] else "—"])
+                     e.get("impact") or ("不在 h_j Min–Max 參考集合、SOC 與三種排序中；未評估不等於 0"
+                                         if e["subjects"] else "—")])
     _widths(ws, [7, 50, 26, 22, 8, 22, 12, 12, 10, 22, 50, 12, 12, 8, 11, 50])
     ws.freeze_panes = "B4"
 
@@ -420,3 +468,66 @@ def _sensitivity_sheet(wb, model):
         for r in sv["stable_order_runs"]))
     ws.cell(row=row + 1, column=1, value="只在列出的 α 值上計算；相鄰兩值排序不同時，變化點位於該區間內，未精確定位。")
     _widths(ws, [8, 12, 8] + [11] * len(alphas))
+
+
+def _v0107_sheets(wb, model):
+    """0.6.0 handbook v0.10.7 G1/G2 records of the approved outputs (read-only copies; nothing recomputed)."""
+    x = model["v0107"]
+    names = model.get("core_names") or {}
+    ws = wb.create_sheet("候選UR對照")
+    _header(ws, 1, ["候選 ID", "候選內容", "Evidence ID", "處置", "正式 UR", "理由"])
+    for i, c in enumerate(x["candidate_needs"], 2):
+        _row(ws, i, [c.get("candidate_id"), c.get("text"), ", ".join(c.get("evidence_ids") or []),
+                     DISPOSITION_ZH.get(c.get("disposition"), c.get("disposition")),
+                     ", ".join(c.get("formal_need_ids") or []) or "—", c.get("reason") or "—"],
+             fill=REVIEW if c.get("disposition") == "not_carried" else None)
+    r0 = len(x["candidate_needs"]) + 3
+    _header(ws, r0, ["正式 UR", "支持類型", "支持說明", "整合理由"])
+    for i, d in enumerate(x["ur_details"], r0 + 1):
+        _row(ws, i, [d.get("need_id"), SUPPORT_ZH.get(d.get("support_type"), d.get("support_type")),
+                     d.get("support_note") or "—", d.get("integration_note") or "—"],
+             fill=REVIEW if d.get("support_type") == "insufficient" else None)
+    if x.get("limit_note"):
+        ws.cell(row=r0 + len(x["ur_details"]) + 2, column=1, value=f"超限說明（UR≤{x['ur_limit']}）：{x['limit_note']}")
+    _widths(ws, [12, 44, 22, 10, 14, 50])
+
+    ws = wb.create_sheet("UR覆蓋")
+    _header(ws, 1, ["UR", "覆蓋狀態", "支持 DR", "缺口", "處置建議（代理）"])
+    for i, c in enumerate(x["coverage"], 2):
+        sup = [f"{d} {names[d]}" if names.get(d) else d for d in c.get("supporting_requirement_ids") or []]
+        _row(ws, i, [c.get("need_id"), COVERAGE_ZH.get(c.get("status"), c.get("status")), "；".join(sup) or "—",
+                     c.get("gap") or "—", c.get("disposition_proposal") or "—"],
+             fill=None if c.get("status") == "full" else REVIEW)
+    _widths(ws, [8, 18, 36, 50, 40])
+
+    ws = wb.create_sheet("關係理由")
+    _header(ws, 1, ["DR", "核心解方名稱", "UR", "r", "理由（代理詮釋）", "Evidence ID"])
+    for i, nt in enumerate(x["relation_notes"], 2):
+        rid, nid = nt.get("requirement_id"), nt.get("need_id")
+        _row(ws, i, [rid, names.get(rid) or "—", nid, model["relations"].get(f"{nid}|{rid}"), nt.get("reason"),
+                     ", ".join(nt.get("evidence_ids") or [])])
+    _widths(ws, [8, 24, 8, 6, 70, 22])
+
+    ws = wb.create_sheet("負向影響")
+    _header(ws, 1, ["DR", "影響對象", "風險", "Evidence ID", "處理建議（代理）"])
+    for i, ng in enumerate(x["negative_impacts"], 2):
+        _row(ws, i, [ng.get("requirement_id"), ng.get("affected"), ng.get("risk"), ", ".join(ng.get("evidence_ids") or []),
+                     ng.get("handling_proposal") or "—"], fill=REVIEW)
+    if not x["negative_impacts"]:
+        ws.cell(row=2, column=1, value="（無負向影響紀錄）")
+    _widths(ws, [8, 16, 50, 22, 40])
+
+    ws = wb.create_sheet("屋頂初篩")
+    roof = {tuple(sorted((r["requirement_a"], r["requirement_b"]))): r for r in model["roof"]}
+    _header(ws, 1, ["配對", "初篩", "說明", "深入檢核（屋頂相關）", "規則版本", "初篩時間"])
+    for i, s in enumerate(x["roof_screening"], 2):
+        pid = s.get("pair_id") or s.get("pair")
+        deep = roof.get(tuple(sorted(pid.split("~"))))
+        _row(ws, i, [pid, SCREEN_ZH.get(s.get("screen"), s.get("screen")), s.get("note") or "—",
+                     (f"{deep.get('correlation')}｜{deep.get('status')}" if deep else "—"),
+                     s.get("screen_rule_version"), s.get("screened_at")],
+             fill=None if s.get("screen") == "no_flag" else REVIEW)
+    n_flag = sum(1 for s in x["roof_screening"] if s.get("screen") != "no_flag")
+    ws.cell(row=len(x["roof_screening"]) + 3, column=1,
+            value=f"共 {len(x['roof_screening'])} 組配對逐組初篩；旗標 {n_flag} 組進入深入檢核。無旗標不等於證明無關。")
+    _widths(ws, [14, 12, 50, 26, 34, 26])

@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.5.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.7.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -64,6 +64,23 @@ ENGINE_VERSION = "0.5.2"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # 0.5.2 round-1 test review (2026-11-13, candidate): deterministic evidence-traceability checks
                           # (trace_checks.py; severity per run config, default info), traceability / ranking-summary /
                           # opt-in alpha sheets and PDF pages, domain prompt v6 rules; formulas and Min-Max unchanged
+                          # 0.6.0 RD-V0107-20261117 (researcher handbook v0.10.7, 2026-11-17), opt-in per run with config
+                          # handbook_rules "v0.10.7" (legacy runs unchanged): UR<=20 / DR<=25, candidate->UR trace, DR detail
+                          # records with core names, UR coverage, relation reasons, negative impacts outside the matrix,
+                          # all-pair roof screening, k candidates by the need structurer after G1 (candidate anchors),
+                          # G1 four / G2 five items in the gate summary, M primary + P sensitivity at G4, export check
+                          # after G4. Formulas, Min-Max and the pinned calculator unchanged
+                          # 0.6.1 RD-G1C-20261118 (researcher, plan C: G1 partial revision + batch review; v0.10.7 runs):
+                          # adjudication 'merge', exclusion_kind, candidate-record updates, person-added conflicts,
+                          # UR_LIMIT_EXCEEDED answered by per-UR decisions (never waived; G1 re-check decides),
+                          # read-only `adjudication-check` pre-check; fix: v0.10.7 stage-1 records reach revise_needs
+                          # 0.6.2 RD-ULC-20261118 P1 (UR-limit calibration, pilot sandbox only): `pilot-fork` (independent,
+                          # hash-linked copy of a run), over-limit review standard (limit_review.py, sandbox-only; a
+                          # formal run refuses it), watermarked sandbox exports, read-only `ur-sensitivity`.
+                          # UR_LIMIT / DR_LIMIT values and every formal Gate rule unchanged
+                          # 0.7.0 RD-ULC-TIER-20261118 (development-trial candidate, v0.10.7 runs; formal-evaluation runs keep
+                          # strict_20): G1 UR-count tiers <=20 normal / 21-25 only after the researcher's per-UR review
+                          # (E/S/C/R/Q) / >=26 blocking; DR<=25; rule version recorded in every G1 report, approval and log
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

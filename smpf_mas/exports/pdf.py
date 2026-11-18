@@ -78,6 +78,7 @@ class Painter:
         self.c.setSubject(model["status"])
         self.m, self.font, self.bold = model, font, bold
         self.page = 0
+        self.axis_labels = []  # 0.6.0: what the HOWs axis shows, for the export check after G4
 
     # ------------------------------------------------------------ primitives
     def sw(self, text, size, bold=False):
@@ -111,6 +112,30 @@ class Painter:
                     cur += ch
             lines.append(cur)
         return lines or [""]
+
+    def vlabel(self, cx, y0, label, length, width, size, bold=False) -> str:
+        """0.6.0 handbook v0.10.7: a column label written bottom-to-top (rotated 90°) inside a DR header cell of
+        `width` x `length`; wraps into as many vertical lines as the width allows, '…' only when it cannot fit
+        (the full name is in Appendix 'DR 名稱對照'). Returns the text actually drawn."""
+        lh = size * 1.15
+        lines = self.wrap(label, max(length, size), size, bold)
+        room = max(1, int((width - 2) // lh))
+        if len(lines) > room:
+            lines = lines[:room]
+            last = lines[-1]
+            while last and self.sw(last + "…", size, bold) > length:
+                last = last[:-1]
+            lines[-1] = last + "…"
+        block = len(lines) * lh
+        self.c.setFillColorRGB(*DARK)
+        self.c.setFont(self.bold if bold else self.font, size)
+        for k, line in enumerate(lines):
+            self.c.saveState()
+            self.c.translate(cx - block / 2 + (k + 1) * lh - 0.25 * size, y0)
+            self.c.rotate(90)
+            self.c.drawString(0, 0, line)
+            self.c.restoreState()
+        return "".join(lines)
 
     def box(self, x, y, w, h, fill=None, radius=0, lw=0.6):
         self.c.setLineWidth(lw)
@@ -179,6 +204,10 @@ class Painter:
                 f"{ids['method_version']} ｜ 決策 {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'} ｜ "
                 f"計算模組 sha256 {ids['scoring_sha256'][:12]}… ｜ 第 {self.page} 頁")
         self.text(18, 10, foot, size=6.5, color=(0.35, 0.35, 0.35))
+        if self.m.get("ur_limit_trial"):  # 0.7.0 (RD-ULC-TIER-20261118)
+            t = self.m["ur_limit_trial"]
+            self.text(18, 28, f"UR 數量：開發試行規則 {t['policy_id']}（候選）｜{t['formal_urs']} 項 UR 經研究者審查 "
+                              f"{t['review_decision_id']} 放行｜非正式評估規則", size=6.5, color=(0.75, 0.1, 0.1))
         if self.m.get("dev_test"):  # 0.5.1: development-test result, simulated data (never formal research evidence)
             self.text(30, H - 39, "開發測試結果｜模擬資料，非正式研究證據", size=9, bold=True, color=(0.75, 0.1, 0.1))
             self.c.saveState()
@@ -187,6 +216,18 @@ class Painter:
             self.c.rotate(25)
             self.c.setFont(self.bold, 60)
             self.c.drawCentredString(0, 0, "開發測試結果")
+            self.c.restoreState()
+        if self.m.get("sandbox"):  # 0.6.2 (RD-ULC-20261118): every page of a pilot sandbox export says so
+            self.text(W / 2, H - 62, self.m["sandbox"]["banner"], size=8, bold=True, align="center",
+                      color=(0.75, 0.1, 0.1))
+            self.text(18, 20, f"PILOT SANDBOX of {self.m['sandbox']['parent_run_id']} ｜ 決議 {self.m['sandbox']['decision_id']}",
+                      size=6.5, color=(0.75, 0.1, 0.1))
+            self.c.saveState()
+            self.c.setFillColorRGB(0.8, 0.1, 0.1, alpha=0.08)
+            self.c.translate(W / 2, H / 2 + 140)
+            self.c.rotate(25)
+            self.c.setFont(self.bold, 48)
+            self.c.drawCentredString(0, 0, "PILOT SANDBOX")
             self.c.restoreState()
         if self.m["status"] == "DRAFT":
             self.c.saveState()
@@ -255,7 +296,15 @@ def _layout(p: Painter, f: float, n: int):
               for u in m["needs"]]
     g["row_hs"] = row_hs
     g["roof_h"] = max(min(130 * f, max(40 * f, g["colw"] * n * 0.32)), ROOF_LEGEND_LINES * g["lead"])
-    need = (62 + g["roof_h"] + 18 + 34 * f + sum(row_hs) + 3 * 16 * f + 22   # section 1
+    # 0.6.0 handbook v0.10.7: the HOWs axis shows "DR ID + core name" (written vertically); without names (runs
+    # before v0.10.7) the header keeps its single-line ID height
+    g["hh2"] = 16 * f
+    names = m.get("core_names") or {}
+    if names:
+        size = g["fs"] * 0.85
+        longest = max(p.sw(f"{rid} {nm}", size) for rid, nm in names.items())
+        g["hh2"] = max(16 * f, min(longest + 10 * f, 130 * f))
+    need = (62 + g["roof_h"] + 18 + 18 * f + g["hh2"] + sum(row_hs) + 3 * 16 * f + 22   # section 1
             + 20 * f + 30 * f + soc_rows(m) * 15 * f + 22                     # section 2
             + 20 * f + 30 * f + 3 * 17 * f + 30)                              # section 3 + footer
     return g if need <= H else None
@@ -317,7 +366,7 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     p.text(tx + 4 * f, title_y - 4.4 * lead, "空白＝未評估（不虛構）", size=fs * 0.9)
     # ---------------- section 1 table
     y = base
-    hh1, hh2 = 18 * f, 16 * f
+    hh1, hh2 = 18 * f, g["hh2"]
     p.box(tx, y - hh1 - hh2, g["no_w"], hh1 + hh2, fill=LIGHT)
     p.text(tx + g["no_w"] / 2, y - hh1 - hh2 / 2, "No.", size=fs, align="center")
     p.box(tx + g["no_w"], y - hh1 - hh2, g["what_w"], hh1 + hh2, fill=LIGHT)
@@ -335,9 +384,16 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     if p.sw(hows, fs, True) + 80 * f > width:
         hows = "HOWs 設計要求" if p.sw("HOWs 設計要求", fs, True) + 70 * f <= width else "HOWs"
     p.text(dx0 + 20 * f, y - hh1 / 2 - fs * 0.35, hows, size=fs, bold=True)
+    names = m.get("core_names") or {}
     for i, rid in enumerate(dr_ids):
         p.box(dx0 + colw * i, y - hh1 - hh2, colw, hh2, fill=LIGHT)
-        p.text(cx[i], y - hh1 - hh2 / 2 - fs * 0.35, rid, size=fs, bold=True, align="center")
+        if names:  # 0.6.0 handbook v0.10.7: never only "DR01"
+            label = f"{rid} {names.get(rid) or '（未命名）'}"
+            drawn = p.vlabel(cx[i], y - hh1 - hh2 + 4 * f, label, hh2 - 8 * f, colw, fs * 0.85)
+            p.axis_labels.append({"requirement_id": rid, "label": label, "drawn": drawn})
+        else:
+            p.text(cx[i], y - hh1 - hh2 / 2 - fs * 0.35, rid, size=fs, bold=True, align="center")
+            p.axis_labels.append({"requirement_id": rid, "label": rid, "drawn": rid})
     y -= hh1 + hh2
     s1_top = y
     for idx, (u, rh) in enumerate(zip(m["needs"], g["row_hs"]), 1):
@@ -432,6 +488,9 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     final = m["final"]
     final_label = (f"Final Design Requirement Ranking (by {METHOD_ZH[final['method']]})" if final
                    else "Final Ranking：未決定（待設計團隊選擇方法）")
+    if m.get("v0107"):  # 0.6.0 handbook v0.10.7: M primary joint ranking, P sensitivity analysis
+        final_label = (f"Primary Ranking 主要排序（{METHOD_ZH[final['method']]}；P＝敏感度分析）" if final
+                       else "Primary Ranking 主要排序：待設計團隊核准（M 為主要、P 為敏感度分析）")
     rows3 = [("12", "Multiplicative Joint Appraisal (M_j)［名次］",
               {r: f"{fmt(rk[r]['step12_multiplicative_joint_strength'])} [{rk[r]['multiplicative_rank']}]" for r in dr_ids}),
              ("13", "Weighted-Addition Score (P_j)［名次］",
@@ -562,7 +621,8 @@ def _appendix(p: Painter):
     for r in m["requirements"]:
         rid = r["requirement_id"]
         x = rk[rid]
-        rows.append([rid, r["text"], ", ".join(r["mandatory"]) or "—", m["h"][rid], m["q"][rid], m["soc"]["s"][rid],
+        txt = f"【{r['core_name']}】{r['text']}" if r.get("core_name") else r["text"]  # 0.6.0 v0.10.7
+        rows.append([rid, txt, ", ".join(r["mandatory"]) or "—", m["h"][rid], m["q"][rid], m["soc"]["s"][rid],
                      x["step12_multiplicative_joint_strength"], x["step13_weighted_additive_score"],
                      x["qfd_only_rank"], x["multiplicative_rank"], x["weighted_additive_rank"],
                      x["multiplicative_rank"] - x["weighted_additive_rank"],
@@ -575,7 +635,9 @@ def _appendix(p: Painter):
     y -= 16
     if d:
         info = [["決策編號／版本", f"{d['decision_id']} / v{d['decision_version']}"],
-                ["採用方法", METHOD_ZH[d["method"]]], ["核准角色／人員", f"{d['approved_by_role']} / {d['approved_by']}"],
+                ["採用方法", (f"主要排序：{METHOD_ZH[d['method']]}；敏感度分析：加權加法式 P（Step 13）（手冊 v0.10.7）"
+                             if m.get("v0107") else METHOD_ZH[d["method"]])],
+                ["核准角色／人員", f"{d['approved_by_role']} / {d['approved_by']}"],
                 ["設計目標", d["design_goal"]], ["理由", d["reason"]],
                 ["SOC 權重", ", ".join(f"{k}={v}" for k, v in d["soc_weights"].items())],
                 ["α / β", f"{d['integration_weights']['alpha']} / {d['integration_weights']['beta']}"],
@@ -638,6 +700,8 @@ def _appendix(p: Painter):
                       f"（已評估中 {rs['needs_review']} 對 needs_review）。"])
     p.table(24, y, [60, 250, 110, 40, 80, 400], ["DR a", "DR b", "相關", "符號", "狀態", "理由"], roof_rows, title)
     _review_pages(p)
+    if m.get("v0107"):
+        _v0107_pages(p)
 
 
 def write_pdf(model: dict, path) -> dict:
@@ -660,7 +724,8 @@ def write_pdf(model: dict, path) -> dict:
     _appendix(p)
     p.c.save()
     names = {landscape(A3): "A3", landscape(A2): "A2", landscape(A1): "A1"}
-    return {"page_size": names[size] + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font}
+    return {"page_size": names[size] + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font,
+            "axis_labels": p.axis_labels}
 
 
 # ---------------------------------------------------------------- 0.5.2 round-1 review: readability / traceability
@@ -728,7 +793,7 @@ def _review_pages(p: Painter):
                                                        "對計算的影響"],
                 [[", ".join(e["subjects"]), e.get("gate") or "—", e.get("decided_at") or "—",
                   e.get("reviewer_role") or "—", e.get("rationale") or "—",
-                  "不在 h_j Min–Max 參考集合、SOC 與三種排序中；未評估不等於 0"] for e in ex], title)
+                  e.get("impact") or "不在 h_j Min–Max 參考集合、SOC 與三種排序中；未評估不等於 0"] for e in ex], title)
 
     sv = m.get("sensitivity")
     if sv:
@@ -749,3 +814,34 @@ def _review_pages(p: Painter):
                         for r in sv["stable_order_runs"])
         p.table(24, y - 12, [p.W - 48], ["排序不變的 α 區段（只在列出的 α 值上計算）"], [[runs]], title)
 
+
+def _v0107_pages(p: Painter):
+    """0.6.0 handbook v0.10.7: DR name reference page (axis labels in full) and the G1/G2 records."""
+    m, x = p.m, p.m["v0107"]
+    title = "附頁 E｜DR 名稱對照與 v0.10.7 檢核紀錄"
+    p.frame(title)
+    cov = {c.get("need_id"): c for c in x["coverage"]}
+    rows = []
+    for r in m["requirements"]:
+        d = r.get("details") or {}
+        rows.append([r["requirement_id"], r.get("core_name") or "（未命名）", r["text"],
+                     ", ".join(d.get("primary_need_ids") or []) or "—", ", ".join(d.get("secondary_need_ids") or []) or "—",
+                     d.get("verification") or "—"])
+    y = p.table(24, p.H - 62, [45, 150, 470, 70, 90, 300], ["DR ID", "核心解方名稱", "詳細說明", "主要 UR", "次要 UR", "驗收方式"],
+                rows, title)
+    y -= 16
+    zh = {"full": "完整", "partial": "部分", "unaddressed": "未回應", "uncertain": "不確定"}
+    cov_rows = [[u["need_id"], zh.get((cov.get(u["need_id"]) or {}).get("status"), "—"),
+                 ", ".join((cov.get(u["need_id"]) or {}).get("supporting_requirement_ids") or []) or "—",
+                 (cov.get(u["need_id"]) or {}).get("gap") or "—"] for u in m["needs"]]
+    y = p.table(24, y, [45, 60, 200, 820], ["UR", "覆蓋狀態", "支持 DR", "缺口"], cov_rows, title)
+    y -= 16
+    scr = x["roof_screening"]
+    flagged = [s for s in scr if s.get("screen") != "no_flag"]
+    disp = {c.get("disposition") for c in x["candidate_needs"]}
+    summary = [["UR／DR 數量", f"UR {len(m['needs'])}（上限 {x['ur_limit']}）｜DR {len(m['dr_ids'])}（上限 {x['dr_limit']}）"],
+               ["候選 UR", f"{len(x['candidate_needs'])} 筆；處置：" + "、".join(sorted(d for d in disp if d)) if x["candidate_needs"] else "—"],
+               ["屋頂初篩", f"{len(scr)} 組配對逐組初篩；旗標 {len(flagged)} 組進入深入檢核（無旗標≠證明無關）"],
+               ["負向影響", f"{len(x['negative_impacts'])} 筆（另列風險紀錄，不進入 QFD 主矩陣）"],
+               ["錨點狀態", "k 錨點、r 錨點與屋頂初篩規則為 v0.10.7 候選，須試行校準；非已驗證量尺"]]
+    p.table(24, y, [140, 985], ["項目", "內容"], summary, title)

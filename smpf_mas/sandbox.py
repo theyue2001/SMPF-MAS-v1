@@ -1,0 +1,171 @@
+"""Pilot sandbox: an independent, traceable copy of a run (engine 0.7.0, RD-ULC-20261118 P1).
+
+Purpose: study downstream effects of a G1 situation that the formal run must not pass (e.g. UR>20) without
+touching that run. The formal run keeps its Gate rules and stays where it is; nothing a sandbox produces is a
+G1 approval or a formal evaluation result.
+
+fork() copies a run dir to  runs/<case>/PILOT_SANDBOX/<parent run id>-SBX01/  and records the lineage:
+  - sandbox.json: parent path / run id, SHA-256 of the parent's three core files, parent log head, purpose,
+    decision id and approver (researcher only), fork time.
+  - the sandbox's execution log gets a `sandbox_forked` event appended to the copied hash chain, so the parent's
+    log and the sandbox's log both stay verifiable and the sandbox's history visibly starts at the fork.
+The parent is only read. Its core files are hashed before and after the copy and its log is verified; any change
+aborts the fork and removes the (incomplete) sandbox folder. A sandbox cannot itself be forked.
+"""
+from __future__ import annotations
+
+import hashlib
+import shutil
+from pathlib import Path
+
+from . import ENGINE_VERSION, runguard
+from .execlog import ExecutionLog
+from .schema import validate_named
+from .util import now_iso, read_json, write_json
+
+SANDBOX_FILE = "sandbox.json"
+SANDBOX_SCHEMA = "smpf-pilot-sandbox/1"
+CORE_FILES = ("run.json", "execution_log.jsonl", "memory.sqlite")
+SANDBOX_DIRNAME = "PILOT_SANDBOX"
+SANDBOX_BANNER = "PILOT SANDBOX - NOT A G1 APPROVAL / 非 G1 核准結果（試行用途，不是正式評估）"
+SKIP_ON_COPY = (".lock", runguard.OWNER_FILE, SANDBOX_FILE)
+
+
+class SandboxError(RuntimeError):
+    pass
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def core_hashes(run_dir) -> dict:
+    """SHA-256 of run.json, execution_log.jsonl, memory.sqlite (None for a file that does not exist)."""
+    run_dir = Path(run_dir)
+    return {n: (_sha256(run_dir / n) if (run_dir / n).exists() else None) for n in CORE_FILES}
+
+
+def tree_hashes(run_dir) -> dict:
+    """SHA-256 of every file under run_dir (relative posix path -> hash); used to prove isolation."""
+    run_dir = Path(run_dir)
+    return {p.relative_to(run_dir).as_posix(): _sha256(p) for p in sorted(run_dir.rglob("*")) if p.is_file()}
+
+
+def read(run_dir) -> dict | None:
+    """The sandbox record of a run dir, or None for an ordinary run. A malformed record is an error, never 'not a sandbox'."""
+    p = Path(run_dir) / SANDBOX_FILE
+    if not p.exists():
+        return None
+    try:
+        rec = read_json(p)
+    except (OSError, ValueError) as exc:
+        raise SandboxError(f"{p} is unreadable ({exc})") from exc
+    errs = validate_named("sandbox", rec)
+    if errs:
+        raise SandboxError(f"{p} is not a valid sandbox record: {errs}")
+    return rec
+
+
+def is_sandbox(run_dir) -> bool:
+    return read(run_dir) is not None
+
+
+def verify_log(run_dir) -> tuple[bool, list[str]]:
+    info = read_json(Path(run_dir) / "run.json")
+    return ExecutionLog(Path(run_dir) / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"]).verify()
+
+
+def default_destination(parent_dir, label: str = "SBX01") -> Path:
+    parent_dir = Path(parent_dir)
+    info = read_json(parent_dir / "run.json")
+    return parent_dir.parent.parent / SANDBOX_DIRNAME / f"{info['run_id']}-{label}"
+
+
+def fork(parent_dir, *, purpose: str, decision_id: str, approved_by: str, approver_role: str = "researcher",
+         label: str = "SBX01", destination=None) -> dict:
+    """Copy a run into an independent pilot sandbox. Returns the sandbox record. See module doc."""
+    parent = Path(parent_dir).resolve()
+    if not (parent / "run.json").exists():
+        raise SandboxError(f"refused: {parent} is not a run dir")
+    if approver_role != "researcher":
+        raise SandboxError("refused: a sandbox is opened only on a researcher's decision (approver_role must be 'researcher')")
+    for name, val in (("purpose", purpose), ("decision_id", decision_id), ("approved_by", approved_by)):
+        if not (val or "").strip():
+            raise SandboxError(f"refused: {name} is required (the fork must be traceable to a recorded decision)")
+    if read(parent) is not None:
+        raise SandboxError("refused: a sandbox cannot be forked again; fork from the formal run")
+    if (parent / ".lock").exists():
+        raise SandboxError(f"refused: {parent} is being advanced by another process (.lock present)")
+    info = read_json(parent / "run.json")
+    dest = Path(destination).resolve() if destination else default_destination(parent, label).resolve()
+    if dest.exists():
+        raise SandboxError(f"refused: {dest} already exists; nothing is overwritten")
+    if dest == parent or parent in dest.parents:
+        raise SandboxError("refused: the sandbox must not be inside the parent run dir")
+    from .workflow import check_path_budget
+    check_path_budget(dest)
+    ok, problems = verify_log(parent)
+    if not ok:
+        raise SandboxError(f"refused: the parent's execution log does not verify: {problems[:3]}")
+    before = core_hashes(parent)
+    records = ExecutionLog(parent / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"]).read()
+    head = records[-1] if records else {}
+    created = False
+    try:
+        shutil.copytree(parent, dest, ignore=shutil.ignore_patterns(*SKIP_ON_COPY))
+        created = True
+        if core_hashes(parent) != before:
+            raise SandboxError("aborted: the parent run changed while it was being copied; nothing was kept")
+        copied = core_hashes(dest)
+        if copied != before:
+            raise SandboxError(f"aborted: the copy differs from the parent: {sorted(k for k in before if before[k] != copied[k])}")
+        rec = {"schema": SANDBOX_SCHEMA, "kind": "pilot_sandbox", "label": label,
+               "sandbox_dir": str(dest), "parent_run_dir": str(parent), "parent_run_id": info["run_id"],
+               "case_id": info["case_id"], "condition_id": info["condition_id"],
+               "parent_core_sha256": before, "parent_log_seq": head.get("seq", 0),
+               "parent_log_head_hash": head.get("hash"), "forked_at": now_iso(), "engine_version": ENGINE_VERSION,
+               "purpose": purpose.strip(), "decision_id": decision_id.strip(), "approved_by": approved_by.strip(),
+               "approver_role": approver_role, "banner": SANDBOX_BANNER,
+               "not_g1_approval": True, "not_formal_evaluation": True}
+        errs = validate_named("sandbox", rec)
+        if errs:
+            raise SandboxError(f"internal: invalid sandbox record: {errs}")
+        write_json(dest / SANDBOX_FILE, rec)
+        log = ExecutionLog(dest / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"])
+        log.event("sandbox_forked", status="forked", reviewer_role=approver_role, decision="fork_sandbox",
+                  details={"parent_run_dir": str(parent), "parent_core_sha256": before,
+                           "parent_log_seq": rec["parent_log_seq"], "parent_log_head_hash": rec["parent_log_head_hash"],
+                           "purpose": rec["purpose"], "decision_id": rec["decision_id"], "approved_by": rec["approved_by"],
+                           "sandbox_dir": str(dest), "not_g1_approval": True})
+        if core_hashes(parent) != before:
+            raise SandboxError("aborted: the parent run changed during the fork; nothing was kept")
+        ok1, p1 = verify_log(parent)
+        ok2, p2 = verify_log(dest)
+        if not (ok1 and ok2):
+            raise SandboxError(f"aborted: log verification failed after the fork (parent {p1[:2]}, sandbox {p2[:2]})")
+        return rec
+    except BaseException:
+        if created and dest.exists():  # only a folder this call created
+            shutil.rmtree(dest, ignore_errors=True)
+        raise
+
+
+def isolation_report(sandbox_dir) -> dict:
+    """Read-only: does the sandbox's task-packet folder resolve inside the sandbox, and is the parent still intact?"""
+    sandbox_dir = Path(sandbox_dir)
+    rec = read(sandbox_dir)
+    if rec is None:
+        raise SandboxError(f"{sandbox_dir} is not a sandbox")
+    info = read_json(sandbox_dir / "run.json")
+    binding = runguard.tasks_dir_binding(sandbox_dir, info)
+    parent = Path(rec["parent_run_dir"])
+    parent_now = core_hashes(parent) if parent.exists() else None
+    inside = binding["tasks_dir"] is None or Path(binding["tasks_dir"]).resolve().is_relative_to(sandbox_dir.resolve())
+    return {"tasks_dir": binding["tasks_dir"], "tasks_dir_action": binding["action"],
+            "tasks_dir_inside_sandbox": inside,
+            "parent_core_unchanged": (parent_now == rec["parent_core_sha256"]) if parent_now is not None else None,
+            "parent_core_now": parent_now, "parent_core_at_fork": rec["parent_core_sha256"]}

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from .. import METHOD_VERSION, SCHEMA_VERSION, calc, handoff, importance
 from .. import evidence as ev
+from .. import rules_v0107
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
 from ..views import (approved_needs, approved_requirements, current_approval, human_importance,
@@ -76,6 +77,7 @@ class RunContext:
     backend: object
     config: dict
     authorization: dict
+    sandbox: dict | None = None  # 0.6.2: sandbox.json record when this run dir is a pilot sandbox (never for a formal run)
 
 
 class Agent:
@@ -126,7 +128,7 @@ class Agent:
         sent = {e.get("evidence_id") for e in inputs.get("evidence", [])}
         full = [e for e in (self.mem.get("input/evidence") or []) if e["evidence_id"] in sent]
         t = AgentTask(self.agent_id, task, self.ctx.case_id, inputs, self.ctx.authorization, attempt, notes, full,
-                      replicate)
+                      replicate, rules_v0107.rules_of(self.ctx.config))
         try:
             result, ms = timed_generate(self.ctx.backend, t)
         except AgentTaskPending as pending:
@@ -251,15 +253,23 @@ class NeedStructurer(Agent):
         base_by_id = {n["need_id"]: n for n in base["needs"]}
         for d in decided["needs"]:
             cited |= set(base_by_id[d["need_id"]].get("evidence_ids") or [])
+        cands = {c.get("candidate_id"): c for c in base.get("candidate_needs") or [] if isinstance(c, dict)}
+        for u in decided.get("candidates") or []:  # 0.6.1: evidence of the candidates the person updated
+            cited |= set((cands.get(u.get("candidate_id")) or {}).get("evidence_ids") or [])
+            cited |= set(u.get("add_evidence_ids") or [])
         usable, _ = self.usable_evidence()
         rules = self.mem.get("rules/method_rules") or {}
         from ..adjudication import conflict_object
         prev = {k: base.get(k) for k in ("needs", "dedup_review", "uncertainties")}
         prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
+        human = {"needs": decided["needs"],
+                 "conflicts": [{k: c[k] for k in ("conflict_text", "resolution", "rationale")}
+                               for c in decided["conflicts"]]}
+        if rules_v0107.is_v0107(self.ctx.config):  # 0.6.1 fix: the v0.10.7 records must reach the agent to be kept
+            prev.update({k: base.get(k) for k in rules_v0107.V0107_STAGE1_KEYS if k in base})
+            human["candidates"] = decided.get("candidates") or []
         inputs = {"previous_output": prev,
-                  "human_adjudication": {"needs": decided["needs"],
-                                         "conflicts": [{k: c[k] for k in ("conflict_text", "resolution", "rationale")}
-                                                       for c in decided["conflicts"]]},
+                  "human_adjudication": human,
                   "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited],
                   "classification_rules": rules.get("stage1", {})}
         result = self.invoke("revise_needs", self.KEY, inputs, attempt, notes or [])
@@ -342,6 +352,10 @@ def normalize_needs_payload(result, case_id: str) -> dict:
            "conflicts": conf, "status": "proposed" if out else "abstain"}
     if review:
         env["classification_review"] = review
+    if isinstance(payload, dict):  # 0.6.0 (v0.10.7 G1): kept verbatim; checked at G1, never filled by the engine
+        for k in rules_v0107.V0107_STAGE1_KEYS:
+            if k in payload:
+                env[k] = payload[k]
     return env
 
 
@@ -398,35 +412,62 @@ class QFDTranslator(Agent):
             return [n for n in env["needs"] if n.get("status") != "abstain"]
         return approved_needs(self.mem)
 
+    def _v0107(self) -> bool:
+        """0.6.0: handbook v0.10.7 rules apply to the MAS QFD translator of a run created with them."""
+        return self.agent_id == "qfd_translator" and rules_v0107.is_v0107(self.ctx.config)
+
+    @staticmethod
+    def _v0107_inputs() -> dict:
+        return {"dr_limit": rules_v0107.DR_LIMIT, "coverage_statuses": list(rules_v0107.COVERAGE_STATUSES),
+                "roof_screen_values": list(rules_v0107.ROOF_SCREEN_VALUES),
+                "specification_sources": list(rules_v0107.SPEC_SOURCES)}
+
+    def _finish_v0107(self, env: dict) -> dict:
+        if self._v0107():
+            rules_v0107.stamp_roof_screening(env, now_iso())
+        return env
+
     def run(self, attempt: int = 1, notes: list | None = None) -> int:
         started = now_iso()
         needs = self._needs()
         ev_ids = sorted({e for n in needs for e in n["evidence_ids"]})
         usable, _ = self.usable_evidence()
-        k, _, missing = calc.resolve_importance([n["need_id"] for n in needs],
-                                                self.mem.get("input/importance_records"), human_importance(self.mem))
-        # 0.5.0 (RD-G2IMP-20261113): importance is assessed here from evidence. A rating the research team already
-        # supplied (existing rating / approved protocol) is read-only and is never re-scored.
-        user_k, user_used, unrated = calc.resolve_importance([n["need_id"] for n in needs],
-                                                             self.mem.get("input/importance_records"), [])
-        inputs = {"approved_needs": needs,
-                  "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
-                  "importance_readonly": k, "importance_missing": missing,
-                  "user_importance_ratings": [{"need_id": r["need_id"], "score": r["score"],
-                                               "provenance": r["provenance"],
-                                               "source_or_protocol": r["source_or_protocol"]} for r in user_used],
-                  "importance_needed_for": unrated, "importance_rubric": importance.RUBRIC,
-                  "relation_scale": [0, 1, 3, 5, 7, 9],
-                  "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
+        v0107 = self._v0107()
+        unrated = []
+        if v0107:  # 0.6.0 (v0.10.7 G2-01): k candidates come from the need structurer, not from this agent
+            inputs = {"approved_needs": needs,
+                      "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
+                      "relation_scale": [0, 1, 3, 5, 7, 9],
+                      "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {}),
+                      "handbook_v0107": self._v0107_inputs()}
+        else:
+            k, _, missing = calc.resolve_importance([n["need_id"] for n in needs],
+                                                    self.mem.get("input/importance_records"), human_importance(self.mem))
+            # 0.5.0 (RD-G2IMP-20261113): importance is assessed here from evidence. A rating the research team already
+            # supplied (existing rating / approved protocol) is read-only and is never re-scored.
+            user_k, user_used, unrated = calc.resolve_importance([n["need_id"] for n in needs],
+                                                                 self.mem.get("input/importance_records"), [])
+            inputs = {"approved_needs": needs,
+                      "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
+                      "importance_readonly": k, "importance_missing": missing,
+                      "user_importance_ratings": [{"need_id": r["need_id"], "score": r["score"],
+                                                   "provenance": r["provenance"],
+                                                   "source_or_protocol": r["source_or_protocol"]} for r in user_used],
+                      "importance_needed_for": unrated, "importance_rubric": importance.RUBRIC,
+                      "relation_scale": [0, 1, 3, 5, 7, 9],
+                      "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]
         result = self.invoke("translate_qfd", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
-                                      extra={"roof": [], "mandatory_review_tags": []})
+                                      extra={"roof": [], "mandatory_review_tags": []},
+                                      keep=rules_v0107.V0107_STAGE2_KEYS if v0107 else ())
+        self._finish_v0107(env)
         ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
         version = self.mem.put(self.KEY, env, evidence_ids=ids)
-        self._store_importance(result, version, unrated)
+        if not v0107:
+            self._store_importance(result, version, unrated)
         self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
                         prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
                         conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
@@ -496,7 +537,15 @@ class QFDTranslator(Agent):
                   for e in x.get("evidence_ids") or []}
         usable, _ = self.usable_evidence()
         from ..adjudication import conflict_object
-        prev = {k: base.get(k) for k in ("requirements", "roof", "mandatory_review_tags", "uncertainties")}
+        v0107 = self._v0107()
+        prev_keys = ("requirements", "roof", "mandatory_review_tags", "uncertainties")
+        if v0107:  # 0.6.0: the v0.10.7 sections travel with the proposal (stamps are re-applied by the engine)
+            prev_keys += tuple(k for k in rules_v0107.V0107_STAGE2_KEYS if k in base)
+        prev = {k: base.get(k) for k in prev_keys}
+        if v0107 and "roof_screening" in prev:
+            prev["roof_screening"] = [{k: v for k, v in s.items() if k not in ("pair_id", "screen_rule_version",
+                                                                             "screened_at")}
+                                      for s in prev["roof_screening"] if isinstance(s, dict)]
         prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
         inputs = {"previous_output": prev,
                   "human_revision": {"relations": decided["relations"], "requirements": decided["requirements"],
@@ -505,9 +554,13 @@ class QFDTranslator(Agent):
                   "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited],
                   "relation_scale": [0, 1, 3, 5, 7, 9],
                   "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
+        if v0107:
+            inputs["handbook_v0107"] = self._v0107_inputs()
         result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
-                                      extra={"roof": [], "mandatory_review_tags": []})
+                                      extra={"roof": [], "mandatory_review_tags": []},
+                                      keep=rules_v0107.V0107_STAGE2_KEYS if v0107 else ())
+        self._finish_v0107(env)
         # 0.4.6: the base's [engine] notes stay verbatim (the agent saw them review-safe)
         env["uncertainties"] = g2_targeted.restore_engine_notes(base.get("uncertainties"), env["uncertainties"])
         payload = result.payload if isinstance(result.payload, dict) else {}
@@ -537,16 +590,28 @@ class QFDTranslator(Agent):
         ap = current_approval(self.mem, "G1")
         g1_env = self.mem.get(ap["needs_ref"]["key"], ap["needs_ref"]["version"])
         droppable = droppable_evidence(g1_env["needs"], removed, ap["approved_need_ids"])
-        prev = {k: base.get(k) for k in ("requirements", "roof", "mandatory_review_tags", "uncertainties")}
+        v0107 = self._v0107()
+        prev_keys = ("requirements", "roof", "mandatory_review_tags", "uncertainties")
+        if v0107:
+            prev_keys += tuple(k for k in rules_v0107.V0107_STAGE2_KEYS if k in base)
+        prev = {k: base.get(k) for k in prev_keys}
+        if v0107 and "roof_screening" in prev:
+            prev["roof_screening"] = [{k: v for k, v in s.items() if k not in ("pair_id", "screen_rule_version",
+                                                                             "screened_at")}
+                                      for s in prev["roof_screening"] if isinstance(s, dict)]
         prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
         inputs = {"previous_output": prev,
                   "human_revision": {"relations": [], "requirements": [], "roof": [], "drop_need_columns": removed},
                   "droppable_evidence_ids": sorted(droppable),
                   "relation_scale": [0, 1, 3, 5, 7, 9],
                   "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
+        if v0107:
+            inputs["handbook_v0107"] = self._v0107_inputs()
         result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
-                                      extra={"roof": [], "mandatory_review_tags": []})
+                                      extra={"roof": [], "mandatory_review_tags": []},
+                                      keep=rules_v0107.V0107_STAGE2_KEYS if v0107 else ())
+        self._finish_v0107(env)
         payload = result.payload if isinstance(result.payload, dict) else {}
         env["targeted_revision"] = {
             "source": "ur_removal", "base_ref": carry["base_ref"], "revision_ref": carry["adjudication_ref"],
@@ -561,6 +626,71 @@ class QFDTranslator(Agent):
                         provenance=result.provenance, started_at=started,
                         revision_note=f"UR removal carry-over (RD-OD19a): drop the columns of {', '.join(removed)}")
         return version
+
+
+class ImportanceAssessor(Agent):
+    """Handbook v0.10.7 G2-01 (0.6.0, RD-V0107-20261117): after G1 the NEED STRUCTURER proposes an evidence-bound
+    k_i candidate (1–5) for every formal UR the research team did not rate, with the v0.10.7 candidate anchors.
+    Candidates are labelled ai_estimate and become k_i only through the importance review (development / pilot:
+    a person reviews every candidate). A merged or split UR is assessed from its own evidence. The engine never
+    fills a gap. Kept apart from the DR proposal: a DR revision or return never re-assesses k while the approved
+    URs are unchanged and the candidates are usable."""
+    AGENT_ID = "need_structurer"
+    KEY = "stage2/importance"
+
+    def _usable_state(self, payload, needs: list, unrated: list) -> bool:
+        usable, _ = self.usable_evidence()
+        offered = {e for n in needs for e in n.get("evidence_ids") or []}
+        user_rated = {r["need_id"] for r in self.mem.get("input/importance_records") or []}
+        res = importance.assess(payload, [n["need_id"] for n in needs], {n["need_id"]: n for n in needs},
+                                {e["evidence_id"] for e in usable} & offered, user_rated)
+        return not res["duplicate_need_ids"] and not res["unknown_need_ids"] and all(
+            v["state"] not in ("absent", "invalid") for v in res["per_need"].values())
+
+    def run(self, attempt: int = 1, notes: list | None = None) -> int:
+        started = now_iso()
+        needs = approved_needs(self.mem)
+        needs_ref = {"key": "approved/G1", "version": self.mem.latest_version("approved/G1")}
+        _, user_used, unrated = calc.resolve_importance([n["need_id"] for n in needs],
+                                                        self.mem.get("input/importance_records"), [])
+        prev = self.mem.get_entry(self.KEY)
+        if prev and prev["payload"].get("needs_ref") == needs_ref and self._usable_state(prev["payload"], needs, unrated):
+            return prev["version"]  # same approved URs, usable candidates: k is not re-assessed on a DR return
+        ev_ids = sorted({e for n in needs for e in n["evidence_ids"]})
+        usable, _ = self.usable_evidence()
+        if unrated:
+            inputs = {"approved_needs": needs,
+                      "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
+                      "user_importance_ratings": [{"need_id": r["need_id"], "score": r["score"],
+                                                   "provenance": r["provenance"],
+                                                   "source_or_protocol": r["source_or_protocol"]} for r in user_used],
+                      "importance_needed_for": unrated, "importance_rubric": rules_v0107.K_RUBRIC}
+            result = self.invoke("assess_importance", self.KEY, inputs, attempt, notes or [])
+            raw = result.payload.get("proposals") if isinstance(result.payload, dict) else None
+            unc, conf = self._envelope_lists(result.payload, result.provenance)
+            if raw is None:
+                unc.append("no importance proposals generated: " + self._no_output_note(result))
+            meta = dict(model_version=result.model_version, prompt_version=result.prompt_version,
+                        provenance=result.provenance)
+        else:  # every UR already has a research-team rating: nothing to propose, no packet
+            raw, unc, conf = [], [], []
+            meta = dict(model_version="n/a", prompt_version="n/a", provenance="engine")
+        props = [dict(p) for p in raw or [] if isinstance(p, dict)]
+        payload = {"case_id": self.ctx.case_id, "proposals": props, "rubric_version": rules_v0107.K_ANCHORS_VERSION,
+                   "rubric_ratified": False, "requirements_ref": None, "needs_ref": needs_ref,
+                   "proposed_by": self.agent_id}
+        ids = sorted({e for p in props for e in (p.get("evidence_ids") or []) if isinstance(e, str)})
+        v = self.mem.put(self.KEY, payload, evidence_ids=ids)
+        self.ctx.log.event("importance_proposed", stage="stage2", agent_id=self.agent_id, status="proposed",
+                           details={"ref": f"{self.KEY}@v{v}", "proposals": len(props), "needed_for": unrated,
+                                    "rubric_version": rules_v0107.K_ANCHORS_VERSION, "rubric_ratified": False,
+                                    "handbook_rules": rules_v0107.RULES_VERSION})
+        self.record_run(self.KEY, "proposed" if props or not unrated else "abstain", ids,
+                        model_version=meta["model_version"], prompt_version=meta["prompt_version"],
+                        uncertainties=unc, conflicts=conf, output_ref=f"{self.KEY}@v{v}", attempt=attempt,
+                        provenance=meta["provenance"], started_at=started,
+                        revision_note="; ".join(notes or []) or None)
+        return v
 
 
 class SOCEvaluator(Agent):
@@ -605,7 +735,10 @@ class SOCEvaluator(Agent):
         return version
 
 
-def normalize_stage_payload(result, case_id: str, items_key: str, extra: dict | None = None) -> dict:
+def normalize_stage_payload(result, case_id: str, items_key: str, extra: dict | None = None,
+                            keep: tuple = ()) -> dict:
+    """`keep` (0.6.0, v0.10.7): envelope sections copied verbatim when the agent returned them; a missing one stays
+    missing (the Gate reports it; the engine never fills it)."""
     payload = result.payload
     unc, conf = [], []
     env = {"case_id": case_id, items_key: []}
@@ -614,6 +747,9 @@ def normalize_stage_payload(result, case_id: str, items_key: str, extra: dict | 
         env[items_key] = list(payload.get(items_key) or [])
         for k in (extra or {}):
             env[k] = list(payload.get(k) or [])
+        for k in keep:
+            if k in payload:
+                env[k] = payload[k]
         u, conf = Agent._envelope_lists(payload, result.provenance)
         unc += u
     elif isinstance(payload, list):

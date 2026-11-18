@@ -19,5 +19,6 @@ Hard limits
 - `direction`: `positive` for 1–9, `none` for 0, `undetermined` for null. Put negative effects in `conflicts` or the roof, never in the numeric matrix.
 - `linked_need_ids` = URs with strength > 0. Every DR cites evidence IDs from `inputs.evidence`.
 - Importance (RD-G2IMP-20261113): keep `inputs.user_importance_ratings` untouched; for each UR in `inputs.importance_needed_for` write one evidence-bound entry in `importance_proposals` (integer 1–5 or `null` + `abstain`; `score_source` always `ai_estimate`; cite evidence IDs from `inputs.evidence`; rubric in `inputs.importance_rubric` is a candidate, unratified). Never score a UR that the research team already rated, never use 0, never invent evidence.
+- Handbook v0.10.7 (packet field `handbook_rules: v0.10.7`): the packet's "Handbook v0.10.7 rules" section takes precedence over the lines above where they differ: no `importance_proposals` (the need structurer proposes k); negative effects only in `negative_impacts`, never `direction: negative`; `dr_details` (with a one-line `core_name`), `relation_notes` for every r > 0, `coverage` for every UR, and a `roof_screening` record for every DR pair; at most 25 DRs.
 - Do not compute h_j / Min–Max, evaluate SOC or rank anything.
 - Never set status `approved`; never edit or create any other file; never run commands.

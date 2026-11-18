@@ -46,6 +46,16 @@ def short_title(text: str, n: int = 18) -> str:
     return head if 0 < len(head) <= n else (text or "")[:n] + "…"
 
 
+def dr_label(model, rid: str) -> str:
+    """0.6.0 handbook v0.10.7: the DR's core solution name (Excel column B / PDF axis) when the run has one, else
+    the short title derived from its text (runs before v0.10.7)."""
+    name = (model.get("core_names") or {}).get(rid)
+    if name:
+        return name
+    text = next((r["text"] for r in model["requirements"] if r["requirement_id"] == rid), "")
+    return short_title(text)
+
+
 def soc_ranks(model) -> dict:
     rows = [{"requirement_id": rid, "s": model["soc"]["s"][rid]} for rid in model["dr_ids"]]
     return scoring.calc._ranks(rows, "s")
@@ -74,7 +84,7 @@ def ranking_rows(model) -> list[dict]:
             notes.append("Q_j＝0（本案 h_j 最小值，Min–Max 下端），M_j 必為 0；不表示無必要（03/01 第 12 步）")
         out.append({"position": (fin["rank"][rid] if fin and fin["tied"].get(rid) else pos) if fin else None,
                     "tied": bool(fin and fin["tied"].get(rid)), "requirement_id": rid,
-                    "title": short_title(text[rid]), "q": x["qfd_normalized"], "s": x["soc_weighted"],
+                    "title": dr_label(model, rid), "q": x["qfd_normalized"], "s": x["soc_weighted"],
                     "m": x["step12_multiplicative_joint_strength"], "p": x["step13_weighted_additive_score"],
                     "qfd_only_rank": qo, "soc_rank": sr, "multiplicative_rank": mr, "weighted_additive_rank": pr,
                     "delta_qfd_to_m": qo - mr, "delta_qfd_to_p": qo - pr, "note": "；".join(notes)})

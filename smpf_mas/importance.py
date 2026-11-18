@@ -147,14 +147,21 @@ def assess(payload: dict | None, need_ids: list, needs: dict, usable_ids: set, u
             "ignored_user_rated": sorted(n for n in by_need if n in user_rated)}
 
 
+def rubric_version_of(payload: dict | None) -> str:
+    """Rubric the candidates were made with (0.6.0: v0.10.7 runs use the handbook's k anchors)."""
+    return (payload or {}).get("rubric_version") or RUBRIC_VERSION
+
+
 def record_from_proposal(p: dict, provenance: str, proposal_ref: dict | None, review_status: str,
-                         rater_role: str | None = None, rated_at: str | None = None) -> dict:
+                         rater_role: str | None = None, rated_at: str | None = None,
+                         rubric_version: str | None = None) -> dict:
+    rv = rubric_version or RUBRIC_VERSION
     return {"need_id": p["need_id"], "score": p["candidate_score"],
-            "source_or_protocol": f"AI candidate ({RUBRIC_VERSION}; unratified rubric)",
+            "source_or_protocol": f"AI candidate ({rv}; unratified rubric)",
             "provenance": provenance, "score_source": "ai_estimate", "review_status": review_status,
             "rater_role": rater_role, "rated_at": rated_at,
             "evidence_ids": list(p.get("evidence_ids") or []), "rationale": p.get("rationale"),
-            "proposal_ref": proposal_ref, "rubric_version": RUBRIC_VERSION}
+            "proposal_ref": proposal_ref, "rubric_version": rv}
 
 
 def qualified_ai_records(payload: dict | None, proposal_ref: dict | None, need_ids: list, needs: dict,
@@ -170,7 +177,7 @@ def qualified_ai_records(payload: dict | None, proposal_ref: dict | None, need_i
     prov, review = ((PROV_AUTO, "auto_passed_by_policy") if mode == "auto"
                     else (PROV_UNREVIEWED, "unreviewed_single_llm"))
     res = assess(payload, need_ids, needs, usable_ids, user_rated)
-    return [record_from_proposal(v["proposal"], prov, proposal_ref, review)
+    return [record_from_proposal(v["proposal"], prov, proposal_ref, review, rubric_version=rubric_version_of(payload))
             for nid, v in res["per_need"].items() if v["state"] == "valid"]
 
 

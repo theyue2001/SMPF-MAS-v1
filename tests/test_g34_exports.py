@@ -103,11 +103,14 @@ class TestG34OfficialExports(G34Assertions, _Runs):
                 needs = sorted(E["k"])
                 m = len(needs)
                 dr = wb["設計要求DR"]
+                # 0.6.0 handbook v0.10.7: A = DR ID, B = core name, C = description; other columns follow
+                col = {dr.cell(1, c).value: c for c in range(1, dr.max_column + 1)}
+                self.assertEqual([dr.cell(1, c).value for c in (1, 2, 3)], ["DR ID", "核心解方名稱", "詳細說明"])
                 for i, rid in enumerate(drs, 2):
                     self.assertEqual(dr.cell(i, 1).value, rid)
-                    self.assertEqual(dr.cell(i, 6).value, E["h"][rid])
-                    self.assertClose(dr.cell(i, 7).value, E["q"][rid])
-                    self.assertEqual(dr.cell(i, 8).value, E["rank_qfd"][rid])
+                    self.assertEqual(dr.cell(i, col["h_j（系統值）"]).value, E["h"][rid])
+                    self.assertClose(dr.cell(i, col["Q_j（系統值）"]).value, E["q"][rid])
+                    self.assertEqual(dr.cell(i, col["QFD-only 名次"]).value, E["rank_qfd"][rid])
                 qm = wb["QFD矩陣"]
                 self.assertEqual([qm.cell(1, 4 + j).value for j in range(len(drs))], drs)
                 for i, nid in enumerate(needs, 2):
@@ -277,7 +280,9 @@ class TestG34OfficialExports(G34Assertions, _Runs):
         self.assertIn("DR03DR04,DR05未評估", appx_b)
         self.assertIn("DR04DR05未評估", appx_b)
         # the lowest-ranked DR keeps its mandatory review tag in both files
-        self.assertEqual(wb["設計要求DR"]["E4"].value, "privacy")
+        drs = wb["設計要求DR"]
+        tag_col = next(c for c in range(1, drs.max_column + 1) if drs.cell(1, c).value == "必備覆核標記")
+        self.assertEqual(drs.cell(4, tag_col).value, "privacy")  # 0.6.0: column moved by the v0.10.7 A/B/C layout
         self.assertIn("DR03預約紀錄僅限本人查看privacy", squash(pdf_pages(d["export"]["pdf"])[1]))
 
     def test_excerpts_only_with_include_excerpts(self):

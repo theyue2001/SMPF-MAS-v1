@@ -31,7 +31,7 @@ from ..util import PKG, ROOT, SPEC_DIRS, now_iso, read_json, sha256_obj, sha256_
 from .roles import role_spec_text
 
 TASKS = ("context_analysis", "structure_needs", "revise_needs", "translate_qfd", "revise_requirements", "evaluate_soc",
-         "semantic_qc")
+         "semantic_qc", "assess_importance")  # assess_importance: v0.10.7 runs only (need structurer, G2-01)
 TASK_SOP = {
     "structure_needs": "01_雙層需求分類SOP.md",
     "revise_needs": "01_雙層需求分類SOP.md",
@@ -63,6 +63,8 @@ class AgentTask:
     source_evidence: list = field(default_factory=list)
     # independent replicate index (classification-stability check); 1 = canonical
     replicate: int = 1
+    # handbook rule set of the run (0.6.0, RD-V0107-20261117); "v0.10" = legacy packets, byte-identical
+    rules_version: str = "v0.10"
 
 
 @dataclass
@@ -102,8 +104,19 @@ def _task_section(task: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def compose_prompt(agent_id: str, task: str) -> tuple[str, str]:
-    """Instructions = common rules + task section + role spec file + task SOP.
+def _rules_section(task: str) -> str:
+    """Task section of the handbook v0.10.7 rules (prompts/rules_v0107.md), '' when the task has none."""
+    text = (PKG / "prompts" / "rules_v0107.md").read_text(encoding="utf-8")
+    m = re.search(rf"^## {task}\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
+    common = re.search(r"^## common\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
+    if not m:
+        return ""
+    return "\n\n".join(x for x in ((common.group(1).strip() if common else ""), m.group(1).strip()) if x)
+
+
+def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tuple[str, str]:
+    """Instructions = common rules + task section + role spec file + task SOP
+    (+ the handbook v0.10.7 rules for runs that use them, 0.6.0).
     Version = sha of the composed text, so any wording change is traceable."""
     parts = [(PKG / "prompts" / "common.md").read_text(encoding="utf-8"),
              f"# Task: {task}\n{_task_section(task)}"]
@@ -113,8 +126,15 @@ def compose_prompt(agent_id: str, task: str) -> tuple[str, str]:
     if task in TASK_SOP:
         parts.append("# Method SOP (02_SMPF_Method_Rules)\n"
                      + (SPEC_DIRS["method"] / TASK_SOP[task]).read_text(encoding="utf-8"))
+    label = TASK_PROMPT_LABEL.get(task, "v3")
+    if rules_version == "v0.10.7":
+        extra = _rules_section(task)
+        if extra:
+            parts.append("# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they "
+                         "differ from the role specification or SOP above, these rules take precedence.\n" + extra)
+            label = f"{label}+r0107"
     text = "\n\n".join(parts)
-    return text, f"{agent_id}/{task}@{TASK_PROMPT_LABEL.get(task, 'v3')}+{sha256_text(text)[:10]}"
+    return text, f"{agent_id}/{task}@{label}+{sha256_text(text)[:10]}"
 
 
 # prompt label per task; the suffix after '+' is the hash of the composed text either way.
@@ -191,8 +211,26 @@ SEMANTIC_QC_CODES = ["EVIDENCE_DOES_NOT_SUPPORT", "RESEARCHER_INFERENCE_AS_USER_
                      "RELATION_DOUBT", "SOC_RATIONALE_WEAK", "SOC_DERIVED_FROM_CATEGORY", "OTHER"]
 
 
-def llm_output_schema(task: str) -> dict:
-    if task == "context_analysis":
+V0107_ENGINE_STAMPS = ("pair_id", "screen_rule_version", "screened_at")  # written by the engine, not the agent
+
+
+def _v0107_props(envelope: str, keys: tuple) -> dict:
+    """v0.10.7 envelope sections for a subagent's output contract, taken from the engine schema."""
+    props = get_schema(envelope)["properties"]
+    out = {k: copy.deepcopy(props[k]) for k in keys}
+    rs = out.get("roof_screening")
+    if rs:
+        item = rs["items"]
+        item["properties"] = {k: v for k, v in item["properties"].items() if k not in V0107_ENGINE_STAMPS}
+        item["required"] = [k for k in item["required"] if k not in V0107_ENGINE_STAMPS]
+    return out
+
+
+def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
+    v0107 = rules_version == "v0.10.7"
+    if task == "assess_importance":  # 0.6.0 (v0.10.7 G2-01): k candidates by the need structurer after G1
+        sch = _envelope("proposals", get_schema("importance_proposal"))
+    elif task == "context_analysis":
         base = get_schema("context_analysis_output")
         sch = _envelope(None, None, {
             "context_summaries": base["properties"]["context_summaries"],
@@ -215,6 +253,10 @@ def llm_output_schema(task: str) -> dict:
             "classification_review": {"type": "array", "items": {"type": "object", "properties": {
                 "need_id": {"type": "string"}, "alternatives": {"type": "array", "items": alt}},
                 "required": ["need_id", "alternatives"]}}})
+        if v0107:  # 0.6.0 (v0.10.7 G1-01/02/04): candidate -> formal UR trace, support type, limit note
+            for k, v in _v0107_props("stage1_output", ("candidate_needs", "ur_details", "limit_note")).items():
+                sch["properties"][k] = v
+                sch["required"].append(k)
         if task == "revise_needs":  # targeted revision after a G1 human adjudication
             sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
                 "need_id": {"type": "string"}, "applied": {"type": "boolean"}, "note": {"type": "string"}},
@@ -223,8 +265,11 @@ def llm_output_schema(task: str) -> dict:
     elif task in ("translate_qfd", "revise_requirements"):
         extra = {"roof": {"type": "array", "items": get_schema("roof_correlation")},
                  "mandatory_review_tags": {"type": "array", "items": get_schema("mandatory_review_tag")}}
-        if task == "translate_qfd":  # 0.5.0 (RD-G2IMP-20261113): AI importance candidates, one per UR without a user rating
+        if task == "translate_qfd" and not v0107:  # 0.5.0 (RD-G2IMP-20261113); v0.10.7: the need structurer proposes k
             extra["importance_proposals"] = {"type": "array", "items": get_schema("importance_proposal")}
+        if v0107:  # 0.6.0 (v0.10.7 G2-02/03/04)
+            extra.update(_v0107_props("stage2_output", ("dr_details", "relation_notes", "coverage",
+                                                        "negative_impacts", "roof_screening")))
         sch = _envelope("requirements", get_schema("qfd_requirement"), extra)
         if task == "revise_requirements":  # targeted revision after a G2 human decision (E-1)
             sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
@@ -293,6 +338,7 @@ class FileBackend:
         "revise_needs": ("revised_needs.json",),
         "translate_qfd": ("qfd_requirements.json", "roof_correlations.json", "mandatory_review_tags.json",
                           "importance_proposals.json"),
+        "assess_importance": ("importance_proposals.json",),
         "revise_requirements": ("revised_requirements.json",),
         "evaluate_soc": ("soc_assessments.json",),
         "semantic_qc": ("semantic_qc.json",),
@@ -390,7 +436,7 @@ class ClaudeCodeTaskBackend:
     def generate(self, task: AgentTask) -> BackendResult:
         packet_path, out_path = self.paths(task)
         subagent = SUBAGENTS[task.agent_id]
-        instructions, prompt_version = compose_prompt(task.agent_id, task.task)
+        instructions, prompt_version = compose_prompt(task.agent_id, task.task, task.rules_version)
         declared = declared_subagent_model(subagent)
         if out_path.exists():
             base = dict(model_version=f"claude-code:{subagent}:{declared}", prompt_version=prompt_version,
@@ -411,7 +457,9 @@ class ClaudeCodeTaskBackend:
                   "declared_model": declared, "prompt_version": prompt_version, "instructions": instructions,
                   "revision_notes": task.revision_notes, "inputs": task.inputs,
                   "inputs_hash": sha256_obj(task.inputs), "output_path": str(out_path.resolve()),
-                  "output_schema": llm_output_schema(task.task)}
+                  "output_schema": llm_output_schema(task.task, task.rules_version)}
+        if task.rules_version != "v0.10":
+            packet["handbook_rules"] = task.rules_version
         packet_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = packet_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(packet, ensure_ascii=False, indent=2), encoding="utf-8")

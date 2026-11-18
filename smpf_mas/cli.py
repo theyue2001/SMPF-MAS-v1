@@ -267,6 +267,70 @@ def cmd_adjudication_report(args):
     return 0
 
 
+def cmd_adjudication_check(args):
+    """Read-only G1 修訂前預檢 (0.6.1, RD-G1C-20261118): validate a draft g1_adjudication against the
+    open G1 request and preview the revised UR list, count and v0.10.7 findings. Records nothing."""
+    payload = json.loads(Path(args.payload).read_text(encoding="utf-8"))
+    run = MASRun.open(args.run_dir)
+    try:
+        try:
+            result = run.precheck_adjudication(payload)
+        except DecisionError as exc:
+            raise SystemExit(f"pre-check refused: {exc}") from exc
+    finally:
+        run.close()
+    if args.out:
+        Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        result = {k: result[k] for k in ("request_id", "valid", "errors", "uncovered")} | {
+            "projection": {k: (result["projection"] or {}).get(k) for k in ("before", "after", "limit", "within_limit")},
+            "written": args.out}
+    _print(result)
+    return 0
+
+
+def cmd_pilot_fork(args):
+    """0.6.2 (RD-ULC-20261118 P1): copy a run into an independent, hash-linked pilot sandbox. The parent run is only
+    read (its core files are hashed before and after). Needs a recorded researcher decision id."""
+    from . import sandbox
+    try:
+        rec = sandbox.fork(args.run_dir, purpose=args.purpose, decision_id=args.decision_id,
+                           approved_by=args.approved_by, approver_role=args.approver_role, label=args.label)
+    except sandbox.SandboxError as exc:
+        raise SystemExit(f"pilot-fork refused: {exc}") from exc
+    _print({"sandbox_dir": rec["sandbox_dir"], "parent_run_id": rec["parent_run_id"],
+            "parent_core_sha256": rec["parent_core_sha256"], "parent_log_seq": rec["parent_log_seq"],
+            "banner": rec["banner"],
+            "next": "advance the sandbox like any run (python -m smpf_mas advance <sandbox_dir>); nothing here is a G1 "
+                    "approval and nothing is written back to the parent"})
+    return 0
+
+
+def cmd_ur_sensitivity(args):
+    """0.6.2 (RD-ULC-20261118 P1): read-only UR-subset sensitivity of the three rankings for a run that passed G3.
+    The run is not touched (inputs are read from a temporary copy); --out must be outside the run dir."""
+    from . import ur_sensitivity
+    run_dir = Path(args.run_dir).resolve()
+    out = Path(args.out).resolve() if args.out else None
+    if out is not None and (out == run_dir or run_dir in out.parents):
+        raise SystemExit("ur-sensitivity refused: --out must be outside the run dir (the analysis never writes into a run)")
+    scenarios = {}
+    for s in args.scenario or []:
+        name, _, ids = s.partition("=")
+        if not name or not ids:
+            raise SystemExit(f"--scenario expects NAME=UR01,UR02 (got {s!r})")
+        scenarios[name] = [x.strip() for x in ids.split(",") if x.strip()]
+    try:
+        report = ur_sensitivity.analyse(ur_sensitivity.load_inputs(run_dir), scenarios, leave_one_out=not args.no_leave_one_out)
+    except ur_sensitivity.SensitivityError as exc:
+        raise SystemExit(f"ur-sensitivity refused: {exc}") from exc
+    if out is not None:
+        out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        report = {"written": str(out), "n_urs": report["n_urs"], "n_drs": report["n_drs"],
+                  "scenarios": sorted(report["scenarios"]), "threshold_scan": report["threshold_scan"]}
+    _print(report)
+    return 0
+
+
 def cmd_qc_rounds(args):
     """Read-only (RD-Q3-20261109): per-round new/carried/reopened/repeated/resolved findings,
     blocking/advisory counts, human workload and first-pass coverage for each gate."""
@@ -490,6 +554,28 @@ def build_parser():
     ar.add_argument("run_dir")
     ar.add_argument("--out", help="output directory (default <run_dir>/reports)")
     ar.set_defaults(fn=cmd_adjudication_report)
+    ac = sub.add_parser("adjudication-check",
+                        help="G1 pre-check: validate a draft g1_adjudication and preview the revised URs (read-only)")
+    ac.add_argument("run_dir")
+    ac.add_argument("--payload", required=True, help="draft JSON ({'g1_adjudication': {...}} or the bare object)")
+    ac.add_argument("--out", help="write the full preview JSON here (default: print it)")
+    ac.set_defaults(fn=cmd_adjudication_check)
+    pf = sub.add_parser("pilot-fork",
+                        help="copy a run into an independent pilot sandbox (parent only read; researcher decision id required)")
+    pf.add_argument("run_dir")
+    pf.add_argument("--purpose", required=True)
+    pf.add_argument("--decision-id", required=True, help="the researcher's recorded decision (e.g. RD-...)")
+    pf.add_argument("--approved-by", required=True)
+    pf.add_argument("--approver-role", default="researcher")
+    pf.add_argument("--label", default="SBX01")
+    pf.set_defaults(fn=cmd_pilot_fork)
+    us = sub.add_parser("ur-sensitivity",
+                        help="read-only: rankings with URs removed vs the full set (run must have passed G3)")
+    us.add_argument("run_dir")
+    us.add_argument("--scenario", action="append", help="NAME=UR01,UR02 (UR ids removed in that scenario); repeatable")
+    us.add_argument("--no-leave-one-out", action="store_true")
+    us.add_argument("--out", help="write the full report JSON here (must be outside the run dir)")
+    us.set_defaults(fn=cmd_ur_sensitivity)
     qr = sub.add_parser("qc-rounds", help="per-round finding tracking, workload and first-pass coverage (read-only)")
     qr.add_argument("run_dir")
     qr.add_argument("--gate", choices=["G1", "G2", "G3", "G4", "all"], default="all")

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import re
 
-from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, g2_targeted, handoff, importance, qc_scope, scoring,
-               soc_review, trace_checks)
+from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, g2_targeted, handoff, importance, limit_policy, limit_review,
+               qc_scope, rules_v0107, scoring, soc_review, trace_checks)
 from .. import evidence as ev
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
@@ -350,6 +350,14 @@ class QualityChecker(Agent):
             if i["issue_id"] in waivers and i["waivable"]:
                 i["resolution"] = "waived_by_human"
         active = [i for i in issues if i["resolution"] == "open"]
+        if rules_v0107.is_v0107(self.ctx.config) and gate in rules_v0107.GATE_ITEMS:
+            # 0.6.0 handbook v0.10.7: G1 four / G2 five major items (presentation; the decision below is unchanged)
+            summary = dict(summary or {}, handbook_rules=rules_v0107.RULES_VERSION,
+                           gate_items=rules_v0107.gate_items_summary(gate, issues))
+        if self.ctx.sandbox is not None:  # 0.6.2: every report of a pilot sandbox says so
+            summary = dict(summary or {}, pilot_sandbox={
+                "parent_run_id": self.ctx.sandbox["parent_run_id"], "decision_id": self.ctx.sandbox["decision_id"],
+                "banner": self.ctx.sandbox["banner"], "not_g1_approval": True, "not_formal_evaluation": True})
         sev = {i["severity"] for i in active}
         if "return" in sev:
             decision = "return_to_domain_agent"
@@ -492,8 +500,11 @@ class QualityChecker(Agent):
         ctx_env = self.mem.get("stage1/context_analysis")
         env = self.mem.get("stage1/needs")
         base_env, adj = self._g1_adjudication(env)
+        pilot_exc = None  # set when the researcher's over-limit review covers this UR set (sandbox or tier policy)
+        pid = limit_policy.policy_id(self.ctx.config)  # 0.7.0: UR-count policy of this run (None before v0.10.7)
         rounds = self._g1_rounds(env)
-        rulings = {"conflicts": [c for a in rounds for c in a["conflicts"]]} if rounds else None
+        rulings = {"conflicts": [c for a in rounds for c in a["conflicts"] + (a.get("added_conflicts") or [])]} \
+            if rounds else None  # 0.6.1: a conflict the person added carries its own resolution
         refs = {"needs": self._ref("stage1/needs"), "context_analysis": self._ref("stage1/context_analysis")}
         if ctx_env is None:
             issues.append(make_issue(g, "CONTEXT_ANALYSIS_MISSING", "return", "stage1/context_analysis",
@@ -588,8 +599,90 @@ class QualityChecker(Agent):
         if not active:
             issues.append(make_issue(g, "NO_NEEDS", "escalate", "stage1/needs",
                                      "no user-need candidates to approve; revise stage 1 or pause", content=env))
-        return self._finish(g, attempt, issues, refs,
-                            {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)})
+        if rules_v0107.is_v0107(self.ctx.config):  # 0.6.0 handbook v0.10.7 G1-01 / G1-02 / G1-04
+            all_ids = {n.get("need_id") for n in env.get("needs", [])}
+            for code, sev, subj, msg, waiv, content, eids in rules_v0107.g1_findings(env, active, all_ids):
+                if code == limit_review.LIMIT_CODE:
+                    mode = "sandbox" if self.ctx.sandbox is not None else (
+                        "tier" if limit_policy.tier(pid, len(active)) == "review" else None)
+                    if mode:
+                        new = self._limit_review_issues(g, subj, msg, content, active, eids, mode, pid)
+                        issues.extend(new)
+                        exc = [i for i in new if i["code"] in ("UR_LIMIT_PILOT_EXCEPTION", "UR_LIMIT_TRIAL_REVIEWED")]
+                        if exc:
+                            pilot_exc = {"mode": mode, "issue_id": exc[0]["issue_id"], "formal_urs": len(active),
+                                         "limit": rules_v0107.UR_LIMIT, "pilot_only": mode == "sandbox",
+                                         "policy_id": pid,
+                                         "review_ref": {"key": limit_review.REVIEW_KEY,
+                                                        "version": self.mem.latest_version(limit_review.REVIEW_KEY)},
+                                         "review_decision_id": (self.mem.get(limit_review.REVIEW_KEY) or {}).get("decision_id")}
+                        continue
+                    if pid == limit_policy.TIER_TRIAL:  # 26 or more under the tier policy: stays blocking
+                        msg += (f" [policy {pid}: {len(active)} URs are above the reviewable range "
+                                f"(21-{limit_policy.max_reviewable(pid)}); no review can pass this count; re-check the "
+                                "integration of the candidates and the research scope]")
+                issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+            if adj is not None:  # a targeted revision changes the v0.10.7 records of the decided URs only
+                decided = {d.get("need_id") for d in adj.get("needs", [])}
+                allowed = decided | (all_ids - {n.get("need_id") for n in base_env.get("needs", [])})
+                cand_allowed = {c.get("candidate_id") for src in (base_env, env)
+                                for c in src.get("candidate_needs") or []
+                                if isinstance(c, dict) and set(c.get("formal_need_ids") or []) & allowed}
+                cand_allowed |= {u.get("candidate_id") for u in adj.get("candidates") or []}  # 0.6.1
+                changed = rules_v0107.unchanged_outside(base_env.get("ur_details"), env.get("ur_details"),
+                                                        lambda x: x.get("need_id"), allowed)
+                changed += rules_v0107.unchanged_outside(base_env.get("candidate_needs"), env.get("candidate_needs"),
+                                                         lambda x: x.get("candidate_id"), cand_allowed)
+                if changed:
+                    issues.append(make_issue(g, "ADJUDICATION_FIDELITY_V0107", "return", "stage1/needs",
+                                             f"the targeted revision changed v0.10.7 records outside the decided URs: "
+                                             f"{changed[:10]}", content=changed))
+                wrong = adjudication.check_candidates(base_env, env, adj)  # 0.6.1: decided candidate records
+                if wrong:
+                    issues.append(make_issue(g, "ADJUDICATION_FIDELITY_V0107", "return", "stage1/needs",
+                                             f"candidate records differ from the human decision: {wrong[:10]}",
+                                             content=wrong))
+        summary = {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)}
+        if pid:
+            summary["ur_limit_policy"] = limit_policy.describe(pid, len(active))
+        if pilot_exc:
+            summary["pilot_limit_exception" if pilot_exc["mode"] == "sandbox" else "ur_limit_review"] = pilot_exc
+        return self._finish(g, attempt, issues, refs, summary)
+
+    def _limit_review_issues(self, g, subj, msg, content, active, eids, mode, pid) -> list:
+        """UR_LIMIT_EXCEEDED answered by the researcher's over-limit review (limit_review.py), in two places:
+          sandbox (0.6.2, RD-ULC-20261118): any count above 20, pilot only; codes UR_LIMIT_PILOT_*;
+          tier   (0.7.0, RD-ULC-TIER-20261118): 21-25 URs under the development-trial tier policy; codes
+                 UR_LIMIT_REVIEW_REQUIRED / UR_LIMIT_TRIAL_REVIEWED.
+        Without a valid review for exactly this UR set and stage-1 version the count stays a blocking issue that
+        accepts the review as its input (never `accept`). With one, the original issue is replaced in the report by
+        an info issue naming the review and the rule version. A strict_20 run never reaches this path."""
+        review = self.mem.get(limit_review.REVIEW_KEY)
+        ids = [n.get("need_id") for n in active]
+        tier_mode = mode == "tier"
+        ok_code = "UR_LIMIT_TRIAL_REVIEWED" if tier_mode else "UR_LIMIT_PILOT_EXCEPTION"
+        need_code = "UR_LIMIT_REVIEW_REQUIRED" if tier_mode else limit_review.LIMIT_CODE
+        where = ("DEVELOPMENT-TRIAL rule " + str(pid) + " (candidate; not a ratified or formal rule)") if tier_mode             else "PILOT SANDBOX ONLY: not a G1 approval and not a formal evaluation result"
+        ref = {"key": limit_review.REVIEW_KEY, "version": self.mem.latest_version(limit_review.REVIEW_KEY)}
+        if limit_review.matches_current(review, ids, self._ref("stage1/needs")):
+            return [make_issue(g, ok_code, "info", subj,
+                               f"{len(ids)} URs exceed the limit UR<={rules_v0107.UR_LIMIT}; {where}: the researcher's "
+                               f"over-limit review ({review['decision_id']}) covers every UR (E/S/C/R/Q) and the set. "
+                               "Original issue: " + msg,
+                               content={"original_code": limit_review.LIMIT_CODE, "formal_urs": len(ids),
+                                        "limit": rules_v0107.UR_LIMIT, "review_decision_id": review["decision_id"],
+                                        "review_ref": ref, "policy_id": pid, "pilot_only": not tier_mode},
+                               evidence_ids=eids)]
+        text = msg + (f" [{where}: answered only by provide_input {{'limit_review': ...}}, the researcher's complete per-UR "
+                      "E/S/C/R/Q review; never by accept; see docs/G1_UR_LIMIT_TIER_RULE_TRIAL_20261118.md]")
+        out = [make_issue(g, need_code, "escalate", subj, text, waivable=False, content=content,
+                          requires_input="limit_review", evidence_ids=eids)]
+        if review is not None:
+            out.append(make_issue(g, "UR_LIMIT_PILOT_REVIEW_STALE", "escalate", subj,
+                                  f"the recorded over-limit review ({review.get('decision_id')}) was written for another UR "
+                                  "set or stage-1 version; it does not cover this one. Review again.",
+                                  waivable=False, content={"review_ref": ref, "ur_ids": ids}))
+        return out
 
     # ----------------------------------------------------------------- G2
     def check_g2(self, attempt: int) -> dict:
@@ -665,9 +758,10 @@ class QualityChecker(Agent):
                     continue
                 s, d = rel["strength"], rel.get("direction")
                 if d == "negative":
-                    issues.append(make_issue(g, "NEGATIVE_RELATION_REVIEW", "escalate", subj,
-                                             "negative relation must be reviewed qualitatively; the QFD matrix "
-                                             "only holds non-negative strengths", waivable=True, content=rel))
+                    if not rules_v0107.is_v0107(self.ctx.config):  # v0.10.7: NEGATIVE_IN_MAIN_MATRIX (return) instead
+                        issues.append(make_issue(g, "NEGATIVE_RELATION_REVIEW", "escalate", subj,
+                                                 "negative relation must be reviewed qualitatively; the QFD matrix "
+                                                 "only holds non-negative strengths", waivable=True, content=rel))
                 elif (s == 0 and d not in (None, "none")) or (s and d not in (None, "positive")):
                     issues.append(make_issue(g, "RELATION_DIRECTION_INCONSISTENT", "escalate", subj,
                                              f"strength {s} with direction {d}", waivable=True, content=rel))
@@ -711,6 +805,12 @@ class QualityChecker(Agent):
             issues.append(make_issue(g, f["code"], trace_checks.severity_for(self.ctx.config, f["code"]),
                                      f["subject"], f["message"], waivable=True, content=f,
                                      evidence_ids=f["evidence_ids"]))
+        if rules_v0107.is_v0107(self.ctx.config):  # 0.6.0 handbook v0.10.7 G2-02 / G2-03 / G2-04
+            for code, sev, subj, msg, waiv, content, eids in rules_v0107.g2_findings(env, needs, act, excluded):
+                issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+            tr0 = env.get("targeted_revision")
+            if tr0 and tr0.get("source") != "ur_removal":
+                issues += self._v0107_g2_fidelity(g, tr0)
         for c in env.get("conflicts", []):
             issues.append(make_issue(g, "AGENT_REPORTED_CONFLICT", "escalate", "qfd_translator", c,
                                      waivable=True, content=c))
@@ -765,6 +865,51 @@ class QualityChecker(Agent):
                              "calc_status": calc.get("status") if calc else None,
                              "importance": self._importance_summary(needs)})
 
+    def _v0107_g2_fidelity(self, g: str, tr: dict) -> list:
+        """0.6.0: a targeted G2 revision (E-1) may change the v0.10.7 records only where the decision reaches: the
+        detail record and relation reasons of a DR whose wording or cells were decided, the coverage of the URs of
+        decided cells (and of a re-worded DR's URs). Screening records never change in a targeted revision."""
+        rec = self.mem.get("human/G2/revision", tr["revision_ref"]["version"])
+        base = self.mem.get("stage2/requirements", tr["base_ref"]["version"])
+        env = self.mem.get("stage2/requirements")
+        decided = rec["revision"]
+        cells = {(c["requirement_id"], c["need_id"]) for c in decided.get("relations") or []}
+        worded = {r["requirement_id"] for r in decided.get("requirements") or []}
+        drs = {c[0] for c in cells} | worded
+        by_dr = {r.get("requirement_id"): r for r in base.get("requirements") or []}
+        urs = {c[1] for c in cells} | {u for rid in worded for u in (by_dr.get(rid) or {}).get("linked_need_ids") or []}
+        notes_allowed = cells | {(x.get("requirement_id"), x.get("need_id")) for src in (base, env)
+                                 for x in src.get("relation_notes") or [] if isinstance(x, dict)
+                                 and x.get("requirement_id") in worded}
+        stamps = ("pair_id", "screen_rule_version", "screened_at")
+
+        def plain(rows):
+            return [{k: v for k, v in r.items() if k not in stamps} for r in rows or [] if isinstance(r, dict)]
+
+        changed = rules_v0107.unchanged_outside(base.get("dr_details"), env.get("dr_details"),
+                                                lambda x: x.get("requirement_id"), drs)
+        changed += rules_v0107.unchanged_outside(base.get("relation_notes"), env.get("relation_notes"),
+                                                 lambda x: (x.get("requirement_id"), x.get("need_id")), notes_allowed)
+        changed += rules_v0107.unchanged_outside(base.get("coverage"), env.get("coverage"),
+                                                 lambda x: x.get("need_id"), urs)
+        neg_b = {}
+        for x in base.get("negative_impacts") or []:
+            if isinstance(x, dict):
+                neg_b.setdefault(x.get("requirement_id"), []).append(x)
+        neg_n = {}
+        for x in env.get("negative_impacts") or []:
+            if isinstance(x, dict):
+                neg_n.setdefault(x.get("requirement_id"), []).append(x)
+        changed += [f"negative_impacts:{k}" for k in sorted(set(neg_b) | set(neg_n), key=str)
+                    if k not in drs and neg_b.get(k) != neg_n.get(k)]
+        if plain(base.get("roof_screening")) != plain(env.get("roof_screening")):
+            changed.append("roof_screening")
+        if not changed:
+            return []
+        return [make_issue(g, "ADJUDICATION_FIDELITY_V0107", "return", "stage2/requirements",
+                           "the targeted revision changed v0.10.7 records the decision does not reach: "
+                           f"{[str(c) for c in changed[:10]]}", content=[str(c) for c in changed])]
+
     # 0.5.0 (RD-G2IMP-20261113) ---- UR importance k_i: user rating > evidence-bound AI candidate > human review
     def _importance_context(self, needs: dict):
         entry = self.mem.get_entry("stage2/importance")
@@ -781,7 +926,7 @@ class QualityChecker(Agent):
         states = {}
         for v in res["per_need"].values():
             states[v["state"]] = states.get(v["state"], 0) + 1
-        return {"rubric_version": importance.RUBRIC_VERSION, "rubric_ratified": False,
+        return {"rubric_version": importance.rubric_version_of(payload), "rubric_ratified": False,
                 "proposal_ref": {"key": "stage2/importance", "version": entry["version"]} if entry else None,
                 "unrated_states": states, "review_policy": self.ctx.config.get(
                     "importance_human_review_policy", importance.DEFAULT_POLICY)}
@@ -821,7 +966,7 @@ class QualityChecker(Agent):
                                          f"importance candidate for {nid} unusable: {why}", content=p))
                 continue
             brief = (f"AI candidate {p.get('candidate_score')} (source ai_estimate, rubric "
-                     f"{importance.RUBRIC_VERSION}, unratified): {(p.get('rationale') or '').strip()[:240]}")
+                     f"{importance.rubric_version_of(payload)}, unratified): {(p.get('rationale') or '').strip()[:240]}")
             code = {"valid": "IMPORTANCE_AI_CANDIDATE_REVIEW", "flagged": "IMPORTANCE_AI_NEEDS_REVIEW",
                     "abstain": "IMPORTANCE_AI_ABSTAIN"}[state]
             if state == "abstain":
@@ -994,15 +1139,30 @@ class QualityChecker(Agent):
                                  f"(tagged: {[(t['requirement_id'], t['category']) for t in tags] or 'none'}); "
                                  "low rank never removes a mandatory requirement", waivable=True, content=tags))
         decision = self.mem.get("human/method_decision")
+        v0107 = rules_v0107.is_v0107(self.ctx.config)
         if decision is None:
             if pri.get("final_method") is not None:
                 issues.append(make_issue(g, "SYSTEM_SELECTED_METHOD", "blocked", "final_method",
                                          "final_method set without a design-team decision"))
-            issues.append(make_issue(g, "METHOD_SELECTION_REQUIRED", "escalate", "final_method",
-                                     "all three rankings computed; the design team must select "
-                                     "multiplicative_step12 or weighted_additive_step13 with a recorded decision",
-                                     requires_input="method_decision"))
+            if v0107:  # 0.6.0 handbook v0.10.7: M primary, P sensitivity; the team approves and records trade-offs
+                issues.append(make_issue(g, "METHOD_SELECTION_REQUIRED", "escalate", "final_method",
+                                         "all three rankings computed (QFD-only, M, P). Handbook v0.10.7: the "
+                                         "multiplicative M (multiplicative_step12) is the primary joint ranking and the "
+                                         "weighted additive P the sensitivity analysis. The design team approves the "
+                                         "primary M ranking, the weights and the method version and records its design "
+                                         "trade-offs (method_decision with method multiplicative_step12)",
+                                         requires_input="method_decision"))
+            else:
+                issues.append(make_issue(g, "METHOD_SELECTION_REQUIRED", "escalate", "final_method",
+                                         "all three rankings computed; the design team must select "
+                                         "multiplicative_step12 or weighted_additive_step13 with a recorded decision",
+                                         requires_input="method_decision"))
         else:
+            if v0107 and decision.get("method") != rules_v0107.PRIMARY_METHOD:
+                issues.append(make_issue(g, "METHOD_NOT_PRIMARY_V0107", "blocked", "method_decision",
+                                         "handbook v0.10.7: the recorded decision must approve the primary multiplicative "
+                                         "M ranking (multiplicative_step12); P stays the sensitivity analysis",
+                                         requires_input="method_decision"))
             errs = validate_named("method_selection_decision", decision)
             if errs:
                 issues.append(make_issue(g, "METHOD_DECISION_INVALID", "blocked", "method_decision", "; ".join(errs),

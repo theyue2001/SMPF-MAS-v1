@@ -10,13 +10,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, g2_targeted, importance, scoring,
-               soc_review)
+from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, g2_targeted, importance, limit_policy,
+               limit_review, sandbox, scoring, soc_review)
 from . import evidence as ev
-from . import runguard
+from . import rules_v0107, runguard
 from .agents.backends import AgentTaskPending, backend_from_spec
-from .agents.domain import (Agent, ContextAnalyst, NeedStructurer, Prioritizer, QFDTranslator, RunContext,
-                            SOCEvaluator)
+from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
+                            RunContext, SOCEvaluator)
 from .agents.quality import QualityChecker, empty_stage_output
 from .cases import CaseInput
 from .execlog import ExecutionLog
@@ -59,6 +59,10 @@ def validate_config(config: dict) -> dict:
     errs = validate_named("experiment_config", cfg)
     if errs:
         raise ValueError(f"experiment config invalid: {errs}")
+    try:
+        limit_policy.check_config(cfg)
+    except limit_policy.PolicyError as exc:
+        raise ValueError(f"experiment config invalid: {exc}") from exc
     if cfg.get("formal_evaluation"):
         _check_formal_config(cfg)
     return cfg
@@ -139,6 +143,10 @@ def check_path_budget(run_dir: Path) -> None:
 
 def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir) -> tuple[Path, RunContext]:
     cfg = validate_config(config)
+    if condition_id == "A" and rules_v0107.is_v0107(cfg):
+        raise ValueError("handbook_rules v0.10.7 (RD-V0107-20261117) is implemented for the MAS conditions B1/B2 only; "
+                         "the condition-A single-LLM packets are not updated yet, so an A/B comparison under v0.10.7 "
+                         "would not use the same Structured I/O. Refused before anything was created.")
     run_id = new_id("RUN")
     run_dir = Path(runs_dir) / case.case_id / condition_id / run_id
     check_path_budget(run_dir)
@@ -196,7 +204,7 @@ def open_context(run_dir, backend=None) -> RunContext:
     # 0.4.7 (RD-RG-20261110): a copied run dir gets its own agent_tasks folder, never the original's
     return RunContext(info["case_id"], info["run_id"], info["condition_id"], mem, log,
                       backend or backend_from_spec(runguard.bound_backend_spec(run_dir, info)), info["config"],
-                      meta["authorization"])
+                      meta["authorization"], sandbox=sandbox.read(run_dir))
 
 
 # ---------------------------------------------------------------- deterministic calculation steps
@@ -305,9 +313,23 @@ class Coordinator(Agent):
                        "method_decision_version": self.mem.latest_version("human/method_decision")}
         payload.update(gate_report_ref=rep_ref,
                        waived_issue_ids=[i["issue_id"] for i in report["issues"] if i["resolution"] == "waived_by_human"])
+        if gate == "G1" and (summ.get("ur_limit_review") or {}).get("mode") == "tier":  # 0.7.0: trial-rule exception
+            lr = summ["ur_limit_review"]
+            payload["ur_limit_review"] = {"policy_id": lr["policy_id"], "status": "development_trial_candidate",
+                                          "formal_urs": lr["formal_urs"], "review_decision_id": lr["review_decision_id"],
+                                          "review_ref": lr["review_ref"], "issue_id": lr["issue_id"],
+                                          "not_a_formal_evaluation_rule": True}
+        pilot = None
+        if self.ctx.sandbox is not None:  # 0.6.2: a sandbox pass is a pilot record, never the formal run's approval
+            pilot = {"pilot_sandbox": True, "parent_run_id": self.ctx.sandbox["parent_run_id"],
+                     "not_g1_approval": True, "not_formal_evaluation": True,
+                     "pilot_exception_issue_ids": [i["issue_id"] for i in report["issues"]
+                                                   if i["code"] == "UR_LIMIT_PILOT_EXCEPTION"]}
+            payload.update(pilot)
         v = self.mem.put(f"approved/{gate}", payload)
         self.ctx.log.event("gate_pass", gate_id=gate, agent_id=self.AGENT_ID, status="pass",
-                           details={"approved_ref": f"approved/{gate}@v{v}", "attempt": report["attempt"]})
+                           details={"approved_ref": f"approved/{gate}@v{v}", "attempt": report["attempt"],
+                                    **({"pilot_sandbox": True} if pilot else {})})
         return v
 
     def supersede_approvals(self, from_gate: str, reason: str, request_id: str | None = None) -> list[str]:
@@ -516,10 +538,16 @@ class MASRun:
                                details={"attempt": attempt, "revision_notes": notes, "smpf_steps": SMPF_STEPS[stage]})
         agents = {"stage1": [ContextAnalyst, NeedStructurer], "stage2": [QFDTranslator],
                   "stage3": [SOCEvaluator], "stage4": []}[stage]  # stage4: prioritizer runs inside every G4 check
+        v0107 = rules_v0107.is_v0107(self.ctx.config)
+        if stage == "stage2" and v0107:  # 0.6.0 v0.10.7 G2-01: the need structurer proposes k, the translator DRs
+            agents = [ImportanceAssessor, QFDTranslator]
         tr = st.get("targeted_revision") or {}
         targeted = tr if tr and tr.get("stage", "stage1") == stage else {}
         if targeted:  # 05/02 step 5: only the responsible agent re-works the decided items
             agents = [NeedStructurer] if stage == "stage1" else [QFDTranslator]
+        # v0.10.7 stage 2: the k assessment and the DR translation are independent; both packets go out together
+        parallel = stage == "stage2" and v0107 and not targeted
+        waiting = []
         for cls in agents:
             if cls.AGENT_ID in done:
                 continue
@@ -533,9 +561,15 @@ class MASRun:
                 else:
                     cls(self.ctx).run(attempt, notes)
             except AgentTaskPending as pending:
+                if parallel:
+                    waiting.append(pending)
+                    continue
                 self._await_agent(st, pending)
                 return False
             done.append(cls.AGENT_ID)
+        if waiting:
+            self._await_agent(st, AgentTaskPending.combine(waiting))
+            return False
         st["stage_attempts"][stage] = attempt
         st["revision_notes"].pop(stage, None)
         st["stage_progress"][stage] = []
@@ -790,7 +824,7 @@ class MASRun:
         if req["kind"] == "adjudication" and dec["decision"] == "provide_input":
             adj_record = self._validate_adjudication(dec.get("payload") or {}, req)
         elif dec["decision"] == "provide_input":
-            inputs = self._validate_inputs(dec.get("payload") or {}, dec, gate)
+            inputs = self._validate_inputs(dec.get("payload") or {}, dec, gate, req)
         g2_record = ur_return = g3_exclusion = None
         if dec["decision"] == "request_revision" and (dec.get("payload") or {}).get("revision_scope") == "targeted":
             if gate == "G2" and req["kind"] == "gate_issues" and dec.get("target_stage") in (None, "stage2"):
@@ -809,6 +843,12 @@ class MASRun:
                 raise DecisionError("explicitly_not_evaluate needs 'subjects' (UR or DR ids)")
             valid = {i["subject"] for i in req["issues"]}
             valid |= {s.split("|")[0] for s in valid if "|" in s}  # DR|UR issue -> whole DR may be excluded
+            # 0.6.0 handbook v0.10.7 (G1-04 / G2-02): a UR or DR limit issue lets the person narrow the research /
+            # design scope to any active UR (G1) or DR (G2); the engine itself never chooses what to drop
+            limit = {"G1": ("UR_LIMIT_EXCEEDED", "candidate_need_ids"), "G2": ("DR_LIMIT_EXCEEDED", "active_requirement_ids")}
+            if gate in limit and limit[gate][0] in {i["code"] for i in req["issues"]}:
+                rep = human.get(f"gate/{gate}/report") or {}
+                valid |= set((rep.get("summary") or {}).get(limit[gate][1]) or [])
             bad = [s for s in subjects if s not in valid]
             if bad:
                 raise DecisionError(f"subjects {bad} are not subjects of this request")
@@ -859,6 +899,24 @@ class MASRun:
                 human.put(key, value)
                 self.ctx.log.event("human_input_recorded", gate_id=gate, reviewer_role=dec["reviewer_role"],
                                    decision="provide_input", corrected_output_ref=key)
+                if key == limit_review.REVIEW_KEY and self.ctx.sandbox is None:  # 0.7.0: trial-rule exception + rule version
+                    self.ctx.log.event("limit_review_recorded", gate_id=gate, reviewer_role=dec["reviewer_role"],
+                                       decision="trial_limit_exception", status="development_trial",
+                                       evidence_ids=sorted({e for n in value["needs"] for e in n["E"]["original_evidence_ids"]}),
+                                       details={"request_id": req["request_id"], "decision_id": value["decision_id"],
+                                                "reviewer_id": value["reviewer_id"], "active_count": value["active_count"],
+                                                "needs_ref": value["needs_ref"], "policy": value["policy"],
+                                                "not_a_formal_evaluation_rule": True})
+                elif key == limit_review.REVIEW_KEY:  # 0.6.2: a pilot exception, traceable to the sandbox lineage
+                    self.ctx.log.event("pilot_limit_review_recorded", gate_id=gate, reviewer_role=dec["reviewer_role"],
+                                       decision="pilot_limit_exception", status="pilot_only",
+                                       evidence_ids=sorted({e for n in value["needs"] for e in n["E"]["original_evidence_ids"]}),
+                                       details={"request_id": req["request_id"], "decision_id": value["decision_id"],
+                                                "reviewer_id": value["reviewer_id"], "active_count": value["active_count"],
+                                                "limit": value["limit"], "needs_ref": value["needs_ref"],
+                                                "sandbox_parent_run_id": self.ctx.sandbox["parent_run_id"],
+                                                "sandbox_decision_id": self.ctx.sandbox["decision_id"],
+                                                "not_g1_approval": True})
         req["status"] = "resolved"
         reqs[req["request_id"]] = req
         coord.mem.put("human/requests", reqs)
@@ -960,7 +1018,12 @@ class MASRun:
         if st.get("phase") != gate or request_id not in st.get("open_requests", []):
             raise DecisionError(f"{request_id} is not the run's current open request at {gate}")
         codes = {i["code"] for i in req["issues"]}
-        missing = sorted(path for path, answered in self.INPUT_PATHS.get(gate, {}).items()
+        paths = dict(self.INPUT_PATHS.get(gate, {}))
+        if gate == "G1" and (self.ctx.sandbox is not None
+                             or limit_policy.policy_id(self.ctx.config) == limit_policy.TIER_TRIAL):
+            # 0.6.2 / 0.7.0: a sandbox, or a run under the tier policy, offers the over-limit review for a stale request
+            paths["limit_review"] = frozenset({limit_review.LIMIT_CODE})
+        missing = sorted(path for path, answered in paths.items()
                          if codes & answered and (path not in (req.get("required_inputs") or [])
                                                   or "provide_input" not in req["allowed_decisions"]))
         if not missing:
@@ -1101,19 +1164,54 @@ class MASRun:
         base = self.ctx.memory.get("human", self.ctx.case_id, "stage1/needs", req["base_ref"]["version"])
         evidence = {e["evidence_id"]: e for e in self.ctx.memory.get("human", self.ctx.case_id, "input/evidence") or []}
         earlier, _ = self.adjudication_progress(req)
+        v0107 = rules_v0107.is_v0107(self.ctx.config)  # 0.6.1: merge / exclusion_kind / candidates / add_conflicts
         try:
             if payload.get("partial"):
                 rec = adjudication.validate(payload["g1_adjudication"], base, req, evidence, self.ctx.authorization,
-                                            require_coverage=False)
+                                            require_coverage=False, v0107=v0107)
                 merged = adjudication.merge_payloads([earlier, payload["g1_adjudication"]])
-                adjudication.validate(merged, base, req, evidence, self.ctx.authorization, require_coverage=False)
+                adjudication.validate(merged, base, req, evidence, self.ctx.authorization, require_coverage=False,
+                                      v0107=v0107)
                 return dict(rec, partial=True, pending=[i["issue_id"] for i in adjudication.uncovered(req, merged)],
                             replaced=sorted({e["need_id"] for e in payload["g1_adjudication"].get("needs") or []}
                                             & {e["need_id"] for e in earlier["needs"]}))
             merged = adjudication.merge_payloads([earlier, payload["g1_adjudication"]])
-            return adjudication.validate(merged, base, req, evidence, self.ctx.authorization)
+            rec = adjudication.validate(merged, base, req, evidence, self.ctx.authorization, v0107=v0107)
+            if v0107:  # recorded with the decision; the G1 re-check decides the limit, nothing is waived
+                prior = (self.coord.mem.get("workflow/exclusions") or {}).get("G1", [])
+                rec["projection"] = adjudication.projection(base, rec, prior)
+            return rec
         except adjudication.AdjudicationError as exc:
             raise DecisionError(f"adjudication refused: {exc}") from exc
+
+    def precheck_adjudication(self, payload: dict) -> dict:
+        """0.6.1 (RD-G1C-20261118) G1 修訂前預檢: read-only preview of a draft g1_adjudication for the
+        open G1 request (gate_issues or adjudication). Records nothing, waives nothing, runs no agent."""
+        reqs = [r for r in self.requests() if r["gate_id"] == "G1" and r["kind"] in ("gate_issues", "adjudication")]
+        if not reqs:
+            raise DecisionError("no open G1 gate_issues or adjudication request")
+        req = reqs[-1]
+        if req["kind"] == "adjudication":
+            base_ref, earlier = req["base_ref"], self.adjudication_progress(req)[0]
+        else:
+            base_ref, earlier = self.coord.mem.get("gate/G1/report")["input_refs"]["needs"], None
+        base = self.ctx.memory.get("human", self.ctx.case_id, "stage1/needs", base_ref["version"])
+        evidence = {e["evidence_id"]: e for e in self.ctx.memory.get("human", self.ctx.case_id, "input/evidence") or []}
+        prior = (self.coord.mem.get("workflow/exclusions") or {}).get("G1", [])
+        out = adjudication.precheck(payload, base, req, evidence, self.ctx.authorization, earlier=earlier,
+                                    prior_excluded=prior, v0107=rules_v0107.is_v0107(self.ctx.config))
+        pid = limit_policy.policy_id(self.ctx.config)  # 0.7.0: the count rule the re-check will apply
+        if pid and out.get("projection"):
+            out["ur_limit_policy"] = limit_policy.describe(pid, out["projection"]["after"])
+        out.update(request_id=req["request_id"], request_kind=req["kind"],
+                   base_ref=f"stage1/needs@v{base_ref['version']}",
+                   next_steps=("gate_issues request: decide --decision request_revision --target-stage stage1 "
+                               "--payload {\"revision_scope\": \"targeted\"} opens the adjudication request; then "
+                               "decide --decision provide_input --payload <this file>" if req["kind"] == "gate_issues"
+                               else "decide --decision provide_input --payload <this file>"),
+                   note="Preview only. The need structurer applies the decisions, the quality checker verifies them "
+                        "(fidelity + full semantic QC) and the G1 re-check decides; UR_LIMIT_EXCEEDED is never waived.")
+        return out
 
     def _record_partial_adjudication(self, st, req, dec, record) -> dict:
         """Partial human decisions: recorded (decision log + human/decisions), nothing
@@ -1162,7 +1260,14 @@ class MASRun:
                            details={"request_id": req["request_id"],
                                     "decisions": {e["need_id"]: e["action"] for e in record["needs"]},
                                     "conflicts": {c["issue_id"]: c["resolution"] for c in record["conflicts"]},
-                                    "accepted_issues": [o["issue_id"] for o in record["other_issues"]]})
+                                    "accepted_issues": [o["issue_id"] for o in record["other_issues"]],
+                                    **({"merges": adjudication.merges_of(record),
+                                        "exclusion_kinds": {e["need_id"]: e.get("exclusion_kind") or "scope"
+                                                            for e in record["needs"] if e["action"] == "exclude"},
+                                        "candidate_updates": [c["candidate_id"] for c in record["candidates"]],
+                                        "added_conflicts": len(record.get("added_conflicts") or []),
+                                        "projection": record.get("projection")}
+                                       if "candidates" in record else {})})
         req["status"] = "resolved"
         reqs[req["request_id"]] = req
         coord.mem.put("human/requests", reqs)
@@ -1280,14 +1385,59 @@ class MASRun:
         coord.save(st)
         return st
 
-    def _validate_inputs(self, payload: dict, dec: dict, gate: str | None = None) -> dict:
+    def _validate_limit_review(self, review: dict, dec: dict, gate: str | None, req: dict | None) -> dict:
+        """The researcher's over-limit review. Accepted (a) in a pilot sandbox of a v0.10.7 run (0.6.2, RD-ULC-20261118:
+        any count above 20, pilot only) and (b) for 21-25 URs in a v0.10.7 run under the development-trial tier policy
+        (0.7.0, RD-ULC-TIER-20261118). A formal-evaluation run (strict_20) refuses it, and 26 or more URs are refused
+        everywhere in a real run: the count stays a blocking issue."""
+        if not rules_v0107.is_v0107(self.ctx.config):
+            raise DecisionError("the over-limit review applies to handbook v0.10.7 runs only")
+        if self.ctx.config.get("formal_evaluation") or self.ctx.config.get("frozen"):
+            raise DecisionError("RD-ULC-20261118: a frozen / formal-evaluation configuration admits no limit exception")
+        pid = limit_policy.policy_id(self.ctx.config)
+        if gate != "G1" or req is None or req["kind"] != "gate_issues" \
+                or not {i["code"] for i in req["issues"]} & {limit_review.LIMIT_CODE, "UR_LIMIT_REVIEW_REQUIRED"}:
+            raise DecisionError(f"an over-limit review answers an open G1 gate_issues request that lists "
+                                f"{limit_review.LIMIT_CODE} or UR_LIMIT_REVIEW_REQUIRED")
+        report = self.coord.mem.get("gate/G1/report")
+        ref = report["input_refs"]["needs"]
+        env = self.ctx.memory.get("human", self.ctx.case_id, "stage1/needs", ref["version"])
+        active_ids = set((report.get("summary") or {}).get("candidate_need_ids") or [])
+        active = [n for n in env.get("needs", []) if n.get("need_id") in active_ids]
+        sandbox_mode = self.ctx.sandbox is not None
+        policy = None
+        if not sandbox_mode:
+            if limit_policy.tier(pid, len(active)) != "review":
+                raise DecisionError(
+                    f"RD-ULC-TIER-20261118: policy {pid}: {len(active)} URs. An over-limit review is accepted only in a "
+                    f"pilot sandbox, or for 21-25 URs under {limit_policy.TIER_TRIAL} (a development-trial candidate "
+                    "that a formal-evaluation run may not use). This count stays a blocking issue that is never waived "
+                    "or reviewed away; reduce the formal URs by per-UR decisions, re-check the research scope, or "
+                    "wait for the researcher's ratified rule")
+            policy = limit_policy.describe(pid, len(active))
+        usable = {e["evidence_id"] for e in self.ctx.memory.get("human", self.ctx.case_id, "input/evidence") or []
+                  if ev.usable_for_analysis(e, self.ctx.authorization)[0]}
+        errs = limit_review.validate(review, active_needs=active, ur_details=env.get("ur_details") or [],
+                                     usable_evidence_ids=usable, other_open_issues=req["issues"],
+                                     reviewer_role=dec["reviewer_role"],
+                                     max_count=None if sandbox_mode else limit_policy.max_reviewable(pid))
+        if errs:
+            raise DecisionError("over-limit review refused:\n- " + "\n- ".join(errs))
+        return limit_review.record(review, active_needs=active, needs_ref=ref, decided_at=dec["decided_at"],
+                                   request_id=req["request_id"], policy=policy)
+
+    def _validate_inputs(self, payload: dict, dec: dict, gate: str | None = None, req: dict | None = None) -> dict:
         human = self.ctx.memory.view("human")
         out = {}
         allowed = {"importance_records", "importance_review", "soc_weights_approval", "integration_weights_approval",
-                   "method_decision", "soc_rating_review"}
+                   "method_decision", "soc_rating_review", "limit_review"}
         unknown = set(payload) - allowed
         if unknown or not payload:
             raise DecisionError(f"provide_input payload keys must be among {sorted(allowed)}")
+        if "limit_review" in payload:
+            if len(payload) != 1:
+                raise DecisionError("limit_review is sent on its own (one decision answers one request)")
+            return {limit_review.REVIEW_KEY: self._validate_limit_review(payload["limit_review"], dec, gate, req)}
         if "importance_records" in payload:
             recs = []
             for r in payload["importance_records"]:
@@ -1307,7 +1457,15 @@ class MASRun:
             if key in payload:
                 out[WEIGHT_KEYS[kind]] = _validate_weight_approval(payload[key], kind)
         if "method_decision" in payload:
-            out["human/method_decision"] = _validate_method_decision(payload["method_decision"])
+            md = _validate_method_decision(payload["method_decision"])
+            if rules_v0107.is_v0107(self.ctx.config) and md["method"] != rules_v0107.PRIMARY_METHOD:
+                raise DecisionError(
+                    f"handbook v0.10.7 (RD-V0107-20261117): the multiplicative M ({rules_v0107.PRIMARY_METHOD}) is the "
+                    f"primary joint ranking and the weighted additive P ({rules_v0107.SENSITIVITY_METHOD}) the "
+                    "sensitivity analysis; the G4 decision approves the primary M ranking with its weights and method "
+                    "version and records the design team's trade-offs (design_goal / reason). Changing the primary "
+                    "method is a research-rule change, not a run decision.")
+            out["human/method_decision"] = md
         if "soc_rating_review" in payload:
             out[soc_review.KEY] = self._validate_soc_review(payload["soc_rating_review"], dec, gate)
         return out
@@ -1345,7 +1503,9 @@ class MASRun:
                     raise DecisionError(f"importance_review: the AI candidate for {nid} is {v['state']} "
                                         f"{v['problems']}; it cannot be accepted - use action 'override' with your own score")
                 recs.append(dict(importance.record_from_proposal(v["proposal"], importance.PROV_ACCEPTED, ref,
-                                                                 "human_accepted", dec["reviewer_role"], dec["decided_at"]),
+                                                                 "human_accepted", dec["reviewer_role"], dec["decided_at"],
+                                                                 rubric_version=importance.rubric_version_of(
+                                                                     entry["payload"] if entry else None)),
                                  review_note=note or None))
             elif action == "override":
                 if not importance.is_valid_score(it.get("score")):

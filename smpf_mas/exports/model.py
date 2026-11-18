@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from .. import ENGINE_VERSION, METHOD_VERSION, importance, scoring, trace_checks
+from .. import ENGINE_VERSION, METHOD_VERSION, importance, rules_v0107, scoring, trace_checks
 from .. import evidence as ev_rules
 from ..util import now_iso, read_json
 from ..views import (approved_needs, approved_requirements, approved_soc, approved_stage2_aux, current_approval,
@@ -67,6 +67,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     v = ctx.memory.view("human")  # read-only use
     meta = v.get("input/case_meta")
     cond = info["condition_id"]
+    ap1 = None
     if cond == "A":
         st = read_json(run_dir / "baseline_state.json")
         completed = st["status"] == "completed"
@@ -82,6 +83,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
                      if a["requirement_id"] in active]
         gate_history, state_status = [], st["status"]
         dedup = env1.get("dedup_review")
+        env1_used, env2_used = env1, env2
     else:
         st = v.get("workflow/state")
         completed = st["status"] == "completed"
@@ -92,13 +94,19 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
         gate_history = _gate_history(v)
         state_status = st["status"]
         ap1 = current_approval(v, "G1")
-        dedup = v.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]).get("dedup_review") if ap1 else None
+        env1_used = v.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {}
+        dedup = env1_used.get("dedup_review") if ap1 else None
+        ap2 = current_approval(v, "G2")
+        env2_used = v.get(ap2["requirements_ref"]["key"], ap2["requirements_ref"]["version"]) if ap2 else {}
     pri = v.get("stage4/prioritization")
     if pri is None or calc2 is None or calc3 is None or calc3.get("s") is None:
         raise ExportNotReady("no gate-approved prioritization yet; run through G4 first")
     final = v.get("stage4/final_selection")
     decision = v.get("human/method_decision") if final else None
     official = completed and final is not None and decision is not None
+    sandbox_rec = getattr(ctx, "sandbox", None)
+    if sandbox_rec is not None:  # 0.6.2 (RD-ULC-20261118): a pilot sandbox never exports as an official result
+        official, draft = False, True
     if not official and not draft:
         raise ExportNotReady("official export needs a completed run with a recorded design-team decision; "
                              "use draft=True for a watermarked review copy")
@@ -119,9 +127,34 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
         final_tied = {rid: counts[final_rank[rid]] > 1 for rid in final_order}
     final_pos = {rid: i + 1 for i, rid in enumerate(final_order)}
     cited = sorted({e for n in needs for e in n["evidence_ids"]} | {e for r in reqs for e in r["evidence_ids"]})
+    # 0.6.0 handbook v0.10.7: the detail records of the approved outputs (core names -> Excel column B / PDF axis)
+    rules = rules_v0107.rules_of(info.get("config"))
+    dr_details = {d.get("requirement_id"): d for d in (env2_used or {}).get("dr_details") or [] if isinstance(d, dict)}
+    core_names = {rid: (dr_details.get(rid) or {}).get("core_name") for rid in dr_ids}
+    core_names = {rid: nm.strip() for rid, nm in core_names.items() if isinstance(nm, str) and nm.strip()}
+    v0107 = None
+    if rules == rules_v0107.RULES_VERSION:
+        active_urs = {n["need_id"] for n in needs}
+        drs_set = set(dr_ids)
+        v0107 = {"candidate_needs": (env1_used or {}).get("candidate_needs") or [],
+                 "ur_details": [d for d in (env1_used or {}).get("ur_details") or [] if d.get("need_id") in active_urs],
+                 "limit_note": (env1_used or {}).get("limit_note"),
+                 "coverage": [c for c in (env2_used or {}).get("coverage") or [] if c.get("need_id") in active_urs],
+                 "relation_notes": [x for x in (env2_used or {}).get("relation_notes") or []
+                                    if x.get("requirement_id") in drs_set and x.get("need_id") in active_urs],
+                 "negative_impacts": [x for x in (env2_used or {}).get("negative_impacts") or []
+                                      if x.get("requirement_id") in drs_set],
+                 "roof_screening": [s for s in (env2_used or {}).get("roof_screening") or []
+                                    if set((s.get("pair_id") or s.get("pair") or "").split("~")) <= drs_set],
+                 "ur_limit": rules_v0107.UR_LIMIT, "dr_limit": rules_v0107.DR_LIMIT}
     soc_w = latest_weight_approval(v, "soc_weights")
     ab_w = latest_weight_approval(v, "integration_weights")
     model = {
+        "sandbox": ({"banner": sandbox_rec["banner"], "parent_run_id": sandbox_rec["parent_run_id"],
+                     "decision_id": sandbox_rec["decision_id"], "approved_by": sandbox_rec["approved_by"],
+                     "forked_at": sandbox_rec["forked_at"]} if sandbox_rec is not None else None),
+        # 0.7.0 (RD-ULC-TIER-20261118): G1 passed on a development-trial UR-count exception (21-25 URs)
+        "ur_limit_trial": (ap1 or {}).get("ur_limit_review"),
         "status": "FINAL" if official else "DRAFT",
         # 0.5.1: both weight approvals are development-test parameters (RD-DEVW-20261113) -> the deliverables say so
         "dev_test": bool(soc_w and ab_w and soc_w.get("parameter_status") == "development_test"
@@ -164,7 +197,12 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
         "requirements": [{"requirement_id": r["requirement_id"], "text": r["requirement_text"],
                           "linked_need_ids": r["linked_need_ids"], "evidence_ids": r["evidence_ids"],
                           "mandatory": [t["category"] for t in aux["mandatory_review_tags"]
-                                        if t["requirement_id"] == r["requirement_id"]]} for r in reqs],
+                                        if t["requirement_id"] == r["requirement_id"]],
+                          "core_name": core_names.get(r["requirement_id"]),
+                          "details": dr_details.get(r["requirement_id"])} for r in reqs],
+        "handbook_rules": rules,
+        "core_names": core_names,
+        "v0107": v0107,
         "relations": {f"{a}|{b}": s for (a, b), s in rel.items()},
         "roof": aux["roof"],
         "h": calc2["h"], "q": calc2["q"], "qfd_only_rank": calc2["qfd_only_rank"],
@@ -194,6 +232,33 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     return model
 
 
+def _g1_adjudication_removals(v) -> list[dict]:
+    """0.6.1 (RD-G1C-20261118): URs that left the active set through a G1 adjudication (exclude with its
+    kind, or merge into another UR), so the exclusion table shows them with the person's rationale."""
+    from ..adjudication import EXCLUSION_KIND_ZH
+    try:
+        latest = v.latest_version("human/G1/adjudication")
+    except Exception:  # noqa: BLE001 - no adjudication in this run
+        latest = None
+    out = []
+    for ver in range(1, (latest or 0) + 1):
+        entry = v.get("human/G1/adjudication", ver) or {}
+        for e in (entry.get("adjudication") or {}).get("needs") or []:
+            if e.get("action") == "exclude":
+                kind = e.get("exclusion_kind") or "scope"
+                label, impact = EXCLUSION_KIND_ZH.get(kind, kind), None
+            elif e.get("action") == "merge":
+                label = f"合併入 {e.get('merge_into')}"
+                impact = f"已併入 {e.get('merge_into')}（證據併入，不單獨計算）"
+            else:
+                continue
+            out.append({"gate": "G1", "subjects": [e["need_id"]], "rationale": f"【{label}】{e.get('rationale') or ''}",
+                        "reviewer_role": entry.get("reviewer_role"), "decided_at": entry.get("decided_at"),
+                        "request_id": entry.get("request_id"), "kind": e.get("exclusion_kind") or e.get("action"),
+                        **({"impact": impact} if impact else {})})
+    return out
+
+
 def _trace(v, needs, reqs, rel, aux, soc_items, evidence) -> dict:
     excl_ids = set()
     for ids in (v.get("workflow/exclusions") or {}).values():
@@ -203,7 +268,8 @@ def _trace(v, needs, reqs, rel, aux, soc_items, evidence) -> dict:
                    "reviewer_role": h.get("reviewer_role"), "decided_at": h.get("decided_at"),
                    "request_id": h.get("request_id")}
                   for h in (v.get("human/decisions") or []) if h.get("decision") == "explicitly_not_evaluate"]
-    findings = trace_checks.requirement_findings(needs, reqs, rel, aux.get("roof", []), excl_ids) + \
+    exclusions += _g1_adjudication_removals(v)
+    findings =trace_checks.requirement_findings(needs, reqs, rel, aux.get("roof", []), excl_ids) + \
         trace_checks.soc_findings(needs, reqs, soc_items)
 
     def people(ids):

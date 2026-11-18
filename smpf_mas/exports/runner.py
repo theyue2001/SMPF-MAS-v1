@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 
 from ..agents.backends import NullBackend
+from .check import check_exports, write_check
 from .model import ExportNotReady, collect
 from .pdf import write_pdf
 from .xlsx import write_xlsx
@@ -40,8 +41,17 @@ def export_run(run_dir, out_dir=None, draft: bool = False, include_excerpts: boo
                   "sensitivity_alphas": sens["alphas"] if sens else None}
         result["sha256"] = {pdf_path.name: hashlib.sha256(pdf_path.read_bytes()).hexdigest(),
                             xlsx_path.name: hashlib.sha256(xlsx_path.read_bytes()).hexdigest()}
+        # 0.6.0 handbook v0.10.7: export check after G4 (format, versions, cross-file consistency); not a gate
+        chk = check_exports(model, pdf_path, xlsx_path, pdf_info)
+        chk["sha256"] = result["sha256"]
+        chk_path = write_check(chk, run_dir)
+        result["export_check"] = {"status": chk["status"], "warnings": chk["warnings"], "path": str(chk_path),
+                                  "failed": [c["id"] for c in chk["checks"] if c["result"] == "fail"],
+                                  "warned": [c["id"] for c in chk["checks"] if c["result"] == "warn"]}
+        result.pop("axis_labels", None)
         ctx.log.event("export", status=model["status"], output_hash=result["sha256"][pdf_path.name],
                       details={k: v for k, v in result.items() if k not in ("pdf", "xlsx")})
+        ctx.log.event("export_check", status=chk["status"], details=result["export_check"])
         return result
     finally:
         ctx.memory.close()
