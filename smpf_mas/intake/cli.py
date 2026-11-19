@@ -119,10 +119,12 @@ def _job_from_args(args) -> dict:
                "consent_register": args.consent}
         job = normalize_job({**{k: v for k, v in raw.items() if v}, "identity_map": args.identity_map,
                              "vault": args.vault, "case_id": args.case_id, "row": args.row,
-                             "workspace": args.workspace})
+                             "workspace": args.workspace,
+                             "data_classification": getattr(args, "data_classification", None)})
         return job
     for key, val in (("case_id", args.case_id), ("row", args.row), ("identity_map", args.identity_map),
-                     ("vault", args.vault), ("workspace", args.workspace)):
+                     ("vault", args.vault), ("workspace", args.workspace),
+                     ("data_classification", getattr(args, "data_classification", None))):
         if val is not None:
             job[key] = Path(val) if key in ("identity_map", "vault", "workspace") else val
     return job
@@ -221,8 +223,10 @@ def register(subparsers):
     r.add_argument("--job", help="job file listing every input path (configs/intake/intake_job.TEMPLATE.json)")
     r.add_argument("--form", help="form response export (.csv UTF-8 / .xlsx); alternative to --job")
     r.add_argument("--mapping")
-    r.add_argument("--attachments", help="attachment manifest")
-    r.add_argument("--consent", help="consent register")
+    r.add_argument("--attachments", help="attachment manifest (optional: the form alone is a valid submission)")
+    r.add_argument("--consent", help="consent register (optional without attachments)")
+    r.add_argument("--data-classification", choices=["research_data", "synthetic_test_only"],
+                   help="required when no attachment manifest is given (engine 0.8.0, CSI-0.1 P0-1)")
     r.add_argument("--identity-map", help="identity map OUTSIDE the project")
     r.add_argument("--vault", help="read-only copy of originals OUTSIDE the project")
     r.add_argument("--case-id")

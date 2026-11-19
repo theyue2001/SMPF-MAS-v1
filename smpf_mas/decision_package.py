@@ -99,9 +99,13 @@ def _l3_observations(l3_issues: list[dict]) -> list[dict]:
              "requires_input": sorted({i["requires_input"] for i in items if i.get("requires_input")}),
              "note": "researcher-only: decided issue by issue; the system only reports it"}
         if code == "SOC_ABSTAIN" and o["not_waivable"]:
-            o["note"] += ("; SOC_ABSTAIN cannot be accepted (waivable=false); explicitly_not_evaluate (RD-G3EXCL-20261113) "
-                          "carries the DR into the G2 exclusion set and re-checks G2 without it; "
-                          "SOC_EXCLUDED_REQUIRES_G2_REVISION remains only as a guard for a DR still in the G2 set")
+            o["note"] += ("; SOC_ABSTAIN cannot be accepted (waivable=false). Insufficient SOC information keeps the DR "
+                          "SOC-unassessed with its review open: request_revision target stage3 (re-evaluation), a human "
+                          "SOC rating review where the run allows it, or supplementary authorised evidence. "
+                          "explicitly_not_evaluate is a design-scope decision (RD-G3EXCL-20261113: the DR leaves the G2 "
+                          "set and G2 is re-checked without it; SOC_EXCLUDED_REQUIRES_G2_REVISION remains only as a guard for a DR "
+                          "still in the G2 set); under CSI-0.1 it needs an exclusion_basis (design_scope / "
+                          "project_constraint / duplicate_or_invalid) and SOC insufficiency is not one")
         obs.append(o)
     return obs
 
@@ -117,11 +121,15 @@ def build_package(report: dict, qc_records: list[dict] | None, prior_decisions: 
     gate = report.get("gate_id")
 
     open_by_level: dict = {"L1": [], "L2": [], "L3": []}
-    excluded = {"informational": [], "resolved": [], "ungraded": []}
+    # engine 0.8.0 (CSI-0.1 P0-7): an accepted (waived) issue is an approved non-blocking exception, never "resolved";
+    # "resolved" is kept for any other non-open state a later engine may add
+    excluded = {"informational": [], "approved_exception": [], "resolved": [], "ungraded": []}
     for i in report.get("issues") or []:
         res = i.get("resolution")
         if res == "informational":
             excluded["informational"].append(i["issue_id"])
+        elif res == "waived_by_human":
+            excluded["approved_exception"].append(i["issue_id"])
         elif res != "open":
             excluded["resolved"].append(i["issue_id"])
         else:

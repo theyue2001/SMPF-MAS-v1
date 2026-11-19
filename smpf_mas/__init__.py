@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.7.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.9.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -81,6 +81,23 @@ ENGINE_VERSION = "0.7.0"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # 0.7.0 RD-ULC-TIER-20261118 (development-trial candidate, v0.10.7 runs; formal-evaluation runs keep
                           # strict_20): G1 UR-count tiers <=20 normal / 21-25 only after the researcher's per-UR review
                           # (E/S/C/R/Q) / >=26 blocking; DR<=25; rule version recorded in every G1 report, approval and log
+                          # 0.8.0 RD-CSI-20261118 (development trial, opt-in csi_rules on v0.10.7 runs): quotation and
+                          # provenance checks, invalid DR references (not waivable), DR-change impact on coverage and
+                          # QFD, issue ledger (resolved / approved exception / unresolved), re-check ledger, SOC
+                          # mechanism records and abstain diagnoses (no exclusion for SOC insufficiency), DR type and
+                          # design assumptions, form-only intake; UR-count trial tier only as a case-specific decision;
+                          # decision-oriented PDF and extra Excel sheets; supplementary sensitivity checks
+                          # 0.9.0 RD-QF-20261119 (development trial): current integrity validation kept apart from the historical
+                          # gate record, one issue registry (stable IDs; resolved_verified / approved_exception / unresolved /
+                          # closure_unverified) shared by Excel and PDF (red = confirmed error, yellow = requires review),
+                          # run_id / revision_id / export_id, complete / partial / blocked-diagnostic labels, diagnostic export
+                          # 0.9.1 RD-SUBASPECT-20261119 (development trial): optional structured UR sub-aspects
+                          # (ur_details.sub_aspects: id, text, support type, evidence) handed to stage 2 with the UR;
+                          # coverage.aspect_coverage judged per sub-aspect (a UR is never full while a sub-aspect is not);
+                          # correct_details may set sub_aspects and the records of a split part
+                          # 0.9.2 G1 revision recovery (development trial): the G1 pre-check and the decision validation run the
+                          # transfer guard's own check; a blocked / failed / empty stage-1 agent call is an execution failure (no
+                          # stage output, no gate, no human request); an adjudication is rebuilt on the last non-empty proposal
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

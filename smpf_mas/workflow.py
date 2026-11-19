@@ -10,11 +10,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, g2_targeted, importance, limit_policy,
-               limit_review, sandbox, scoring, soc_review)
+from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
+               limit_policy, limit_review, sandbox, scoring, soc_review)
 from . import evidence as ev
 from . import rules_v0107, runguard
-from .agents.backends import AgentTaskPending, backend_from_spec
+from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
                             RunContext, SOCEvaluator)
 from .agents.quality import QualityChecker, empty_stage_output
@@ -65,6 +65,33 @@ def validate_config(config: dict) -> dict:
         raise ValueError(f"experiment config invalid: {exc}") from exc
     if cfg.get("formal_evaluation"):
         _check_formal_config(cfg)
+    if cfg.get("csi_rules") and not rules_v0107.is_v0107(cfg):
+        raise ValueError("experiment config invalid: csi_rules (RD-CSI-20261118) applies to handbook_rules v0.10.7 runs only")
+    if cfg.get("sensitivity_alphas") is not None:
+        from . import supp_sensitivity
+        supp_sensitivity.validate_alphas(cfg["sensitivity_alphas"])
+    return cfg
+
+
+def _bind_ur_limit_policy(cfg: dict, case_id: str) -> dict:
+    """Engine 0.8.0 (RD-CSI-20261118): the UR-count rule is written into run.json when the run is created.
+    No key -> strict_20 (the handbook rule). The development-trial tier is a documented, case-specific decision:
+    it needs the researcher decision ID and the case IDs it was authorised for, and is refused for any other case.
+    Runs created before 0.8.0 are never re-written (their stored config keeps the earlier default)."""
+    if not rules_v0107.is_v0107(cfg):
+        return cfg
+    cfg = dict(cfg)
+    if cfg.get("ur_limit_policy") is None:
+        cfg["ur_limit_policy"] = limit_policy.STRICT
+    if cfg["ur_limit_policy"] == limit_policy.TIER_TRIAL:
+        if not (cfg.get("ur_limit_policy_decision_id") or "").strip():
+            raise ValueError(f"{limit_policy.TIER_TRIAL} is a case-specific development-trial exception: give "
+                             "ur_limit_policy_decision_id (the researcher decision that authorised it) and "
+                             "ur_limit_policy_case_ids; it is not a default rule (RD-CSI-20261118)")
+        if case_id not in (cfg.get("ur_limit_policy_case_ids") or []):
+            raise ValueError(f"{limit_policy.TIER_TRIAL} was authorised for {cfg.get('ur_limit_policy_case_ids') or []} "
+                             f"({cfg['ur_limit_policy_decision_id']}), not for case {case_id}; refused before anything "
+                             "was created")
     return cfg
 
 
@@ -142,7 +169,7 @@ def check_path_budget(run_dir: Path) -> None:
 
 
 def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir) -> tuple[Path, RunContext]:
-    cfg = validate_config(config)
+    cfg = _bind_ur_limit_policy(validate_config(config), case.case_id)
     if condition_id == "A" and rules_v0107.is_v0107(cfg):
         raise ValueError("handbook_rules v0.10.7 (RD-V0107-20261117) is implemented for the MAS conditions B1/B2 only; "
                          "the condition-A single-LLM packets are not updated yet, so an A/B comparison under v0.10.7 "
@@ -164,8 +191,16 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
                                       "scoring_sha256": scoring.PINNED_SHA256, "input_hash": case.input_hash,
                                       "case_source": case.source_path, "backend": backend.spec, "config": cfg})
     intake = mem.view("system_intake")
+    evidence = list(case.evidence)
+    synth = []
+    if csi.is_csi(cfg):  # CSI-0.1 P0-1 / P0-2: the form's research-team need clues become citable, labelled items
+        synth = csi.need_clue_evidence(case.case_id, case.need_clues, {e["evidence_id"] for e in evidence})
+        evidence += synth
+        meta["csi_form_synthesis_evidence"] = {"count": len(synth), "sha256": sha256_obj(synth),
+                                               "provenance_class": "research_team_synthesis",
+                                               "note": "derived verbatim from the form's preliminary_findings.need_clues"}
     intake.put("input/case_meta", meta)
-    intake.put("input/evidence", case.evidence, evidence_ids=[e["evidence_id"] for e in case.evidence])
+    intake.put("input/evidence", evidence, evidence_ids=[e["evidence_id"] for e in evidence])
     intake.put("input/contexts", case.contexts)
     intake.put("input/need_clues", case.need_clues)
     intake.put("input/importance_records", case.importance_records)
@@ -175,7 +210,11 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
               details={"engine_version": ENGINE_VERSION, "condition": condition_id, "backend": backend.spec,
                        "config_hash": sha256_obj(cfg), "case_type": case.case_type,
                        "supplementary_retrieval_enabled": condition_id != "B2",
-                       "scoring_sha256": scoring.PINNED_SHA256, "load_notes": case.load_notes})
+                       "scoring_sha256": scoring.PINNED_SHA256, "load_notes": case.load_notes,
+                       **({"csi_rules": cfg["csi_rules"], "csi_form_synthesis_evidence": len(synth),
+                           "ur_limit_policy": cfg.get("ur_limit_policy"),
+                           "ur_limit_policy_decision_id": cfg.get("ur_limit_policy_decision_id")}
+                          if csi.is_csi(cfg) else {})})
     human = mem.view("human")
     for kind, key in (("soc_weights", "soc_weights_approval"), ("integration_weights", "integration_weights_approval")):
         if cfg.get(key):
@@ -353,19 +392,25 @@ class Coordinator(Agent):
             done.append(g)
         return done
 
-    def open_adjudication_request(self, st: dict, g1_request: dict) -> dict:
+    def open_adjudication_request(self, st: dict, g1_request: dict, base: dict | None = None,
+                                  issues: list | None = None, recovered_from: dict | None = None) -> dict:
         """After a targeted request_revision at G1: one request listing the same open
         issues; it is answered with per-item human decisions (provide_input
-        g1_adjudication). Nothing is waived or changed here."""
+        g1_adjudication). Nothing is waived or changed here.
+        Engine 0.9.2: when the G1 report checked an empty (execution-failed) output, the caller passes the last
+        non-empty proposal, the issues raised against it and a `recovered_from` record; the request is built on
+        those, never on the empty output."""
         # governance reads references only: the proposal version the G1 report checked
-        base = dict(self.mem.get("gate/G1/report")["input_refs"]["needs"])
+        base = dict(base or self.mem.get("gate/G1/report")["input_refs"]["needs"])
         req = {"request_id": new_id("REQ-G1ADJ"), "gate_id": "G1", "gate_attempt": g1_request["gate_attempt"],
-               "kind": "adjudication", "issues": g1_request["issues"],
+               "kind": "adjudication", "issues": issues if issues is not None else g1_request["issues"],
                "evidence_ids": g1_request.get("evidence_ids", []),
                "allowed_decisions": ["pause", "provide_input", "request_revision"],
                "required_inputs": ["g1_adjudication"], "status": "open", "created_at": now_iso(),
                "adjudication_of": g1_request["request_id"],
                "base_ref": base}
+        if recovered_from:
+            req["recovered_from"] = recovered_from
         errs = validate_named("human_request", req)
         if errs:
             raise ValueError(errs)
@@ -487,8 +532,13 @@ class MASRun:
         st.setdefault("stage_progress", {})
         st.setdefault("pending_tasks", [])
         self.reconcile_approvals(st)
+        if st["status"] == "execution_failed":  # 0.9.2: one new try per advance(); a failure stops it again
+            self.ctx.log.event("execution_retry", stage=(st.get("execution_failure") or {}).get("stage"),
+                               agent_id="coordinator", status="running",
+                               details={"previous": st.get("execution_failure")})
+            st["status"] = "running"
         for _ in range(max_steps):
-            if st["status"] in ("completed", "failed", "awaiting_human"):
+            if st["status"] in ("completed", "failed", "awaiting_human", "execution_failed"):
                 break
             if st["status"] == "awaiting_agent":
                 missing = [t for t in st["pending_tasks"] if not Path(t["output_path"]).exists()]
@@ -520,6 +570,26 @@ class MASRun:
                 self.ctx.log.event("run_completed", status="completed")
             self.coord.save(st)
         return st
+
+    def _execution_failed(self, st: dict, stage: str, attempt: int, failure: AgentExecutionFailed) -> None:
+        """Engine 0.9.2: a stage-1 agent call was blocked, failed or empty. The failure is recorded and the run stops in
+        'execution_failed': nothing is written to the stage output, the gate does not run on it and no human request
+        is opened. The next advance() tries again with a fresh attempt number."""
+        counts = st.setdefault("execution_failures", {})
+        counts[stage] = counts.get(stage, 0) + 1
+        st["execution_failure"] = {"stage": stage, "agent_id": failure.agent_id, "task": failure.task,
+                                   "attempt": attempt, "reason": failure.reason, "provenance": failure.provenance,
+                                   "input_hash": failure.input_hash, "count": counts[stage], "at": now_iso(),
+                                   "targeted_revision": st.get("targeted_revision")}
+        st["stage_attempts"][stage] = attempt  # a retry uses a new attempt, so a new task id
+        st["status"] = "execution_failed"
+        self.ctx.log.event("agent_execution_failed", stage=stage, agent_id=failure.agent_id, status="execution_failed",
+                           input_hash=failure.input_hash, error=failure.reason,
+                           details={"task": failure.task, "attempt": attempt, "provenance": failure.provenance,
+                                    "count": counts[stage], "stage_output_written": False, "gate_run": False,
+                                    "human_request_opened": False})
+        st["history"].append({"at": now_iso(), "event": f"{failure.agent_id} execution failed", "stage": stage,
+                              "attempt": attempt, "reason": failure.reason[:200]})
 
     def _await_agent(self, st: dict, pending: AgentTaskPending) -> None:
         st["status"] = "awaiting_agent"
@@ -566,11 +636,15 @@ class MASRun:
                     continue
                 self._await_agent(st, pending)
                 return False
+            except AgentExecutionFailed as failure:  # 0.9.2: no output written, no gate, no human request
+                self._execution_failed(st, stage, attempt, failure)
+                return False
             done.append(cls.AGENT_ID)
         if waiting:
             self._await_agent(st, AgentTaskPending.combine(waiting))
             return False
         st["stage_attempts"][stage] = attempt
+        st.pop("execution_failure", None)
         st["revision_notes"].pop(stage, None)
         st["stage_progress"][stage] = []
         st["history"].append({"at": now_iso(), "event": f"{stage} run", "attempt": attempt})
@@ -858,6 +932,14 @@ class MASRun:
                 not_active = sorted({s.split("|")[0] for s in subjects} - active2)
                 if not_active:
                     raise DecisionError(f"{not_active} are not active DRs of the current G2 approval; nothing to exclude at G3")
+                basis = (dec.get("payload") or {}).get("exclusion_basis")
+                if csi.is_csi(self.ctx.config) and basis not in csi.G3_EXCLUSION_BASES:
+                    raise DecisionError(
+                        "CSI-0.1 P0-4 (RD-CSI-20261118): at G3 a DR is excluded only as a design-scope decision; give "
+                        f"payload {{'exclusion_basis': one of {list(csi.G3_EXCLUSION_BASES)}}}. Insufficient SOC "
+                        "information is not an exclusion basis: the DR stays SOC-unassessed and its review stays open "
+                        "(request_revision target stage3, a human SOC rating review where the run allows it, or "
+                        "supplementary authorised evidence)")
                 g3_exclusion = sorted({s.split("|")[0] for s in subjects})
         if dec["decision"] == "request_revision" and gate == "G4" and not dec.get("target_stage"):
             raise DecisionError("G4 revision needs target_stage (stage1–stage3)")
@@ -928,7 +1010,12 @@ class MASRun:
         if g3_exclusion:
             return self._start_g3_exclusion_return(st, req, g3_exclusion)
         if targeted:
-            coord.open_adjudication_request(st, req)
+            rbase, rissues, recovered = self._g1_recovery_context(
+                dict(coord.mem.get("gate/G1/report")["input_refs"]["needs"]), req)
+            coord.open_adjudication_request(st, req, rbase, rissues, recovered)
+            if recovered:
+                self.ctx.log.event("g1_revision_context_restored", gate_id="G1", agent_id="coordinator",
+                                   status="paused_for_human", details=recovered)
             st["history"].append({"at": now_iso(), "event": "human request_revision (targeted) at G1",
                                   "request_id": req["request_id"]})
             coord.save(st)
@@ -1056,6 +1143,43 @@ class MASRun:
         merged = adjudication.merge_payloads(parts)
         return merged, adjudication.uncovered(req, merged)
 
+    def _g1_recovery_context(self, report_ref: dict, g1_request: dict):
+        """Engine 0.9.2: (base_ref, issues, recovered_from) for an adjudication built on the proposal a G1 report
+        checked. When that output is empty (an earlier targeted revision never produced a usable result) the context
+        is restored from the last non-empty proposal in the targeted_revision.base_ref chain, with the issues of the
+        adjudication request whose decision led to the empty output; nothing is rewritten and no history is altered.
+        Returns the inputs unchanged (recovered_from None) when the checked output is not empty."""
+        human = self.ctx.memory.view("human")
+        env = human.get(report_ref["key"], report_ref["version"])
+        if not empty_stage_output(env):
+            return report_ref, g1_request["issues"], None
+        ref, chain, seen, failed_request = dict(report_ref), [], set(), None
+        while empty_stage_output(env):
+            chain.append(ref["version"])
+            tr = env.get("targeted_revision") or {}
+            failed_request = failed_request or tr.get("request_id")
+            nxt = tr.get("base_ref")
+            seen.add(ref["version"])
+            if not nxt or nxt.get("key") != ref["key"] or nxt["version"] in seen:
+                raise DecisionError("the G1 report checked an empty stage-1 output without a usable non-empty base in "
+                                    "its targeted_revision chain; no adjudication can be built on it")
+            ref = dict(nxt)
+            env = human.get(ref["key"], ref["version"])
+        cover = (human.get("human/requests") or {}).get(failed_request or "")
+        last = human.get("human/G1/adjudication") or {}
+        if (cover is None or cover.get("gate_id") != "G1" or cover.get("kind") != "adjudication"
+                or cover.get("status") != "resolved" or last.get("request_id") != failed_request
+                or (cover.get("base_ref") or {}).get("version") != ref["version"]):
+            raise DecisionError("the empty stage-1 output does not come from this run's latest G1 adjudication "
+                                f"({failed_request}); no adjudication can be restored from it")
+        empties = sorted(set(chain) | {x for x in range(ref["version"] + 1, report_ref["version"] + 1)
+                                       if empty_stage_output(human.get(ref["key"], x))})
+        info = {"reason": "the revision task for the earlier adjudication produced no usable output",
+                "empty_output_versions": empties, "failed_adjudication_request": failed_request,
+                "checked_g1_request": g1_request["request_id"], "restored_base": ref,
+                "restored_ur_count": len(env.get("needs") or [])}
+        return ref, cover["issues"], info
+
     # ------------------------------------------------------------- RD-OD19: targeted return to G1
     def _ur_subjects(self, subjects: list) -> list:
         """Subjects that name a UR (a DR|UR cell is DR-scoped and is not one)."""
@@ -1148,9 +1272,22 @@ class MASRun:
         base = self.ctx.memory.get("human", self.ctx.case_id, "stage1/needs", req["base_ref"]["version"])
         evidence = {e["evidence_id"]: e for e in self.ctx.memory.get("human", self.ctx.case_id, "input/evidence") or []}
         try:
-            return adjudication.validate(adj, base, req, evidence, self.ctx.authorization)
+            rec = adjudication.validate(adj, base, req, evidence, self.ctx.authorization)
         except adjudication.AdjudicationError as exc:
             raise DecisionError(f"UR removal refused: {exc}") from exc
+        self._refuse_untransmittable(rec, base, evidence)
+        return rec
+
+    def _refuse_untransmittable(self, rec: dict, base: dict, evidence: dict, v0107: bool = False) -> None:
+        """Engine 0.9.2: refuse, before anything is recorded, a decision whose revision task the transfer guard
+        would block (the same check the agent run is subject to). The protection itself is not relaxed."""
+        chk = adjudication.transfer_check(rec, base, list(evidence.values()), self.ctx.authorization,
+                                          self.ctx.memory.get("human", self.ctx.case_id, "rules/method_rules"), v0107)
+        if not chk["ok"]:
+            where = "; ".join(f"{x['path']} ({x['pattern']}: ...{x['excerpt']}...)" for x in chk["locations"][:5])
+            raise DecisionError("decision refused: the revision task for it would be blocked by the transfer guard ("
+                                + "; ".join(chk["problems"]) + (f"; at {where}" if where else "")
+                                + ")" + (f". {chk['hint']}" if chk.get("hint") else ""))
 
     def _validate_adjudication(self, payload: dict, req: dict) -> dict:
         """A person may decide disputed items over several messages: 'partial'
@@ -1172,11 +1309,13 @@ class MASRun:
                 merged = adjudication.merge_payloads([earlier, payload["g1_adjudication"]])
                 adjudication.validate(merged, base, req, evidence, self.ctx.authorization, require_coverage=False,
                                       v0107=v0107)
+                self._refuse_untransmittable(rec, base, evidence, v0107)
                 return dict(rec, partial=True, pending=[i["issue_id"] for i in adjudication.uncovered(req, merged)],
                             replaced=sorted({e["need_id"] for e in payload["g1_adjudication"].get("needs") or []}
                                             & {e["need_id"] for e in earlier["needs"]}))
             merged = adjudication.merge_payloads([earlier, payload["g1_adjudication"]])
             rec = adjudication.validate(merged, base, req, evidence, self.ctx.authorization, v0107=v0107)
+            self._refuse_untransmittable(rec, base, evidence, v0107)
             if v0107:  # recorded with the decision; the G1 re-check decides the limit, nothing is waived
                 prior = (self.coord.mem.get("workflow/exclusions") or {}).get("G1", [])
                 rec["projection"] = adjudication.projection(base, rec, prior)
@@ -1195,6 +1334,9 @@ class MASRun:
             base_ref, earlier = req["base_ref"], self.adjudication_progress(req)[0]
         else:
             base_ref, earlier = self.coord.mem.get("gate/G1/report")["input_refs"]["needs"], None
+            base_ref, issues, recovered = self._g1_recovery_context(dict(base_ref), req)  # 0.9.2: read-only
+            if recovered:
+                req = dict(req, issues=issues)
         base = self.ctx.memory.get("human", self.ctx.case_id, "stage1/needs", base_ref["version"])
         evidence = {e["evidence_id"]: e for e in self.ctx.memory.get("human", self.ctx.case_id, "input/evidence") or []}
         prior = (self.coord.mem.get("workflow/exclusions") or {}).get("G1", [])
@@ -1203,6 +1345,8 @@ class MASRun:
         pid = limit_policy.policy_id(self.ctx.config)  # 0.7.0: the count rule the re-check will apply
         if pid and out.get("projection"):
             out["ur_limit_policy"] = limit_policy.describe(pid, out["projection"]["after"])
+        if req["kind"] != "adjudication" and recovered:
+            out["recovered_from"] = recovered
         out.update(request_id=req["request_id"], request_kind=req["kind"],
                    base_ref=f"stage1/needs@v{base_ref['version']}",
                    next_steps=("gate_issues request: decide --decision request_revision --target-stage stage1 "
@@ -1250,15 +1394,26 @@ class MASRun:
                                          "decided_at": dec["decided_at"], "via": "g1_adjudication"}
         coord.mem.put("workflow/waivers", waivers)
         excluded = [e["need_id"] for e in record["needs"] if e["action"] == "exclude"]
-        if excluded:
+        recovered = req.get("recovered_from") or {}
+        stale = set()
+        if recovered:  # 0.9.2: the earlier adjudication's revision never produced an output; its exclusions are replaced
+            for ver in range(v - 1, 0, -1):
+                old = human.get("human/G1/adjudication", ver) or {}
+                if old.get("request_id") == recovered.get("failed_adjudication_request"):
+                    stale = {e["need_id"] for e in (old.get("adjudication") or {}).get("needs") or []
+                             if e.get("action") == "exclude"}
+                    break
+        if excluded or stale:
             excl = dict(coord.mem.get("workflow/exclusions") or {})
-            excl["G1"] = sorted(set(excl.get("G1", [])) | set(excluded))
+            excl["G1"] = sorted((set(excl.get("G1", [])) - stale) | set(excluded))
             coord.mem.put("workflow/exclusions", excl)
         self.ctx.log.event("human_input_recorded", gate_id="G1", reviewer_role=dec["reviewer_role"],
                            decision="provide_input", original_output_ref=f"stage1/needs@v{req['base_ref']['version']}",
                            corrected_output_ref=f"human/G1/adjudication@v{v}",
                            details={"request_id": req["request_id"],
                                     "decisions": {e["need_id"]: e["action"] for e in record["needs"]},
+                                    **({"replaces_failed_adjudication": recovered.get("failed_adjudication_request"),
+                                        "stale_exclusions_replaced": sorted(stale)} if recovered else {}),
                                     "conflicts": {c["issue_id"]: c["resolution"] for c in record["conflicts"]},
                                     "accepted_issues": [o["issue_id"] for o in record["other_issues"]],
                                     **({"merges": adjudication.merges_of(record),
@@ -1575,6 +1730,7 @@ class MASRun:
         return {"run_dir": str(self.run_dir), "case_id": self.ctx.case_id, "condition": self.ctx.condition_id,
                 "phase": st["phase"], "status": st["status"], "gate_attempts": st["gate_attempts"],
                 "pending_agent_tasks": st.get("pending_tasks", []),
+                "execution_failure": st.get("execution_failure"),
                 "open_requests": [{"request_id": r["request_id"], "gate": r["gate_id"], "kind": r["kind"],
                                    "issues": [f"{i['code']}:{i['subject']}" for i in r["issues"]],
                                    "allowed": r["allowed_decisions"]} for r in self.requests()],

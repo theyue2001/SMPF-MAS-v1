@@ -18,6 +18,7 @@ What it never decides: numeric quality thresholds, the validity of any anchor, o
 """
 from __future__ import annotations
 
+import re
 from itertools import combinations
 
 RULES_VERSION = "v0.10.7"
@@ -29,6 +30,10 @@ UR_LIMIT = 20  # 每案正式 UR≤20（無最低數量）
 DR_LIMIT = 25  # 每案正式 DR≤25
 
 SUPPORT_TYPES = ("direct", "inferred", "insufficient")
+# engine 0.9.1 (RD-SUBASPECT-20261119): optional ur_details.sub_aspects (Stage 1) and coverage.aspect_coverage
+# (Stage 2) so that a UR with parts of different support or coverage is never judged as one block
+SUBASPECT_FIELDS = ("aspect_id", "text", "support_type", "evidence_ids")
+SUPPORT_RANK = {"direct": 3, "inferred": 2, "insufficient": 1}
 CANDIDATE_DISPOSITIONS = ("kept", "merged", "split", "not_carried")
 COVERAGE_STATUSES = ("full", "partial", "unaddressed", "uncertain")
 SPEC_SOURCES = ("user_statement", "design_derivation", "design_team_decision", "external_standard")
@@ -74,6 +79,7 @@ ISSUE_CODES = (
     "DR_DETAIL_CORE_NAME_MULTILINE", "DR_UR_ROLE_MISMATCH", "SPEC_ITEM_APPROVAL_CLAIMED", "SPEC_ITEM_SOURCE_UNSUPPORTED",
     "RELATION_REASON_MISSING", "RELATION_EVIDENCE_OFF_CHAIN", "COVERAGE_DUPLICATE", "COVERAGE_UNKNOWN_NEED",
     "COVERAGE_MISSING", "COVERAGE_LINK_MISMATCH", "COVERAGE_GAP_AFTER_EXCLUSION", "COVERAGE_GAP",
+    "UR_SUBASPECT_INVALID", "COVERAGE_ASPECT_MISSING", "COVERAGE_ASPECT_INCONSISTENT", "COVERAGE_ASPECT_GAP",
     "NEGATIVE_IMPACT_UNKNOWN_DR", "NEGATIVE_IMPACT_REVIEW", "NEGATIVE_IN_MAIN_MATRIX", "ROOF_SCREENING_INVALID",
     "ROOF_SCREENING_UNKNOWN_PAIR", "ROOF_SCREENING_DUPLICATE", "ROOF_SCREENING_INCOMPLETE", "ROOF_DEEP_REVIEW_MISSING",
     "ROOF_HIGH_RISK",
@@ -97,7 +103,7 @@ _SEMANTIC_ITEM = {
 _EXACT_ITEM = {
     "G1": {"INFERENCE_ONLY_SUPPORT": "G1-01", "UR_SUPPORT_INSUFFICIENT": "G1-01", "UR_SUPPORT_INFERRED": "G1-01",
            "CANDIDATE_NOT_CARRIED": "G1-01", "NO_NEEDS": "G1-01", "UR_DETAIL_MISSING": "G1-01",
-           "UR_DETAIL_UNKNOWN": "G1-01", "UR_DETAIL_DUPLICATE": "G1-01",
+           "UR_DETAIL_UNKNOWN": "G1-01", "UR_DETAIL_DUPLICATE": "G1-01", "UR_SUBASPECT_INVALID": "G1-01",
            "DEDUP_REVIEW_NOT_DOCUMENTED": "G1-02", "DUPLICATE_NEED_TEXT": "G1-02",
            "CANDIDATE_TRACE_MISSING": "G1-02", "CANDIDATE_TRACE_INCOMPLETE": "G1-02",
            "CANDIDATE_TRACE_INVALID": "G1-02", "CANDIDATE_EVIDENCE_DROPPED": "G1-02",
@@ -137,6 +143,9 @@ def gate_item(gate: str, code: str) -> str | None:
         return None
     if code.startswith("SEMANTIC_QC_"):
         return _SEMANTIC_ITEM[gate].get(code[len("SEMANTIC_QC_"):], _FALLBACK[gate])
+    from .csi import GATE_ITEM as _CSI_ITEM  # engine 0.8.0: CSI-0.1 codes sit under the existing major items
+    if code in _CSI_ITEM.get(gate, {}):
+        return _CSI_ITEM[gate][code]
     if code in _EXACT_ITEM[gate]:
         return _EXACT_ITEM[gate][code]
     for prefix, item in _PREFIX_ITEM[gate]:
@@ -179,6 +188,52 @@ def _nonempty(x) -> bool:
 
 def _ids(x) -> list:
     return [i for i in (x or []) if isinstance(i, str)] if isinstance(x, list) else []
+
+
+def subaspect_problems(need_id: str, aspects, ur_evidence_ids, ur_support_type=None) -> list:
+    """Problems of one UR's sub_aspects (engine 0.9.1, RD-SUBASPECT-20261119); [] when they are sound.
+    Each part keeps its own evidence (a subset of the UR's) and support type; the UR-level support type must be
+    the strongest of its parts, so a direct UR never stands for a part that is only inferred."""
+    if not isinstance(aspects, list) or len(aspects) < 2:
+        return ["sub_aspects needs at least two parts (leave it out for a single-aspect UR)"]
+    out, seen = [], set()
+    ur_ev = set(_ids(ur_evidence_ids))
+    for k, a in enumerate(aspects, 1):
+        w = f"sub_aspects[{k}]"
+        if not isinstance(a, dict):
+            out.append(f"{w} must be an object")
+            continue
+        extra = sorted(set(a) - set(SUBASPECT_FIELDS))
+        missing = [x for x in SUBASPECT_FIELDS if x not in a]
+        if extra or missing:
+            out.append(f"{w} must have exactly {SUBASPECT_FIELDS} (missing {missing}, unknown {extra})")
+        aid = a.get("aspect_id")
+        if not (isinstance(aid, str) and re.fullmatch(rf"{re.escape(str(need_id))}-[A-Z]", aid)):
+            out.append(f"{w}.aspect_id {aid!r} must be '{need_id}-A', '{need_id}-B', ...")
+        elif aid in seen:
+            out.append(f"{w}.aspect_id {aid} is used twice")
+        seen.add(aid)
+        if not _nonempty(a.get("text")):
+            out.append(f"{w}.text is required")
+        if a.get("support_type") not in SUPPORT_TYPES:
+            out.append(f"{w}.support_type must be one of {SUPPORT_TYPES}")
+        ids = _ids(a.get("evidence_ids"))
+        if not ids:
+            out.append(f"{w}.evidence_ids must name at least one evidence ID")
+        off = sorted(set(ids) - ur_ev)
+        if off:
+            out.append(f"{w}.evidence_ids {off} are not evidence of {need_id}")
+    ranks = [SUPPORT_RANK[a["support_type"]] for a in aspects if isinstance(a, dict)
+             and a.get("support_type") in SUPPORT_RANK]
+    if ur_support_type in SUPPORT_RANK and ranks and max(ranks) != SUPPORT_RANK[ur_support_type]:
+        strongest = next(t for t, r in SUPPORT_RANK.items() if r == max(ranks))
+        out.append(f"{need_id} support_type '{ur_support_type}' must equal the strongest sub-aspect ('{strongest}')")
+    return out
+
+
+def aspect_label(aspects) -> dict:
+    """aspect_id -> support type, for messages."""
+    return {a.get("aspect_id"): a.get("support_type") for a in aspects or [] if isinstance(a, dict)}
 
 
 # ----------------------------------------------------------------- G1 (stage 1 envelope)
@@ -232,7 +287,18 @@ def g1_findings(env: dict, active: list, all_need_ids: set) -> list:
         elif d["support_type"] == "inferred":
             f.append(("UR_SUPPORT_INFERRED", "info", nid, f"{nid} is a reasonable inference, not a direct statement: "
                       + (d.get("support_note") or ""), False, None, []))
-    cands = [c for c in env.get("candidate_needs") or [] if isinstance(c, dict)]
+        if d.get("sub_aspects") is not None:  # engine 0.9.1: structured parts, checked part by part
+            probs = subaspect_problems(nid, d["sub_aspects"], n.get("evidence_ids"), d.get("support_type"))
+            if probs:
+                f.append(("UR_SUBASPECT_INVALID", "return", nid, f"{nid} sub_aspects (G1-01): " + "; ".join(probs),
+                          False, d, []))
+            elif d["support_type"] == "direct":
+                weaker = [a for a in d["sub_aspects"] if a.get("support_type") != "direct"]
+                if weaker:
+                    f.append(("UR_SUPPORT_INFERRED", "info", nid, f"{nid} is direct only for its directly stated "
+                              "sub-aspects; " + "; ".join(f"{a['aspect_id']} ({a['text']}) is {a['support_type']}"
+                                                          for a in weaker), False, None, []))
+    cands =[c for c in env.get("candidate_needs") or [] if isinstance(c, dict)]
     if not cands:
         f.append(("CANDIDATE_TRACE_MISSING", "return", "candidate_needs",
                   "no candidate_needs list: v0.10.7 G1-02 requires the candidate -> formal UR trace "
@@ -319,6 +385,77 @@ def positive_cells(reqs: list, need_ids: set) -> dict:
             if rel.get("need_id") in need_ids and isinstance(s, int) and not isinstance(s, bool) and s > 0:
                 out[(r.get("requirement_id"), rel.get("need_id"))] = s
     return out
+
+
+def aspect_coverage_review(nid: str, aspects: list, c: dict, pos_drs: set, excluded: set) -> tuple:
+    """Engine 0.9.1 (RD-SUBASPECT-20261119): G2-03 coverage of one UR judged per sub-aspect.
+    Returns (findings, summary lines). A UR is never 'full' while one of its sub-aspects is not fully covered;
+    a sub-aspect whose supporting DRs a person excluded is a gap for a person to record, not a return."""
+    want = [a.get("aspect_id") for a in aspects if isinstance(a, dict)]
+    ac = c.get("aspect_coverage")
+    if not want:
+        if ac:
+            return [("COVERAGE_ASPECT_MISSING", "return", nid, f"{nid} coverage has aspect_coverage, but the approved "
+                     "UR has no sub_aspects (G2-03)", False, c, [])], []
+        return [], []
+    if not isinstance(ac, list):
+        return [("COVERAGE_ASPECT_MISSING", "return", nid, f"{nid} has sub-aspects {want} but its coverage entry has "
+                 "no aspect_coverage (G2-03: every sub-aspect is judged on its own)", False, c, [])], []
+    got: dict = {}
+    probs = []
+    for x in ac:
+        if not isinstance(x, dict):
+            probs.append("an aspect_coverage entry is not an object")
+            continue
+        aid = x.get("aspect_id")
+        if aid in got:
+            probs.append(f"{aid} is judged twice")
+        got[aid] = x
+        if aid not in want:
+            probs.append(f"{aid} is not a sub-aspect of {nid}")
+        if x.get("status") not in COVERAGE_STATUSES:
+            probs.append(f"{aid} status {x.get('status')!r} is not one of {'/'.join(COVERAGE_STATUSES)}")
+    missing = [a for a in want if a not in got]
+    if missing:
+        probs.append(f"no aspect_coverage entry for {missing}")
+    if probs:
+        return [("COVERAGE_ASPECT_MISSING", "return", nid, f"{nid} aspect_coverage (G2-03): " + "; ".join(probs),
+                 False, c, [])], []
+    support = aspect_label(aspects)
+    lines, incons, lost = [], [], []
+    for aid in want:
+        x = got[aid]
+        st = x["status"]
+        sup = _ids(x.get("supporting_requirement_ids"))
+        wrong = [r for r in sup if r not in excluded and r not in pos_drs]
+        if wrong:
+            incons.append(f"{aid} names {wrong}, which have no r>0 to {nid}")
+        act = [r for r in sup if r not in excluded and r in pos_drs]
+        gone = [r for r in sup if r in excluded]
+        if st in ("full", "partial") and not act:
+            if gone:
+                lost.append(aid)
+            else:
+                incons.append(f"{aid} is '{st}' but names no supporting DR")
+        lines.append(f"{aid} [{support.get(aid)}] {st}" + (f" via {act}" if act else "")
+                     + (f", excluded {gone}" if gone else "") + (f"; gap: {x['gap']}" if x.get("gap") else ""))
+    ur = c.get("status")
+    weak = [a for a in want if got[a]["status"] != "full"]
+    if ur == "full" and weak:
+        incons.append(f"{nid} is 'full' although {weak} are not fully covered; one covered sub-aspect never makes "
+                      "the UR full")
+    covered = [a for a in want if got[a]["status"] in ("full", "partial")]
+    if ur == "unaddressed" and covered:
+        incons.append(f"{nid} is 'unaddressed' although {covered} are covered")
+    f = []
+    if incons:
+        f.append(("COVERAGE_ASPECT_INCONSISTENT", "return", nid, f"{nid} aspect_coverage (G2-03): " + "; ".join(incons),
+                  False, c, []))
+    if lost:
+        f.append(("COVERAGE_ASPECT_GAP", "escalate", nid, f"{nid}: sub-aspect(s) {lost} lost every supporting DR to a "
+                  "person's exclusion, so the UR is no longer fully covered. The UR stays in the matrix; a person records "
+                  "the gap and its disposition. Sub-aspects: " + " | ".join(lines), True, c, []))
+    return f, lines
 
 
 def g2_findings(env: dict, needs: dict, active_ids: set, excluded: set) -> list:
@@ -439,12 +576,18 @@ def g2_findings(env: dict, needs: dict, active_ids: set, excluded: set) -> list:
                 f.append(("COVERAGE_LINK_MISMATCH", "return", nid, f"{nid} coverage '{status}' names no supporting DR",
                           False, c, []))
             continue
+        aspect_lines: list = []
+        if needs[nid].get("sub_aspects") or c.get("aspect_coverage"):  # engine 0.9.1: judged part by part
+            af, aspect_lines = aspect_coverage_review(nid, needs[nid].get("sub_aspects") or [], c,
+                                                      pos_by_ur.get(nid, set()), excluded)
+            f += af
         if status != "full":
             gap = (c.get("gap") or "").strip() or "(no gap described)"
             disp = (c.get("disposition_proposal") or "").strip() or "(none proposed)"
             f.append(("COVERAGE_GAP", "escalate", nid, f"{nid} coverage '{status}': gap = {gap}; proposed disposition = "
                       f"{disp}. A person decides (accept the gap / exception, defer, or return stage 2); the UR stays "
-                      "in the matrix", True, c, []))
+                      "in the matrix" + (f". Sub-aspects: {' | '.join(aspect_lines)}" if aspect_lines else ""),
+                      True, c, []))
     # G2-04 negative effects outside the main matrix
     for x in env.get("negative_impacts") or []:
         if not isinstance(x, dict):

@@ -98,7 +98,9 @@ class TestBuild(unittest.TestCase):
     def test_excluded_buckets(self):
         pkg = build()
         self.assertEqual(pkg["excluded"]["informational"], ["i1"])
-        self.assertEqual(pkg["excluded"]["resolved"], ["w1"])
+        # engine 0.8.0 (CSI-0.1 P0-7): an accepted issue is an approved exception, not a resolved one
+        self.assertEqual(pkg["excluded"]["approved_exception"], ["w1"])
+        self.assertEqual(pkg["excluded"]["resolved"], [])
 
     def test_no_option_is_preselected_and_no_default_key(self):
         pkg = build()

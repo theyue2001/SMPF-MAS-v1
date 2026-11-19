@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import re
 
-from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, g2_targeted, handoff, importance, limit_policy, limit_review,
-               qc_scope, rules_v0107, scoring, soc_review, trace_checks)
+from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, calc, csi, g2_targeted, handoff, importance, limit_policy,
+               limit_review, qc_scope, rules_v0107, scoring, soc_review, trace_checks)
 from .. import evidence as ev
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
-from ..views import approved_needs, approved_requirements, current_approval, latest_weight_approval
+from ..views import approved_needs, approved_requirements, current_approval, human_importance, latest_weight_approval
 from .domain import INVALID_OUTPUT_PREFIX, Agent
 
 SEV_ORDER = ("blocked", "escalate", "abstain")
@@ -345,6 +345,11 @@ class QualityChecker(Agent):
 
     def _finish(self, gate, attempt, issues, input_refs, summary=None):
         issues = list(issues) + self._semantic_issues(gate)
+        csi_on = csi.is_csi(self.ctx.config)
+        if csi_on:  # CSI-0.1 P0-7: critical evidence / dependency errors can never be accepted
+            for i in issues:
+                if i["code"] in csi.NON_WAIVABLE_CODES and i["severity"] != "info":
+                    i["waivable"] = False
         waivers = self._waivers()
         for i in issues:
             if i["issue_id"] in waivers and i["waivable"]:
@@ -354,6 +359,8 @@ class QualityChecker(Agent):
             # 0.6.0 handbook v0.10.7: G1 four / G2 five major items (presentation; the decision below is unchanged)
             summary = dict(summary or {}, handbook_rules=rules_v0107.RULES_VERSION,
                            gate_items=rules_v0107.gate_items_summary(gate, issues))
+        if csi_on:  # CSI-0.1 P0-7 / P0-8: issue states and the 100 % re-check ledger of the last human decision
+            summary = dict(summary or {}, csi=self._csi_summary(gate, attempt, issues, input_refs))
         if self.ctx.sandbox is not None:  # 0.6.2: every report of a pilot sandbox says so
             summary = dict(summary or {}, pilot_sandbox={
                 "parent_run_id": self.ctx.sandbox["parent_run_id"], "decision_id": self.ctx.sandbox["decision_id"],
@@ -493,6 +500,219 @@ class QualityChecker(Agent):
                               f"resolved by human adjudication ({res['resolution']}): {res['rationale']} | {c}",
                               content=c)
         return make_issue(g, "AGENT_REPORTED_CONFLICT", "escalate", reporter, c, waivable=True, content=c)
+
+    # ----------------------------------------------------------------- CSI-0.1 (engine 0.8.0, RD-CSI-20261118)
+    QUOTE_SEVERITY = {"QUOTE_NOT_IN_EVIDENCE": ("return", False), "QUOTE_SOURCE_MISATTRIBUTED": ("escalate", True),
+                      "QUOTE_UNATTRIBUTED_NOT_FOUND": ("info", False)}
+
+    def _csi_quote_issues(self, g, payload, *context) -> list:
+        """P0-3: quoted spans in an agent output's prose fields against the case evidence texts. `context` = other
+        outputs whose UR / DR wording a quoted span may repeat (a reference, not a participant quotation)."""
+        out = []
+        for code, subj, msg, eids, content in csi.quote_findings(payload, self.evidence,
+                                                                 internal=csi.internal_texts(*context)):
+            sev, waiv = self.QUOTE_SEVERITY[code]
+            out.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+        return out
+
+    def _csi_g1(self, g, env, ctx_env, active) -> list:
+        issues = self._csi_quote_issues(g, ctx_env, env) if ctx_env else []
+        issues += self._csi_quote_issues(g, env)
+        details = {d.get("need_id"): d for d in env.get("ur_details") or [] if isinstance(d, dict)}
+        for n in active:
+            nid = n.get("need_id")
+            d = details.get(nid) or {}
+            ids = [i for i in n.get("evidence_ids") or [] if i in self.evidence]
+            classes = {csi.provenance_class(self.evidence[i]) for i in ids}
+            if d.get("support_type") == "direct" and ids and not classes & {"participant_primary", "unspecified"}:
+                issues.append(make_issue(g, "UR_DIRECT_WITHOUT_PRIMARY_EVIDENCE", "return", nid,
+                                         f"{nid} is marked support_type 'direct' but every cited item is research-team "
+                                         "synthesis (no participant statement, observation or survey answer): a direct "
+                                         "need needs participant-primary evidence; otherwise it is 'inferred' or "
+                                         "'insufficient' (P1-2)", waivable=False, content=d, evidence_ids=ids))
+        return issues
+
+    def _csi_importance(self, g, needs: dict) -> list:
+        """P1-5: k candidates must name the anchor they applied and must not predate a merge / revision."""
+        entry = self.mem.get_entry("stage2/importance")
+        if entry is None:
+            return []
+        payload = entry["payload"] or {}
+        decided = {r.get("need_id") for r in human_importance(self.mem)} | \
+            {r["need_id"] for r in self.mem.get("input/importance_records") or []}
+        cur = self.mem.latest_version("approved/G1")
+        read = (payload.get("needs_ref") or {}).get("version")
+        changed = {}
+        if isinstance(read, int) and cur and read != cur:
+            old, new = self._approved_need_map(read), self._approved_need_map(cur)
+            changed = {nid: cur for nid, v in new.items() if old.get(nid) != v}
+        props = [dict(p, needs_version=read) for p in payload.get("proposals") or [] if isinstance(p, dict)
+                 and p.get("need_id") in needs and p.get("need_id") not in decided]
+        return [make_issue(g, code, "escalate", subj, msg, waivable=False, content=content,
+                           requires_input="importance_review")
+                for code, subj, msg, content in csi.importance_findings(props, changed)]
+
+    def _approved_need_map(self, version) -> dict:
+        ap = self.mem.get("approved/G1", version) or {}
+        ref = ap.get("needs_ref") or {}
+        env = self.mem.get(ref["key"], ref["version"]) if ref.get("key") else None
+        excl = set(ap.get("excluded_need_ids") or [])
+        return {n.get("need_id"): (n.get("text"), tuple(sorted(n.get("evidence_ids") or [])))
+                for n in (env or {}).get("needs", []) if n.get("need_id") not in excl}
+
+    def _csi_g2(self, g, env, needs: dict, act: set, excluded: set, g1_excluded: set, calc2):
+        issues = self._csi_quote_issues(g, env, list(needs.values()))
+        imp = self.mem.get("stage2/importance")
+        if imp:
+            issues += self._csi_quote_issues(g, imp, list(needs.values()), env)
+        for code, subj, msg, content in csi.reference_findings(env.get("requirements") or [], env.get("dr_details") or [],
+                                                               act, set(needs), excluded, g1_excluded):
+            issues.append(make_issue(g, code, "escalate", subj, msg, waivable=False, content=content))
+        for code, subj, msg, content in csi.coverage_impact(env, set(needs), act, excluded):
+            issues.append(make_issue(g, code, "escalate", subj, msg, waivable=True, content=content))
+        for code, subj, msg, eids, content in csi.relation_ur_evidence_findings(env, needs, act):
+            issues.append(make_issue(g, code, "escalate", subj, msg, waivable=True, content=content, evidence_ids=eids))
+        for code, sev, subj, msg, waiv, content in csi.dr_quality_findings(env, act, set(needs)):
+            issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content))
+        issues += self._csi_importance(g, needs)
+        return issues, self._csi_dr_change_impact(env, needs, act, excluded, calc2)
+
+    def _csi_dr_change_impact(self, env, needs: dict, act: set, excluded: set, calc2) -> dict:
+        """P0-5 summary of what the DR exclusions changed: URs that lost DRs, and the Min–Max anchors and QFD-only
+        ranks with and without the excluded DRs (pinned scoring functions, read-only; nothing is stored apart from
+        this summary in the gate report)."""
+        removed = sorted(excluded & {r.get("requirement_id") for r in env.get("requirements") or []})
+        out = {"rules": csi.CSI_VERSION, "removed_drs": removed, "active_drs": len(act),
+               "affected_urs": {x[1]: {k: x[3][k] for k in ("lost_drs", "remaining_drs", "claimed_status")}
+                                for x in csi.coverage_impact(env, set(needs), act, excluded)},
+               "downstream": "G3/G4 approvals that used the earlier DR set are superseded by the engine and recomputed "
+                             "through G3 and G4; nothing downstream is reused silently"}
+        if not removed or not calc2 or calc2.get("status") != "ok":
+            return out
+        k = {r["need_id"]: r["score"] for r in calc2.get("importance_used") or []}
+        ids = [r["requirement_id"] for r in env.get("requirements") or []]
+        rel = {}
+        for r in env.get("requirements") or []:
+            for x in r.get("relations") or []:
+                if x.get("need_id") in k and isinstance(x.get("strength"), int):
+                    rel[(x["need_id"], r["requirement_id"])] = x["strength"]
+        if any((nid, rid) not in rel for nid in k for rid in ids):
+            out["full_set_comparison"] = "not computable: an excluded DR has unevaluated cells"
+            return out
+        try:
+            h_all = scoring.qfd_importance(k, ids, rel)
+            q_all = scoring.minmax_qfd(h_all)
+        except ValueError as exc:
+            out["full_set_comparison"] = f"not computable: {exc}"
+            return out
+        h_now, q_now = calc2["h"], calc2["q"]
+
+        def anchors(h):
+            lo, hi = min(h.values()), max(h.values())
+            return {"min": sorted(x for x, v in h.items() if v == lo), "max": sorted(x for x, v in h.items() if v == hi),
+                    "h_min": lo, "h_max": hi}
+        rank_all = scoring.qfd_only_ranks(q_all)
+        out["full_set_comparison"] = {
+            "with_excluded": anchors(h_all), "active_set": anchors(h_now),
+            "q_changed_for_remaining": sorted(x for x in q_now if abs(q_now[x] - q_all[x]) > 1e-12),
+            "qfd_rank_with_excluded": {x: rank_all[x] for x in sorted(rank_all)},
+            "note": "Min–Max is relative to the active DR set D; removing the DR that holds min(h) or max(h) changes "
+                    "every remaining Q_j. Informational only; the approved calculation uses the active set."}
+        return out
+
+    def _csi_g3(self, g, env, issues: list, checked: set) -> list:
+        reqs, _ = approved_requirements(self.mem)
+        out = list(issues) + self._csi_quote_issues(g, env, reqs, approved_needs(self.mem))
+        for code, subj, msg, content in csi.soc_findings(env, checked):
+            out.append(make_issue(g, code, "return", subj, msg, waivable=False, content=content))
+        for i in out:
+            if i["code"] != "SOC_ABSTAIN":
+                continue
+            diag = csi.abstain_summary(env, i["subject"])
+            text = "; ".join(f"{','.join(d.get('dimensions') or [])}: {d.get('reason')} ({(d.get('note') or '')[:160]})"
+                             for d in diag) or "none recorded"
+            i["message"] += (" | CSI-0.1 P0-4: the DR stays in the approved G2 set as SOC-unassessed and this review "
+                             "request stays open; SOC insufficiency is never a reason to exclude it. Diagnosis: " + text +
+                             ". Ways forward: inadequate_reasoning -> request_revision target stage3 (SOC re-evaluation "
+                             "with the mechanism rubric); missing_evidence -> supplementary authorised evidence (new "
+                             "intake) or a human SOC rating review where this run allows it; evaluation_limitation -> a "
+                             "human SOC rating review where allowed, or a design-scope decision (explicitly_not_evaluate "
+                             "with exclusion_basis design_scope / project_constraint / duplicate_or_invalid).")
+        return out
+
+    def _closure_state(self, gate: str, prev: dict, issue: dict, input_refs: dict | None) -> tuple[str, str]:
+        """0.9.0 (RD-QF-20261119 P0-02): an issue that the re-check no longer finds is resolved_verified only when
+        the subject's stored content changed after a recorded correction request (human decision or agent return);
+        otherwise closure_unverified. Nothing is inferred beyond the stored versions."""
+        from ..issue_registry import CORRECTION_DECISIONS, subject_content
+        before = subject_content(self.mem, gate, prev.get("input_refs"), issue["subject"])
+        after = subject_content(self.mem, gate, input_refs, issue["subject"])
+        if before is None or after is None:
+            return "closure_unverified", "subject not present before or after (removed or not traceable)"
+        if sha256_obj(before) == sha256_obj(after):
+            return "closure_unverified", "no longer reported, but the subject's stored content did not change"
+        reqs = self.mem.get("human/requests") or {}
+        asked = {r["request_id"] for r in reqs.values() if r.get("gate_id") == gate and any(
+            x.get("issue_id") == issue["issue_id"] or (x.get("code"), x.get("subject")) == (issue["code"], issue["subject"])
+            for x in r.get("issues") or [])}
+        human = any(d.get("request_id") in asked and d.get("decision") in CORRECTION_DECISIONS
+                    and str(d.get("decided_at") or "") >= str(prev.get("checked_at") or "")
+                    for d in self.mem.get("human/decisions") or [])
+        if human or prev.get("decision") == "return_to_domain_agent":
+            return "resolved_verified", "content changed after a recorded correction request; the re-check no longer finds it"
+        return "closure_unverified", "content changed, but no recorded correction request for this issue"
+
+    def _csi_summary(self, gate: str, attempt: int, issues: list, input_refs: dict | None = None) -> dict:
+        """P0-7 issue states and P0-8 re-check ledger (presentation and audit; the gate decision is unchanged)."""
+        state = {"open": "unresolved", "waived_by_human": "approved_exception", "informational": "informational"}
+        counts = {"unresolved": 0, "approved_exception": 0, "informational": 0}
+        for i in issues:
+            counts[state[i["resolution"]]] += 1
+        now_ids = {i["issue_id"]: i for i in issues}
+        now_keys = {(i["code"], i["subject"]): i for i in issues}
+        prev = self.mem.get(f"gate/{gate}/report")
+        resolved = []
+        self._closure_cache = {}
+        for i in (prev or {}).get("issues") or []:
+            if i["resolution"] == "informational" or i["issue_id"] in now_ids or (i["code"], i["subject"]) in now_keys:
+                continue
+            st, why = self._closure_state(gate, prev, i, input_refs)
+            self._closure_cache[i["issue_id"]] = st
+            resolved.append({"issue_id": i["issue_id"], "code": i["code"], "subject": i["subject"],
+                             "previous_resolution": i["resolution"], "closure": st, "closure_reason": why})
+        counts["resolved_verified"] = sum(1 for x in resolved if x["closure"] == "resolved_verified")
+        counts["closure_unverified"] = sum(1 for x in resolved if x["closure"] == "closure_unverified")
+        return {"rules": csi.CSI_VERSION, "status": csi.STATUS, "issue_states": counts,
+                "resolved_since_previous_check": resolved,
+                "approved_exceptions": [{"issue_id": i["issue_id"], "code": i["code"], "subject": i["subject"]}
+                                        for i in issues if i["resolution"] == "waived_by_human"],
+                "non_waivable_open": sorted({i["code"] for i in issues if i["resolution"] == "open"
+                                             and i["code"] in csi.NON_WAIVABLE_CODES}),
+                "recheck_ledger": self._recheck_ledger(gate, now_ids, now_keys)}
+
+    def _recheck_ledger(self, gate: str, now_ids: dict, now_keys: dict):
+        """Every issue of the last answered human request of this gate, with its state in this re-check."""
+        reqs = [r for r in (self.mem.get("human/requests") or {}).values()
+                if r.get("gate_id") == gate and r.get("status") == "resolved"]
+        if not reqs:
+            return None
+        last = max(reqs, key=lambda r: (r.get("created_at") or "", r["request_id"]))
+        dec = next((d for d in reversed(self.mem.get("human/decisions") or [])
+                    if d.get("request_id") == last["request_id"]), {})
+        state = {"open": "still_open", "waived_by_human": "approved_exception", "informational": "informational"}
+        items = []
+        for i in last.get("issues") or []:
+            cur = now_ids.get(i["issue_id"])
+            if cur is not None:
+                s = state[cur["resolution"]]
+            elif (i["code"], i["subject"]) in now_keys:
+                s = "changed_" + state[now_keys[(i["code"], i["subject"])]["resolution"]]
+            else:  # 0.9.0: no longer found -> verified only with a documented correction (see _closure_state)
+                s = (getattr(self, "_closure_cache", None) or {}).get(i["issue_id"], "closure_unverified")
+            items.append({"issue_id": i["issue_id"], "code": i["code"], "subject": i["subject"], "state": s})
+        return {"request_id": last["request_id"], "decision": dec.get("decision"), "gate_attempt": last.get("gate_attempt"),
+                "items": items, "rechecked": len(items), "total": len(last.get("issues") or []),
+                "complete": len(items) == len(last.get("issues") or [])}
 
     def check_g1(self, attempt: int) -> dict:
         g = "G1"
@@ -642,6 +862,8 @@ class QualityChecker(Agent):
                     issues.append(make_issue(g, "ADJUDICATION_FIDELITY_V0107", "return", "stage1/needs",
                                              f"candidate records differ from the human decision: {wrong[:10]}",
                                              content=wrong))
+        if csi.is_csi(self.ctx.config):  # CSI-0.1 P0-2 / P0-3 / P1-2
+            issues += self._csi_g1(g, env, ctx_env, active)
         summary = {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)}
         if pid:
             summary["ur_limit_policy"] = limit_policy.describe(pid, len(active))
@@ -805,9 +1027,18 @@ class QualityChecker(Agent):
             issues.append(make_issue(g, f["code"], trace_checks.severity_for(self.ctx.config, f["code"]),
                                      f["subject"], f["message"], waivable=True, content=f,
                                      evidence_ids=f["evidence_ids"]))
+        csi_impact = None
         if rules_v0107.is_v0107(self.ctx.config):  # 0.6.0 handbook v0.10.7 G2-02 / G2-03 / G2-04
+            csi_cov = set()
+            if csi.is_csi(self.ctx.config):  # CSI-0.1 P0-5: one coverage issue per UR a DR change touched
+                csi_cov = {x[1] for x in csi.coverage_impact(env, set(needs), act, excluded)}
             for code, sev, subj, msg, waiv, content, eids in rules_v0107.g2_findings(env, needs, act, excluded):
+                if code == "COVERAGE_GAP_AFTER_EXCLUSION" and subj in csi_cov:
+                    continue  # reported by the CSI impact check with the remaining / lost DRs
                 issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+            if csi.is_csi(self.ctx.config):
+                new, csi_impact = self._csi_g2(g, env, needs, act, excluded, g1_excluded, calc)
+                issues += new
             tr0 = env.get("targeted_revision")
             if tr0 and tr0.get("source") != "ur_removal":
                 issues += self._v0107_g2_fidelity(g, tr0)
@@ -860,10 +1091,12 @@ class QualityChecker(Agent):
                                          "h_j / Min–Max active DR set differs from gate DR set"))
             if st == "ok" and set(calc["h"]) != set(calc["q"]):
                 issues.append(make_issue(g, "ACTIVE_SET_MISMATCH", "blocked", "qfd_calc", "h and Q sets differ"))
-        return self._finish(g, attempt, issues, refs,
-                            {"active_requirement_ids": active_ids, "excluded": sorted(excluded),
-                             "calc_status": calc.get("status") if calc else None,
-                             "importance": self._importance_summary(needs)})
+        summ = {"active_requirement_ids": active_ids, "excluded": sorted(excluded),
+                "calc_status": calc.get("status") if calc else None,
+                "importance": self._importance_summary(needs)}
+        if csi_impact is not None:
+            summ["dr_change_impact"] = csi_impact
+        return self._finish(g, attempt, issues, refs, summ)
 
     def _v0107_g2_fidelity(self, g: str, tr: dict) -> list:
         """0.6.0: a targeted G2 revision (E-1) may change the v0.10.7 records only where the decision reaches: the
@@ -1076,6 +1309,8 @@ class QualityChecker(Agent):
         for c in env.get("conflicts", []):
             issues.append(make_issue(g, "AGENT_REPORTED_CONFLICT", "escalate", "soc_evaluator", c,
                                      waivable=True, content=c))
+        if csi.is_csi(self.ctx.config):  # CSI-0.1 P0-3 / P0-4 / P1-7
+            issues = self._csi_g3(g, env, issues, checked)
         w = latest_weight_approval(self.mem, "soc_weights")
         if w is None:
             issues.append(make_issue(g, "SOC_WEIGHTS_NOT_APPROVED", "blocked", "soc_weights",

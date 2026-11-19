@@ -54,8 +54,27 @@ class TestPolicyFunctions(unittest.TestCase):
 
 class TestTierRun(V0107Flow):
     def _g1(self, n):
-        case, run, folder = self.to_g1(n, ur_limit_policy="default")
+        # engine 0.8.0 (RD-CSI-20261118): the trial tier is a documented case-specific decision, never the default
+        case, run, folder = self.to_g1(n, ur_limit_policy="tier")
         return case, run
+
+    def test_new_runs_default_to_strict_and_the_tier_needs_a_case_bound_decision(self):
+        case, run, folder = self.to_g1(21, ur_limit_policy="default")
+        info = read_json(Path(run.run_dir) / "run.json")
+        self.assertEqual(info["config"]["ur_limit_policy"], lp.STRICT)          # written into run.json at creation
+        g1 = run.ctx.memory.get("human", case.case_id, "gate/G1/report")
+        self.assertEqual(g1["summary"]["ur_limit_policy"]["policy_id"], lp.STRICT)
+        self.assertIn("UR_LIMIT_EXCEEDED", {i["code"] for i in g1["issues"]})
+        run.close()
+        from smpf_mas.cases import load_case
+        from smpf_mas.workflow import MASRun
+        c = load_case(folder)
+        for bad in ({"ur_limit_policy": lp.TIER_TRIAL},                                           # no decision
+                    {"ur_limit_policy": lp.TIER_TRIAL, "ur_limit_policy_decision_id": "RD-X",
+                     "ur_limit_policy_case_ids": ["SOME_OTHER_CASE"]}):                          # another case
+            with self.assertRaises(ValueError):
+                MASRun.create(c, "B1", mock.MagicMock(spec=[]), self._config(**bad), self.runs)
+        self.assertEqual(len(list(Path(self.runs).glob(f"{c.case_id}/B1/RUN-*/run.json"))), 1)  # nothing new was created
 
     def _issues(self, run, case):
         g1 = run.ctx.memory.get("human", case.case_id, "gate/G1/report")

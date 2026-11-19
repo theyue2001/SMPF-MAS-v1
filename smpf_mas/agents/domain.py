@@ -7,12 +7,13 @@ from dataclasses import dataclass
 
 from .. import METHOD_VERSION, SCHEMA_VERSION, calc, handoff, importance
 from .. import evidence as ev
-from .. import rules_v0107
+from .. import csi, rules_v0107
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
 from ..views import (approved_needs, approved_requirements, current_approval, human_importance,
                      latest_weight_approval, slim_evidence)
-from .backends import CONFLICT_KINDS, AgentTask, AgentTaskPending, timed_generate
+from .backends import (CONFLICT_KINDS, AgentExecutionFailed, AgentTask, AgentTaskPending,
+                       execution_failure_reason, timed_generate)
 from .roles import ROLES, SINGLE_LLM
 
 STAGE_NAME = {"stage1": "need_structuring", "stage2": "qfd_translation",
@@ -128,7 +129,7 @@ class Agent:
         sent = {e.get("evidence_id") for e in inputs.get("evidence", [])}
         full = [e for e in (self.mem.get("input/evidence") or []) if e["evidence_id"] in sent]
         t = AgentTask(self.agent_id, task, self.ctx.case_id, inputs, self.ctx.authorization, attempt, notes, full,
-                      replicate, rules_v0107.rules_of(self.ctx.config))
+                      replicate, csi.packet_rules(self.ctx.config))
         try:
             result, ms = timed_generate(self.ctx.backend, t)
         except AgentTaskPending as pending:
@@ -249,30 +250,14 @@ class NeedStructurer(Agent):
         adj = self.mem.get("human/G1/adjudication", adjudication_version)
         base = self.mem.get("stage1/needs", adj["base_ref"]["version"])
         decided = adj["adjudication"]
-        cited = {e for d in decided["needs"] for e in (d.get("add_evidence_ids") or [])}
-        base_by_id = {n["need_id"]: n for n in base["needs"]}
-        for d in decided["needs"]:
-            cited |= set(base_by_id[d["need_id"]].get("evidence_ids") or [])
-        cands = {c.get("candidate_id"): c for c in base.get("candidate_needs") or [] if isinstance(c, dict)}
-        for u in decided.get("candidates") or []:  # 0.6.1: evidence of the candidates the person updated
-            cited |= set((cands.get(u.get("candidate_id")) or {}).get("evidence_ids") or [])
-            cited |= set(u.get("add_evidence_ids") or [])
         usable, _ = self.usable_evidence()
         rules = self.mem.get("rules/method_rules") or {}
-        from ..adjudication import conflict_object
-        prev = {k: base.get(k) for k in ("needs", "dedup_review", "uncertainties")}
-        prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
-        human = {"needs": decided["needs"],
-                 "conflicts": [{k: c[k] for k in ("conflict_text", "resolution", "rationale")}
-                               for c in decided["conflicts"]]}
-        if rules_v0107.is_v0107(self.ctx.config):  # 0.6.1 fix: the v0.10.7 records must reach the agent to be kept
-            prev.update({k: base.get(k) for k in rules_v0107.V0107_STAGE1_KEYS if k in base})
-            human["candidates"] = decided.get("candidates") or []
-        inputs = {"previous_output": prev,
-                  "human_adjudication": human,
-                  "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited],
-                  "classification_rules": rules.get("stage1", {})}
+        from ..adjudication import revision_inputs  # engine 0.9.2: the builder the transmission-safety check also uses
+        inputs = revision_inputs(base, decided, usable, rules, rules_v0107.is_v0107(self.ctx.config))
         result = self.invoke("revise_needs", self.KEY, inputs, attempt, notes or [])
+        why = execution_failure_reason(result)
+        if why:  # engine 0.9.2: blocked / failed / empty is an execution failure, never a stage-1 output
+            raise AgentExecutionFailed(self.agent_id, "revise_needs", why, result.provenance, sha256_obj(inputs))
         env = normalize_needs_payload(result, self.ctx.case_id)
         payload = result.payload if isinstance(result.payload, dict) else {}
         env["targeted_revision"] = {
@@ -724,7 +709,8 @@ class SOCEvaluator(Agent):
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]
         result = self.invoke("evaluate_soc", self.KEY, inputs, attempt, notes or [])
-        env = normalize_stage_payload(result, self.ctx.case_id, "assessments")
+        env = normalize_stage_payload(result, self.ctx.case_id, "assessments",
+                                      keep=csi.STAGE3_KEYS if csi.is_csi(self.ctx.config) else ())
         ids = sorted({e for a in env["assessments"] for e in a.get("evidence_ids", [])})
         version = self.mem.put(self.KEY, env, evidence_ids=ids)
         self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,

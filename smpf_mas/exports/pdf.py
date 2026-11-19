@@ -34,6 +34,7 @@ FONT_CANDIDATES = [
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
 ]
 GREY, DARK, LIGHT = (0.85, 0.85, 0.85), (0.15, 0.15, 0.15), (0.95, 0.95, 0.95)
+MARK_RED, MARK_YELLOW = (0.75, 0.0, 0.0), (1.0, 1.0, 0.0)  # 0.9.0: confirmed error / requires review (same as Excel)
 LEVELS = ("visceral", "behavioral", "reflective")
 CATS = ("form", "function", "use", "emotion")
 DIMS = ("comprehensibility", "manageability", "meaningfulness")
@@ -75,7 +76,8 @@ class Painter:
         self.W, self.H = size
         self.c = canvas.Canvas(str(path), pagesize=size)
         self.c.setTitle(f"SMPF_Quality_House {model['ids']['case_id']} {model['ids']['run_id']}")
-        self.c.setSubject(model["status"])
+        self.c.setSubject(model["analysis"]["label_zh"] if model.get("layout") in ("decision", "diagnostic")
+                          and model.get("analysis") else model["status"])
         self.m, self.font, self.bold = model, font, bold
         self.page = 0
         self.axis_labels = []  # 0.6.0: what the HOWs axis shows, for the export check after G4
@@ -198,12 +200,24 @@ class Painter:
         ids, W, H = self.m["ids"], self.W, self.H
         self.box(18, H - 50, W - 36, 32, fill=GREY, radius=6)
         self.text(W / 2, H - 39, title, size=16, bold=True, align="center")
-        self.text(W - 30, H - 39, self.m["status"], size=11, bold=True, align="right",
-                  color=(0.75, 0.1, 0.1) if self.m["status"] == "DRAFT" else (0.1, 0.45, 0.1))
+        an = self.m.get("analysis") if self.m.get("layout") in ("decision", "diagnostic") else None
+        if an:  # engine 0.9.0: the analysis status replaces the bare FINAL / DRAFT label (decision layout)
+            self.text(W - 30, H - 39, an["short_zh"] + ("" if self.m["status"] == "FINAL" else "｜DRAFT"), size=11,
+                      bold=True, align="right",
+                      color=(0.1, 0.45, 0.1) if an["analysis_status"] == "complete" else (0.75, 0.1, 0.1))
+        else:
+            self.text(W - 30, H - 39, self.m["status"], size=11, bold=True, align="right",
+                      color=(0.75, 0.1, 0.1) if self.m["status"] == "DRAFT" else (0.1, 0.45, 0.1))
         foot = (f"case_id {ids['case_id']} ｜ run_id {ids['run_id']} ｜ 條件 {ids['condition']} ｜ "
                 f"{ids['method_version']} ｜ 決策 {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'} ｜ "
-                f"計算模組 sha256 {ids['scoring_sha256'][:12]}… ｜ 第 {self.page} 頁")
+                + (f"revision {ids['revision_id']} ｜ export {ids.get('export_id') or '-'} ｜ " if an else "")
+                + f"計算模組 sha256 {ids['scoring_sha256'][:12]}… ｜ 第 {self.page} 頁")
         self.text(18, 10, foot, size=6.5, color=(0.35, 0.35, 0.35))
+        rs = (self.m.get("csi_report") or {}).get("result_status") if self.m.get("layout") == "decision" else None
+        if rs:  # engine 0.8.0 (CSI-0.1 P2-8): complete / partial, final / provisional, development test on every page
+            self.text(W - 30, H - 60, rs["label_zh"], size=7.5, bold=True, align="right",
+                      color=(0.1, 0.45, 0.1) if rs["completeness"] == "complete" and rs["data"] == "formal_evaluation"
+                      else (0.75, 0.1, 0.1))
         if self.m.get("ur_limit_trial"):  # 0.7.0 (RD-ULC-TIER-20261118)
             t = self.m["ur_limit_trial"]
             self.text(18, 28, f"UR 數量：開發試行規則 {t['policy_id']}（候選）｜{t['formal_urs']} 項 UR 經研究者審查 "
@@ -254,16 +268,22 @@ class Painter:
 
         y = draw_header(y)
         for row in rows:
-            wrapped = [self.wrap(fmt(v), w - 4, size) for v, w in zip(row, widths)]
+            # engine 0.9.0: a cell may be {"v": value, "mark": "red" | "yellow"} (shared issue-registry markers)
+            marks = [v.get("mark") if isinstance(v, dict) and "v" in v else None for v in row]
+            vals = [v["v"] if isinstance(v, dict) and "v" in v else v for v in row]
+            wrapped = [self.wrap(fmt(v), w - 4, size) for v, w in zip(vals, widths)]
             rh = max(len(wl) for wl in wrapped) * lead + 4
             if y - rh < bottom:
                 self.frame(title + "（續）")
                 y = draw_header(self.H - 62)
             cx = x
-            for wl, w in zip(wrapped, widths):
-                self.box(cx, y - rh, w, rh)
+            for wl, w, mk in zip(wrapped, widths, marks):
+                self.box(cx, y - rh, w, rh, fill=MARK_YELLOW if mk == "yellow" else None)
                 for k, line in enumerate(wl):
-                    self.text(cx + 2, y - 2 - lead * (k + 1) + 2, line, size=size)
+                    if mk == "red":
+                        self.text(cx + 2, y - 2 - lead * (k + 1) + 2, line, size=size, bold=True, color=MARK_RED)
+                    else:
+                        self.text(cx + 2, y - 2 - lead * (k + 1) + 2, line, size=size)
                 cx += w
             y -= rh
         return y
@@ -721,7 +741,11 @@ def write_pdf(model: dict, path) -> dict:
     for i, ch in enumerate(chunks):
         part = "" if len(chunks) == 1 else f"（設計要求 {i + 1}/{len(chunks)}）"
         _main_page(p, ch, part)
-    _appendix(p)
+    if model.get("layout") == "decision":  # engine 0.8.0 (CSI-0.1 P2-6): design-team decision workflow
+        from .decision_pages import decision_pages
+        decision_pages(p)
+    else:
+        _appendix(p)
     p.c.save()
     names = {landscape(A3): "A3", landscape(A2): "A2", landscape(A1): "A1"}
     return {"page_size": names[size] + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font,

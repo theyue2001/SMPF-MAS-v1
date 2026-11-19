@@ -22,8 +22,12 @@ class V0107Flow(TmpCase):
 
     def to_g1(self, n_urs=21, **config):
         folder = self._case()
-        if config.get("ur_limit_policy") == "default":  # no key: the engine's default for a non-formal v0.10.7 run
+        if config.get("ur_limit_policy") == "default":  # no key: the engine's default (0.8.0: strict_20 is written)
             config.pop("ur_limit_policy")
+        elif config.get("ur_limit_policy") == "tier":  # 0.8.0: the trial tier only as a case-bound decision
+            from smpf_mas.cases import load_case
+            config.update(ur_limit_policy="UR-LIMIT-TIER-TRIAL-0.1", ur_limit_policy_decision_id="RD-TEST-TIER",
+                          ur_limit_policy_case_ids=[load_case(folder).case_id])
         else:
             config.setdefault("ur_limit_policy", "strict_20")  # the P1 sandbox tests exercise the strict rule
         case, run = self.mas(folder, config=self._config(**config), backend=ClaudeCodeTaskBackend())

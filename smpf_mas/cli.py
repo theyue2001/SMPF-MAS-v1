@@ -134,10 +134,39 @@ def cmd_export(args):
                     _print({"error": str(exc)})
                     return 2
             _print(export_run(args.run_dir, args.out, draft=args.draft, include_excerpts=args.include_excerpts,
-                              sensitivity_alphas=alphas))
+                              sensitivity_alphas=alphas, layout=getattr(args, "layout", None),
+                              diagnostic=getattr(args, "diagnostic", False)))
     except ExportNotReady as exc:
         _print({"error": str(exc)})
         return 2
+    return 0
+
+
+def cmd_integrity(args):
+    """Read-only (sqlite mode=ro): never writes the run, so it is safe on historical runs."""
+    import json
+    from . import integrity as integ
+    from . import issue_registry, versioning
+    from .util import read_json
+    info = read_json(Path(args.run_dir) / "run.json")
+    v = integ.ReadOnlyView(args.run_dir)
+    try:
+        ic = integ.current_integrity(v, info)
+        reg = issue_registry.build_registry(v, ic)
+        out = {"run_id": info["run_id"], **{k: x for k, x in versioning.revision_info(v, info["run_id"]).items()
+                                            if k != "run_id"},
+               "analysis": integ.analysis_status(v, ic, reg), "integrity": ic,
+               "registry": {"counts": reg["counts"], "open_red": reg["open_red"], "open_yellow": reg["open_yellow"],
+                            "items": reg["items"]}}
+    finally:
+        v.close()
+    if args.out:
+        Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    _print({"run_id": out["run_id"], "revision_id": out["revision_id"], "analysis": out["analysis"],
+            "integrity_status": ic["status"], "integrity_counts": ic["counts"],
+            "historical_gates": ic["historical_gates"], "registry_counts": reg["counts"], "open_red": reg["open_red"],
+            "red_items": [{"issue_id": i["issue_id"], "subject": i["subject"], "code": i["code"]}
+                          for i in reg["items"] if i["blocking"]], **({"written": args.out} if args.out else {})})
     return 0
 
 
@@ -544,7 +573,17 @@ def build_parser():
     sx = ex.add_mutually_exclusive_group()  # 0.5.2: opt-in supplementary α comparison (no default grid, OD-21)
     sx.add_argument("--sensitivity-alphas", help="comma-separated α values for the supplementary Step-13 comparison")
     sx.add_argument("--sensitivity-step", type=float, help="α grid 0, step, 2·step, … ≤ 1 for the same comparison")
+    ex.add_argument("--layout", choices=["decision", "legacy"],
+                    help="0.8.0 (CSI-0.1): PDF layout; default decision for a CSI run, legacy otherwise")
+    ex.add_argument("--diagnostic", action="store_true",
+                    help="0.9.0: when the run stopped at a gate, write clearly labelled *_DIAGNOSTIC files instead of "
+                         "failing (never a complete result)")
     ex.set_defaults(fn=cmd_export)
+    ig_ = sub.add_parser("integrity", help="0.9.0: historical gate record next to the current integrity validation "
+                                           "and the issue registry (sqlite read-only; writes nothing in the run)")
+    ig_.add_argument("run_dir")
+    ig_.add_argument("--out", help="also write the JSON report to this file")
+    ig_.set_defaults(fn=cmd_integrity)
     ui = sub.add_parser("ui", help="start the local review interface (127.0.0.1 only)")
     ui.add_argument("--port", type=int, default=8765)
     ui.add_argument("--runs-dir", default=str(ROOT / "runs"))

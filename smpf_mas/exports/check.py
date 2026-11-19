@@ -121,6 +121,27 @@ def check_exports(model: dict, pdf_path, xlsx_path, pdf_info: dict) -> dict:
         f"第 1 頁文字讀不到：{unseen}", level="warn")
     if model.get("decision"):
         add("PDF_DECISION", (model["decision"]["decision_id"] in page1), "第 1 頁 Output 區標示決策編號", kind="consistency")
+    if model.get("layout") == "decision":  # engine 0.8.0 (CSI-0.1 P2-6 / P2-8)
+        from .decision_pages import TITLES
+        label = model["csi_report"]["result_status"]["label_zh"]
+        doc3 = fitz.open(str(pdf_path))
+        texts = [pg.get_text() for pg in doc3]
+        doc3.close()
+        unmarked = [i + 1 for i, t in enumerate(texts) if label not in t]
+        add("PDF_RESULT_STATUS", not unmarked, f"PDF 每頁標示結果狀態「{label}」" if not unmarked else
+            f"這些頁面沒有結果狀態標示：{unmarked}", kind="consistency")
+        joined = "\n".join(texts)
+        missing = [t for t in TITLES.values() if t not in joined]
+        add("PDF_DECISION_SECTIONS", not missing, "決策流程八部分齊全（品質屋＋2–8）" if not missing else
+            f"缺少：{missing}")
+        wb3 = load_workbook(xlsx_path, read_only=True, data_only=True)
+        rd = {r[0]: r[1] for r in wb3["說明"].iter_rows(min_row=3, max_row=40, max_col=2, values_only=True) if r and r[0]}
+        sheets = wb3.sheetnames
+        wb3.close()
+        add("XLSX_RESULT_STATUS", label in str(rd.get("結果狀態") or ""), "Excel 說明頁的結果狀態與 PDF 相同",
+            kind="consistency")
+        need = ["結果狀態", "議題帳", "覆蓋重算", "屋頂狀態", "相依與跨功能", "引文檢核", "證據來源類型"]
+        add("XLSX_CSI_SHEETS", all(s in sheets for s in need), f"Excel 含完整紀錄工作表：{[s for s in need if s not in sheets] or '齊全'}")
     # ---------------------------------------------------------------- summary
     fails = [c for c in checks if c["result"] == "fail"]
     warns = [c for c in checks if c["result"] == "warn"]

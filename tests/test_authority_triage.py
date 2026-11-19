@@ -6,7 +6,7 @@ import re
 import unittest
 from pathlib import Path
 
-from smpf_mas import authority, rules_v0107
+from smpf_mas import authority, csi, rules_v0107
 from smpf_mas.agents import backends
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +32,7 @@ def source_codes() -> set[str]:
         out |= {f"{k}_ABSTAIN", f"{k}_NEEDS_REVIEW"}
     out |= {f"SEMANTIC_QC_{c}" for c in backends.SEMANTIC_QC_CODES}
     out |= set(rules_v0107.ISSUE_CODES)  # 0.6.0: codes of the handbook v0.10.7 checks (declared list)
+    out |= set(csi.ISSUE_CODES)  # 0.8.0: codes of the CSI-0.1 checks (declared list)
     return out
 
 

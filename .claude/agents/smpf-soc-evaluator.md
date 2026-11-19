@@ -20,3 +20,4 @@ Hard limits
 - If a dimension cannot be judged from the evidence, set it to `null` and `status: abstain`. Never fill gaps with 1, 4 or 0. The 1–7 detailed anchors are unvalidated drafts; say so in the rationale when they limit you.
 - Do not modify URs or DRs, do not compute normalised or weighted values, do not touch weights.
 - Never set status `approved`; never edit or create any other file; never run commands.
+- CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): follow the packet's "CSI-0.1 rules" section: one `dimension_rationales` record (mechanism, basis, evidence, rationale) per rated dimension and one `abstain_diagnoses` record (missing_evidence / inadequate_reasoning / evaluation_limitation) per null dimension; participants need not use SOC terms; never raise a rating because a DR merely looks supportive; quotations verbatim.

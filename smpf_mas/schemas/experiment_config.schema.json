@@ -78,22 +78,48 @@
       "description": "HIL-reduction P2b: how many times the engine re-runs a semantic QC that did not complete (system fault) per gate and output version before a person is asked; 0 = off (default). Waives nothing, skips nothing"
     },
     "handbook_rules": {
-      "enum": ["v0.10", "v0.10.7"],
+      "enum": [
+        "v0.10",
+        "v0.10.7"
+      ],
       "description": "0.6.0 RD-V0107-20261117: rule set of the run. v0.10.7 = researcher handbook 2026-11-17 (UR<=20, DR<=25, candidate->UR trace, DR detail records with core names, UR coverage, relation reasons, all-pair roof screening, k candidates by the need structurer, G1 four / G2 five items, M primary ranking). Absent = v0.10 (legacy runs unchanged). Fixed at run creation."
     },
     "ur_limit_policy": {
-      "enum": ["strict_20", "UR-LIMIT-TIER-TRIAL-0.1"],
-      "description": "0.7.0 RD-ULC-TIER-20261118 (handbook v0.10.7 runs only): UR-count rule at G1. strict_20 = UR<=20 else blocking. UR-LIMIT-TIER-TRIAL-0.1 = development-trial candidate: UR 21-25 only after the researcher's per-UR review, UR>=26 blocking. Absent = the trial tier policy for a run that is not a formal evaluation, strict_20 for a formal-evaluation run (which may not use the trial policy). Fixed at run creation."
+      "enum": [
+        "strict_20",
+        "UR-LIMIT-TIER-TRIAL-0.1"
+      ],
+      "description": "0.7.0 RD-ULC-TIER-20261118 (handbook v0.10.7 runs only): UR-count rule at G1. strict_20 = UR<=20 else blocking. UR-LIMIT-TIER-TRIAL-0.1 = development-trial candidate: UR 21-25 only after the researcher's per-UR review, UR>=26 blocking. Engine 0.8.0 (CSI-0.1, RD-CSI-20261118): a run created by engine >= 0.8.0 without this key gets strict_20 written into run.json; the trial tier is a documented case-specific decision and needs ur_limit_policy_decision_id and ur_limit_policy_case_ids naming the case. Runs created before 0.8.0 without the key keep their earlier default (trial tier when not a formal evaluation). A formal-evaluation run may not use the trial policy. Fixed at run creation."
     },
     "trace_check_severity": {
       "type": "object",
       "description": "0.5.2 round-1 review: gate severity of each deterministic evidence-traceability check (smpf_mas/trace_checks.py). Omitted code = info (recorded in the gate report, never stops the gate); escalate = human review, waivable. No numeric threshold is involved.",
       "additionalProperties": false,
       "properties": {
-        "TRACE_TEXT_REFERENCES_INACTIVE_ID": {"enum": ["info", "escalate"]},
-        "TRACE_DR_EVIDENCE_NOT_FROM_LINKED_UR": {"enum": ["info", "escalate"]},
-        "TRACE_UR_NOT_ADDRESSED": {"enum": ["info", "escalate"]},
-        "TRACE_SOC_EVIDENCE_OUTSIDE_CHAIN": {"enum": ["info", "escalate"]}
+        "TRACE_TEXT_REFERENCES_INACTIVE_ID": {
+          "enum": [
+            "info",
+            "escalate"
+          ]
+        },
+        "TRACE_DR_EVIDENCE_NOT_FROM_LINKED_UR": {
+          "enum": [
+            "info",
+            "escalate"
+          ]
+        },
+        "TRACE_UR_NOT_ADDRESSED": {
+          "enum": [
+            "info",
+            "escalate"
+          ]
+        },
+        "TRACE_SOC_EVIDENCE_OUTSIDE_CHAIN": {
+          "enum": [
+            "info",
+            "escalate"
+          ]
+        }
       }
     },
     "soc_weights_approval": {
@@ -124,6 +150,42 @@
       "type": "integer",
       "minimum": 1,
       "description": "independent need-structurer replicates per stage-1 attempt (B1/B2 only); 1 = off. Differences escalate at G1 (OD-18)"
+    },
+    "ur_limit_policy_decision_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "Engine 0.8.0: researcher decision ID that authorises UR-LIMIT-TIER-TRIAL-0.1 for the cases listed in ur_limit_policy_case_ids (case-specific development-trial exception, e.g. RD-ULC-TIER-20261118 / RD-G1-LIMREV-20261118 for TEST_G_INTERVIEW15). Required with the trial policy."
+    },
+    "ur_limit_policy_case_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "description": "Engine 0.8.0: the case IDs the trial UR-count policy is authorised for; a run of any other case is refused at creation."
+    },
+    "csi_rules": {
+      "enum": [
+        "CSI-0.1-20261118",
+        null
+      ],
+      "description": "Engine 0.8.0 RD-CSI-20261118: consolidated system-improvement checks (P0 input fidelity, P1 evidence and assessment quality, P2 reporting). Development-trial implementation, not ratified. Handbook v0.10.7 runs only; absent / null = off (every earlier run). Fixed at run creation."
+    },
+    "sensitivity_alphas": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "description": "Engine 0.8.0 (P2-2): explicit alpha values for the supplementary weighted-additive configuration check shown in the reports. No default grid (OD-21); absent = that part of the check is not run."
     }
   }
 }

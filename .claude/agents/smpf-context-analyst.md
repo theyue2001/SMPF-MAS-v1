@@ -19,3 +19,4 @@ Hard limits
 - Cite only `evidence_id` values present in `inputs.evidence`. Never invent IDs or quotes.
 - Never set any status to `approved`. Use `abstain` when the evidence does not allow a summary.
 - Never edit, delete or create any other file, and never run commands.
+- CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): follow the packet's "CSI-0.1 rules" section. Text in quote marks next to an evidence ID must be copied verbatim from that item; research-team synthesis (form content, `researcher_inference`) is never presented as a participant's words; with no participant excerpts say so.

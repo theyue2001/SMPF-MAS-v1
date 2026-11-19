@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from .. import ENGINE_VERSION, METHOD_VERSION, importance, rules_v0107, scoring, trace_checks
+from .. import ENGINE_VERSION, METHOD_VERSION, csi, csi_reporting, importance, rules_v0107, scoring, trace_checks
 from .. import evidence as ev_rules
 from ..util import now_iso, read_json
 from ..views import (approved_needs, approved_requirements, approved_soc, approved_stage2_aux, current_approval,
@@ -229,7 +229,43 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
         "trace": _trace(v, needs, reqs, rel, aux, soc_items, evidence),
         "sensitivity": None,  # filled by export_run only when an explicit α list is passed (OD-21)
     }
+    # engine 0.8.0 (CSI-0.1, RD-CSI-20261118): reporting facts for the decision-oriented PDF pages and the extra
+    # workbook sheets (read-only; recomputed from the approved snapshots, nothing stored in the run)
+    if cond == "A":
+        soc_env = v.get("stage3/soc")
+    else:
+        ap3 = current_approval(v, "G3")
+        soc_env = v.get(ap3["soc_ref"]["key"], ap3["soc_ref"]["version"]) if ap3 else None
+    model["_stage2_requirements_all"] = (env2_used or {}).get("requirements") or []
+    model["csi_report"] = csi_reporting.build(v, info, model, env1_used or {}, env2_used or {}, soc_env, evidence)
+    model["layout"] = "decision" if csi.is_csi(info.get("config")) else "legacy"
+    model["supp_sensitivity"] = None  # filled by export_run (supp_sensitivity.analyse)
+    add_quality(model, v, info)
     return model
+
+
+def add_quality(model: dict, v, info: dict) -> None:
+    """engine 0.9.0 (RD-QF-20261119): current integrity, the shared issue registry, the analysis status and the
+    revision identity. Read-only. The result-status label of both files is the analysis status (complete / partial /
+    blocked-diagnostic), never a bare FINAL."""
+    from .. import integrity as integ
+    from .. import issue_registry, versioning
+    ic = integ.current_integrity(v, info)
+    reg = issue_registry.build_registry(v, ic)
+    an = integ.analysis_status(v, ic, reg)
+    model["integrity"], model["registry"], model["analysis"] = ic, reg, an
+    model["markers"] = issue_registry.markers_by_subject(reg)
+    model["ids"].update({k: x for k, x in versioning.revision_info(v, info["run_id"]).items() if k != "run_id"})
+    model["ids"].setdefault("export_id", None)
+    rs = (model.get("csi_report") or {}).get("result_status")
+    if rs is not None:
+        data_zh = {"formal_evaluation": "正式評估", "synthetic_test": "合成工程測試",
+                   "development_test": "開發測試（非正式評估）"}[rs["data"]]
+        rs.update(analysis_status=an["analysis_status"],
+                  completeness={"complete": "complete", "partial": "partial", "blocked_diagnostic": "blocked"}[
+                      an["analysis_status"]],
+                  label_zh="｜".join([data_zh, "設計團隊已決策" if an["decided"] else "尚無設計團隊決策", an["label_zh"]]),
+                  partial_reasons=an["blocked_reasons"] + an["partial_reasons"])
 
 
 def _g1_adjudication_removals(v) -> list[dict]:

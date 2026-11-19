@@ -46,7 +46,38 @@ CHANGE_FIELDS = ("text", "experience_level", "design_category", "secondary_level
                  "remove_evidence_ids", "add_evidence_ids", "correct_note", "correct_details")
 # correct_details (0.7.0, v0.10.7 runs, 'revise' only): the person's exact values for the UR's ur_details record
 # (support_type / support_note / integration_note) when the earlier records are out of date after the decisions
-DETAIL_FIELDS = ("support_type", "support_note", "integration_note")
+DETAIL_FIELDS = ("support_type", "support_note", "integration_note", "sub_aspects")
+# engine 0.9.1 (RD-SUBASPECT-20261119): 'sub_aspects' (structured parts with their own evidence and support type)
+# and correct_details on each 'split' part, so a person can set the records of a UR created by a split
+
+
+def _check_details(where: str, need_id, cd, ur_evidence: list, base_support) -> list[str]:
+    """A person's exact ur_details values (correct_details) for one UR or split part."""
+    if not isinstance(cd, dict) or not cd or set(cd) - set(DETAIL_FIELDS):
+        return [f"{where}: correct_details must be an object with some of {DETAIL_FIELDS}"]
+    errs = []
+    if "support_type" in cd and cd["support_type"] not in rules_v0107.SUPPORT_TYPES:
+        errs.append(f"{where}: correct_details.support_type must be one of {rules_v0107.SUPPORT_TYPES}")
+    for k in ("support_note", "integration_note"):
+        if k in cd and not (isinstance(cd[k], str) and cd[k].strip()):
+            errs.append(f"{where}: correct_details.{k} must be a non-empty text")
+    if "sub_aspects" in cd:
+        if not need_id:
+            errs.append(f"{where}: a split part with correct_details.sub_aspects needs its need_id")
+        else:
+            errs += [f"{where}: correct_details.{m}" for m in rules_v0107.subaspect_problems(
+                need_id, cd["sub_aspects"], ur_evidence, cd.get("support_type") or base_support)]
+    return errs
+
+
+def details_equal(key: str, got, want) -> bool:
+    """Whether a revised ur_details value is the person's decided value (sub_aspects compared as data)."""
+    if key == "sub_aspects":
+        def canon(x):
+            return sorted((str(a.get("aspect_id")), str(a.get("text") or "").strip(), a.get("support_type"),
+                           tuple(sorted(a.get("evidence_ids") or []))) for a in x or [] if isinstance(a, dict))
+        return isinstance(got, list) and canon(got) == canon(want)
+    return str(got or "").strip() == str(want).strip()
 # correct_note (0.3.6): the person's description of what in the UR's ambiguity_note is out of date
 # after their decisions; the need structurer rewrites only that, the note must then differ
 COMPARED = ("text", "experience_level", "design_category", "secondary_levels", "secondary_categories", "evidence_ids")
@@ -248,6 +279,8 @@ def validate(payload: dict, base_env: dict, request: dict, evidence: dict, autho
         raise AdjudicationError(f"unknown g1_adjudication keys {sorted(unknown)}")
     actions = V0107_NEED_ACTIONS if v0107 else NEED_ACTIONS
     base = {n["need_id"]: n for n in base_env.get("needs", [])}
+    base_support = {d.get("need_id"): d.get("support_type") for d in base_env.get("ur_details") or []
+                    if isinstance(d, dict)}
     issues = {i["issue_id"]: i for i in request["issues"]}
     errs: list[str] = []
     needs, seen = [], set()
@@ -287,14 +320,9 @@ def validate(payload: dict, base_env: dict, request: dict, evidence: dict, autho
             cd = e["correct_details"]
             if act != "revise" or not v0107:
                 errs.append(f"{where}: correct_details belongs to a 'revise' decision of a handbook v0.10.7 run")
-            elif not isinstance(cd, dict) or not cd or set(cd) - set(DETAIL_FIELDS):
-                errs.append(f"{where}: correct_details must be an object with some of {DETAIL_FIELDS}")
             else:
-                if "support_type" in cd and cd["support_type"] not in rules_v0107.SUPPORT_TYPES:
-                    errs.append(f"{where}: correct_details.support_type must be one of {rules_v0107.SUPPORT_TYPES}")
-                for k in ("support_note", "integration_note"):
-                    if k in cd and not (isinstance(cd[k], str) and cd[k].strip()):
-                        errs.append(f"{where}: correct_details.{k} must be a non-empty text")
+                errs += _check_details(where, nid, cd, expected_after(base[nid], e)["evidence_ids"],
+                                       base_support.get(nid))
         if act == "revise":
             if not changes:
                 errs.append(f"{where}: 'revise' needs at least one of {CHANGE_FIELDS}")
@@ -323,6 +351,12 @@ def validate(payload: dict, base_env: dict, request: dict, evidence: dict, autho
                 if p.get("experience_level") is None or p.get("design_category") is None:
                     errs.append(f"{pw}: experience_level and design_category are required")
                 errs += _check_fields(pw, p, evidence, authorization)
+                if p.get("correct_details") is not None:  # engine 0.9.1: the person sets the part's records
+                    if not v0107:
+                        errs.append(f"{pw}: correct_details belongs to a handbook v0.10.7 run")
+                    else:
+                        errs += _check_details(pw, p.get("need_id"), p["correct_details"],
+                                               sorted(ids), base_support.get(nid))
                 pid = p.get("need_id")
                 if pid is not None:
                     if pid in used_ids and pid != nid:
@@ -457,6 +491,80 @@ def _validate_v0107(needs: list, payload: dict, base_env: dict, evidence: dict, 
     return errs
 
 
+# ------------------------------------------------------------------ transmission safety (engine 0.9.2)
+def agent_human_view(decided: dict, v0107: bool | None = None) -> dict:
+    """The part of a recorded adjudication the need structurer receives (`human_adjudication` of revise_needs)."""
+    out = {"needs": decided["needs"],
+           "conflicts": [{k: c[k] for k in ("conflict_text", "resolution", "rationale")}
+                         for c in decided["conflicts"]]}
+    if v0107 or (v0107 is None and "candidates" in decided):
+        out["candidates"] = decided.get("candidates") or []
+    return out
+
+
+def revision_inputs(base: dict, decided: dict, usable: list, rules: dict | None, v0107: bool) -> dict:
+    """Task inputs of the G1 targeted revision (revise_needs). The one builder used by the agent run and by the
+    transmission-safety check, so that the check sees exactly what the transfer guard will see."""
+    from .views import slim_evidence
+    cited = {e for d in decided["needs"] for e in (d.get("add_evidence_ids") or [])}
+    base_by_id = {n["need_id"]: n for n in base["needs"]}
+    for d in decided["needs"]:
+        cited |= set(base_by_id[d["need_id"]].get("evidence_ids") or [])
+    cands = {c.get("candidate_id"): c for c in base.get("candidate_needs") or [] if isinstance(c, dict)}
+    for u in decided.get("candidates") or []:  # 0.6.1: evidence of the candidates the person updated
+        cited |= set((cands.get(u.get("candidate_id")) or {}).get("evidence_ids") or [])
+        cited |= set(u.get("add_evidence_ids") or [])
+    prev = {k: base.get(k) for k in ("needs", "dedup_review", "uncertainties")}
+    prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
+    human = agent_human_view(decided, v0107)
+    if v0107:  # 0.6.1 fix: the v0.10.7 records must reach the agent to be kept
+        prev.update({k: base.get(k) for k in rules_v0107.V0107_STAGE1_KEYS if k in base})
+    return {"previous_output": prev, "human_adjudication": human,
+            "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited],
+            "classification_rules": (rules or {}).get("stage1", {})}
+
+
+def pii_locations(obj, path: str = "$") -> list[dict]:
+    """Where the transfer guard's identifier patterns match inside a JSON-like tree."""
+    out = []
+    if isinstance(obj, str):
+        for name in ev.pii_flags(obj):
+            m = ev.PII_PATTERNS[name].search(obj)
+            out.append({"path": path, "pattern": name, "match": m.group(0),
+                        "excerpt": obj[max(0, m.start() - 24):m.end() + 12]})
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            out += pii_locations(v, f"{path}.{k}")
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            out += pii_locations(v, f"{path}[{i}]")
+    return out
+
+
+TRANSFER_HINT = ("refer to a QC finding by its code and subject, for example SEMANTIC_QC_SOLUTION_AS_NEED@UR13; "
+                 "the issue_id values belong in advisory_responses / conflicts[].issue_id, which are not sent to the agent")
+
+
+def transfer_check(decided: dict, base_env: dict, evidence_items: list, authorization: dict,
+                   rules: dict | None = None, v0107: bool = False) -> dict:
+    """Engine 0.9.2: would the transfer guard let the revision task for this adjudication go to the need structurer?
+    Builds the same inputs the agent run builds and applies the guard's own check (never a weaker copy)."""
+    from .agents.backends import transfer_problems
+    from .g2_targeted import review_safe_tree
+    def usable_item(it):  # an incomplete record (no status / consent fields) is never sent
+        try:
+            return ev.usable_for_analysis(it, authorization)[0]
+        except (KeyError, TypeError):
+            return False
+
+    usable = [it for it in evidence_items if usable_item(it)]
+    inputs = review_safe_tree(revision_inputs(base_env, decided, usable, rules, v0107))
+    problems = transfer_problems(inputs, evidence_items, authorization)
+    locs = pii_locations(inputs["human_adjudication"], "$.human_adjudication")         + pii_locations(inputs["previous_output"], "$.previous_output")
+    return {"ok": not problems, "problems": problems, "locations": locs,
+            "hint": TRANSFER_HINT if any("identifiers" in p for p in problems) else None}
+
+
 def _check_fields(where, e, evidence, authorization) -> list[str]:
     errs = []
     if e.get("experience_level") is not None and e["experience_level"] not in LEVELS:
@@ -540,7 +648,7 @@ def check_fidelity(base_env: dict, revised_env: dict, adjudication: dict) -> lis
             if e.get("correct_details"):  # 0.7.0: the person's exact ur_details values
                 det = next((d for d in revised_env.get("ur_details") or [] if d.get("need_id") == nid), None)
                 for k, v in e["correct_details"].items():
-                    if det is None or str(det.get(k) or "").strip() != str(v).strip():
+                    if det is None or not details_equal(k, det.get(k), v):
                         out.append(("ADJUDICATION_NOT_APPLIED", nid, f"{nid} ur_details.{k} differs from the value "
                                     "the person decided"))
         elif e["action"] == "split":
@@ -558,6 +666,13 @@ def check_fidelity(base_env: dict, revised_env: dict, adjudication: dict) -> lis
                                 "not found with the decided text, evidence and classification"))
                 else:
                     accounted.add(hit[0])
+                    if p.get("correct_details"):  # engine 0.9.1: the part's records the person decided
+                        det = next((d for d in revised_env.get("ur_details") or [] if d.get("need_id") == hit[0]),
+                                   None)
+                        for dk, v in p["correct_details"].items():
+                            if det is None or not details_equal(dk, det.get(dk), v):
+                                out.append(("ADJUDICATION_NOT_APPLIED", hit[0], f"{hit[0]} ur_details.{dk} differs "
+                                            "from the value the person decided for this split part"))
             if nid in rev and nid not in accounted:
                 out.append(("ADJUDICATION_NOT_APPLIED", nid, f"{nid} still present after the decision to split it"))
                 accounted.add(nid)
@@ -640,6 +755,11 @@ def precheck(payload: dict, base_env: dict, request: dict, evidence: dict, autho
     out["uncovered"] = [f"{i['code']} @ {i['subject']} ({i['issue_id']})" for i in uncovered(request, merged)]
     if out["uncovered"]:
         out["valid"] = False
+    # engine 0.9.2: the same transfer guard the revision task will meet (identifiers, authorization, evidence)
+    out["transfer_check"] = transfer_check(record, base_env, list(evidence.values()), authorization, v0107=v0107)
+    if not out["transfer_check"]["ok"]:
+        out["valid"] = False
+        out["errors"] += [f"transmission safety: {p}" for p in out["transfer_check"]["problems"]]
     out["projection"] = projection(base_env, record, prior_excluded)
     decided = {e["need_id"]: e for e in record["needs"]}
     absorbed = absorbed_evidence(base_env, record)
@@ -654,7 +774,8 @@ def precheck(payload: dict, base_env: dict, request: dict, evidence: dict, autho
             row["merge_into"] = e["merge_into"]
         elif act == "split":
             row["parts"] = [{"need_id": p.get("need_id"), "text": p.get("text"),
-                             "classification": _classification(p), "evidence_ids": sorted(p.get("evidence_ids") or [])}
+                             "classification": _classification(p), "evidence_ids": sorted(p.get("evidence_ids") or []),
+                             **({"correct_details": p["correct_details"]} if p.get("correct_details") else {})}
                             for p in e.get("split_into") or []]
             projected += [dict(p, need_id=p.get("need_id") or f"{nid}#part{k}")
                           for k, p in enumerate(e.get("split_into") or [], 1)]
@@ -668,6 +789,8 @@ def precheck(payload: dict, base_env: dict, request: dict, evidence: dict, autho
                             "evidence_removed": sorted(set(n.get("evidence_ids") or []) - set(exp["evidence_ids"]))}
             if act == "exclude":
                 row["exclusion_kind"] = e.get("exclusion_kind") or "scope"
+            if act == "revise" and e.get("correct_details"):
+                row["after"]["correct_details"] = e["correct_details"]
             projected.append(after)
         if e and e.get("rationale"):
             row["rationale"] = e["rationale"]
@@ -686,12 +809,43 @@ def precheck(payload: dict, base_env: dict, request: dict, evidence: dict, autho
         excluded = set(prior_excluded) | {x["need_id"] for x in out["projection"]["excluded"]}
         details = [d for d in base_env.get("ur_details") or []
                    if isinstance(d, dict) and d.get("need_id") not in merges_of(record)]
+        details = _preview_details(details, record, base_env)
         env = dict(base_env, needs=projected, candidate_needs=list(new_cands.values()), ur_details=details)
         active = [n for n in projected if n["need_id"] not in excluded]
         out["g1_findings_preview"] = [
-            {"code": code, "severity": sev, "subject": subj, "waivable": waiv}
+            {"code": code, "severity": sev, "subject": subj, "waivable": waiv,
+             **({"message": _m} if code in ("UR_SUBASPECT_INVALID", "UR_SUPPORT_INFERRED", "UR_DETAIL_MISSING") else {})}
             for code, sev, subj, _m, waiv, _c, _e in rules_v0107.g1_findings(env, active, {n["need_id"] for n in projected})]
+        # engine 0.9.1: the ur_details records the person set, as the revised output must hold them
+        out["details_preview"] = [d for d in details if d.get("need_id") in
+                                  {x.get("need_id") for x in record["needs"]} | _split_part_ids(record)]
     return out
+
+
+def _split_part_ids(record: dict) -> set:
+    return {p.get("need_id") for e in record.get("needs") or [] if e.get("action") == "split"
+            for p in e.get("split_into") or [] if p.get("need_id")}
+
+
+def _preview_details(details: list, record: dict, base_env: dict) -> list:
+    """ur_details as the targeted revision must leave them: the person's correct_details applied to the revised URs
+    and to split parts (a split part without correct_details keeps no entry: the need structurer writes it)."""
+    by_id = {d.get("need_id"): dict(d) for d in details}
+    for e in record.get("needs") or []:
+        if e.get("action") == "revise" and e.get("correct_details"):
+            by_id[e["need_id"]] = dict(by_id.get(e["need_id"]) or {"need_id": e["need_id"], "support_note": None,
+                                                                   "integration_note": None},
+                                       **e["correct_details"])
+        if e.get("action") == "split":
+            base = by_id.pop(e["need_id"], None) or {}
+            for p in e.get("split_into") or []:
+                if p.get("need_id") and p.get("correct_details"):
+                    by_id[p["need_id"]] = dict({"need_id": p["need_id"], "support_type": base.get("support_type"),
+                                                "support_note": None, "integration_note": None},
+                                               **p["correct_details"])
+                elif p.get("need_id") == e["need_id"] and base:
+                    by_id[p["need_id"]] = base  # the part that keeps the original ID keeps its record
+    return list(by_id.values())
 
 
 # ------------------------------------------------------------------ report

@@ -27,6 +27,7 @@ bound to the exact bundle and manifest hashes exists (require_confirmed).
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import uuid
@@ -44,11 +45,19 @@ PIPELINE_VERSION = "1.0.0"
 DEFAULT_WORKSPACE = ROOT / "data" / "intake"
 JOB_PATH_KEYS = ("form_export", "mapping", "attachment_manifest", "consent_register", "identity_map", "vault",
                  "workspace")
-JOB_REQUIRED = ("form_export", "mapping", "attachment_manifest", "consent_register")
-JOB_KEYS = JOB_PATH_KEYS + ("case_id", "row")
+# engine 0.8.0 (CSI-0.1 P0-1, RD-CSI-20261118): the design team's Google Form submission is the single entry point;
+# research attachments (and their consent register) are optional. Without them the job names the data
+# classification itself, and the pipeline uses an empty attachment manifest and consent register.
+JOB_REQUIRED = ("form_export", "mapping")
+JOB_KEYS = JOB_PATH_KEYS + ("case_id", "row", "data_classification")
+DATA_CLASSIFICATIONS = ("synthetic_test_only", "research_data")
 
 # code -> (what happened, how to correct it).  Texts carry no participant data.
 MESSAGES = {
+    "DATA_CLASSIFICATION_REQUIRED": ("沒有附件清單時，需在工作檔寫明資料分類",
+                                     "在工作檔加 \"data_classification\": \"research_data\" 或 \"synthetic_test_only\""),
+    "FORM_ONLY_NO_ATTACHMENTS": ("本次只匯入 Google 表單內容，沒有研究附件",
+                                 "附件為選填；若有訪談逐字稿或 ZIP，可加入附件清單後重新匯入"),
     # fatal (the bundle could not be built)
     "FILE_NOT_FOUND": ("找不到輸入檔案", "確認路徑正確、檔案存在；路徑相對於工作檔所在資料夾或目前資料夾"),
     "CSV_NOT_UTF8": ("CSV 不是 UTF-8 編碼", "在 Google 表單／試算表下載 CSV（UTF-8），或改用 XLSX"),
@@ -193,6 +202,31 @@ def normalize_job(job: dict, base_dir=None) -> dict:
         except (TypeError, ValueError) as exc:
             raise IntakeError("INVALID_JOB", "row must be an integer") from exc
     return out
+
+
+def _form_only_inputs(ws: Path, job: dict, case_id: str) -> dict:
+    """CSI-0.1 P0-1: a form submission without research attachments. Writes an empty attachment manifest (with the
+    data classification the job states; never assumed) and / or an empty consent register into the workspace, so
+    the unchanged build / trace steps run on the form alone. Nothing is added to the form's content."""
+    job = dict(job)
+    d = ws / ".staging" / f"formonly-{uuid.uuid4().hex}"
+    d.mkdir(parents=True, exist_ok=True)
+    note = "form-only submission: no research attachments (engine 0.8.0, CSI-0.1 P0-1)"
+    if job.get("attachment_manifest") is None:
+        cls = job.get("data_classification")
+        if cls not in DATA_CLASSIFICATIONS:
+            raise IntakeError("DATA_CLASSIFICATION_REQUIRED", f"data_classification must be one of {DATA_CLASSIFICATIONS}")
+        p = d / "attachment_manifest.form_only.json"
+        p.write_text(json.dumps({"manifest_type": "smpf_attachment_manifest", "case_id": case_id,
+                                 "data_classification": cls, "description": note, "attachments": []},
+                                ensure_ascii=False, indent=2), encoding="utf-8")
+        job["attachment_manifest"] = p
+    if job.get("consent_register") is None:
+        p = d / "consent_register.form_only.json"
+        p.write_text(json.dumps({"register_type": "smpf_consent_register", "case_id": case_id, "description": note,
+                                 "entries": []}, ensure_ascii=False, indent=2), encoding="utf-8")
+        job["consent_register"] = p
+    return job
 
 
 def load_job(path) -> dict:
@@ -388,6 +422,10 @@ def run_intake(job: dict, replace: bool = False) -> dict:
             raise _Stop()
 
         # ---- step 2: attachments (references, hashes, formats) + consent register shape
+        if job.get("attachment_manifest") is None:
+            early.append(finding("FORM_ONLY_NO_ATTACHMENTS", "warning"))
+        if job.get("attachment_manifest") is None or job.get("consent_register") is None:
+            job = _form_only_inputs(ws, job, sub.case_id)  # P0-1: attachments are optional
         am = load_attachment_manifest(job["attachment_manifest"])
         if am.case_id != sub.case_id:
             raise IntakeError("CASE_ID_MISMATCH", "attachment manifest case_id differs from the form submission")
@@ -480,7 +518,11 @@ def _assemble(case_id, staging, res, trace, early, registry, resolution, steps, 
     findings += _classify_report(report, manifest)
     counts = manifest["counts"]
     if counts["evidence_included"] == 0:
-        findings.append(finding("NO_EVIDENCE_INCLUDED", "blocking"))
+        # engine 0.8.0 (CSI-0.1 P0-1): a form-only submission (no attachment registered) is valid; Stage 1 / G1 then
+        # handle the absence of participant evidence (nothing is invented). Registered attachments that yield no
+        # evidence still block: something went wrong with them.
+        form_only = counts.get("sources_registered", len(registry)) == 0
+        findings.append(finding("NO_EVIDENCE_INCLUDED", "warning" if form_only else "blocking"))
     pids = [p["participant_id"] for p in bundle["users_samples"]["participants"]]
     reported = (intake.get("target_users") or {}).get("participant_count")
     if reported is None:

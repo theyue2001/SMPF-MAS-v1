@@ -83,6 +83,30 @@ class ExternalTransferBlocked(RuntimeError):
     pass
 
 
+class AgentExecutionFailed(Exception):
+    """Engine 0.9.2: a stage-1 agent call produced no usable output (blocked by the transfer guard, failed, or empty).
+    It is an execution failure, never a stage output: nothing is written to the stage key, no gate runs on it and no
+    human request is opened for it."""
+
+    def __init__(self, agent_id: str, task: str, reason: str, provenance: str | None = None,
+                 input_hash: str | None = None):
+        super().__init__(f"{agent_id} {task}: {reason}")
+        self.agent_id, self.task, self.reason = agent_id, task, reason
+        self.provenance, self.input_hash = provenance, input_hash
+
+
+def execution_failure_reason(result, items_key: str = "needs") -> str | None:
+    """None when the backend result is a usable stage output; otherwise why it is an execution failure."""
+    if result.provenance == "blocked":
+        return result.error or "external transfer blocked"
+    payload = result.payload
+    if payload is None:
+        return "no output: " + ("; ".join(result.notes + ([result.error] if result.error else [])) or "empty response")
+    if not isinstance(payload, dict) or not payload.get(items_key):
+        return f"empty output: no {items_key}"
+    return None
+
+
 class AgentTaskPending(Exception):
     """Raised when a Claude Code subagent has not yet answered a task packet."""
 
@@ -114,6 +138,20 @@ def _rules_section(task: str) -> str:
     return "\n\n".join(x for x in ((common.group(1).strip() if common else ""), m.group(1).strip()) if x)
 
 
+def csi_packet(rules_version: str | None) -> bool:
+    return bool(rules_version) and "+CSI-" in rules_version
+
+
+def _csi_section(task: str) -> str:
+    """Task section of the CSI-0.1 rules (prompts/rules_csi.md) plus its `## common` section; '' when none."""
+    text = (PKG / "prompts" / "rules_csi.md").read_text(encoding="utf-8")
+    m = re.search(rf"^## {task}\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
+    common = re.search(r"^## common\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
+    if not m:
+        return ""
+    return "\n\n".join(x for x in ((common.group(1).strip() if common else ""), m.group(1).strip()) if x)
+
+
 def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tuple[str, str]:
     """Instructions = common rules + task section + role spec file + task SOP
     (+ the handbook v0.10.7 rules for runs that use them, 0.6.0).
@@ -127,12 +165,19 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
         parts.append("# Method SOP (02_SMPF_Method_Rules)\n"
                      + (SPEC_DIRS["method"] / TASK_SOP[task]).read_text(encoding="utf-8"))
     label = TASK_PROMPT_LABEL.get(task, "v3")
-    if rules_version == "v0.10.7":
+    base_rules = (rules_version or "v0.10").split("+")[0]
+    if base_rules == "v0.10.7":
         extra = _rules_section(task)
         if extra:
             parts.append("# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they "
                          "differ from the role specification or SOP above, these rules take precedence.\n" + extra)
             label = f"{label}+r0107"
+    if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
+        extra = _csi_section(task)
+        if extra:
+            parts.append("# CSI-0.1 rules (researcher instruction 2026-11-18, RD-CSI-20261118; development trial). "
+                         "They add to the rules above and never change a formula, an anchor or a threshold.\n" + extra)
+            label = f"{label}+csi01"
     text = "\n\n".join(parts)
     return text, f"{agent_id}/{task}@{label}+{sha256_text(text)[:10]}"
 
@@ -214,10 +259,24 @@ SEMANTIC_QC_CODES = ["EVIDENCE_DOES_NOT_SUPPORT", "RESEARCHER_INFERENCE_AS_USER_
 V0107_ENGINE_STAMPS = ("pair_id", "screen_rule_version", "screened_at")  # written by the engine, not the agent
 
 
-def _v0107_props(envelope: str, keys: tuple) -> dict:
-    """v0.10.7 envelope sections for a subagent's output contract, taken from the engine schema."""
+CSI_DR_DETAIL_KEYS = ("dr_type", "depends_on", "design_assumptions")  # engine 0.8.0: in the contract of CSI runs only
+
+
+def _v0107_props(envelope: str, keys: tuple, csi: bool = False) -> dict:
+    """v0.10.7 envelope sections for a subagent's output contract, taken from the engine schema. The optional
+    CSI-0.1 fields are part of the contract only for a CSI run (v0.10.7 packets of other runs stay identical)."""
     props = get_schema(envelope)["properties"]
     out = {k: copy.deepcopy(props[k]) for k in keys}
+    dd = out.get("dr_details")
+    if dd:
+        item = dd["items"]
+        spec = item["properties"]["specification_items"]["items"]
+        if csi:
+            item["required"] = list(item["required"]) + list(CSI_DR_DETAIL_KEYS)
+            spec["required"] = list(spec["required"]) + ["basis"]
+        else:
+            item["properties"] = {k: v for k, v in item["properties"].items() if k not in CSI_DR_DETAIL_KEYS}
+            spec["properties"] = {k: v for k, v in spec["properties"].items() if k != "basis"}
     rs = out.get("roof_screening")
     if rs:
         item = rs["items"]
@@ -227,7 +286,8 @@ def _v0107_props(envelope: str, keys: tuple) -> dict:
 
 
 def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
-    v0107 = rules_version == "v0.10.7"
+    v0107 = (rules_version or "v0.10").split("+")[0] == "v0.10.7"
+    csi = csi_packet(rules_version)
     if task == "assess_importance":  # 0.6.0 (v0.10.7 G2-01): k candidates by the need structurer after G1
         sch = _envelope("proposals", get_schema("importance_proposal"))
     elif task == "context_analysis":
@@ -269,7 +329,7 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             extra["importance_proposals"] = {"type": "array", "items": get_schema("importance_proposal")}
         if v0107:  # 0.6.0 (v0.10.7 G2-02/03/04)
             extra.update(_v0107_props("stage2_output", ("dr_details", "relation_notes", "coverage",
-                                                        "negative_impacts", "roof_screening")))
+                                                        "negative_impacts", "roof_screening"), csi=csi))
         sch = _envelope("requirements", get_schema("qfd_requirement"), extra)
         if task == "revise_requirements":  # targeted revision after a G2 human decision (E-1)
             sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
@@ -277,7 +337,11 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
                 "required": ["subject", "applied", "note"]}}
             sch["required"].append("revision_log")
     elif task == "evaluate_soc":
-        sch = _envelope("assessments", get_schema("soc_assessment"))
+        extra = None
+        if csi:  # engine 0.8.0 CSI-0.1 P0-4 / P1-7: per-dimension mechanism records and abstain diagnoses
+            props = get_schema("stage3_output")["properties"]
+            extra = {k: copy.deepcopy(props[k]) for k in ("dimension_rationales", "abstain_diagnoses")}
+        sch = _envelope("assessments", get_schema("soc_assessment"), extra)
     elif task == "semantic_qc":
         finding = {"type": "object", "properties": {
             "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES},
@@ -302,23 +366,34 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
 
 
 # ----------------------------------------------------------------- guards
-def guard_external_transfer(task: AgentTask) -> None:
-    """Claude Code is an external AI service. Refuse before anything is written."""
-    auth = task.authorization or {}
+def transfer_problems(inputs: dict, source_evidence: list, authorization: dict | None) -> list[str]:
+    """Every reason the packet inputs may not go to Claude Code, in the order the guard checks them (engine 0.9.2:
+    the one check the guard raises on and the G1 pre-check / submission validation report from)."""
+    auth = authorization or {}
+    out = []
     for flag in ("research_use_approved", "deidentified", "external_ai_processing_approved"):
         if not auth.get(flag):
-            raise ExternalTransferBlocked(f"case authorization '{flag}' is not true")
-    full = {e["evidence_id"]: e for e in task.source_evidence}
-    for item in task.inputs.get("evidence", []):
+            out.append(f"case authorization '{flag}' is not true")
+    full = {e["evidence_id"]: e for e in source_evidence}
+    for item in inputs.get("evidence", []):
         rec = full.get(item.get("evidence_id"))
         if rec is None:
-            raise ExternalTransferBlocked(f"evidence {item.get('evidence_id')} has no checked source record")
+            out.append(f"evidence {item.get('evidence_id')} has no checked source record")
+            continue
         ok, why = ev.usable_for_external_llm(rec, auth)
         if not ok:
-            raise ExternalTransferBlocked(f"evidence {item.get('evidence_id')}: {why}")
-    flags = ev.pii_flags(json.dumps(task.inputs, ensure_ascii=False))
+            out.append(f"evidence {item.get('evidence_id')}: {why}")
+    flags = ev.pii_flags(json.dumps(inputs, ensure_ascii=False))
     if flags:
-        raise ExternalTransferBlocked(f"possible identifiers in task inputs: {flags}")
+        out.append(f"possible identifiers in task inputs: {flags}")
+    return out
+
+
+def guard_external_transfer(task: AgentTask) -> None:
+    """Claude Code is an external AI service. Refuse before anything is written."""
+    problems = transfer_problems(task.inputs, task.source_evidence, task.authorization)
+    if problems:
+        raise ExternalTransferBlocked(problems[0])
 
 
 # ----------------------------------------------------------------- backends

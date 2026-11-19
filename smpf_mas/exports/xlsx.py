@@ -68,7 +68,12 @@ def write_xlsx(model: dict, path) -> None:
     if model.get("dev_test"):  # 0.5.1
         ws["A2"] = "開發測試結果｜模擬資料，非正式研究證據；權重為開發測試參數，不可作為正式案例結論"
         ws["A2"].font = Font(bold=True, size=11, color="C00000")
-    rows = [("狀態", model["status"] + ("（尚無設計團隊決策，不可作為最終成果）" if model["status"] == "DRAFT" else "")
+    quality = model.get("layout") == "decision" and model.get("analysis") is not None
+    # 0.9.0: in the decision layout no bare FINAL label (this row only says whether a decision is recorded); the
+    # legacy layout keeps the v0.10 row unchanged
+    rows = [("狀態", (("已有設計團隊決策紀錄（是否為完整結果見「分析狀態」）" if model["status"] == "FINAL" else
+                     "DRAFT：尚無設計團隊決策，不可作為最終成果") if quality else
+                    model["status"] + ("（尚無設計團隊決策，不可作為最終成果）" if model["status"] == "DRAFT" else ""))
                     + ("（開發測試結果：模擬資料，非正式研究證據）" if model.get("dev_test") else "")),
             ("case_id", ids["case_id"]), ("run_id", ids["run_id"]), ("實驗條件", ids["condition"]),
             ("method_version", ids["method_version"]), ("formula_version", ids["formula_version"]),
@@ -88,6 +93,13 @@ def write_xlsx(model: dict, path) -> None:
         ws["A2"] = "PILOT SANDBOX — 非 G1 核准結果；試行用途，不是正式評估成果" + (
             "｜開發測試結果：模擬資料" if model.get("dev_test") else "")
         ws["A2"].font = Font(bold=True, size=11, color="C00000")
+    if model.get("layout") == "decision":  # engine 0.8.0 (CSI-0.1 P2-8): complete / partial, final / provisional
+        rs = model["csi_report"]["result_status"]
+        rows.insert(0, ("結果狀態", rs["label_zh"] + ("" if rs["completeness"] == "complete" else
+                                                     "（原因見「結果狀態」工作表）")))
+    if quality:  # engine 0.9.0: analysis status + revision / export identity (no bare FINAL)
+        from .annotate import analysis_rows
+        rows[1:1] = analysis_rows(model)
     for i, (k, v) in enumerate(rows, 3):
         _row(ws, i, [k, v])
     notes = ["綠底「系統值」＝固定 Python 計算模組在本次執行產生的正式值（權威值）。",
@@ -347,9 +359,18 @@ def write_xlsx(model: dict, path) -> None:
         _sensitivity_sheet(wb, model)
     if model.get("v0107"):
         _v0107_sheets(wb, model)
+    if model.get("layout") == "decision":  # engine 0.8.0 (CSI-0.1 P2-7): complete records for the decision pages
+        from .xlsx_csi import csi_sheets
+        csi_sheets(wb, model, _header, _row, _widths, REVIEW)
+
+    if quality:  # engine 0.9.0 (RD-QF-20261119 P2): one registry, cell markers (decision layout)
+        from .annotate import annotate_workbook, integrity_sheet, registry_sheet
+        locs = annotate_workbook(wb, model)
+        registry_sheet(wb, model, _header, _row, _widths, locs)
+        integrity_sheet(wb, model, _header, _row, _widths)
 
     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
-    wb.properties.subject = model["status"]
+    wb.properties.subject = model["analysis"]["label_zh"] if quality else model["status"]
     wb.save(path)
 
 

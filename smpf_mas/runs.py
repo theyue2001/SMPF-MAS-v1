@@ -105,6 +105,14 @@ def next_actions(run_dir) -> dict:
                             "kind": r["kind"], "issues": r["issues"], "allowed": r["allowed"],
                             "how": "decide in the local UI (python -m smpf_mas ui) or run `python -m smpf_mas "
                                    "decide` yourself; Claude Code must not decide for a person"})
+    if s.get("status") == "execution_failed":  # engine 0.9.2: no output, no gate, no human request
+        f = s.get("execution_failure") or {}
+        actions.append({"type": "execution_failed", "stage": f.get("stage"), "agent": f.get("agent_id"),
+                        "reason": f.get("reason"), "count": f.get("count"),
+                        "note": "the agent call produced no usable output; nothing was written to the stage output "
+                                "and no human request was opened. Fix the cause, then advance to try again; a person "
+                                "decides nothing here.",
+                        "command": f"python -m smpf_mas advance {run_dir}"})
     if s.get("status") == "completed":
         actions.append({"type": "export", "command": f"python -m smpf_mas export {run_dir}"})
     if s.get("status") == "awaiting_agent" and pending and all(a["answered"] for a in actions

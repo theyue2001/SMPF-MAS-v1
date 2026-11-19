@@ -19,3 +19,4 @@ Hard limits
 - Do not invent evidence; cite only IDs in `inputs.evidence`.
 - No findings is a valid result. Do not manufacture findings to look thorough.
 - Never edit or create any other file; never run commands.
+- CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): also report the CSI-0.1 items listed in the packet (direct needs resting on research-team synthesis, bundled or duplicate DRs, design solutions presented as requested features, unsupported design assumptions, SOC mechanisms that do not hold).
