@@ -1,0 +1,437 @@
+"""Semantic backends for the LLM-capable roles. No network access, no SDK,
+no API keys: the project runs entirely inside a Claude Code subscription.
+
+* ClaudeCodeTaskBackend - file exchange with Claude Code subagents
+      (.claude/agents/smpf-*.md). The engine writes a task packet
+      (instructions + selective inputs + output schema); the main Claude Code
+      session dispatches the named subagent, which writes output.json; the
+      engine then ingests and validates it. Until then the run pauses in
+      status 'awaiting_agent'.
+* FileBackend   - pre-authored structured outputs (synthetic fixtures or
+                  human-authored files); provenance recorded on every output.
+* NullBackend   - no semantic capability; agents abstain (nothing fabricated).
+
+Claude Code itself is an external AI service: packets are only written when the
+case authorises external AI processing and every evidence item passes the
+consent / status / identifier guards.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .. import evidence as ev
+from ..schema import get_schema
+from ..util import PKG, ROOT, SPEC_DIRS, now_iso, read_json, sha256_obj, sha256_text
+from .roles import role_spec_text
+
+TASKS = ("context_analysis", "structure_needs", "revise_needs", "translate_qfd", "revise_requirements", "evaluate_soc",
+         "semantic_qc")
+TASK_SOP = {
+    "structure_needs": "01_雙層需求分類SOP.md",
+    "revise_needs": "01_雙層需求分類SOP.md",
+    "translate_qfd": "02_QFD需求轉譯SOP.md",
+    "revise_requirements": "02_QFD需求轉譯SOP.md",
+    "evaluate_soc": "03_SOC心理支持評估SOP.md",
+}
+SUBAGENTS = {
+    "context_analyst": "smpf-context-analyst",
+    "need_structurer": "smpf-need-structurer",
+    "qfd_translator": "smpf-qfd-translator",
+    "soc_evaluator": "smpf-soc-evaluator",
+    "quality_checker": "smpf-quality-checker",
+    "single_llm": "smpf-single-llm",
+}
+AGENTS_DIR = ROOT / ".claude" / "agents"
+
+
+@dataclass
+class AgentTask:
+    agent_id: str
+    task: str
+    case_id: str
+    inputs: dict
+    authorization: dict
+    attempt: int = 1
+    revision_notes: list = field(default_factory=list)
+    # full evidence records behind inputs["evidence"]; used by guards, never sent
+    source_evidence: list = field(default_factory=list)
+    # independent replicate index (classification-stability check); 1 = canonical
+    replicate: int = 1
+
+
+@dataclass
+class BackendResult:
+    payload: object | None
+    model_version: str
+    prompt_version: str
+    provenance: str
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    notes: list = field(default_factory=list)
+    error: str | None = None
+
+
+class ExternalTransferBlocked(RuntimeError):
+    pass
+
+
+class AgentTaskPending(Exception):
+    """Raised when a Claude Code subagent has not yet answered a task packet."""
+
+    def __init__(self, info: dict, all_info: list | None = None):
+        super().__init__(f"waiting for {info['subagent']} on {info['task_id']}")
+        self.info = info
+        self.all_info = all_info or [info]  # several packets may be outstanding (replicates)
+
+    @classmethod
+    def combine(cls, pendings: list) -> "AgentTaskPending":
+        infos = [i for p in pendings for i in p.all_info]
+        return cls(infos[0], infos)
+
+
+# ----------------------------------------------------------------- prompts
+def _task_section(task: str) -> str:
+    text = (PKG / "prompts" / "tasks.md").read_text(encoding="utf-8")
+    m = re.search(rf"^## {task}\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
+    return m.group(1).strip() if m else ""
+
+
+def compose_prompt(agent_id: str, task: str) -> tuple[str, str]:
+    """Instructions = common rules + task section + role spec file + task SOP.
+    Version = sha of the composed text, so any wording change is traceable."""
+    parts = [(PKG / "prompts" / "common.md").read_text(encoding="utf-8"),
+             f"# Task: {task}\n{_task_section(task)}"]
+    role = role_spec_text(agent_id)
+    if role:
+        parts.append(f"# Role specification (04_Agent_Roles_and_Permissions)\n{role}")
+    if task in TASK_SOP:
+        parts.append("# Method SOP (02_SMPF_Method_Rules)\n"
+                     + (SPEC_DIRS["method"] / TASK_SOP[task]).read_text(encoding="utf-8"))
+    text = "\n\n".join(parts)
+    return text, f"{agent_id}/{task}@{TASK_PROMPT_LABEL.get(task, 'v3')}+{sha256_text(text)[:10]}"
+
+
+# prompt label per task; the suffix after '+' is the hash of the composed text either way.
+# semantic_qc v4 (engine 0.4.5, RD-Q2-20261109): stage-specific checklist + per-item coverage ledger.
+# semantic_qc v5 (engine 0.4.8, RD-QCA-20261111): qc-checklist-2 design-detail evidence / hypothesis check.
+TASK_PROMPT_LABEL = {"semantic_qc": "v5"}
+
+
+def declared_subagent_model(subagent: str) -> str:
+    """The `model:` declared in .claude/agents/<subagent>.md (what Claude Code was
+    told to use). Claude Code does not let a subagent report its exact model."""
+    p = AGENTS_DIR / f"{subagent}.md"
+    if not p.exists():
+        return "undeclared"
+    m = re.search(r"^model:\s*(\S+)\s*$", p.read_text(encoding="utf-8").split("---")[1], flags=re.M)
+    return m.group(1) if m else "inherit"
+
+
+# ----------------------------------------------------------------- output schemas
+_DROP = {"$schema", "$id", "title", "description", "minimum", "maximum", "minLength",
+         "minItems", "uniqueItems", "pattern"}
+
+
+def _sanitize(schema: dict) -> dict:
+    """Readable output contract for a subagent: closed objects, no type lists.
+    Numeric/string constraints are still enforced by handoff.validate."""
+    s = {k: copy.deepcopy(v) for k, v in schema.items() if k not in _DROP}
+    if isinstance(s.get("type"), list):
+        types, enum = s.pop("type"), s.pop("enum", None)
+        alts = []
+        for t in types:
+            alt = {"type": t}
+            if enum is not None and t != "null":
+                alt["enum"] = [e for e in enum if e is not None]
+            alts.append(alt)
+        s["anyOf"] = alts
+    if "properties" in s:
+        s["properties"] = {k: _sanitize(v) for k, v in s["properties"].items()}
+    if isinstance(s.get("items"), dict):
+        s["items"] = _sanitize(s["items"])
+    if "anyOf" in s:
+        s["anyOf"] = [_sanitize(a) if isinstance(a, dict) else a for a in s["anyOf"]]
+    if s.get("type") == "object":
+        s["additionalProperties"] = False
+        s.setdefault("properties", {})
+    return s
+
+
+CONFLICT_KINDS = ["evidence_contradiction", "interpretation_dispute", "source_disagreement", "other"]
+CONFLICT_ITEM = {"type": "object", "properties": {
+    "kind": {"enum": CONFLICT_KINDS},
+    "description": {"type": "string"},
+    "evidence_ids": {"type": "array", "items": {"type": "string"}},
+    "subjects": {"type": "array", "items": {"type": "string"}}},
+    "required": ["kind", "description", "evidence_ids", "subjects"]}
+LEVELS = ["visceral", "behavioral", "reflective"]
+CATEGORIES = ["form", "function", "use", "emotion"]
+
+
+def _envelope(items_key: str | None, item_schema: dict | None, extra: dict | None = None) -> dict:
+    props = {"case_id": {"type": "string"},
+             "uncertainties": {"type": "array", "items": {"type": "string"}},
+             # only real contradictions/disputes; an empty list when there are none
+             "conflicts": {"type": "array", "items": CONFLICT_ITEM},
+             "status": {"enum": ["proposed", "needs_review", "abstain"]}}
+    if items_key:
+        props[items_key] = {"type": "array", "items": item_schema}
+    props.update(extra or {})
+    return {"type": "object", "properties": props, "required": list(props)}
+
+
+SEMANTIC_QC_CODES = ["EVIDENCE_DOES_NOT_SUPPORT", "RESEARCHER_INFERENCE_AS_USER_VOICE", "CLASSIFICATION_DOUBT",
+                     "COMPOUND_NEED", "DUPLICATE_MEANING", "UNSUPPORTED_NEED", "SOLUTION_AS_NEED", "VAGUE_REQUIREMENT",
+                     "RELATION_DOUBT", "SOC_RATIONALE_WEAK", "SOC_DERIVED_FROM_CATEGORY", "OTHER"]
+
+
+def llm_output_schema(task: str) -> dict:
+    if task == "context_analysis":
+        base = get_schema("context_analysis_output")
+        sch = _envelope(None, None, {
+            "context_summaries": base["properties"]["context_summaries"],
+            "risks": {"type": "array", "items": {"type": "string"}}})
+    elif task in ("structure_needs", "revise_needs"):
+        change = {"type": "object", "properties": {"from": {"type": "array", "items": {"type": "string"}},
+                                                   "into": {"type": "array", "items": {"type": "string"}},
+                                                   "note": {"type": "string"}},
+                  "required": ["from", "into", "note"]}
+        alt = {"type": "object", "properties": {
+            "experience_level": {"type": ["string", "null"], "enum": LEVELS + [None]},
+            "design_category": {"type": ["string", "null"], "enum": CATEGORIES + [None]},
+            "reason": {"type": "string"}}, "required": ["experience_level", "design_category", "reason"]}
+        sch = _envelope("needs", get_schema("structured_need"), {
+            "dedup_review": {"type": "object", "properties": {
+                "performed": {"type": "boolean"}, "merges": {"type": "array", "items": change},
+                "splits": {"type": "array", "items": change}, "note": {"type": ["string", "null"]}},
+                "required": ["performed", "merges", "splits", "note"]},
+            # every UR whose evidence leaves another PRIMARY classification plausible
+            "classification_review": {"type": "array", "items": {"type": "object", "properties": {
+                "need_id": {"type": "string"}, "alternatives": {"type": "array", "items": alt}},
+                "required": ["need_id", "alternatives"]}}})
+        if task == "revise_needs":  # targeted revision after a G1 human adjudication
+            sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
+                "need_id": {"type": "string"}, "applied": {"type": "boolean"}, "note": {"type": "string"}},
+                "required": ["need_id", "applied", "note"]}}
+            sch["required"].append("revision_log")
+    elif task in ("translate_qfd", "revise_requirements"):
+        sch = _envelope("requirements", get_schema("qfd_requirement"), {
+            "roof": {"type": "array", "items": get_schema("roof_correlation")},
+            "mandatory_review_tags": {"type": "array", "items": get_schema("mandatory_review_tag")}})
+        if task == "revise_requirements":  # targeted revision after a G2 human decision (E-1)
+            sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
+                "subject": {"type": "string"}, "applied": {"type": "boolean"}, "note": {"type": "string"}},
+                "required": ["subject", "applied", "note"]}}
+            sch["required"].append("revision_log")
+    elif task == "evaluate_soc":
+        sch = _envelope("assessments", get_schema("soc_assessment"))
+    elif task == "semantic_qc":
+        finding = {"type": "object", "properties": {
+            "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES},
+            "message": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}},
+            "required": ["subject", "code", "message", "evidence_ids"]}
+        verdict = {"type": "object", "properties": {  # Q-2 ledger: one entry per inputs.checklist item
+            "item_id": {"type": "string"}, "verdict": {"enum": ["ok", "finding", "not_applicable"]},
+            "note": {"type": "string"}}, "required": ["item_id", "verdict"]}
+        sch = {"type": "object", "properties": {
+            "gate_id": {"enum": ["G1", "G2", "G3"]}, "findings": {"type": "array", "items": finding},
+            "reviewed_subjects": {"type": "array", "items": {"type": "string"}},
+            "checklist_results": {"type": "array", "items": verdict},
+            "status": {"enum": ["completed", "abstain"]}},
+            "required": ["gate_id", "findings", "reviewed_subjects", "checklist_results", "status"]}
+    else:
+        raise ValueError(task)
+    out = _sanitize(sch)
+    # optional provenance note; the engine strips it before validating the payload
+    out["properties"]["_meta"] = {"type": "object", "additionalProperties": False,
+                                  "properties": {"subagent": {"type": "string"}, "notes": {"type": "string"}}}
+    return out
+
+
+# ----------------------------------------------------------------- guards
+def guard_external_transfer(task: AgentTask) -> None:
+    """Claude Code is an external AI service. Refuse before anything is written."""
+    auth = task.authorization or {}
+    for flag in ("research_use_approved", "deidentified", "external_ai_processing_approved"):
+        if not auth.get(flag):
+            raise ExternalTransferBlocked(f"case authorization '{flag}' is not true")
+    full = {e["evidence_id"]: e for e in task.source_evidence}
+    for item in task.inputs.get("evidence", []):
+        rec = full.get(item.get("evidence_id"))
+        if rec is None:
+            raise ExternalTransferBlocked(f"evidence {item.get('evidence_id')} has no checked source record")
+        ok, why = ev.usable_for_external_llm(rec, auth)
+        if not ok:
+            raise ExternalTransferBlocked(f"evidence {item.get('evidence_id')}: {why}")
+    flags = ev.pii_flags(json.dumps(task.inputs, ensure_ascii=False))
+    if flags:
+        raise ExternalTransferBlocked(f"possible identifiers in task inputs: {flags}")
+
+
+# ----------------------------------------------------------------- backends
+class NullBackend:
+    spec = {"type": "none"}
+
+    def generate(self, task: AgentTask) -> BackendResult:
+        return BackendResult(None, "none", "none", "none",
+                             notes=["no semantic backend configured; nothing generated"])
+
+
+class FileBackend:
+    """Reads <dir>/<file>.json, or <stem>.rev<attempt>.json when a revision exists."""
+    FILES = {
+        "context_analysis": ("context_analysis.json",),
+        "structure_needs": ("structured_needs.json",),
+        "revise_needs": ("revised_needs.json",),
+        "translate_qfd": ("qfd_requirements.json", "roof_correlations.json", "mandatory_review_tags.json"),
+        "revise_requirements": ("revised_requirements.json",),
+        "evaluate_soc": ("soc_assessments.json",),
+        "semantic_qc": ("semantic_qc.json",),
+    }
+
+    def __init__(self, directory, provenance: str):
+        if provenance not in ("synthetic_fixture", "human_authored"):
+            raise ValueError("provenance must be synthetic_fixture or human_authored")
+        self.dir = Path(directory)
+        self.provenance = provenance
+        self.spec = {"type": "file", "dir": str(self.dir), "provenance": provenance}
+
+    def _pick(self, name: str, attempt: int) -> Path | None:
+        stem = name[:-5]
+        for n in range(attempt, 1, -1):
+            p = self.dir / f"{stem}.rev{n}.json"
+            if p.exists():
+                return p
+        p = self.dir / name
+        return p if p.exists() else None
+
+    def generate(self, task: AgentTask) -> BackendResult:
+        names = self.FILES[task.task]
+        main = self._pick(names[0], task.attempt)
+        if main is None:
+            return BackendResult(None, f"file:{self.provenance}", "file-backend:no-prompt", self.provenance,
+                                 notes=[f"no {names[0]} in {self.dir}; nothing generated"])
+        raw = {names[0]: read_json(main)}
+        used = [main]
+        for aux in names[1:]:
+            p = self._pick(aux, task.attempt)
+            if p is not None:
+                raw[aux] = read_json(p)
+                used.append(p)
+        digest = sha256_text("".join(p.read_text(encoding="utf-8") for p in used))[:12]
+        notes = [f"served from {', '.join(p.name for p in used)}"]
+        payload = raw[names[0]]
+        if task.task == "translate_qfd":
+            reqs = payload["requirements"] if isinstance(payload, dict) else payload
+            payload = {"requirements": reqs,
+                       "roof": raw.get("roof_correlations.json", []),
+                       "mandatory_review_tags": raw.get("mandatory_review_tags.json", [])}
+        if self.provenance == "synthetic_fixture":
+            payload, n = _demote_fixture_approvals(payload)
+            if n:
+                notes.append(f"{n} fixture status 'approved' served as 'proposed' (agents cannot self-approve)")
+        return BackendResult(payload, f"file:{self.provenance}:{digest}", "file-backend:no-prompt",
+                             self.provenance, notes=notes)
+
+
+def _demote_fixture_approvals(payload):
+    count = 0
+
+    def walk(o):
+        nonlocal count
+        if isinstance(o, dict):
+            if o.get("status") == "approved":
+                o["status"] = "proposed"
+                count += 1
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    payload = copy.deepcopy(payload)
+    walk(payload)
+    return payload, count
+
+
+class ClaudeCodeTaskBackend:
+    """Task-packet exchange with Claude Code subagents (no API, no network)."""
+
+    def __init__(self, tasks_dir=None):
+        self.dir = Path(tasks_dir) if tasks_dir else None
+        self.spec = {"type": "claude_code", "tasks_dir": str(self.dir) if self.dir else None}
+
+    def bind(self, run_dir) -> None:
+        """Default packet location: <run_dir>/agent_tasks (isolated per run/condition)."""
+        if self.dir is None:
+            self.dir = Path(run_dir) / "agent_tasks"
+            self.spec["tasks_dir"] = str(self.dir)
+
+    @staticmethod
+    def task_id(task: AgentTask) -> str:
+        rep = f"__r{task.replicate}" if task.replicate > 1 else ""
+        return f"{task.agent_id}__{task.task}__a{task.attempt}__{sha256_obj(task.inputs)[:8]}{rep}"
+
+    def paths(self, task: AgentTask) -> tuple[Path, Path]:
+        d = self.dir / self.task_id(task)
+        return d / "task.json", d / "output.json"
+
+    def generate(self, task: AgentTask) -> BackendResult:
+        packet_path, out_path = self.paths(task)
+        subagent = SUBAGENTS[task.agent_id]
+        instructions, prompt_version = compose_prompt(task.agent_id, task.task)
+        declared = declared_subagent_model(subagent)
+        if out_path.exists():
+            base = dict(model_version=f"claude-code:{subagent}:{declared}", prompt_version=prompt_version,
+                        provenance="claude_code_subagent")
+            try:
+                raw = json.loads(out_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                return BackendResult(None, error=f"{out_path.name} is not valid JSON: {exc}", **base)
+            meta = raw.pop("_meta", None) if isinstance(raw, dict) else None
+            notes = [f"ingested {out_path.relative_to(self.dir)} (sha {sha256_obj(raw)[:12]})"]
+            if meta:
+                notes.append(f"subagent meta: {json.dumps(meta, ensure_ascii=False)[:300]}")
+            return BackendResult(raw, notes=notes, **base)
+        guard_external_transfer(task)  # nothing is written for unauthorised data
+        packet = {"task_id": self.task_id(task), "subagent": subagent, "agent_id": task.agent_id,
+                  "task": task.task, "case_id": task.case_id, "attempt": task.attempt, "replicate": task.replicate,
+                  "created_at": now_iso(),
+                  "declared_model": declared, "prompt_version": prompt_version, "instructions": instructions,
+                  "revision_notes": task.revision_notes, "inputs": task.inputs,
+                  "inputs_hash": sha256_obj(task.inputs), "output_path": str(out_path.resolve()),
+                  "output_schema": llm_output_schema(task.task)}
+        packet_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = packet_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(packet, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, packet_path)
+        raise AgentTaskPending({"task_id": packet["task_id"], "subagent": subagent, "agent_id": task.agent_id,
+                                "task": task.task, "packet_path": str(packet_path.resolve()),
+                                "output_path": packet["output_path"], "declared_model": declared})
+
+
+def backend_from_spec(spec: dict | None):
+    spec = spec or {"type": "none"}
+    t = spec.get("type")
+    if t == "none":
+        return NullBackend()
+    if t == "file":
+        return FileBackend(spec["dir"], spec["provenance"])
+    if t == "claude_code":
+        return ClaudeCodeTaskBackend(spec["tasks_dir"])
+    raise ValueError(f"unknown backend type {t!r} (API backends are intentionally not supported)")
+
+
+def timed_generate(backend, task: AgentTask):
+    """AgentTaskPending propagates to the coordinator; transfer refusals become abstentions."""
+    start = time.perf_counter()
+    try:
+        result = backend.generate(task)
+    except ExternalTransferBlocked as exc:
+        result = BackendResult(None, "n/a", "n/a", "blocked", error=f"external transfer blocked: {exc}")
+    return result, (time.perf_counter() - start) * 1000.0

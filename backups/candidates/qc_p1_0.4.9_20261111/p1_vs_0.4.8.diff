@@ -1,0 +1,282 @@
+diff --git a/smpf_mas/agents/quality.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/smpf_mas/agents/quality.py
+index 33a664e..50cb2c9 100644
+--- a/smpf_mas/agents/quality.py
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/smpf_mas/agents/quality.py
+@@ -99,6 +99,14 @@ class QualityChecker(Agent):
+         key = f"gate/{gate}/semantic_qc"
+         return [r for r in (self.mem.get(key, n) for n in range(1, (self.mem.latest_version(key) or 0) + 1)) if r]
+ 
++    def same_round_full(self) -> bool:
++        """0.4.9 candidate (P1, researcher round 19): off unless the run config says so."""
++        return bool(self.ctx.config.get("qc_same_round_full"))
++
++    def _round_records(self, gate, ref) -> list:
++        """Completed reviews of exactly this subject, oldest first (impact review, then the full one)."""
++        return [r for r in self._qc_records(gate) if r.get("subject_ref") == ref and r.get("status") == "completed"]
++
+     def _finding_issues(self, gate, rec) -> list:
+         return [make_issue(gate, f"SEMANTIC_QC_{f['code']}", "escalate", f["subject"],
+                            f"[semantic QC, advisory] {f['message']}", waivable=True, content=f,
+@@ -187,10 +195,14 @@ class QualityChecker(Agent):
+         if latest and latest["status"] != "retry_requested":
+             if self.qualifies_for_approval(latest) or latest["status"] != "completed":
+                 return latest  # complete full review; or not performed / incomplete (a person decides on a retry)
+-            if self._open_findings(gate, latest):
++            open_now = bool(self._open_findings(gate, latest))
++            p1 = open_now and self.same_round_full() and latest.get("scope") == "impact"
++            if open_now and not p1:
+                 return latest  # impact or pre-0.4.5 review with open findings: the person decides first
+             scope, checklist, impact = "full", qc_scope.checklist_items(gate, payload), None
+-            trigger = "pre_approval_full_review"
++            # P1: an impact review that raised findings is followed, in the same round, by the full review
++            # the gate needs anyway; the person then decides on both reviews' findings at once
++            trigger = "same_round_full_review" if p1 else "pre_approval_full_review"
+         else:
+             scope, checklist, impact = self._plan_scope(gate, ref, payload, records)
+             trigger = "retry" if latest else ("change_impact" if impact else "first_review_of_version")
+@@ -279,8 +291,9 @@ class QualityChecker(Agent):
+         self.record_run(key, "needs_review" if findings or status != "completed" else "pass", sorted(cited),
+                         model_version=result.model_version, prompt_version=result.prompt_version,
+                         conflicts=[f"{f['code']} {f['subject']}" for f in findings], provenance=result.provenance)
+-        if status == "completed" and not self.qualifies_for_approval(rec) and not self._open_findings(gate, rec):
+-            return self.semantic_review(gate)  # Q-3: clean impact review -> the complete pre-approval review
++        if status == "completed" and not self.qualifies_for_approval(rec) and (
++                not self._open_findings(gate, rec) or (self.same_round_full() and scope == "impact")):
++            return self.semantic_review(gate)  # Q-3: impact review -> the complete review (P1: also with findings)
+         return rec
+ 
+     def obsolete_qc_task(self, info: dict):
+@@ -330,6 +343,13 @@ class QualityChecker(Agent):
+                                "semantic review missing or not completed for the current output (cannot be accepted; "
+                                "use retry-semantic-qc): " + (rec or {}).get("note", ""), waivable=False, content=ref)]
+         out = self._finding_issues(gate, rec)
++        if self.same_round_full():  # P1: the impact review's findings of this same version stay open issues
++            seen = {i["issue_id"] for i in out}
++            for earlier in self._round_records(gate, ref):
++                if earlier is rec or earlier.get("scope") != "impact" or earlier == rec:
++                    continue
++                out = [i for i in self._finding_issues(gate, earlier) if i["issue_id"] not in seen] + out
++                seen |= {i["issue_id"] for i in out}
+         if not self.qualifies_for_approval(rec) and not self._open_findings(gate, rec):
+             # Q-3 safeguard: semantic_review runs the full review before this point; if the state
+             # is inconsistent the gate must not pass on an impact-scope or pre-0.4.5 review
+diff --git a/smpf_mas/issue_groups.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/smpf_mas/issue_groups.py
+index 1dba6c3..f3cec2f 100644
+--- a/smpf_mas/issue_groups.py
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/smpf_mas/issue_groups.py
+@@ -30,6 +30,16 @@ def issue_refs(issue: dict) -> dict:
+     return {"drs": set(refs["drs"]), "urs": set(refs["urs"]), "evidence": set(issue.get("evidence_ids") or [])}
+ 
+ 
++def same_cause_sets(members: list[dict]) -> list[list[str]]:
++    """P1 (presentation only): issues that carry the same code and subject - the same finding raised by the
++    impact review and again by the full review of one round. Every issue keeps its own issue_id, Evidence IDs
++    and decision; nothing is merged or waived. Deterministic; sets of two or more only."""
++    by: dict[tuple, list] = {}
++    for m in members:
++        by.setdefault((m.get("code"), m.get("subject")), []).append(m["issue_id"])
++    return [sorted(v) for _, v in sorted(by.items(), key=lambda kv: (str(kv[0][1]), str(kv[0][0]))) if len(v) > 1]
++
++
+ def group_issues(issues: list[dict]) -> list[dict]:
+     """Connected groups of issues linked by a shared DR, UR or Evidence ID (deterministic order)."""
+     issues = [i for i in issues if i.get("resolution") == "open"]
+@@ -69,6 +79,7 @@ def group_issues(issues: list[dict]) -> list[dict]:
+                     "urs": sorted(set().union(*(r["urs"] for r in refs))),
+                     "evidence_ids": sorted(set().union(*(r["evidence"] for r in refs))),
+                     "shared": sorted({x for m in members for x in links[m["issue_id"]]}),
++                    "same_cause": same_cause_sets(members),
+                     "issues": members})
+     return out
+ 
+@@ -157,6 +168,9 @@ def render_groups(view, request: dict, payload: dict | None = None, heading: str
+                 cells = "、".join(f"{c['requirement_id']}={c['strength']}" for c in s["nonzero_cells"]) or "—"
+                 sweeps.append(f"- `{i['issue_id']}` 提及 {s['need_id']}：此欄目前非零的格 {cells}")
+         L.append("")
++        if g["same_cause"]:
++            L += ["**同一原因（同代碼、同主體；僅呈現合併）**：每個議題仍保留自己的 issue ID 與 Evidence ID，逐項決定，引擎不合併、不豁免："]
++            L += ["- " + "、".join(f"`{x}`" for x in ids) for ids in g["same_cause"]] + [""]
+         if hist_rows:
+             L += ["**決定歷程（同一 finding 的前幾輪）**"] + hist_rows + [""]
+         pre = reopen_preview(view, gate, g["drs"])
+@@ -165,7 +179,7 @@ def render_groups(view, request: dict, payload: dict | None = None, heading: str
+             L += [f"- `{p['issue_id']}` {p['code']} {p['subject']}（接受於 {p['request_id']}）" for p in pre] + [""]
+         if sweeps:
+             L += ["**同欄掃描（僅供定位）**：若對本組做原則性判斷，可一併檢視同一 UR 欄的其他非零格："] + sweeps + [""]
+-        out.append({k: g[k] for k in ("group_id", "issue_ids", "drs", "urs", "evidence_ids", "shared")}
++        out.append({k: g[k] for k in ("group_id", "issue_ids", "drs", "urs", "evidence_ids", "shared", "same_cause")}
+                    | {"reopen_if_revised": [p["issue_id"] for p in pre]})
+     return L, out
+ 
+diff --git a/smpf_mas/schemas/experiment_config.schema.json b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/smpf_mas/schemas/experiment_config.schema.json
+index 2832ea8..96d261f 100644
+--- a/smpf_mas/schemas/experiment_config.schema.json
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/smpf_mas/schemas/experiment_config.schema.json
+@@ -51,6 +51,10 @@
+       "type": "boolean",
+       "description": "advisory semantic review by the smpf-quality-checker subagent at G1–G3"
+     },
++    "qc_same_round_full": {
++      "type": "boolean",
++      "description": "P1 candidate (engine 0.4.9, off by default): an impact-scope semantic review that raised findings is followed, in the same round, by the full review; both reviews' findings are open issues together"
++    },
+     "soc_weights_approval": {
+       "type": [
+         "object",
+diff --git a/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/tests/test_qc_p1.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/tests/test_qc_p1.py
+new file mode 100644
+index 0000000..070cde0
+--- /dev/null
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/p1/tests/test_qc_p1.py
+@@ -0,0 +1,151 @@
++"""P1 candidate (researcher round 19): an impact QC that raised findings is followed, in the same
++round, by the full QC; one consolidated open list. Isolated test; opt-in config `qc_same_round_full`.
++
++Pins: off by default (the 0.4.8 behaviour is unchanged); the full review stays independent (no
++earlier QC output); a full review with findings still blocks the gate; nothing is merged or waived by
++the engine; same-cause issues are listed together for presentation only, each with its own issue ID."""
++import json
++from pathlib import Path
++
++from smpf_mas import issue_groups
++from smpf_mas.agents.backends import ClaudeCodeTaskBackend
++from smpf_mas.agents.quality import QualityChecker
++from smpf_mas.util import read_json
++
++from tests import test_g2_targeted as e1
++from tests.helpers import SYN, decide
++from tests.test_phase3_claude_code import fixture_answer
++from tests.test_qc_q2q3 import IMPACT_FINDING, Base, QCDriver
++
++FULL_FINDING = {"subject": "DR02", "code": "VAGUE_REQUIREMENT", "evidence_ids": [],
++                "message": "the full review raises the same DR02 problem in its own words (synthetic finding)"}
++OTHER_FINDING = {"subject": "DR01", "code": "EVIDENCE_DOES_NOT_SUPPORT", "evidence_ids": [],
++                 "message": "the full review also finds a separate DR01 problem (synthetic finding)"}
++
++
++class P1Driver(QCDriver):
++    full_findings = None
++
++    def answer(self, pending):
++        rest = []
++        for t in pending:
++            pk = read_json(t["packet_path"])
++            if pk["task"] == "semantic_qc" and pk["inputs"].get("review_scope") == "full" and self.full_findings \
++                    and pk["inputs"].get("human_adjudication"):
++                self.packets.append(pk)
++                ans = fixture_answer(SYN[0], pk, {"G2": self.full_findings})
++                self.full_findings = None
++                Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
++            else:
++                rest.append(t)
++        super().answer(rest)
++
++
++class P1Base(Base):
++    P1 = True
++
++    def to_g2(self, drv):
++        t = e1.TestG2TargetedRevision()
++        t.tmp, t.runs = self.tmp, self.runs
++        case, run = self.mas(SYN[0], config={"semantic_qc": True, "qc_same_round_full": self.P1},
++                             backend=ClaudeCodeTaskBackend())
++        st = run.advance()
++        for _ in range(30):
++            if st["status"] == "awaiting_agent":
++                drv.answer(st["pending_tasks"])
++                st = run.advance()
++            elif st["phase"] == "G1":
++                decide(run, "accept")
++                st = run.advance()
++            else:
++                break
++        self.assertEqual((st["phase"], st["status"]), ("G2", "awaiting_human"))
++        return case, run
++
++
++class TestOffByDefault(P1Base):
++    P1 = False
++
++    def test_flag_off_keeps_the_0_4_8_behaviour(self):
++        drv = P1Driver(impact_findings=[IMPACT_FINDING])
++        case, run = self.to_g2(drv)
++        n0 = len(drv.qc_packets())
++        decide(run, "request_revision", target_stage="stage2", payload=e1.revision())
++        self.settle(run, drv)
++        self.assertEqual([p["inputs"]["review_scope"] for p in drv.qc_packets()[n0:]], ["impact"])
++
++
++class TestSameRoundFull(P1Base):
++    def revise(self, drv):
++        case, run = self.to_g2(drv)
++        n0 = len(drv.qc_packets())
++        decide(run, "request_revision", target_stage="stage2", payload=e1.revision())
++        st = self.settle(run, drv)
++        return run, n0, st
++
++    def test_impact_findings_are_followed_by_the_full_review_in_the_same_round(self):
++        drv = P1Driver(impact_findings=[IMPACT_FINDING])
++        run, n0, st = self.revise(drv)
++        self.assertEqual((st["phase"], st["status"]), ("G2", "awaiting_human"))
++        pks = drv.qc_packets()[n0:]
++        self.assertEqual([p["inputs"]["review_scope"] for p in pks], ["impact", "full"])
++        full = pks[1]
++        # independence: the full review sees no earlier QC output and no accepted finding
++        self.assertEqual(full["inputs"]["human_adjudication"]["accepted_findings"], [])
++        for k in ("checklist_results", "coverage", "findings", "verdict_by_item", "change_impact"):
++            self.assertNotIn(f'"{k}"', json.dumps(full["inputs"]))
++        self.assertNotIn(IMPACT_FINDING["message"], json.dumps(full["inputs"], ensure_ascii=False))
++        rec = self.qc(run)
++        self.assertTrue(QualityChecker.qualifies_for_approval(rec))
++        self.assertEqual(rec["trigger"], "same_round_full_review")
++
++    def test_the_impact_finding_stays_an_open_issue_and_the_gate_is_blocked(self):
++        drv = P1Driver(impact_findings=[IMPACT_FINDING])
++        run, n0, st = self.revise(drv)
++        rep = run.ctx.memory.view("human").get("gate/G2/report")
++        self.assertEqual(rep["decision"], "escalate_to_human")
++        open_ = [i for i in run.requests()[0]["issues"] if i["resolution"] == "open"]
++        self.assertIn(("SEMANTIC_QC_VAGUE_REQUIREMENT", "DR02"), {(i["code"], i["subject"]) for i in open_})
++        self.assertEqual(dict(run.ctx.memory.view("human").get("workflow/waivers") or {}), {})
++
++    def test_full_findings_join_the_list_each_with_its_own_issue_id_and_nothing_is_merged(self):
++        drv = P1Driver(impact_findings=[IMPACT_FINDING])
++        case, run = self.to_g2(drv)
++        drv.full_findings = [FULL_FINDING, OTHER_FINDING]
++        n0 = len(drv.qc_packets())
++        decide(run, "request_revision", target_stage="stage2", payload=e1.revision())
++        self.settle(run, drv)
++        self.assertEqual([p["inputs"]["review_scope"] for p in drv.qc_packets()[n0:]], ["impact", "full"])
++        open_ = [i for i in run.requests()[0]["issues"] if i["resolution"] == "open"]
++        sem = [i for i in open_ if i["code"].startswith("SEMANTIC_QC_")]
++        self.assertEqual(len(sem), 3)                           # 1 impact + 2 full, none dropped
++        self.assertEqual(len({i["issue_id"] for i in sem}), 3)  # distinct issue IDs
++        self.assertTrue(all(i["waivable"] for i in sem))
++        groups = issue_groups.group_issues(open_)
++        sets = [s for g in groups for s in g["same_cause"]]
++        dr02 = sorted(i["issue_id"] for i in sem if i["subject"] == "DR02")
++        self.assertEqual(len(dr02), 2)
++        self.assertIn(dr02, sets)                               # same code + subject: listed together
++
++    def test_deciding_every_issue_lets_the_gate_pass_only_after_the_full_review_that_exists(self):
++        drv = P1Driver(impact_findings=[IMPACT_FINDING])
++        run, n0, st = self.revise(drv)
++        decide(run, "accept")  # explicit acceptance by the person
++        st = self.settle(run, drv)
++        scopes = [p["inputs"]["review_scope"] for p in drv.qc_packets()[n0:]]
++        self.assertEqual(scopes, ["impact", "full"])  # no third review: the full one already exists
++        self.assertNotIn(st["phase"], ("stage2", "G2"))
++
++    def test_a_clean_impact_review_costs_the_same_as_before(self):
++        drv = P1Driver()
++        run, n0, st = self.revise(drv)
++        self.assertEqual([p["inputs"]["review_scope"] for p in drv.qc_packets()[n0:]], ["impact", "full"])
++
++
++class TestSameCauseSets(P1Base):
++    def test_sets_need_two_issues_with_the_same_code_and_subject(self):
++        def mk(i, c, s):
++            return {"issue_id": i, "code": c, "subject": s}
++        sets = issue_groups.same_cause_sets([mk("a", "X", "DR1"), mk("b", "X", "DR1"), mk("c", "Y", "DR1"),
++                                             mk("d", "X", "DR2")])
++        self.assertEqual(sets, [["a", "b"]])

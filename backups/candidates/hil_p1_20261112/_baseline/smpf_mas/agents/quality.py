@@ -1,0 +1,922 @@
+"""Quality checker (supervisory): independent G1–G4 hard checks.
+
+It only reads and writes gate reports. It never edits domain content. Only the
+hard rules in 05/01 and stage_gates_v06_draft.json are implemented; numeric
+thresholds are not calibrated and are reported as such (DECISION_REGISTER #2).
+"""
+from __future__ import annotations
+
+import re
+
+from .. import FORMULA_VERSION, METHOD_VERSION, adjudication, g2_targeted, handoff, qc_scope, scoring, soc_review
+from .. import evidence as ev
+from ..schema import validate_named
+from ..util import now_iso, sha256_obj
+from ..views import approved_needs, approved_requirements, current_approval, latest_weight_approval
+from .domain import INVALID_OUTPUT_PREFIX, Agent
+
+SEV_ORDER = ("blocked", "escalate", "abstain")
+
+
+class Issue(dict):
+    pass
+
+
+def make_issue(gate, code, severity, subject, message, *, waivable=False, content=None,
+               requires_input=None, evidence_ids=()):
+    subject_hash = sha256_obj(content)[:16] if content is not None else "-"
+    return Issue(issue_id=sha256_obj([gate, code, subject, subject_hash])[:16], code=code, severity=severity,
+                 subject=str(subject), message=message, waivable=waivable, requires_input=requires_input,
+                 evidence_ids=list(evidence_ids), resolution="informational" if severity == "info" else "open")
+
+
+def _norm_text(t: str) -> str:
+    return re.sub(r"[\s\W_]+", "", (t or "").lower())
+
+
+def empty_stage_output(payload) -> bool:
+    """0.4.6: a stage output with nothing to review - status abstain and no items
+    (e.g. the domain agent's packet was blocked). Its gate never passes on it: the
+    deterministic checks return it to the domain agent."""
+    if not isinstance(payload, dict) or payload.get("status") != "abstain":
+        return False
+    return not (payload.get("needs") or payload.get("requirements") or payload.get("assessments"))
+
+
+class QualityChecker(Agent):
+    AGENT_ID = "quality_checker"
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        self.evidence = {e["evidence_id"]: e for e in (self.mem.get("input/evidence") or [])}
+
+    # ----------------------------------------------------------------- common
+    def _waivers(self):
+        return self.mem.get("workflow/waivers") or {}
+
+    def _exclusions(self, gate):
+        return set((self.mem.get("workflow/exclusions") or {}).get(gate, []))
+
+    def _evidence_issues(self, gate, subject, ids, content):
+        out = []
+        for eid in ids:
+            item = self.evidence.get(eid)
+            if item is None:
+                out.append(make_issue(gate, "EVIDENCE_NOT_FOUND", "blocked", subject,
+                                      f"{subject} cites {eid}, which is not in the case evidence (possible source hallucination)",
+                                      content=content, evidence_ids=[eid]))
+                continue
+            ok, why = ev.usable_for_analysis(item, self.ctx.authorization)
+            if not ok:
+                out.append(make_issue(gate, "EVIDENCE_NOT_AUTHORIZED", "blocked", subject,
+                                      f"{subject} cites {eid}: {why}", content=content, evidence_ids=[eid]))
+        return out
+
+    def _status_issues(self, gate, subject, status, content, kind):
+        if status == "approved":
+            return [make_issue(gate, "AGENT_SELF_APPROVAL", "return", subject,
+                               f"{kind} {subject} arrived as 'approved'; agents may only propose", content=content)]
+        if status == "abstain":
+            return [make_issue(gate, f"{kind.upper()}_ABSTAIN", "escalate", subject,
+                               f"{kind} {subject} abstained; revise or explicitly not evaluate", content=content)]
+        if status == "needs_review":
+            return [make_issue(gate, f"{kind.upper()}_NEEDS_REVIEW", "escalate", subject,
+                               f"{kind} {subject} flagged needs_review by the agent", waivable=True, content=content)]
+        return []
+
+    # ----------------------------------------------------------------- semantic review (advisory)
+    SEMANTIC_KEYS = {"G1": "stage1/needs", "G2": "stage2/requirements", "G3": "stage3/soc"}
+
+    # ---- Q-2 / Q-3 (engine 0.4.5, RD-Q2/RD-Q3-20261109)
+    @staticmethod
+    def qualifies_for_approval(rec) -> bool:
+        """A review that may stand as the one complete, independent check before a gate
+        approval: completed, full scope, every checklist item covered (Q-2/Q-3)."""
+        return bool(rec) and rec.get("status") == "completed" and rec.get("scope") == "full" \
+            and (rec.get("coverage") or {}).get("complete") is True
+
+    def _qc_records(self, gate) -> list:
+        key = f"gate/{gate}/semantic_qc"
+        return [r for r in (self.mem.get(key, n) for n in range(1, (self.mem.latest_version(key) or 0) + 1)) if r]
+
+    def _finding_issues(self, gate, rec) -> list:
+        return [make_issue(gate, f"SEMANTIC_QC_{f['code']}", "escalate", f["subject"],
+                           f"[semantic QC, advisory] {f['message']}", waivable=True, content=f,
+                           evidence_ids=f["evidence_ids"]) for f in rec.get("findings") or []]
+
+    def _open_findings(self, gate, rec) -> list:
+        waived = self._waivers()
+        return [i for i in self._finding_issues(gate, rec) if i["issue_id"] not in waived]
+
+    def _g3_subject(self, soc_ref: dict, payload: dict, upto=None):
+        """G3 review subject: the SOC output plus the human SOC rating reviews (P1) bound to
+        that version, up to review entry `upto`. Researcher 2026-11-09: new SOC ratings must
+        be checked before Gate approval, so a new review makes a new subject."""
+        entries = [(v, e) for v, e in soc_review.load_entries(self.mem) if upto is None or v <= upto]
+        reviews = soc_review.current_reviews(entries, soc_ref)
+        if not reviews:
+            return dict(soc_ref), payload, []
+        eff, _ = soc_review.overlay(payload.get("assessments") or [], reviews)
+        for a in eff:
+            hr = {d: reviews[(a.get("requirement_id"), d)][0] for d in scoring.SOC_DIMS
+                  if (a.get("requirement_id"), d) in reviews}
+            if hr:
+                a["human_reviews"] = hr
+        ref = dict(soc_ref, soc_review={"key": soc_review.KEY, "version": max(v for _, v in reviews.values())})
+        return ref, dict(payload, assessments=eff), [reviews[k][0] for k in sorted(reviews)]
+
+    def _review_subject(self, gate: str, entry: dict):
+        """(subject_ref, payload as reviewed, human SOC review records) for this gate's review."""
+        ref = {"key": self.SEMANTIC_KEYS[gate], "version": entry["version"]}
+        if gate != "G3":
+            return ref, entry["payload"], []
+        return self._g3_subject(ref, entry["payload"])
+
+    def _payload_for_ref(self, gate: str, sref: dict):
+        payload = self.mem.get(sref["key"], sref["version"])
+        if gate == "G3" and sref.get("soc_review"):
+            return self._g3_subject({"key": sref["key"], "version": sref["version"]}, payload,
+                                    upto=sref["soc_review"]["version"])[1]
+        return payload
+
+    def _plan_scope(self, gate, ref, payload, records):
+        """Q-3: impact scope when an earlier subject of this output had a complete full
+        review at this gate and the change does not touch every item; otherwise full."""
+        items = qc_scope.checklist_items(gate, payload)
+        base = next((r for r in reversed(records) if self.qualifies_for_approval(r) and r["subject_ref"] != ref
+                     and r["subject_ref"]["key"] == ref["key"] and r["subject_ref"]["version"] <= ref["version"]), None)
+        if base is None:
+            return "full", items, None
+        imp = qc_scope.impact_items(gate, self._payload_for_ref(gate, base["subject_ref"]), payload,
+                                    base.get("coverage"))
+        if imp["is_everything"] or not imp["items"]:
+            return "full", items, None
+        by_id = {i["item_id"]: i for i in items}
+        return "impact", [dict(by_id[i], reasons=imp["reasons"][i]) for i in imp["items"]], {
+            "base_ref": base["subject_ref"], "changed_items": imp["changed"], "all_items": imp["all_items"]}
+
+    def semantic_review(self, gate: str):
+        """Ask the smpf-quality-checker subagent for an advisory semantic review of
+        the current stage output. Findings only ever become escalations.
+
+        0.4.5: every review carries the stage-specific checklist and must return one
+        verdict per item (Q-2); between revisions only the changed and affected items
+        are reviewed (Q-3, impact scope), and before the gate can pass the current
+        output gets its own complete full-scope review, which sees no earlier QC result
+        except the findings a person explicitly accepted."""
+        from .backends import SEMANTIC_QC_CODES  # local: avoid import cycle at module load
+        key = self.SEMANTIC_KEYS[gate]
+        entry = self.mem.get_entry(key)
+        if entry is None:
+            return None
+        ref, payload, human_soc = self._review_subject(gate, entry)
+        records = self._qc_records(gate)
+        mine = [r for r in records if r.get("subject_ref") == ref]
+        latest = mine[-1] if mine else None
+        if empty_stage_output(payload) and not human_soc:  # 0.4.6: no QC packet for an empty output
+            if latest and latest.get("trigger") == "empty_stage_output":
+                return latest
+            rec = {"gate_id": gate, "subject_ref": ref, "status": "not_performed", "findings": [],
+                   "invalid_findings": 0, "model_version": "n/a", "prompt_version": "n/a", "provenance": "engine",
+                   "note": "nothing to review: the stage output is empty (status abstain, no items); no QC packet "
+                           "was sent; the gate returns the output to the domain agent",
+                   "scope": None, "trigger": "empty_stage_output", "review_run": 0,
+                   "checklist_version": qc_scope.CHECKLIST_VERSION, "coverage": None, "change_impact": None}
+            self.mem.put(f"gate/{gate}/semantic_qc", rec)
+            return rec
+        if latest and latest["status"] != "retry_requested":
+            if self.qualifies_for_approval(latest) or latest["status"] != "completed":
+                return latest  # complete full review; or not performed / incomplete (a person decides on a retry)
+            if self._open_findings(gate, latest):
+                return latest  # impact or pre-0.4.5 review with open findings: the person decides first
+            scope, checklist, impact = "full", qc_scope.checklist_items(gate, payload), None
+            trigger = "pre_approval_full_review"
+        else:
+            scope, checklist, impact = self._plan_scope(gate, ref, payload, records)
+            trigger = "retry" if latest else ("change_impact" if impact else "first_review_of_version")
+        items = payload.get("needs") or payload.get("requirements") or payload.get("assessments") or []
+        cited = {e for it in items for e in it.get("evidence_ids", [])}
+        cited |= {e for r in human_soc for e in r.get("evidence_ids", [])}
+        if gate != "G1":
+            cited |= {e for n in approved_needs(self.mem) for e in n.get("evidence_ids", [])}
+        usable, _ = self.usable_evidence()
+        from ..views import slim_evidence
+        # engine bookkeeping (targeted_revision: request IDs with timestamps) is not review
+        # content; the reviewer gets the human decisions themselves below (0.3.5)
+        stage_output = {k: v for k, v in payload.items() if k != "targeted_revision"}
+        if isinstance(stage_output.get("uncertainties"), list):  # 0.4.6: same rule for [engine] notes (request IDs)
+            stage_output["uncertainties"] = [g2_targeted.review_safe(u) for u in stage_output["uncertainties"]]
+        inputs = {"gate_id": gate, "stage_output": stage_output,
+                  "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited]}
+        if gate == "G1" and payload.get("targeted_revision"):
+            rounds = self._g1_rounds(payload)  # latest round first (0.3.7: every round, not only the last)
+            inputs["human_adjudication"] = {
+                "needs": rounds[0]["needs"],
+                "conflicts": [{k: c[k] for k in ("conflict_text", "resolution", "rationale")}
+                              for a in rounds for c in a["conflicts"]],
+                "earlier_need_decisions": [e for a in rounds[1:] for e in a["needs"]]}
+        if gate == "G2" and payload.get("targeted_revision"):  # E-1: the decided relation values / DR wording
+            rounds = self._g2_rounds(payload)  # latest round first (0.4.1: one consolidated review)
+            # 0.4.3: a UR-removal round (RD-OD19a) adds drop_need_columns; other rounds keep their shape
+            def drop(r):
+                return {"drop_need_columns": r["drop_need_columns"]} if "drop_need_columns" in r else {}
+            inputs["human_adjudication"] = {"relations": rounds[0]["relations"],
+                                            "requirements": rounds[0]["requirements"],
+                                            "roof": rounds[0].get("roof", []),
+                                            **drop(rounds[0]),
+                                            "earlier_decisions": [dict({k: r.get(k, []) for k in
+                                                                        ("relations", "requirements", "roof")},
+                                                                       **drop(r))
+                                                                  for r in rounds[1:]],
+                                            "accepted_findings": self._accepted_findings(gate)}
+        if gate in ("G2", "G3"):
+            inputs["approved_needs"] = approved_needs(self.mem)
+        if gate == "G3":
+            inputs["approved_requirements"] = approved_requirements(self.mem)[0]
+            if human_soc:  # P1 ratings a person entered: checked like the candidates before approval
+                inputs["human_soc_reviews"] = human_soc
+        # Q-2 / Q-3: what must be checked, item by item (deterministic, qc_scope.py)
+        inputs["review_scope"] = scope
+        inputs["checklist_version"] = qc_scope.CHECKLIST_VERSION
+        inputs["checklist"] = checklist
+        if impact:
+            inputs["change_impact"] = {"changed_items": impact["changed_items"],
+                                       "since_version": impact["base_ref"]["version"],
+                                       **({"since_soc_review": impact["base_ref"]["soc_review"]["version"]}
+                                          if impact["base_ref"].get("soc_review") else {})}
+        # n-th review of this version: a retry or the pre-approval review is a new packet
+        inputs["review_run"] = sum(1 for r in mine if r["status"] != "retry_requested") + 1
+        result = self.invoke("semantic_qc", key, inputs, entry["version"], [])
+        findings, invalid = [], 0
+        raw = result.payload if isinstance(result.payload, dict) else {}
+        for f in raw.get("findings") or []:
+            if isinstance(f, dict) and f.get("code") in SEMANTIC_QC_CODES and isinstance(f.get("subject"), str) \
+                    and isinstance(f.get("message"), str):
+                findings.append({"subject": f["subject"], "code": f["code"], "message": f["message"],
+                                 "evidence_ids": [x for x in f.get("evidence_ids") or [] if isinstance(x, str)]})
+            else:
+                invalid += 1
+        cov = qc_scope.validate_coverage(gate, payload, raw.get("checklist_results"), findings,
+                                         required_ids=[c["item_id"] for c in checklist])
+        notes = result.notes + ([result.error] if result.error else [])
+        if result.payload is None or raw.get("status") != "completed":
+            status = "not_performed"
+        elif not cov["complete"]:
+            status = "incomplete"  # Q-2: an incomplete ledger is not a completed review
+            notes.append(f"checklist coverage incomplete: {cov['covered']}/{cov['required']} covered; missing "
+                         f"{cov['missing'][:8]}{' …' if len(cov['missing']) > 8 else ''}; duplicate {cov['duplicate']}; "
+                         f"invalid {cov['invalid'][:5]}; finding verdict without a finding {cov['finding_without_finding']}")
+        else:
+            status = "completed"
+        rec = {"gate_id": gate, "subject_ref": ref, "status": status, "findings": findings,
+               "invalid_findings": invalid, "model_version": result.model_version,
+               "prompt_version": result.prompt_version, "provenance": result.provenance,
+               "note": "; ".join(notes),
+               "scope": scope, "trigger": trigger, "review_run": inputs["review_run"],
+               "checklist_version": qc_scope.CHECKLIST_VERSION, "coverage": cov,
+               "change_impact": dict(impact, items=[c["item_id"] for c in checklist]) if impact else None}
+        self.mem.put(f"gate/{gate}/semantic_qc", rec)
+        self.record_run(key, "needs_review" if findings or status != "completed" else "pass", sorted(cited),
+                        model_version=result.model_version, prompt_version=result.prompt_version,
+                        conflicts=[f"{f['code']} {f['subject']}" for f in findings], provenance=result.provenance)
+        if status == "completed" and not self.qualifies_for_approval(rec) and not self._open_findings(gate, rec):
+            return self.semantic_review(gate)  # Q-3: clean impact review -> the complete pre-approval review
+        return rec
+
+    def obsolete_qc_task(self, info: dict):
+        """0.4.6: a pending semantic_qc task that has no output and whose packet's exact
+        subject version is an empty abstain stage output (nothing to review) - the
+        engine withdraws it. Returns {subject_ref, reason} or None (keep waiting)."""
+        from pathlib import Path
+        from ..util import read_json
+        if info.get("task") != "semantic_qc" or Path(info.get("output_path") or "").exists():
+            return None
+        try:
+            pk = read_json(info["packet_path"])
+        except (OSError, ValueError, KeyError):
+            return None
+        inputs = pk.get("inputs") or {}
+        key, version = self.SEMANTIC_KEYS.get(inputs.get("gate_id")), pk.get("attempt")
+        if pk.get("task") != "semantic_qc" or not key or isinstance(version, bool) or not isinstance(version, int):
+            return None
+        if not (empty_stage_output(inputs.get("stage_output")) and empty_stage_output(self.mem.get(key, version))):
+            return None
+        return {"subject_ref": {"key": key, "version": version},
+                "reason": f"{key}@v{version} is an empty abstain output (no items): nothing to review; the engine "
+                          "withdraws the QC task and the gate returns the output to the domain agent"}
+
+    def request_semantic_retry(self, gate: str, reason: str) -> dict:
+        """Marks the current output's semantic review as to be performed again
+        (the earlier not-performed record stays as an earlier memory version)."""
+        entry = self.mem.get_entry(self.SEMANTIC_KEYS[gate])
+        rec = {"gate_id": gate, "subject_ref": self._review_subject(gate, entry)[0],
+               "status": "retry_requested", "findings": [], "invalid_findings": 0, "model_version": None,
+               "prompt_version": None, "provenance": "engine", "note": reason}
+        self.mem.put(f"gate/{gate}/semantic_qc", rec)
+        return rec
+
+    def _semantic_issues(self, gate: str) -> list:
+        if gate not in self.SEMANTIC_KEYS or not self.ctx.config.get("semantic_qc"):
+            return []
+        entry = self.mem.get_entry(self.SEMANTIC_KEYS[gate])
+        if entry is None:
+            return []
+        rec = self.mem.get(f"gate/{gate}/semantic_qc")
+        ref = self._review_subject(gate, entry)[0]
+        # researcher 2026-11-09: "Human approval cannot bypass required QC" -> not waivable (0.4.5);
+        # the way forward is retry-semantic-qc (or new content), never an acceptance
+        if not rec or rec["subject_ref"] != ref or rec["status"] != "completed":
+            return [make_issue(gate, "SEMANTIC_QC_NOT_PERFORMED", "escalate", "semantic_qc",
+                               "semantic review missing or not completed for the current output (cannot be accepted; "
+                               "use retry-semantic-qc): " + (rec or {}).get("note", ""), waivable=False, content=ref)]
+        out = self._finding_issues(gate, rec)
+        if not self.qualifies_for_approval(rec) and not self._open_findings(gate, rec):
+            # Q-3 safeguard: semantic_review runs the full review before this point; if the state
+            # is inconsistent the gate must not pass on an impact-scope or pre-0.4.5 review
+            out.append(make_issue(gate, "SEMANTIC_QC_NOT_PERFORMED", "escalate", "semantic_qc",
+                                  "the complete full-scope review required before approval (RD-Q3-20261109) has not "
+                                  f"been performed for the current output (latest review scope: {rec.get('scope') or 'pre-0.4.5'})",
+                                  waivable=False, content={"ref": ref, "rule": "RD-Q3-20261109"}))
+        if rec["invalid_findings"]:
+            out.append(make_issue(gate, "SEMANTIC_QC_MALFORMED", "info", "semantic_qc",
+                                  f"{rec['invalid_findings']} malformed finding(s) ignored"))
+        return out
+
+    def _finish(self, gate, attempt, issues, input_refs, summary=None):
+        issues = list(issues) + self._semantic_issues(gate)
+        waivers = self._waivers()
+        for i in issues:
+            if i["issue_id"] in waivers and i["waivable"]:
+                i["resolution"] = "waived_by_human"
+        active = [i for i in issues if i["resolution"] == "open"]
+        sev = {i["severity"] for i in active}
+        if "return" in sev:
+            decision = "return_to_domain_agent"
+        elif "blocked" in sev:
+            decision = "blocked"
+        elif "escalate" in sev:
+            decision = "escalate_to_human"
+        elif "abstain" in sev:
+            decision = "abstain"
+        else:
+            decision = "pass"
+        report = {"gate_id": gate, "attempt": attempt, "decision": decision, "issues": issues,
+                  "checked_at": now_iso(), "checked_by": "quality_checker",
+                  "numeric_thresholds": "not_calibrated", "input_refs": input_refs, "summary": summary}
+        errs = validate_named("gate_report", report)
+        if errs:
+            raise ValueError(f"gate report invalid: {errs}")
+        v = self.mem.put(f"gate/{gate}/report", report)
+        self.ctx.log.event("gate_check", gate_id=gate, agent_id=self.AGENT_ID, status=decision,
+                           output_hash=sha256_obj(report),
+                           details={"attempt": attempt, "report_ref": f"gate/{gate}/report@v{v}",
+                                    "open_issue_codes": sorted({i["code"] for i in active})})
+        return report
+
+    @staticmethod
+    def _invalid_output_issues(gate, key, env):
+        return [make_issue(gate, "AGENT_OUTPUT_INVALID", "return", key, u)
+                for u in (env or {}).get("uncertainties", []) if INVALID_OUTPUT_PREFIX in u and key != "stage1/needs"]
+
+    def _ref(self, key):
+        e = self.mem.get_entry(key)
+        return {"key": key, "version": e["version"]} if e else None
+
+    # ----------------------------------------------------------------- G1
+    def _g1_adjudication(self, env):
+        """(base proposal, human adjudication) when this stage1/needs version applies
+        a G1 human adjudication (0.3.2), else (None, None)."""
+        tr = (env or {}).get("targeted_revision")
+        if not tr:
+            return None, None
+        adj = self.mem.get("human/G1/adjudication", tr["adjudication_ref"]["version"])
+        return self.mem.get("stage1/needs", tr["base_ref"]["version"]), adj["adjudication"]
+
+    def _g1_rounds(self, env) -> list:
+        """Every human G1 adjudication along this chain of targeted revisions, latest
+        round first. A conflict the person ruled on in an earlier round stays ruled by
+        that decision in later checks (0.3.7; before, it surfaced as a waiver)."""
+        out, cur, seen = [], env, set()
+        while cur and cur.get("targeted_revision"):
+            tr = cur["targeted_revision"]
+            v = tr["adjudication_ref"]["version"]
+            if v in seen:
+                break
+            seen.add(v)
+            out.append(self.mem.get("human/G1/adjudication", v)["adjudication"])
+            cur = self.mem.get("stage1/needs", tr["base_ref"]["version"])
+        return out
+
+    def _g2_rounds(self, env) -> list:
+        """Every human G2 targeted-revision record along this chain of revisions,
+        latest round first (0.4.1)."""
+        out, cur, seen = [], env, set()
+        while cur and cur.get("targeted_revision"):
+            tr = cur["targeted_revision"]
+            if tr.get("source") == "ur_removal":  # 0.4.3 (RD-OD19a): columns dropped after a G1 UR removal
+                key = ("ur_removal", tr["base_ref"]["version"])
+                if key in seen:
+                    break
+                seen.add(key)
+                out.append({"relations": [], "requirements": [],
+                            "drop_need_columns": list(tr.get("removed_need_ids") or [])})
+                cur = self.mem.get("stage2/requirements", tr["base_ref"]["version"])
+                continue
+            ref = tr.get("revision_ref") or {}
+            v = ref.get("version")
+            if ref.get("key") != "human/G2/revision" or v in seen:
+                break
+            seen.add(v)
+            out.append(self.mem.get("human/G2/revision", v)["revision"])
+            cur = self.mem.get("stage2/requirements", tr["base_ref"]["version"])
+        return out
+
+    def _removal_links(self, env) -> dict:
+        """DR id -> the URs it was linked to that a G1 UR removal took away (RD-OD19a),
+        along this chain of targeted stage-2 revisions. Empty on every other path."""
+        out, cur, seen = {}, env, set()
+        while cur and cur.get("targeted_revision"):
+            tr = cur["targeted_revision"]
+            v = (tr.get("base_ref") or {}).get("version")
+            if v is None or v in seen:
+                break
+            seen.add(v)
+            base = self.mem.get("stage2/requirements", v)
+            if tr.get("source") == "ur_removal":
+                removed = set(tr.get("removed_need_ids") or [])
+                for r in (base or {}).get("requirements", []):
+                    hit = removed & set(r.get("linked_need_ids") or [])
+                    if hit:
+                        out.setdefault(r.get("requirement_id"), set()).update(hit)
+            cur = base
+        return out
+
+    def _accepted_findings(self, gate) -> list:
+        """Issues of this gate the person explicitly accepted (code, subject,
+        message only: no request IDs or timestamps reach the reviewer)."""
+        reqs = self.mem.get("human/requests") or {}
+        out = []
+        for iid, w in sorted(self._waivers().items()):
+            req = reqs.get(w.get("request_id")) or {}
+            if req.get("gate_id") != gate:
+                continue
+            msg = next((i.get("message") for i in req.get("issues", []) if i.get("issue_id") == iid), None)
+            out.append({"code": w.get("code"), "subject": w.get("subject"), "message": msg})
+        return out
+
+    def _conflict_issue(self, g, reporter, c, adj):
+        res = adjudication.conflict_resolution(c, adj) if adj else None
+        if res:
+            return make_issue(g, "CONFLICT_ADJUDICATED", "info", reporter,
+                              f"resolved by human adjudication ({res['resolution']}): {res['rationale']} | {c}",
+                              content=c)
+        return make_issue(g, "AGENT_REPORTED_CONFLICT", "escalate", reporter, c, waivable=True, content=c)
+
+    def check_g1(self, attempt: int) -> dict:
+        g = "G1"
+        issues = []
+        ctx_env = self.mem.get("stage1/context_analysis")
+        env = self.mem.get("stage1/needs")
+        base_env, adj = self._g1_adjudication(env)
+        rounds = self._g1_rounds(env)
+        rulings = {"conflicts": [c for a in rounds for c in a["conflicts"]]} if rounds else None
+        refs = {"needs": self._ref("stage1/needs"), "context_analysis": self._ref("stage1/context_analysis")}
+        if ctx_env is None:
+            issues.append(make_issue(g, "CONTEXT_ANALYSIS_MISSING", "return", "stage1/context_analysis",
+                                     "context analysis output missing"))
+        else:
+            for e in handoff.validate("stage1/context_analysis", ctx_env):
+                issues.append(make_issue(g, "SCHEMA_INVALID", "return", "stage1/context_analysis", e))
+            if ctx_env.get("status") in ("abstain", "needs_review"):
+                code = "CONTEXT_ANALYSIS_ABSTAIN" if ctx_env["status"] == "abstain" else "CONTEXT_ANALYSIS_NEEDS_REVIEW"
+                issues.append(make_issue(g, code, "escalate", "stage1/context_analysis",
+                                         f"context analyst set {ctx_env['status']}: " + "; ".join(ctx_env.get("uncertainties", [])),
+                                         waivable=True, content=ctx_env))
+            for c in ctx_env.get("conflicts", []):
+                issues.append(self._conflict_issue(g, "context_analyst", c, rulings))
+            for x in ctx_env.get("excluded_evidence", []):
+                issues.append(make_issue(g, "EVIDENCE_EXCLUDED", "info", x["evidence_id"], x["reason"]))
+        if env is None:
+            issues.append(make_issue(g, "NO_STAGE_OUTPUT", "return", "stage1/needs", "need structurer output missing"))
+            return self._finish(g, attempt, issues, refs)
+        for e in handoff.validate("stage1/needs", env):
+            issues.append(make_issue(g, "SCHEMA_INVALID", "return", "stage1/needs", e))
+        excluded = self._exclusions(g)
+        seen, texts = set(), {}
+        active = []
+        for n in env.get("needs", []):
+            nid = n.get("need_id", "?")
+            if nid in excluded:
+                issues.append(make_issue(g, "EXCLUDED_BY_HUMAN", "info", nid, "explicitly not evaluated by reviewer"))
+                continue
+            active.append(n)
+            if nid in seen:
+                issues.append(make_issue(g, "DUPLICATE_ID", "return", nid, f"need_id {nid} repeated"))
+            seen.add(nid)
+            if n.get("case_id") != self.ctx.case_id:
+                issues.append(make_issue(g, "CASE_MISMATCH", "return", nid, f"case_id {n.get('case_id')}"))
+            issues += self._status_issues(g, nid, n.get("status"), n, "need")
+            if n.get("importance") is not None:
+                issues.append(make_issue(g, "IMPORTANCE_FROM_AGENT", "return", nid,
+                                         "need structurer may not set importance", content=n))
+            ids = n.get("evidence_ids") or []
+            issues += self._evidence_issues(g, nid, ids, n)
+            known = [self.evidence[i] for i in ids if i in self.evidence]
+            if known and not any(ev.is_primary_user_evidence(x) for x in known):
+                issues.append(make_issue(g, "INFERENCE_ONLY_SUPPORT", "escalate", nid,
+                                         f"{nid} is supported only by researcher inference", waivable=True,
+                                         content=n, evidence_ids=ids))
+            if set(n.get("secondary_levels") or []) & {n.get("experience_level")} or \
+               set(n.get("secondary_categories") or []) & {n.get("design_category")}:
+                issues.append(make_issue(g, "SECONDARY_REPEATS_PRIMARY", "info", nid,
+                                         "secondary tag repeats the primary class (no extra weighting applied)"))
+            texts.setdefault(_norm_text(n.get("text", "")), []).append(nid)
+        for t, ids in texts.items():
+            if len(ids) > 1:
+                issues.append(make_issue(g, "DUPLICATE_NEED_TEXT", "escalate", "+".join(ids),
+                                         f"identical need text in {ids}", waivable=True, content=ids))
+        dedup = env.get("dedup_review") or {}
+        if not dedup.get("performed"):
+            issues.append(make_issue(g, "DEDUP_REVIEW_NOT_DOCUMENTED", "escalate", "dedup_review",
+                                     "no merge/split record for duplicate or compound needs: "
+                                     + str(dedup.get("note") or ""), waivable=True, content=dedup))
+        for c in env.get("conflicts", []):
+            issues.append(self._conflict_issue(g, "need_structurer", c, rulings))
+        if adj is not None:  # 05/02 step 5: exactly the human decisions, nothing else
+            for code, subject, msg in adjudication.check_fidelity(base_env, env, adj):
+                issues.append(make_issue(g, code, "return", subject, msg, content=env.get("targeted_revision")))
+            for r in env["targeted_revision"].get("revision_log", []):
+                if r.get("applied") is False:
+                    issues.append(make_issue(g, "ADJUDICATION_NOT_APPLICABLE", "escalate", str(r.get("need_id")),
+                                             f"agent could not apply the human decision: {r.get('note')}",
+                                             waivable=True, content=r))
+        rc = env.get("replicate_check") or {}
+        for d in rc.get("disagreements", []):  # same packet, independent replicates (OD-18)
+            primary = d["field"] in ("experience_level", "design_category", "status", "structure")
+            issues.append(make_issue(
+                g, "CLASSIFICATION_UNSTABLE" if primary else "SECONDARY_TAGS_UNSTABLE",
+                "escalate" if primary else "info", d.get("need_id") or "stage1/needs",
+                f"replicate {d['replicate']} of {rc['replicates']} on identical inputs gave {d['field']}="
+                f"{d['replicate_value']!r}; the proposal (replicate 1) has {d['canonical']!r}",
+                waivable=primary, content=d))
+        for r in env.get("classification_review") or []:
+            alts = "; ".join(f"{a.get('experience_level')}/{a.get('design_category')} ({a.get('reason')})"
+                             for a in r.get("alternatives") or [])
+            if alts:
+                issues.append(make_issue(g, "CLASSIFICATION_ALTERNATIVES", "info", r.get("need_id") or "?",
+                                         f"agent-listed alternative primary classification(s): {alts}"))
+        issues += self._invalid_output_issues(g, "stage1/context_analysis", ctx_env)
+        for u in env.get("uncertainties", []):
+            if INVALID_OUTPUT_PREFIX in u:
+                issues.append(make_issue(g, "AGENT_OUTPUT_INVALID", "return", "stage1/needs", u))
+            else:
+                issues.append(make_issue(g, "AGENT_UNCERTAINTY", "info", "need_structurer", u))
+        if not active:
+            issues.append(make_issue(g, "NO_NEEDS", "escalate", "stage1/needs",
+                                     "no user-need candidates to approve; revise stage 1 or pause", content=env))
+        return self._finish(g, attempt, issues, refs,
+                            {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)})
+
+    # ----------------------------------------------------------------- G2
+    def check_g2(self, attempt: int) -> dict:
+        g = "G2"
+        issues = []
+        env = self.mem.get("stage2/requirements")
+        calc = self.mem.get("stage2/qfd_calc")
+        refs = {"requirements": self._ref("stage2/requirements"), "qfd_calc": self._ref("stage2/qfd_calc"),
+                "approved_G1": self._ref("approved/G1")}
+        if env is None:
+            issues.append(make_issue(g, "NO_STAGE_OUTPUT", "return", "stage2/requirements", "QFD output missing"))
+            return self._finish(g, attempt, issues, refs)
+        needs = {n["need_id"]: n for n in approved_needs(self.mem)}
+        # RD-OD19a (0.4.3): a DR whose links all went with a UR removed at G1 is kept for a person to
+        # decide; the 06 schema's minItems 1 for its linked_need_ids is reported as that human-review
+        # issue (REQUIREMENT_UNLINKED_AFTER_UR_REMOVAL) instead of SCHEMA_INVALID
+        removal_links = self._removal_links(env)
+        unlinked = {r.get("requirement_id") for r in env.get("requirements", [])
+                    if r.get("requirement_id") in removal_links
+                    and not [x for x in r.get("linked_need_ids") or [] if x in needs]}
+        expected_schema = {f"requirements[{i}] $.linked_need_ids: fewer than 1 items"
+                           for i, r in enumerate(env.get("requirements", [])) if r.get("requirement_id") in unlinked}
+        for e in handoff.validate("stage2/requirements", env):
+            if e not in expected_schema:
+                issues.append(make_issue(g, "SCHEMA_INVALID", "return", "stage2/requirements", e))
+        issues += self._invalid_output_issues(g, "stage2/requirements", env)
+        g1_excluded = set((current_approval(self.mem, "G1") or {}).get("excluded_need_ids", []))
+        excluded = self._exclusions(g)
+        seen, active_ids = set(), []
+        for r in env.get("requirements", []):
+            rid = r.get("requirement_id", "?")
+            if rid in excluded:
+                issues.append(make_issue(g, "EXCLUDED_BY_HUMAN", "info", rid, "explicitly not evaluated; outside the Min–Max set"))
+                continue
+            active_ids.append(rid)
+            if rid in unlinked:
+                issues.append(make_issue(g, "REQUIREMENT_UNLINKED_AFTER_UR_REMOVAL", "escalate", rid,
+                                         f"{rid} links no approved UR after {sorted(removal_links[rid])} were removed "
+                                         "at G1 (RD-OD19a-20261109); it is kept, not deleted. A person decides: "
+                                         f"accept (keep it; h_j = 0), explicitly_not_evaluate {rid}, or request_revision",
+                                         waivable=True, content=r))
+            if rid in seen:
+                issues.append(make_issue(g, "DUPLICATE_ID", "return", rid, f"requirement_id {rid} repeated"))
+            seen.add(rid)
+            if r.get("case_id") != self.ctx.case_id:
+                issues.append(make_issue(g, "CASE_MISMATCH", "return", rid, f"case_id {r.get('case_id')}"))
+            issues += self._status_issues(g, rid, r.get("status"), r, "requirement")
+            linked = r.get("linked_need_ids", [])
+            bad_links = [x for x in linked if x not in needs and x not in g1_excluded]
+            if bad_links:
+                issues.append(make_issue(g, "LINK_TO_UNAPPROVED_NEED", "return", rid,
+                                         f"links to needs unknown at G1: {bad_links}", content=r))
+            if any(x in g1_excluded for x in linked):
+                issues.append(make_issue(g, "LINK_TO_EXCLUDED_NEED_IGNORED", "info", rid,
+                                         "link/relation to a UR excluded by the reviewer at G1 is ignored"))
+            rels = {}
+            for rel in r.get("relations", []):
+                nid = rel.get("need_id")
+                if nid in g1_excluded:
+                    continue
+                if nid not in needs:
+                    issues.append(make_issue(g, "RELATION_UNKNOWN_NEED", "return", rid,
+                                             f"relation to {nid}, not an approved need", content=r))
+                elif nid in rels:
+                    issues.append(make_issue(g, "DUPLICATE_RELATION", "return", rid, f"two relations to {nid}"))
+                rels[nid] = rel
+            for nid in needs:
+                rel = rels.get(nid)
+                subj = f"{rid}|{nid}"
+                if rel is None or rel.get("strength") is None:
+                    issues.append(make_issue(g, "RELATION_NOT_EVALUATED", "escalate", subj,
+                                             f"{subj} not evaluated; missing is not 0 and blocks h_j", content=r))
+                    continue
+                s, d = rel["strength"], rel.get("direction")
+                if d == "negative":
+                    issues.append(make_issue(g, "NEGATIVE_RELATION_REVIEW", "escalate", subj,
+                                             "negative relation must be reviewed qualitatively; the QFD matrix "
+                                             "only holds non-negative strengths", waivable=True, content=rel))
+                elif (s == 0 and d not in (None, "none")) or (s and d not in (None, "positive")):
+                    issues.append(make_issue(g, "RELATION_DIRECTION_INCONSISTENT", "escalate", subj,
+                                             f"strength {s} with direction {d}", waivable=True, content=rel))
+            positive = {nid for nid, rel in rels.items() if (rel.get("strength") or 0) > 0}
+            if {x for x in linked if x not in g1_excluded} != positive and not bad_links:
+                issues.append(make_issue(g, "LINK_STRENGTH_MISMATCH", "escalate", rid,
+                                         f"linked_need_ids {sorted(r.get('linked_need_ids', []))} vs strength>0 "
+                                         f"{sorted(positive)}", waivable=True, content=r))
+            issues += self._evidence_issues(g, rid, r.get("evidence_ids") or [], r)
+        act = set(active_ids)
+        pairs = set()
+        for i, rf in enumerate(env.get("roof", [])):
+            a, b = rf.get("requirement_a"), rf.get("requirement_b")
+            subj = f"roof:{a}~{b}"
+            if {a, b} & excluded:
+                continue  # roof cells of a human-excluded DR are not shown
+            if a == b or not {a, b} <= act:
+                issues.append(make_issue(g, "ROOF_INVALID_PAIR", "return", subj, "roof pair must be two active DRs"))
+            key = tuple(sorted([str(a), str(b)]))
+            if key in pairs:
+                issues.append(make_issue(g, "ROOF_DUPLICATE_PAIR", "return", subj, "pair listed twice"))
+            pairs.add(key)
+            if rf.get("correlation") is None:
+                issues.append(make_issue(g, "ROOF_NOT_EVALUATED", "info", subj,
+                                         "roof correlation not evaluated (shown blank, never assumed)"))
+            if rf.get("status") in ("needs_review", "abstain"):
+                issues.append(make_issue(g, "ROOF_NEEDS_REVIEW", "escalate", subj, f"roof status {rf.get('status')}",
+                                         waivable=True, content=rf))
+        for t in env.get("mandatory_review_tags", []):
+            if t.get("requirement_id") not in act and t.get("requirement_id") not in excluded:
+                issues.append(make_issue(g, "MANDATORY_TAG_UNKNOWN_DR", "return", str(t.get("requirement_id")),
+                                         "mandatory review tag for a DR that is not active"))
+        for c in env.get("conflicts", []):
+            issues.append(make_issue(g, "AGENT_REPORTED_CONFLICT", "escalate", "qfd_translator", c,
+                                     waivable=True, content=c))
+        tr = env.get("targeted_revision")
+        if tr and tr.get("source") == "ur_removal":  # RD-OD19a (0.4.3): only the removed URs' columns went
+            base_env = self.mem.get("stage2/requirements", tr["base_ref"]["version"])
+            removed = set(tr.get("removed_need_ids") or [])
+            ap1 = current_approval(self.mem, "G1") or {}
+            g1_env = self.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {"needs": []}
+            if removed & set(needs):
+                issues.append(make_issue(g, "UR_REMOVAL_MISMATCH", "blocked", "stage2/requirements",
+                                         f"URs {sorted(removed & set(needs))} are approved at G1 but listed as removed",
+                                         content=tr))
+            droppable = g2_targeted.droppable_evidence(g1_env["needs"], removed, list(needs))
+            for code, subject, msg in g2_targeted.check_column_drop(base_env, env, removed, droppable):
+                issues.append(make_issue(g, code, "return", subject, msg, content=tr))
+            for r in tr.get("revision_log", []):
+                if r.get("applied") is False:
+                    issues.append(make_issue(g, "ADJUDICATION_NOT_APPLICABLE", "escalate", str(r.get("subject")),
+                                             f"agent could not drop the column: {r.get('note')}",
+                                             waivable=True, content=r))
+        elif tr:  # E-1 (05/02 step 5): exactly the human decisions, nothing else
+            rec = self.mem.get("human/G2/revision", tr["revision_ref"]["version"])
+            base_env = self.mem.get("stage2/requirements", tr["base_ref"]["version"])
+            for code, subject, msg in g2_targeted.check_fidelity(base_env, env, rec["revision"], list(needs.values())):
+                issues.append(make_issue(g, code, "return", subject, msg, content=tr))
+            for r in tr.get("revision_log", []):
+                if r.get("applied") is False:
+                    issues.append(make_issue(g, "ADJUDICATION_NOT_APPLICABLE", "escalate", str(r.get("subject")),
+                                             f"agent could not apply the human decision: {r.get('note')}",
+                                             waivable=True, content=r))
+        if calc is None or calc.get("requirements_ref") != refs["requirements"]:
+            issues.append(make_issue(g, "CALC_STALE", "blocked", "stage2/qfd_calc",
+                                     "QFD calculation missing or not computed from the current DR version"))
+        else:
+            for nid in calc["importance_missing"]:
+                issues.append(make_issue(g, "IMPORTANCE_MISSING", "blocked", nid,
+                                         f"no recorded 1–5 importance for {nid}; k_i is never generated",
+                                         requires_input="importance_records"))
+            st = calc["status"]
+            if st == "minmax_undefined":
+                issues.append(make_issue(g, "MINMAX_UNDEFINED", "escalate", "qfd_calc",
+                                         f"STOP: {calc['error']} (max = min over active DRs)", content=calc["h"]))
+            elif st == "no_active_requirements":
+                issues.append(make_issue(g, "NO_ACTIVE_REQUIREMENTS", "escalate", "qfd_calc", "no active DRs"))
+            elif st == "calc_error":
+                issues.append(make_issue(g, "CALC_ERROR", "blocked", "qfd_calc", calc["error"]))
+            if st == "ok" and set(calc["active_requirement_ids"]) != act:
+                issues.append(make_issue(g, "ACTIVE_SET_MISMATCH", "blocked", "qfd_calc",
+                                         "h_j / Min–Max active DR set differs from gate DR set"))
+            if st == "ok" and set(calc["h"]) != set(calc["q"]):
+                issues.append(make_issue(g, "ACTIVE_SET_MISMATCH", "blocked", "qfd_calc", "h and Q sets differ"))
+        return self._finish(g, attempt, issues, refs,
+                            {"active_requirement_ids": active_ids, "excluded": sorted(excluded),
+                             "calc_status": calc.get("status") if calc else None})
+
+    # ----------------------------------------------------------------- G3
+    def check_g3(self, attempt: int) -> dict:
+        g = "G3"
+        issues = []
+        env = self.mem.get("stage3/soc")
+        calc = self.mem.get("stage3/soc_calc")
+        ap2 = current_approval(self.mem, "G2")
+        refs = {"soc": self._ref("stage3/soc"), "soc_calc": self._ref("stage3/soc_calc"),
+                "approved_G2": self._ref("approved/G2")}
+        if ap2 and self.mem.latest_version("stage2/requirements") != ap2["requirements_ref"]["version"]:
+            issues.append(make_issue(g, "UPSTREAM_CHANGED_AFTER_GATE", "blocked", "stage2/requirements",
+                                     "DRs changed after G2 approval; must return through G2"))
+        if env is None:
+            issues.append(make_issue(g, "NO_STAGE_OUTPUT", "return", "stage3/soc", "SOC output missing"))
+            return self._finish(g, attempt, issues, refs)
+        for e in handoff.validate("stage3/soc", env):
+            issues.append(make_issue(g, "SCHEMA_INVALID", "return", "stage3/soc", e))
+        issues += self._invalid_output_issues(g, "stage3/soc", env)
+        reqs, _ = approved_requirements(self.mem)
+        active = [r["requirement_id"] for r in reqs]
+        g2_excluded = set((ap2 or {}).get("excluded_requirement_ids", []))
+        reviews = soc_review.reviews_for(self.mem, refs["soc"])  # P1 (0.4.4): bound to this SOC version
+        excluded = self._exclusions(g)
+        for rid in sorted(excluded):
+            issues.append(make_issue(g, "SOC_EXCLUDED_REQUIRES_G2_REVISION", "escalate", rid,
+                                     f"{rid} explicitly not SOC-evaluated; M/P need SOC for every active DR, so the DR "
+                                     "set must be revised through G2 (request_revision target_stage=stage2). See OD-4."))
+        policy = self.ctx.config.get("soc_human_approval_policy", "all_candidates")
+        if policy == "flagged_only" and not self.ctx.config.get("soc_human_approval_policy_decision_id"):
+            issues.append(make_issue(g, "SOC_APPROVAL_POLICY_NOT_APPROVED", "blocked", "config",
+                                     "flagged_only SOC review needs a recorded researcher decision (DECISION_REGISTER #3)"))
+        by_id = {}
+        for a in env.get("assessments", []):
+            rid = a.get("requirement_id", "?")
+            if rid in by_id:
+                issues.append(make_issue(g, "DUPLICATE_ID", "return", rid, "two SOC assessments for one DR"))
+            by_id[rid] = a
+            if rid not in active:
+                if rid in g2_excluded:
+                    issues.append(make_issue(g, "SOC_FOR_EXCLUDED_DR_IGNORED", "info", rid,
+                                             "assessment for a DR excluded at G2 is ignored"))
+                else:
+                    issues.append(make_issue(g, "SOC_UNKNOWN_REQUIREMENT", "return", rid, "not an active approved DR"))
+                continue
+            if a.get("case_id") != self.ctx.case_id:
+                issues.append(make_issue(g, "CASE_MISMATCH", "return", rid, f"case_id {a.get('case_id')}"))
+            ratings = a.get("ratings") or {}
+            # P1 (0.4.4): human-reviewed ratings for this SOC version laid over the candidates;
+            # without any review for this DR everything below is exactly as before (same issue IDs)
+            rdims = soc_review.reviewed_dims(reviews, rid)
+            eff = soc_review.overlay([a], reviews)[0][0]
+            eff_ratings, eff_status = eff["ratings"], eff.get("status")
+            content = a if not rdims else {"assessment": a, "human_review": {
+                d: reviews[(rid, d)][0] for d in sorted(rdims)}}
+            if rid not in excluded and rdims == set(scoring.SOC_DIMS):
+                issues.append(make_issue(g, "SOC_HUMAN_REVIEWED", "info", rid,
+                                         f"every dimension rated by human review: {eff_ratings}", content=content))
+            else:
+                soc_issues = []
+                if any(eff_ratings.get(d) is None for d in scoring.SOC_DIMS) and eff_status != "abstain":
+                    soc_issues.append(make_issue(g, "SOC_RATING_MISSING", "escalate", rid,
+                                                 "a dimension is null; never filled with 1, 0 or 4", content=content))
+                soc_issues += self._status_issues(g, rid, eff_status, content, "soc")
+                flagged = a.get("status") in ("needs_review", "abstain")
+                pending = [d for d in scoring.SOC_DIMS if d not in rdims]
+                if rid not in excluded and eff_status == "human_reviewed":
+                    soc_issues.append(make_issue(g, "SOC_CANDIDATE_APPROVAL", "escalate", rid,
+                                                 f"missing ratings supplied by human review; candidate ratings for "
+                                                 f"{pending} still need reviewer approval", waivable=True,
+                                                 content=content, evidence_ids=a.get("evidence_ids") or []))
+                elif rid not in excluded and (policy == "all_candidates" or flagged) and a.get("status") == "proposed":
+                    soc_issues.append(make_issue(g, "SOC_CANDIDATE_APPROVAL", "escalate", rid,
+                                                 f"candidate ratings {eff_ratings} need reviewer approval "
+                                                 f"(policy {policy}; D3 pending)", waivable=True, content=content,
+                                                 evidence_ids=a.get("evidence_ids") or []))
+                for i in soc_issues:  # answerable with a human SOC rating review (provide_input)
+                    i["requires_input"] = "soc_rating_review"
+                issues += soc_issues
+            issues += self._evidence_issues(g, rid, a.get("evidence_ids") or [], a)
+        for rid in active:
+            if rid not in by_id and rid not in excluded:
+                issues.append(make_issue(g, "SOC_MISSING_FOR_DR", "return", rid, "no SOC assessment"))
+        for c in env.get("conflicts", []):
+            issues.append(make_issue(g, "AGENT_REPORTED_CONFLICT", "escalate", "soc_evaluator", c,
+                                     waivable=True, content=c))
+        w = latest_weight_approval(self.mem, "soc_weights")
+        if w is None:
+            issues.append(make_issue(g, "SOC_WEIGHTS_NOT_APPROVED", "blocked", "soc_weights",
+                                     "SOC weights need a recorded case-specific approval",
+                                     requires_input="soc_weights_approval"))
+        else:
+            try:
+                scoring.validate_weights(w["weights"], scoring.SOC_DIMS)
+            except ValueError as exc:
+                issues.append(make_issue(g, "SOC_WEIGHTS_INVALID", "blocked", "soc_weights", str(exc),
+                                         requires_input="soc_weights_approval"))
+        if calc is None or calc.get("soc_ref") != refs["soc"]:
+            issues.append(make_issue(g, "CALC_STALE", "blocked", "stage3/soc_calc",
+                                     "SOC calculation missing or not computed from the current SOC version"))
+        elif calc["status"] == "calc_error":
+            issues.append(make_issue(g, "CALC_ERROR", "blocked", "soc_calc", calc["error"]))
+        return self._finish(g, attempt, issues, refs,
+                            {"active_requirement_ids": active, "policy": policy,
+                             "calc_status": calc.get("status") if calc else None})
+
+    # ----------------------------------------------------------------- G4
+    def check_g4(self, attempt: int, prioritizer_result: dict) -> dict:
+        g = "G4"
+        issues = []
+        refs = {"prioritization": self._ref("stage4/prioritization"),
+                "final_selection": self._ref("stage4/final_selection"),
+                "approved_G2": self._ref("approved/G2"), "approved_G3": self._ref("approved/G3")}
+        ab = latest_weight_approval(self.mem, "integration_weights")
+        if ab is None:
+            issues.append(make_issue(g, "ALPHA_BETA_NOT_APPROVED", "blocked", "integration_weights",
+                                     "alpha/beta need a recorded case-specific approval (no default 0.5/0.5)",
+                                     requires_input="integration_weights_approval"))
+            return self._finish(g, attempt, issues, refs)
+        if prioritizer_result.get("status") != "ok":
+            issues.append(make_issue(g, "PRIORITIZATION_NOT_COMPUTED", "blocked", "stage4",
+                                     str(prioritizer_result.get("status"))))
+            return self._finish(g, attempt, issues, refs)
+        pri = self.mem.get("stage4/prioritization")
+        for e in handoff.validate("stage4/prioritization", pri):
+            issues.append(make_issue(g, "SCHEMA_INVALID", "blocked", "stage4/prioritization", e))
+        ap2, ap3 = current_approval(self.mem, "G2"), current_approval(self.mem, "G3")
+        calc2 = self.mem.get(ap2["calc_ref"]["key"], ap2["calc_ref"]["version"])
+        calc3 = self.mem.get(ap3["calc_ref"]["key"], ap3["calc_ref"]["version"])
+        for row in pri["requirements"]:
+            rid = row["requirement_id"]
+            if row["qfd_normalized"] != calc2["q"].get(rid) or row["soc_weighted"] != calc3["s"].get(rid):
+                issues.append(make_issue(g, "INTEGRITY_MISMATCH", "blocked", rid,
+                                         "Q or S differs from the gate-approved values"))
+            if row["qfd_only_rank"] != calc2["qfd_only_rank"].get(rid):
+                issues.append(make_issue(g, "QFD_RANK_MISMATCH", "blocked", rid, "QFD-only rank differs from G2"))
+        if set(r["requirement_id"] for r in pri["requirements"]) != set(calc2["q"]):
+            issues.append(make_issue(g, "INTEGRITY_MISMATCH", "blocked", "stage4", "DR set differs from G2"))
+        if pri["integration_weights"] != ab["weights"]:
+            issues.append(make_issue(g, "INTEGRITY_MISMATCH", "blocked", "integration_weights",
+                                     "weights used differ from the approval record"))
+        tags = self.mem.get(ap2["requirements_ref"]["key"], ap2["requirements_ref"]["version"]).get(
+            "mandatory_review_tags", [])
+        tags = [t for t in tags if t["requirement_id"] in set(calc2["q"])]
+        issues.append(make_issue(g, "MANDATORY_REVIEW_ACK", "escalate", "mandatory_review_list",
+                                 "confirm the separate safety / privacy / accessibility / regulatory review "
+                                 f"(tagged: {[(t['requirement_id'], t['category']) for t in tags] or 'none'}); "
+                                 "low rank never removes a mandatory requirement", waivable=True, content=tags))
+        decision = self.mem.get("human/method_decision")
+        if decision is None:
+            if pri.get("final_method") is not None:
+                issues.append(make_issue(g, "SYSTEM_SELECTED_METHOD", "blocked", "final_method",
+                                         "final_method set without a design-team decision"))
+            issues.append(make_issue(g, "METHOD_SELECTION_REQUIRED", "escalate", "final_method",
+                                     "all three rankings computed; the design team must select "
+                                     "multiplicative_step12 or weighted_additive_step13 with a recorded decision",
+                                     requires_input="method_decision"))
+        else:
+            errs = validate_named("method_selection_decision", decision)
+            if errs:
+                issues.append(make_issue(g, "METHOD_DECISION_INVALID", "blocked", "method_decision", "; ".join(errs),
+                                         requires_input="method_decision"))
+            if decision.get("method_version") not in (METHOD_VERSION, FORMULA_VERSION):
+                issues.append(make_issue(g, "METHOD_VERSION_MISMATCH", "blocked", "method_decision",
+                                         f"decision method_version {decision.get('method_version')!r} is not "
+                                         f"{METHOD_VERSION!r} or {FORMULA_VERSION!r}", requires_input="method_decision"))
+            w3 = latest_weight_approval(self.mem, "soc_weights")
+            if decision.get("integration_weights") != ab["weights"] or \
+               (w3 and decision.get("soc_weights") != w3["weights"]):
+                issues.append(make_issue(g, "METHOD_DECISION_WEIGHTS_MISMATCH", "blocked", "method_decision",
+                                         "decision weights differ from the approved weights used in calculation",
+                                         requires_input="method_decision"))
+            if pri.get("final_method") != decision.get("method"):
+                issues.append(make_issue(g, "SYSTEM_SELECTED_METHOD", "blocked", "final_method",
+                                         "final_method does not match the recorded design-team decision"))
+            if refs["final_selection"] is None:
+                issues.append(make_issue(g, "FINAL_SELECTION_MISSING", "blocked", "stage4/final_selection",
+                                         "decision recorded but final ordering not produced"))
+        return self._finish(g, attempt, issues, refs, {"method_decision_present": decision is not None})

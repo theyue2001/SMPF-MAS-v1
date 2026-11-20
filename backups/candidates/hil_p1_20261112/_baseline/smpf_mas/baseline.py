@@ -1,0 +1,177 @@
+"""Condition A: single-LLM baseline (08/04).
+
+One agent ('single_llm', Claude Code subagent smpf-single-llm) completes the four
+stages in order with the SAME Shared Memory, Execution Log, Structured I/O
+hand-off validator, deterministic calculator, input bundle and pre-registered
+human settings as condition B. It has no independent QC, no Stage Gates, no
+coordinator and no conditional human escalation; a hand-off or calculation
+failure ends the run as 'failed'.
+
+The run is resumable: when a Claude Code subagent task is pending it pauses
+with status 'awaiting_agent' and continues on the next advance().
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import calc, handoff
+from .agents.backends import AgentTaskPending, backend_from_spec
+from .agents.domain import Agent, ContextAnalyst, NeedStructurer, QFDTranslator, SOCEvaluator, build_prioritization
+from .cases import CaseInput
+from .util import read_json, write_json
+from .views import human_importance, latest_weight_approval
+
+AGENT = "single_llm"
+STEPS = ("stage1_context", "stage1_needs", "stage1_handoff", "stage2", "stage2_calc", "stage3", "stage3_calc",
+         "stage4")
+
+
+class _Fail(Exception):
+    def __init__(self, stage, reason):
+        super().__init__(reason)
+        self.stage, self.reason = stage, reason
+
+
+class BaselineRun:
+    def __init__(self, run_dir, ctx):
+        self.run_dir, self.ctx = Path(run_dir), ctx
+        self.v = ctx.memory.view(AGENT)
+        self.state_path = self.run_dir / "baseline_state.json"
+
+    @classmethod
+    def create(cls, case: CaseInput, backend, config: dict | None = None, runs_dir="runs") -> "BaselineRun":
+        from .workflow import init_run  # local import avoids a cycle
+        run_dir, ctx = init_run(case, "A", backend, config or {}, runs_dir)
+        run = cls(run_dir, ctx)
+        run._save({"status": "running", "done": [], "pending_tasks": [], "result": None})
+        return run
+
+    @classmethod
+    def open(cls, run_dir, backend=None) -> "BaselineRun":
+        from .workflow import open_context
+        return cls(run_dir, open_context(run_dir, backend))
+
+    def _load(self) -> dict:
+        return read_json(self.state_path)
+
+    def _save(self, st: dict) -> None:
+        write_json(self.state_path, st)
+
+    def state(self) -> dict:
+        return self._load()
+
+    # ------------------------------------------------------------ steps
+    def _checked(self, key: str) -> dict:
+        payload = self.v.get(key)
+        errs = handoff.validate(key, payload)
+        self.ctx.log.event("handoff_validation", stage=key.split("/")[0], agent_id=AGENT,
+                           status="ok" if not errs else "invalid", details={"key": key, "errors": errs[:20]})
+        if errs:
+            raise _Fail(key.split("/")[0], f"{key} failed hand-off validation")
+        return payload
+
+    def _step(self, step: str) -> None:
+        ctx, v = self.ctx, self.v
+        if step == "stage1_context":
+            ContextAnalyst(ctx, AGENT).run()
+        elif step == "stage1_needs":
+            NeedStructurer(ctx, AGENT).run()
+        elif step == "stage1_handoff":
+            self._checked("stage1/context_analysis")
+            self._checked("stage1/needs")
+        elif step == "stage2":
+            QFDTranslator(ctx, AGENT).run()
+            self._checked("stage2/requirements")
+        elif step == "stage2_calc":
+            env2 = v.get("stage2/requirements")
+            # Same resolution path as B. human/importance stays empty in A because the
+            # baseline has no in-run human escalation through which k_i could be added.
+            c2 = calc.compute_qfd(QFDTranslator(ctx, AGENT)._needs(), env2["requirements"],
+                                  v.get("input/importance_records"), human_importance(v), [])
+            v.put("stage2/qfd_calc", c2)
+            ctx.log.event("calculation", stage="stage2", status=c2["status"], model_version="deterministic:smpf_scoring",
+                          error=c2["error"], details={"step": "8-9"})
+            if c2["status"] != "ok":
+                raise _Fail("stage2", f"QFD calculation: {c2['status']} {c2.get('error') or ''} "
+                                      f"missing_k={c2['importance_missing']} missing_rel={c2['relations_missing'][:5]}")
+        elif step == "stage3":
+            SOCEvaluator(ctx, AGENT).run()
+            self._checked("stage3/soc")
+        elif step == "stage3_calc":
+            env3, c2 = v.get("stage3/soc"), v.get("stage2/qfd_calc")
+            w = latest_weight_approval(v, "soc_weights")
+            c3 = calc.compute_soc(env3["assessments"], c2["active_requirement_ids"], w["weights"] if w else None)
+            v.put("stage3/soc_calc", c3)
+            ctx.log.event("calculation", stage="stage3", status=c3["status"], model_version="deterministic:smpf_scoring",
+                          error=c3["error"], details={"step": "10-11"})
+            if c3["status"] != "ok":
+                raise _Fail("stage3", f"SOC calculation: {c3['status']} {c3.get('error') or ''} missing={c3['missing']}")
+        elif step == "stage4":
+            ab = latest_weight_approval(v, "integration_weights")
+            if ab is None:
+                raise _Fail("stage4", "alpha/beta not pre-approved (condition A has no human escalation)")
+            c2, c3 = v.get("stage2/qfd_calc"), v.get("stage3/soc_calc")
+            out = build_prioritization(ctx.case_id, c2["q"], c3["s"], ab["weights"], v.get("human/method_decision"))
+            v.put("stage4/prioritization", out["prioritization"])
+            self._checked("stage4/prioritization")
+            if out["final_selection"]:
+                v.put("stage4/final_selection", out["final_selection"])
+            Agent(ctx, AGENT).record_run("stage4/prioritization", "proposed", [],
+                                        model_version="deterministic:smpf_scoring",
+                                        prompt_version="n/a (rule-based)", provenance="deterministic_calculator")
+
+    # ------------------------------------------------------------ driving
+    def advance(self) -> dict:
+        st = self._load()
+        if st["status"] in ("completed", "failed"):
+            return self.result()
+        if st["status"] == "awaiting_agent":
+            if not all(Path(t["output_path"]).exists() for t in st["pending_tasks"]):
+                return self.result()
+            st["status"], st["pending_tasks"] = "running", []
+        for step in STEPS:
+            if step in st["done"]:
+                continue
+            try:
+                self._step(step)
+            except AgentTaskPending as pending:
+                st["status"], st["pending_tasks"] = "awaiting_agent", [pending.info]
+                self._save(st)
+                return self.result()
+            except _Fail as f:
+                self.ctx.log.event("run_failed", stage=f.stage, agent_id=AGENT, status="failed", error=f.reason)
+                st.update(status="failed", failed_stage=f.stage, error=f.reason)
+                self._save(st)
+                return self.result()
+            st["done"].append(step)
+            self._save(st)
+        self.ctx.log.event("run_completed", agent_id=AGENT, status="completed")
+        st["status"] = "completed"
+        self._save(st)
+        return self.result()
+
+    def result(self) -> dict:
+        st = self._load()
+        pri = self.v.get("stage4/prioritization") if "stage4" in st["done"] else None
+        final = self.v.get("stage4/final_selection") if pri else None
+        res = {"run_dir": str(self.run_dir), "case_id": self.ctx.case_id, "condition": "A", "status": st["status"],
+               "phase": next((s for s in STEPS if s not in st["done"]), "completed"),
+               "pending_agent_tasks": st.get("pending_tasks", []),
+               "failed_stage": st.get("failed_stage"), "error": st.get("error"),
+               "final_method": pri["final_method"] if pri else None,
+               "final_order": final["ordered_requirement_ids"] if final else None,
+               "rankings": pri["requirements"] if pri else None}
+        if st["status"] in ("completed", "failed"):
+            write_json(self.run_dir / "result.json", res)
+        return res
+
+
+def run_single_llm(case: CaseInput, backend, config: dict | None = None, runs_dir="runs") -> dict:
+    return BaselineRun.create(case, backend, config, runs_dir).advance()
+
+
+def is_baseline_run(run_dir) -> bool:
+    return (Path(run_dir) / "baseline_state.json").exists()
+
+
+__all__ = ["BaselineRun", "run_single_llm", "is_baseline_run", "backend_from_spec"]

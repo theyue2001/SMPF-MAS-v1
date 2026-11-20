@@ -1,0 +1,737 @@
+{
+  "task_id": "need_structurer__structure_needs__a1__4c0dca75__r2",
+  "subagent": "smpf-need-structurer",
+  "agent_id": "need_structurer",
+  "task": "structure_needs",
+  "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+  "attempt": 1,
+  "replicate": 2,
+  "created_at": "2026-11-11T02:41:40.476+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "need_structurer/structure_needs@v3+23e8cb51d1",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores.\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: structure_needs\nForm atomic user-need (UR) candidates from the evidence and context summary. A UR states a USER NEED (the WHAT): the outcome, control, understanding or feeling the evidence shows the user needs, written from the user's side and at the level the evidence supports (SOP example: evidence \"do not want frequent reminders at night\" -> UR \"can control bedtime reminder frequency\"). Do not write a UR as a design requirement (the HOW): no specific UI element, mechanism, parameter value or implementation (for example a button, a fixed cap, a preview screen). Design requirements are produced only in Stage 2 through QFD (SOP 02: URs are WHATs, DRs are HOWs). When a participant proposes a concrete solution, state the need it expresses as the UR and keep the proposed solution in `ambiguity_note` as \"solution idea for Stage 2: ...\"; do not broaden it into a deeper need the evidence does not state. Context-dependent preferences: when evidence from different contexts points in different directions, do not merge the opposite preferences into one UR and do not drop either side; keep the context in each UR's text and evidence and report the tension in `conflicts`. Each UR: `need_id` (UR01, UR02, ...), short `text`, one primary `experience_level` (visceral / behavioral / reflective) and one primary `design_category` (form / function / use / emotion), optional secondary tags (never repeating the primary), `evidence_ids` (at least one), `importance: null` (importance is supplied by researchers, never by you), `ambiguity_note`, `status`. Do not assume visceral=form, behavioral=function/use or reflective=emotion. Review duplicates, compound and conflicting needs and record every merge or split in `dedup_review` (`performed: true`). Classification stability: if the evidence leaves another PRIMARY `experience_level` or `design_category` plausible for a UR, list that UR in `classification_review` with each alternative and the reason; the engine then routes the UR to human review (`needs_review`). Do not hide a plausible alternative only in `ambiguity_note`. If no UR has a plausible alternative primary classification, return `classification_review: []`.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# 需求結構化代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\n需求結構化代理，受約束處方型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\n情境摘要、G1 授權 Evidence、雙層分類規則。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n含雙層主類別及 Evidence ID 的候選 UR、合併／拆分紀錄。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n沒有 Evidence 就新增需求；從情感主題直接推出 SOC 分數。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n原句混合多訴求或分類邊界不清時提出 needs_review。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Method SOP (02_SMPF_Method_Rules)\n# 01｜雙層使用者需求分類 SOP（G1）\n\n## 第一層：使用者經驗層次\n- 本能層（visceral）：直接感官刺激、初步感受與立即性的感知需求，如燈光刺眼、聲音擾人。\n- 行為層（behavioral）：操作流程、行動、效率、控制與執行任務的需求，如睡前容易操作、可停止提醒。\n- 反思層（reflective）：認知評價、自我認同、價值、心理安定與意義相關需求，如希望理解 AI 建議對自身目標的意義。\n\n## 第二層：設計關注面向\n- 造形（form）：外觀、視覺呈現、色彩、材質、形體、感官形式及直接感知的設計表現。\n- 功能（function）：系統或產品需提供的功能／處理能力；關注產品「能做什麼」。\n- 使用（use）：介面流程、操作方式、可近性、控制、例外處理與互動情境；關注「如何使用」。\n- 情感（emotion）：安心感、陪伴互動、個人價值、動機、支持體驗；關注「怎樣的心理感受」。\n\n## 判斷順序\n1. 對每份可使用的 Evidence 建立 ID、來源與情境；未授權或可識別的原始資料先阻擋。\n2. 僅摘錄原始使用者表述，不把推測當使用者說法。\n3. 提出一筆原子化的 UR 候選（可被單獨評估，不在同一筆混合多個互不相干的訴求）。\n4. 依使用者「經驗內容」指定第一層主類別；依「轉譯成設計時的關注內容」指定第二層主類別。\n5. 主分類各一；必要時另外留次分類，但同一需求不因多標籤自動重複加權。\n6. 跨類或證據不足時標記 needs_review 或 abstain，不自動發明新證據。\n7. 比對語義重複、複合與衝突需求，保留原證據對照，再進入 UR 重要度評分。\n\n## 類別間最常見的判斷邊界\n- 行為層 vs 情感面向：前者是第一層「經驗種類」，後者是第二層「設計關注」，可交叉；不存在固定一對一配對。\n- 功能 vs 使用：有無提供特定能力屬功能；流程、操作、可拒絕及恢復路徑屬使用。\n- 造形 vs 情感：對色彩與材質的直接感知屬造形；長期的安心、價值與認同偏向情感。\n- 不得預設「本能=造形、行為=功能／使用、反思=情感」為唯一組合；需依證據主軸判斷。\n\n## 示意（非六組歷史案例的原始事實）\n原始證據「晚上不想被頻繁的提醒打斷」→ 候選 UR「可控制睡前提醒頻率」→ 第一層：行為、第二層：使用。若無此類實際 Evidence，系統不得把示例自行加入真實案例。\n\n## G1 必要輸出\nUR ID、精簡描述、雙層主分類、可選的次分類、原 Evidence ID、來源定位、缺漏／衝突狀態、人工覆核標記。\n",
+  "revision_notes": [],
+  "inputs": {
+    "evidence": [
+      {
+        "evidence_id": "E01",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "它只跟我說「發音不正確」，沒說是哪個音、該怎麼改，我不知道下一次要練什麼。"
+      },
+      {
+        "evidence_id": "E02",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE1",
+        "text": "如果它能告訴我是舌頭放在哪裡不對，我就知道怎麼調整，不然我只會一直重複同一句。"
+      },
+      {
+        "evidence_id": "E03",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE1",
+        "text": "受訪者收到「發音不正確」的回饋後，連續重講同一個句子四次，每次得到相同回饋；第五次後結束練習。"
+      },
+      {
+        "evidence_id": "E04",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「評分與回饋」段落，題目：「看到口說評分時，你希望它告訴你什麼？」）：希望知道分數是依發音、文法還是流暢度算出來的。"
+      },
+      {
+        "evidence_id": "E05",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE3",
+        "text": "它給我七十八分，可是我不知道這是好還是不好，也不知道是怎麼算的。"
+      },
+      {
+        "evidence_id": "E06",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE1",
+        "text": "我講到一半它就跳出來糾正，我整個思緒就斷掉了。我想講完再一次看回饋。"
+      },
+      {
+        "evidence_id": "E07",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "在路上我用耳機講，被它突然插話會嚇一跳；我希望可以選擇練習結束後再聽糾正。"
+      },
+      {
+        "evidence_id": "E08",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "受訪者在口說練習中被即時糾正打斷三次；每次打斷後停頓約五秒，並改用較簡短的句子繼續。"
+      },
+      {
+        "evidence_id": "E09",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "我下個月要出差跟客戶簡報，所以我想練的是會議和簡報用語，不是日常閒聊。"
+      },
+      {
+        "evidence_id": "E10",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE1",
+        "text": "我下週有英文面試，我想要練自我介紹和回答常見問題，其他主題我現在沒時間。"
+      },
+      {
+        "evidence_id": "E11",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「練習主題」段落，題目：「什麼樣的練習主題會讓你願意每天練習？為什麼？」）：跟我申請留學有關的主題，因為這是我現在最重要的目標。"
+      },
+      {
+        "evidence_id": "E12",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P05",
+        "context_id": "CTX-SE3",
+        "text": "我不想讓我的錄音被留著，練完我想自己決定要不要刪掉。"
+      },
+      {
+        "evidence_id": "E13",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE3",
+        "text": "我不確定我的錄音會不會被拿去訓練 AI，我希望可以自己選。"
+      },
+      {
+        "evidence_id": "E14",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE3",
+        "text": "受訪者在隱私設定頁停留約半分鐘，閱讀說明後選擇不開啟「使用錄音改善服務」，然後返回上一頁。"
+      },
+      {
+        "evidence_id": "E15",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE3",
+        "text": "我想每週看一次自己的進步曲線，知道自己真的在進步，我才有動力繼續。"
+      },
+      {
+        "evidence_id": "E16",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「進度回顧」段落，題目：「你希望多久看一次自己的口說進度？為什麼？」）：每次練完就看分數會讓我緊張，一週看一次比較能看出趨勢。"
+      },
+      {
+        "evidence_id": "E17",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE1",
+        "text": "它每次都說「不正確」，我會很挫折，如果能先說我做對的地方，我比較願意再試一次。"
+      },
+      {
+        "evidence_id": "E18",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE2",
+        "text": "我怕講錯，語氣冷冰冰的我就不想開口；希望它像朋友在鼓勵我。"
+      },
+      {
+        "evidence_id": "E19",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "（焦點團體 FG-SE-1 發言）開始之前如果先知道今天要練多久、練哪些內容，我比較能安排零碎時間。"
+      },
+      {
+        "evidence_id": "E20",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE2",
+        "text": "（焦點團體 FG-SE-1 發言）我同意，知道會練多久我才敢開始，不然怕被拖很久。"
+      },
+      {
+        "evidence_id": "E21",
+        "evidence_type": "researcher_inference",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": "CTX-SE2",
+        "text": "主持人摘要（FG-SE-1，成員 SE-P04、SE-P07、SE-P08；研究者整理，非逐字、非使用者原話）：SE-P07 與 SE-P08 表示事先知道練習長度與內容比較能安排時間；SE-P04 未對此發言。"
+      },
+      {
+        "evidence_id": "E22",
+        "evidence_type": "researcher_inference",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": "CTX-SE1",
+        "text": "研究者推論：受訪者對糾正的負面反應可能與缺乏控制感及回饋不明確有關（整理自 E03、E06、E08，皆屬 CTX-SE1；屬研究者推論，非使用者原話）。"
+      },
+      {
+        "evidence_id": "E24",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE1",
+        "text": "我學口說是想跟國外的親友聊天，所以我在意的是聽得懂它的解釋，不是分數。"
+      },
+      {
+        "evidence_id": "E25",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE1",
+        "text": "我練發音的時候希望它馬上糾正，不然我會一直重複錯的唸法，而且我又不記得是哪一個音。"
+      },
+      {
+        "evidence_id": "E26",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P05",
+        "context_id": "CTX-SE3",
+        "text": "我的聲音是我的個人資料，我很在意它被怎麼使用、被誰聽到。"
+      },
+      {
+        "evidence_id": "E27",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "用數據看自己的進度對我有意義，因為我就是用數據在管理自己的學習。"
+      },
+      {
+        "evidence_id": "E28",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "我一天只有通勤的二十分鐘可以練，所以我在意的是練的內容要真的對我的工作有用。"
+      }
+    ],
+    "context_summaries": [
+      {
+        "context_id": "CTX-SE1",
+        "evidence_ids": [
+          "E01",
+          "E02",
+          "E03",
+          "E06",
+          "E08",
+          "E09",
+          "E10",
+          "E17",
+          "E22",
+          "E24",
+          "E25"
+        ],
+        "participant_ids": [
+          "SE-P01",
+          "SE-P02",
+          "SE-P03",
+          "SE-P04",
+          "SE-P06"
+        ],
+        "summary": "情境為居家安靜環境的晚間練習時段，活動是對 AI 口說並接收糾正回饋，使用者目標為改善發音與表達（依 inputs.contexts）。證據顯示：(1) 回饋內容：SE-P01 表示只得到「發音不正確」而不知是哪個音、如何改、下次練什麼（E01）；SE-P06 表示若能說明舌頭位置就知道如何調整（E02）；SE-P03 的觀察紀錄顯示收到「發音不正確」後連續重講同一句四次、每次得到相同回饋，第五次後結束練習（E03）。(2) 糾正時機：SE-P02 表示講到一半被糾正使思緒中斷，想講完再一次看回饋（E06）；SE-P01 的觀察紀錄顯示被即時糾正打斷三次，每次停頓約五秒並改用較簡短句子（E08）；SE-P03 則表示練發音時希望馬上糾正，否則會一直重複錯誤唸法且不記得是哪個音（E25）。(3) 回饋語氣：SE-P06 表示每次都說「不正確」會挫折，若先說做對的地方較願意再試（E17）。(4) 練習內容與目的：SE-P01 要練會議與簡報用語（E09）；SE-P02 下週面試，要練自我介紹與常見問題（E10）；SE-P04 學口說是為與國外親友聊天，在意聽得懂解釋而非分數（E24）。(5) E22 為研究者推論（整理自 E03、E06、E08），將負面反應與缺乏控制感及回饋不明確連結；非使用者原話，僅作為研究者推論保留。來源關係：E01、E02、E17、E24、E25、E06、E09、E10 為訪談原話；E03、E08 為觀察；E22 為研究者推論，且衍生自同組的 E03、E06、E08，不是獨立來源。"
+      },
+      {
+        "context_id": "CTX-SE2",
+        "evidence_ids": [
+          "E07",
+          "E18",
+          "E19",
+          "E20",
+          "E21",
+          "E28"
+        ],
+        "participant_ids": [
+          "SE-P04",
+          "SE-P07",
+          "SE-P08"
+        ],
+        "summary": "情境為通勤或零碎時間，使用耳機、環境有雜音，活動是利用短時間練習口說，使用者目標為在有限時間內完成練習（依 inputs.contexts）。證據顯示：SE-P07 表示在路上用耳機講話時被突然插話會嚇一跳，希望可選擇練習結束後再聽糾正（E07）；SE-P07 表示一天只有通勤的二十分鐘可練，在意內容對工作是否有用（E28）；SE-P04 表示怕講錯，語氣冷冰冰就不想開口，希望像朋友鼓勵（E18）。焦點團體 FG-SE-1：SE-P07 表示事先知道練習長度與內容較能安排零碎時間（E19），SE-P08 表示同意，知道會練多久才敢開始（E20）；E21 為主持人（研究者）摘要，非逐字、非使用者原話，內容為 SE-P07 與 SE-P08 的上述意見，並註明 SE-P04 未對此發言。來源關係：E07、E18、E28 為個別訪談；E19、E20 為同一場焦點團體發言（E20 回應 E19，非完全獨立）；E21 為 E19、E20 的研究者整理，屬衍生來源，不應當作額外獨立證據。"
+      },
+      {
+        "context_id": "CTX-SE3",
+        "evidence_ids": [
+          "E04",
+          "E05",
+          "E11",
+          "E12",
+          "E13",
+          "E14",
+          "E15",
+          "E16",
+          "E26",
+          "E27"
+        ],
+        "participant_ids": [
+          "SE-P02",
+          "SE-P03",
+          "SE-P04",
+          "SE-P05",
+          "SE-P06",
+          "SE-P08"
+        ],
+        "summary": "情境為週末居家，活動是查看進度、設定隱私與練習主題，使用者目標為掌握自己的進步並管理個人資料（依 inputs.contexts）。證據顯示：(1) 分數與評分說明：SE-P02 得到七十八分但不知好壞、也不知如何計算（E05）；SE-P08 在問卷「評分與回饋」段落希望知道分數是依發音、文法或流暢度算出（E04）。(2) 進度回顧：SE-P03 想每週看一次進步曲線，知道在進步才有動力（E15）；SE-P08 問卷表示每次練完就看分數會緊張，一週看一次較能看出趨勢（E16），並表示用數據看進度有意義、因其以數據管理學習（E27）。(3) 錄音與個人資料：SE-P05 不想讓錄音被留著，希望練完自己決定是否刪除（E12），並表示聲音是個人資料，在意被如何使用、被誰聽到（E26）；SE-P04 不確定錄音是否被用於訓練 AI，希望自己選擇（E13）；SE-P06 的觀察紀錄顯示在隱私設定頁停留約半分鐘、閱讀說明後選擇不開啟「使用錄音改善服務」並返回上一頁（E14）。(4) 練習主題：SE-P03 問卷表示與申請留學有關的主題會讓其願意每天練習（E11）。來源關係：E05、E12、E13、E15、E26、E27 為訪談原話；E04、E11、E16 為問卷開放題；E14 為觀察。本組無研究者推論項目。"
+      }
+    ],
+    "need_clues": [
+      {
+        "clue_id": "CL01",
+        "evidence_ids": [
+          "E01",
+          "E02",
+          "E03",
+          "E24"
+        ],
+        "text": "糾正回饋能讓自己知道問題出在哪裡、下次要怎麼改"
+      },
+      {
+        "clue_id": "CL02",
+        "evidence_ids": [
+          "E04",
+          "E05"
+        ],
+        "text": "能知道口說分數是依哪些面向算出來的"
+      },
+      {
+        "clue_id": "CL03",
+        "evidence_ids": [
+          "E06",
+          "E07",
+          "E08"
+        ],
+        "text": "能自己決定糾正出現的時機，不在說到一半時被打斷"
+      },
+      {
+        "clue_id": "CL04",
+        "evidence_ids": [
+          "E25"
+        ],
+        "text": "練習發音時希望立即得到糾正（與 CL03 方向相反，情境與參與者不同）"
+      },
+      {
+        "clue_id": "CL05",
+        "evidence_ids": [
+          "E09",
+          "E10",
+          "E11",
+          "E28"
+        ],
+        "text": "練習內容與自己眼前的具體目標有關"
+      },
+      {
+        "clue_id": "CL06",
+        "evidence_ids": [
+          "E12",
+          "E26"
+        ],
+        "text": "能自己決定錄音是否保留或刪除"
+      },
+      {
+        "clue_id": "CL07",
+        "evidence_ids": [
+          "E13",
+          "E14"
+        ],
+        "text": "能自己決定錄音是否用於改善服務"
+      },
+      {
+        "clue_id": "CL08",
+        "evidence_ids": [
+          "E15",
+          "E16",
+          "E27"
+        ],
+        "text": "每週看一次進度，從趨勢看見自己的進步"
+      },
+      {
+        "clue_id": "CL09",
+        "evidence_ids": [
+          "E17",
+          "E18"
+        ],
+        "text": "回饋的語氣讓人願意再試一次，不感到挫折"
+      },
+      {
+        "clue_id": "CL10",
+        "evidence_ids": [
+          "E19",
+          "E20"
+        ],
+        "text": "開始練習前能知道這次練習的長度與內容"
+      }
+    ],
+    "classification_rules": {
+      "allow_secondary_tags": true,
+      "classification_primary_each_level": true,
+      "design_categories": [
+        "造形",
+        "功能",
+        "使用",
+        "情感"
+      ],
+      "experience_levels": [
+        "本能層",
+        "行為層",
+        "反思層"
+      ],
+      "need_evidence_required": true,
+      "source_status": "confirmed_from_manuscript; MAS exception handling proposed"
+    }
+  },
+  "inputs_hash": "4c0dca75b5e2d9e33e1438eb8ca4ff8652f2142dfa4491f277bbb174f34b9a1a",
+  "output_path": "C:\\Users\\YueLiao\\Downloads\\mountain\\SP\\SMPF MAS\\runs\\SYN_E_SPEAKING_COMPLETE_V3\\B1\\RUN-20261111T024051-3cebcb\\agent_tasks\\need_structurer__structure_needs__a1__4c0dca75__r2\\output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "need_id",
+            "text",
+            "experience_level",
+            "design_category",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "need_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "experience_level": {
+              "type": "string",
+              "enum": [
+                "visceral",
+                "behavioral",
+                "reflective"
+              ]
+            },
+            "design_category": {
+              "type": "string",
+              "enum": [
+                "form",
+                "function",
+                "use",
+                "emotion"
+              ]
+            },
+            "secondary_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "visceral",
+                  "behavioral",
+                  "reflective"
+                ]
+              }
+            },
+            "secondary_categories": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "form",
+                  "function",
+                  "use",
+                  "emotion"
+                ]
+              }
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "importance": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ambiguity_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "dedup_review": {
+        "type": "object",
+        "properties": {
+          "performed": {
+            "type": "boolean"
+          },
+          "merges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "performed",
+          "merges",
+          "splits",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "classification_review": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "experience_level": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "visceral",
+                          "behavioral",
+                          "reflective"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "design_category": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "form",
+                          "function",
+                          "use",
+                          "emotion"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "experience_level",
+                  "design_category",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "need_id",
+            "alternatives"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "needs",
+      "dedup_review",
+      "classification_review"
+    ],
+    "additionalProperties": false
+  }
+}

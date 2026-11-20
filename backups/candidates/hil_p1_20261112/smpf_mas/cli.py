@@ -1,0 +1,539 @@
+"""Command line: python -m smpf_mas <command> ...
+
+Run `python -m smpf_mas -h` for the command list. Nothing here calls a network
+API. LLM work is done by Claude Code subagents through task packets.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import CONDITIONS, ENGINE_VERSION, METHOD_VERSION
+from .agents.backends import FileBackend, NullBackend
+from .baseline import run_single_llm
+from .runlock import run_lock
+from .runs import make_backend, next_actions, open_run, summarize
+from .cases import load_case
+from .execlog import ExecutionLog
+from .util import ROOT, SPEC_DIRS, read_json
+from .workflow import DecisionError, MASRun, open_context
+
+
+def _print(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+
+
+def _backend(args, case):
+    try:
+        return make_backend(args.backend, case, args.fixtures, args.provenance)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+def cmd_validate_spec(args):
+    from . import schema, scoring
+    out = {"engine_version": ENGINE_VERSION, "method_version": METHOD_VERSION,
+           "scoring_sha256_ok": scoring.scoring_file_digest() == scoring.PINNED_SHA256}
+    for n in schema.all_schema_names():
+        schema.get_schema(n)
+    out["schemas_loaded"] = len(schema.all_schema_names())
+    cases = {}
+    for p in sorted(SPEC_DIRS["pilots"].glob("synthetic_*/")):
+        c = load_case(p)
+        cases[p.name] = {"case_id": c.case_id, "evidence": len(c.evidence), "input_hash": c.input_hash[:16]}
+    out["pilot_cases"] = cases
+    _print(out)
+    return 0 if out["scoring_sha256_ok"] else 1
+
+
+def _intake_guard(case) -> bool:
+    """Stage 1 must not start for an intake-built bundle without the researcher's confirmation."""
+    from .intake.common import IntakeError
+    from .intake.pipeline import MESSAGES, require_confirmed
+    try:
+        require_confirmed(case)
+        return True
+    except IntakeError as exc:
+        sys.stderr.write(json.dumps({"error": exc.code, "detail": exc.detail, "fix": MESSAGES[exc.code][1]},
+                                    ensure_ascii=False, indent=2))
+        sys.stderr.write(chr(10))
+        return False
+
+
+def cmd_run(args):
+    case = load_case(args.case)
+    if not _intake_guard(case):
+        return 2
+    config = read_json(args.config) if args.config else {}
+    backend = _backend(args, case)
+    if args.condition == "A":
+        _print(run_single_llm(case, backend, config, args.runs_dir))
+        return 0
+    run = MASRun.create(case, args.condition, backend, config, args.runs_dir)
+    run.advance()
+    _print(run.summary())
+    return 0
+
+
+def cmd_advance(args):
+    with run_lock(args.run_dir):
+        run = open_run(args.run_dir)
+        run.advance()
+        run.ctx.memory.close()
+    _print(summarize(args.run_dir))
+    return 0
+
+
+def cmd_status(args):
+    _print(summarize(args.run_dir))
+    return 0
+
+
+def cmd_next_actions(args):
+    _print(next_actions(args.run_dir))
+    return 0
+
+
+def cmd_review(args):
+    run = MASRun.open(args.run_dir)
+    _print(run.requests())
+    return 0
+
+
+def cmd_rankings(args):
+    """Read-only view of the three computed rankings (used by smpf-prioritizer)."""
+    ctx = open_context(args.run_dir, NullBackend())
+    v = ctx.memory.view("human")
+    pri, final = v.get("stage4/prioritization"), v.get("stage4/final_selection")
+    if pri is None:
+        _print({"status": "not_computed"})
+        return 0
+    rows = [{**r, "rank_difference_M_minus_P": r["multiplicative_rank"] - r["weighted_additive_rank"],
+             "rank_difference_QFDonly_minus_P": r["qfd_only_rank"] - r["weighted_additive_rank"]}
+            for r in pri["requirements"]]
+    _print({"integration_weights": pri["integration_weights"], "final_method": pri["final_method"],
+            "final_order": final["ordered_requirement_ids"] if final else None, "rows": rows,
+            "note": "Descriptive only. The design team selects the final method; no recommendation is made."})
+    return 0
+
+
+def cmd_export(args):
+    from .exports.runner import ExportNotReady, export_run
+    try:
+        with run_lock(args.run_dir):
+            _print(export_run(args.run_dir, args.out, draft=args.draft, include_excerpts=args.include_excerpts))
+    except ExportNotReady as exc:
+        _print({"error": str(exc)})
+        return 2
+    return 0
+
+
+def cmd_ui(args):
+    from .ui.server import serve
+    serve(args.runs_dir, args.port)
+    return 0
+
+
+def _decision_provenance(args) -> tuple[str, dict]:
+    """A decision typed in a terminal is attributed to a person. Inside Claude Code
+    (CLAUDECODE is set for every command it runs) the decision can only be
+    recorded as a transcription that quotes the person's instruction."""
+    inside_claude_code = bool(os.environ.get("CLAUDECODE"))
+    channel = args.channel or ("claude_code_transcription" if inside_claude_code else "cli")
+    if inside_claude_code and channel != "claude_code_transcription":
+        raise SystemExit("refused: this command runs inside Claude Code, so it cannot be recorded as a person typing "
+                         "in a terminal. Use --channel claude_code_transcription with --instruction-text/-file quoting "
+                         "the person's instruction, or let the person decide in the local UI or their own terminal.")
+    if channel != "claude_code_transcription":
+        return channel, {}
+    text = args.instruction_text
+    if args.instruction_file:
+        text = Path(args.instruction_file).read_text(encoding="utf-8")
+    if not (text or "").strip():
+        raise SystemExit("--channel claude_code_transcription needs --instruction-text or --instruction-file")
+    return channel, {"recorded_by": "claude_code_on_user_instruction", "instruction_source": args.instruction_source,
+                     "instruction_text": text.strip(), "instruction_received_at": args.instruction_received_at,
+                     "transcriber": args.transcriber}
+
+
+def cmd_decide(args):
+    channel, prov = _decision_provenance(args)
+    dec = {"channel": channel, "request_id": args.request, "decision": args.decision, "reviewer_id": args.reviewer_id,
+           "reviewer_role": args.reviewer_role, "rationale": args.rationale}
+    if prov:
+        dec["provenance"] = prov
+    if args.issue_ids:
+        dec["issue_ids"] = args.issue_ids
+    if args.subjects:
+        dec["subjects"] = args.subjects
+    if args.target_stage:
+        dec["target_stage"] = args.target_stage
+    if args.payload:
+        dec["payload"] = read_json(args.payload)
+    with run_lock(args.run_dir):  # 0.4.5: every command that writes a run holds its lock
+        run = MASRun.open(args.run_dir)
+        try:
+            try:
+                run.submit_decision(dec)
+            except DecisionError as exc:
+                raise SystemExit(f"decision refused: {exc}") from exc
+            if not args.no_advance:
+                run.advance()
+            summary = run.summary()
+        finally:
+            run.close()
+    _print(summary)
+    return 0
+
+
+def cmd_retry_semantic_qc(args):
+    with run_lock(args.run_dir):
+        run = MASRun.open(args.run_dir)
+        try:
+            try:
+                run.retry_semantic_qc(args.request, args.reason)
+            except DecisionError as exc:
+                raise SystemExit(f"retry refused: {exc}") from exc
+            run.advance()
+            summary = run.summary()
+        finally:
+            run.close()
+    _print(summary)
+    return 0
+
+
+def cmd_reissue_request(args):
+    text = args.instruction_text
+    if args.instruction_file:
+        text = Path(args.instruction_file).read_text(encoding="utf-8")
+    with run_lock(args.run_dir):
+        run = MASRun.open(args.run_dir)
+        try:
+            try:
+                run.reissue_request(args.request, args.reason, instruction=text)
+            except DecisionError as exc:
+                raise SystemExit(f"reissue refused: {exc}") from exc
+            run.advance()
+            summary = run.summary()
+        finally:
+            run.close()
+    _print(summary)
+    return 0
+
+
+def cmd_adjudication_report(args):
+    """Read-only: G1 adjudication report + decision template, or G2 review report +
+    worksheet (smpf_mas/g2_adjudication.py), for the open request. Writes into <run_dir>/reports/."""
+    from .adjudication import render_report
+    from .g2_adjudication import render_report as render_g2_report
+    run = MASRun.open(args.run_dir)
+    try:
+        reqs = [r for r in run.requests() if r["gate_id"] in ("G1", "G2")]
+        if not reqs:
+            raise SystemExit("no open G1 or G2 request in this run")
+        req = reqs[-1]
+        if req.get("scope") == "ur_removal":
+            from .g2_adjudication import render_ur_removal
+            md, template = render_ur_removal(run, req)
+            stem, suffix = f"G1_ur_removal_{req['request_id']}", "template"
+        elif req["gate_id"] == "G2":
+            md, template = render_g2_report(run, req)
+            stem, suffix = f"G2_review_{req['request_id']}", "worksheet"
+        else:
+            md, template = render_report(run, req,
+                                         run.adjudication_progress(req) if req["kind"] == "adjudication" else None)
+            stem, suffix = f"G1_adjudication_{req['request_id']}", "template"
+    finally:
+        run.close()
+    out = Path(args.out) if args.out else Path(args.run_dir) / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{stem}.md").write_text(md, encoding="utf-8")
+    (out / f"{stem}_{suffix}.json").write_text(json.dumps(template, ensure_ascii=False, indent=2), encoding="utf-8")
+    _print({"request_id": req["request_id"], "gate": req["gate_id"], "kind": req["kind"],
+            "report": str(out / f"{stem}.md"), "template": str(out / f"{stem}_{suffix}.json")})
+    return 0
+
+
+def cmd_qc_rounds(args):
+    """Read-only (RD-Q3-20261109): per-round new/carried/reopened/repeated/resolved findings,
+    blocking/advisory counts, human workload and first-pass coverage for each gate."""
+    from . import qc_rounds
+    run = MASRun.open(args.run_dir)
+    try:
+        v = run.ctx.memory.view("human")
+        gates = ["G1", "G2", "G3", "G4"] if args.gate == "all" else [args.gate]
+        tracked = {g: qc_rounds.track(v, g) for g in gates}
+        case_id = run.ctx.case_id
+    finally:
+        run.close()
+    out = Path(args.out) if args.out else Path(args.run_dir) / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    written = {}
+    for g, t in tracked.items():
+        if not t["rounds"]:
+            continue
+        (out / f"QC_rounds_{g}.md").write_text(qc_rounds.render_markdown(t, case_id), encoding="utf-8")
+        (out / f"QC_rounds_{g}.json").write_text(json.dumps(t, ensure_ascii=False, indent=2), encoding="utf-8")
+        written[g] = {"rounds": len(t["rounds"]), "totals": t["totals"],
+                      "coverage_proxy": t["first_pass"].get("coverage_proxy"), "report": str(out / f"QC_rounds_{g}.md")}
+    _print(written)
+    return 0
+
+
+def cmd_issue_groups(args):
+    """Read-only (RD-Q1-20261109): open issues of every open request grouped by DR / UR /
+    shared evidence, with each issue's ID and decision history."""
+    from . import issue_groups
+    run = MASRun.open(args.run_dir)
+    try:
+        v = run.ctx.memory.view("human")
+        rendered = [(r, *issue_groups.render_request(v, r, run.ctx.case_id)) for r in run.requests()]
+    finally:
+        run.close()
+    out = Path(args.out) if args.out else Path(args.run_dir) / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for req, md, js in rendered:
+        stem = f"{req['gate_id']}_groups_{req['request_id']}"
+        (out / f"{stem}.md").write_text(md, encoding="utf-8")
+        (out / f"{stem}.json").write_text(json.dumps(js, ensure_ascii=False, indent=2), encoding="utf-8")
+        written.append({"request_id": req["request_id"], "groups": len(js["groups"]), "report": str(out / f"{stem}.md")})
+    _print(written)
+    return 0
+
+
+def cmd_claim_run(args):
+    from . import runguard
+    try:
+        _print(runguard.claim(args.run_dir, args.label, session_id=args.session_id,
+                              transfer_reason=args.transfer_reason))
+    except runguard.RunOwned as exc:
+        raise SystemExit(str(exc)) from exc
+    return 0
+
+
+def cmd_release_run(args):
+    from . import runguard
+    try:
+        _print(runguard.release(args.run_dir, args.reason))
+    except runguard.RunOwned as exc:
+        raise SystemExit(str(exc)) from exc
+    return 0
+
+
+def cmd_run_owner(args):
+    from . import runguard
+    info = read_json(Path(args.run_dir) / "run.json")
+    _print({"ownership": runguard.ownership(args.run_dir), "this_process": runguard.current_writer(),
+            "tasks_dir": runguard.tasks_dir_binding(args.run_dir, info)})
+    return 0
+
+
+def cmd_qc_consistency(args):
+    from . import qc_consistency
+    return qc_consistency.main([args.run_dir, "--gate", args.gate] + (["--out", args.out] if args.out else []))
+
+
+def cmd_trace(args):
+    from .trace import trace_requirement
+    _print(trace_requirement(open_context(args.run_dir), args.requirement_id))
+    return 0
+
+
+def cmd_verify_log(args):
+    info = read_json(Path(args.run_dir) / "run.json")
+    ok, problems = ExecutionLog(Path(args.run_dir) / "execution_log.jsonl", info["run_id"],
+                                info["condition_id"], info["case_id"]).verify()
+    _print({"ok": ok, "problems": problems})
+    return 0 if ok else 1
+
+
+def cmd_demo(args):
+    """Both synthetic cases through B1 with the scripted synthetic reviewer. The run
+    stops at the design-team method decision unless --test-decision is given."""
+    from .reviewer import review_until_blocked
+    out = {}
+    for p in sorted(SPEC_DIRS["pilots"].glob("synthetic_*/")):
+        case = load_case(p)
+        run = MASRun.create(case, "B1", FileBackend(case.fixture_dir, "synthetic_fixture"), {}, args.runs_dir)
+        decision = None
+        if args.test_decision:
+            pw = case.proposed_weights
+            decision = {"decision_id": f"SYN-TEST-{case.case_id}", "decision_version": "1",
+                        "method": args.test_decision, "approved_by_role": "synthetic_test_reviewer",
+                        "approved_by": "synthetic-script", "design_goal": "engineering test of the decision path",
+                        "reason": "synthetic test; not a design-team decision", "method_version": METHOD_VERSION,
+                        "soc_weights": pw["soc_weights"], "integration_weights": pw["integration_weights"],
+                        "decided_at": "synthetic", "preregistered": False, "synthetic_test_only": True}
+        r = review_until_blocked(run, case, method_decision=decision)
+        s = run.summary()
+        golden = read_json(p / "expected_calculation_output.json")
+        rows = {x["requirement_id"]: x for x in (s["rankings"] or [])}
+        match = bool(rows) and all(
+            abs(rows[g["requirement_id"]][k] - g[k]) < 1e-12 if isinstance(g[k], float) else rows[g["requirement_id"]][k] == g[k]
+            for g in golden["all_requirement_scores_and_ranks"] for k in g)
+        out[case.case_id] = {"run_dir": s["run_dir"], "status": s["status"], "phase": s["phase"],
+                             "gate_attempts": s["gate_attempts"], "reviewer_trail": r["trail"],
+                             "open_requests": s["open_requests"], "matches_golden": match,
+                             "final_method": s["final_method"], "final_order": s["final_order"]}
+    _print(out)
+    return 0
+
+
+def cmd_experiment(args):
+    from .experiment import run_experiment
+    from .reviewer import review_until_blocked
+    case = load_case(args.case)
+    if not _intake_guard(case):
+        return 2
+    config = read_json(args.config)
+    reviewer = None
+    if args.synthetic_review:
+        reviewer = lambda run: review_until_blocked(run, case)  # noqa: E731
+    _print(run_experiment(case, lambda: _backend(args, case), config, args.runs_dir,
+                          tuple(args.conditions.split(",")), reviewer))
+    return 0
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="smpf_mas", description=f"SMPF–MAS engine {ENGINE_VERSION}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("validate-spec", help="check pinned calculator, schemas, pilot cases").set_defaults(fn=cmd_validate_spec)
+
+    def backend_args(sp):
+        sp.add_argument("--backend", choices=["claude_code", "file", "none"], default="file",
+                        help="claude_code = Claude Code subagents via task packets (no API); "
+                             "file = pre-authored outputs; none = agents abstain")
+        sp.add_argument("--fixtures", help="directory of pre-authored agent outputs (file backend)")
+        sp.add_argument("--provenance", choices=["synthetic_fixture", "human_authored"])
+        sp.add_argument("--runs-dir", default=str(ROOT / "runs"))
+
+    r = sub.add_parser("run", help="create a run and advance until it needs a human")
+    r.add_argument("--case", required=True)
+    r.add_argument("--condition", choices=sorted(CONDITIONS), default="B1")
+    r.add_argument("--config", help="experiment/run config JSON (pre-registered approvals)")
+    backend_args(r)
+    r.set_defaults(fn=cmd_run)
+    for name, fn, hlp in (("advance", cmd_advance, "continue a run (after subagent outputs or decisions)"),
+                          ("status", cmd_status, "show run status"),
+                          ("next-actions", cmd_next_actions, "what Claude Code / a person must do next"),
+                          ("review", cmd_review, "list open human review requests"),
+                          ("rankings", cmd_rankings, "read-only three-ranking view"),
+                          ("verify-log", cmd_verify_log, "verify the execution log hash chain")):
+        sp = sub.add_parser(name, help=hlp)
+        sp.add_argument("run_dir")
+        sp.set_defaults(fn=fn)
+    d = sub.add_parser("decide", help="record a human decision on a review request")
+    d.add_argument("run_dir")
+    d.add_argument("--request", required=True)
+    d.add_argument("--decision", required=True,
+                   choices=["accept", "request_revision", "explicitly_not_evaluate", "pause", "provide_input"])
+    d.add_argument("--reviewer-id", required=True)
+    d.add_argument("--reviewer-role", required=True)
+    d.add_argument("--rationale", required=True)
+    d.add_argument("--issue-ids", nargs="*")
+    d.add_argument("--subjects", nargs="*")
+    d.add_argument("--target-stage", choices=["stage1", "stage2", "stage3", "stage4"])
+    d.add_argument("--payload", help="JSON file: importance_records / *_weights_approval / method_decision")
+    d.add_argument("--no-advance", action="store_true")
+    d.add_argument("--channel", choices=["cli", "claude_code_transcription"],
+                   help="default: cli in a normal terminal; inside Claude Code only claude_code_transcription is accepted")
+    d.add_argument("--instruction-text", help="verbatim instruction from the person (transcription only)")
+    d.add_argument("--instruction-file", help="UTF-8 file with the verbatim instruction (transcription only)")
+    d.add_argument("--instruction-source", choices=["chat_message", "ask_user_question"], default="chat_message")
+    d.add_argument("--instruction-received-at", help="when the instruction was received (ISO time)")
+    d.add_argument("--transcriber", default="claude-code-main-session")
+    d.set_defaults(fn=cmd_decide)
+    rq = sub.add_parser("retry-semantic-qc", help="perform again a semantic QC that did not run (system fault); "
+                                                   "only for a request whose only issue is SEMANTIC_QC_NOT_PERFORMED")
+    rq.add_argument("run_dir")
+    rq.add_argument("--request", required=True)
+    rq.add_argument("--reason", required=True)
+    rq.set_defaults(fn=cmd_retry_semantic_qc)
+    ri = sub.add_parser("reissue-request", help="withdraw a stale gate request (created by an older engine without an "
+                                                 "input path the gate now offers) and check the same gate again; "
+                                                 "decides nothing, waives nothing, runs no stage agent")
+    ri.add_argument("run_dir")
+    ri.add_argument("--request", required=True)
+    ri.add_argument("--reason", required=True)
+    ri.add_argument("--instruction-text", help="verbatim instruction from the person that asked for the reissue")
+    ri.add_argument("--instruction-file", help="UTF-8 file with that verbatim instruction (its SHA-256 is logged)")
+    ri.set_defaults(fn=cmd_reissue_request)
+    ex = sub.add_parser("export", help="write SMPF_Quality_House.pdf and SMPF_Results.xlsx")
+    ex.add_argument("run_dir")
+    ex.add_argument("--out", help="output directory (default <run_dir>/exports)")
+    ex.add_argument("--draft", action="store_true", help="watermarked review copy before the design-team decision")
+    ex.add_argument("--include-excerpts", action="store_true", help="include de-identified evidence excerpts")
+    ex.set_defaults(fn=cmd_export)
+    ui = sub.add_parser("ui", help="start the local review interface (127.0.0.1 only)")
+    ui.add_argument("--port", type=int, default=8765)
+    ui.add_argument("--runs-dir", default=str(ROOT / "runs"))
+    ui.set_defaults(fn=cmd_ui)
+    ar = sub.add_parser("adjudication-report",
+                        help="G1 adjudication report + template, or G2 review report + worksheet (read-only)")
+    ar.add_argument("run_dir")
+    ar.add_argument("--out", help="output directory (default <run_dir>/reports)")
+    ar.set_defaults(fn=cmd_adjudication_report)
+    qr = sub.add_parser("qc-rounds", help="per-round finding tracking, workload and first-pass coverage (read-only)")
+    qr.add_argument("run_dir")
+    qr.add_argument("--gate", choices=["G1", "G2", "G3", "G4", "all"], default="all")
+    qr.add_argument("--out", help="output directory (default <run_dir>/reports)")
+    qr.set_defaults(fn=cmd_qc_rounds)
+    ig = sub.add_parser("issue-groups", help="open issues grouped by DR / UR / shared evidence (read-only)")
+    ig.add_argument("run_dir")
+    ig.add_argument("--out", help="output directory (default <run_dir>/reports)")
+    ig.set_defaults(fn=cmd_issue_groups)
+    qx = sub.add_parser("qc-consistency", help="QC consistency + first-pass detection; sqlite read-only, "
+                                               "adds no access rows (safe on a live run)")
+    qx.add_argument("run_dir")
+    qx.add_argument("--gate", choices=["G1", "G2", "G3", "all"], default="all")
+    qx.add_argument("--out", help="output directory (nothing is written without it)")
+    qx.set_defaults(fn=cmd_qc_consistency)
+    co = sub.add_parser("claim-run", help="mark a run as owned by one Claude Code session (0.4.7 run ownership); "
+                                          "other sessions are then refused by every write command")
+    co.add_argument("run_dir")
+    co.add_argument("--label", required=True, help="readable owner name, e.g. the session name")
+    co.add_argument("--session-id", help="owner session id (default: this session's CLAUDE_CODE_SESSION_ID)")
+    co.add_argument("--transfer-reason", help="required to replace another owner (owner session or own terminal)")
+    co.set_defaults(fn=cmd_claim_run)
+    rr = sub.add_parser("release-run", help="release run ownership (owner session or the person's own terminal)")
+    rr.add_argument("run_dir")
+    rr.add_argument("--reason")
+    rr.set_defaults(fn=cmd_release_run)
+    ow = sub.add_parser("run-owner", help="who may write this run, and how its task packets are bound (read-only)")
+    ow.add_argument("run_dir")
+    ow.set_defaults(fn=cmd_run_owner)
+    t = sub.add_parser("trace", help="trace a DR back to URs and evidence")
+    t.add_argument("run_dir")
+    t.add_argument("requirement_id")
+    t.set_defaults(fn=cmd_trace)
+    dm = sub.add_parser("demo-synthetic", help="both synthetic cases through B1 with the scripted test reviewer")
+    dm.add_argument("--runs-dir", default=str(ROOT / "runs"))
+    dm.add_argument("--test-decision", choices=["multiplicative_step12", "weighted_additive_step13"],
+                    help="also record a clearly-labelled SYNTHETIC test method decision")
+    dm.set_defaults(fn=cmd_demo)
+    e = sub.add_parser("experiment", help="run A / B1 / B2 on one case with one frozen config")
+    e.add_argument("--case", required=True)
+    e.add_argument("--config", required=True)
+    e.add_argument("--conditions", default="A,B1,B2")
+    e.add_argument("--synthetic-review", action="store_true", help="use the scripted reviewer (synthetic cases only)")
+    backend_args(e)
+    e.set_defaults(fn=cmd_experiment)
+    # Phase 4 / workstream modules (each owns its subcommands; see docs/PARALLEL_WORKSTREAMS.md)
+    from . import sensitivity
+    from .evaluation.cli import register as register_eval
+    from .intake.cli import register as register_intake
+    sensitivity.register(sub)
+    register_intake(sub)
+    register_eval(sub)
+    return p
+
+
+def main(argv=None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    args = build_parser().parse_args(argv)
+    return args.fn(args)

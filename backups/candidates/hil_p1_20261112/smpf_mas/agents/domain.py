@@ -1,0 +1,641 @@
+"""Domain agents: context analyst, need structurer, QFD translator, SOC evaluator
+(semantic, backend-driven) and the prioritizer (rule-based, no LLM)."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .. import METHOD_VERSION, SCHEMA_VERSION, calc, handoff
+from .. import evidence as ev
+from ..schema import validate_named
+from ..util import now_iso, sha256_obj
+from ..views import (approved_needs, approved_requirements, current_approval, human_importance,
+                     latest_weight_approval, slim_evidence)
+from .backends import CONFLICT_KINDS, AgentTask, AgentTaskPending, timed_generate
+from .roles import ROLES, SINGLE_LLM
+
+STAGE_NAME = {"stage1": "need_structuring", "stage2": "qfd_translation",
+              "stage3": "soc_evaluation", "stage4": "joint_prioritization"}
+INVALID_OUTPUT_PREFIX = "BACKEND_OUTPUT_INVALID:"
+ORIGINAL_AGENT_STATUSES = {"proposed", "approved", "pass", "return_to_domain_agent", "needs_review",
+                           "abstain", "escalate_to_human"}
+
+# A "conflict" entry that only reports that there is NO conflict (seen in the
+# 2026-11-09 acceptance run) is returned to the agent instead of being escalated.
+_NO_CONFLICT = re.compile(
+    r"^\s*(?:no|none|nothing|not any|there (?:is|are|were|was) no)\b[^.。;；]{0,60}?"
+    r"(?:conflict|contradict|disagree|inconsisten)"
+    r"|^\s*(?:未發現|未见|未見|沒有|没有|無|无|並無|并无|不存在)[^。；;]{0,20}?(?:矛盾|衝突|冲突|不一致)"
+    r"|^\s*(?:none|n/?a|無|无)\s*[.。]?\s*$", re.I)
+
+
+def normalize_conflicts(raw, strict: bool) -> tuple[list[str], list[str]]:
+    """Structured conflict entries -> stored strings, plus invalid-output notes.
+
+    strict (Claude Code subagent output): each entry must be an object
+    {kind, description, evidence_ids, subjects}; an evidence contradiction cites
+    at least two evidence IDs; an entry that states the ABSENCE of a conflict is
+    rejected (the agent must return conflicts: []). Non-strict (pre-authored
+    fixture files) keeps legacy plain strings."""
+    out, errs = [], []
+    for i, c in enumerate(raw or []):
+        where = f"conflicts[{i}]"
+        if isinstance(c, str) and not strict:
+            out.append(c)
+            continue
+        if not isinstance(c, dict):
+            errs.append(f"{INVALID_OUTPUT_PREFIX} {where} must be an object "
+                        f"{{kind, description, evidence_ids, subjects}}; got {type(c).__name__}: {str(c)[:120]}")
+            continue
+        kind, desc = c.get("kind"), str(c.get("description") or "").strip()
+        ids = [x for x in (c.get("evidence_ids") or []) if isinstance(x, str)]
+        subjects = [x for x in (c.get("subjects") or []) if isinstance(x, str)]
+        if kind not in CONFLICT_KINDS:
+            errs.append(f"{INVALID_OUTPUT_PREFIX} {where}.kind {kind!r} not in {CONFLICT_KINDS}")
+        elif not desc:
+            errs.append(f"{INVALID_OUTPUT_PREFIX} {where}.description is empty")
+        elif _NO_CONFLICT.search(desc):
+            errs.append(f"{INVALID_OUTPUT_PREFIX} {where} states that there is no conflict ({desc[:100]!r}); "
+                        "when there is no conflict return conflicts: [] and do not add an entry")
+        elif not ids:
+            errs.append(f"{INVALID_OUTPUT_PREFIX} {where} cites no evidence_ids")
+        elif kind == "evidence_contradiction" and len(set(ids)) < 2:
+            errs.append(f"{INVALID_OUTPUT_PREFIX} {where} is an evidence_contradiction but cites fewer than two evidence IDs")
+        else:
+            out.append(f"[{kind}] {'+'.join(subjects) or '-'} | {','.join(ids)} | {desc}")
+    return out, errs
+
+
+@dataclass
+class RunContext:
+    case_id: str
+    run_id: str
+    condition_id: str
+    memory: object
+    log: object
+    backend: object
+    config: dict
+    authorization: dict
+
+
+class Agent:
+    AGENT_ID = ""
+
+    def __init__(self, ctx: RunContext, agent_id: str | None = None):
+        self.ctx = ctx
+        self.agent_id = agent_id or self.AGENT_ID
+        self.role = SINGLE_LLM if self.agent_id == "single_llm" else ROLES[self.agent_id]
+        self.mem = ctx.memory.view(self.agent_id)
+
+    # ---------------------------------------------------------------- records
+    def record_run(self, stage_key: str, status: str, evidence_ids, *, model_version="n/a",
+                   prompt_version="n/a", uncertainties=(), conflicts=(), output_ref=None, attempt=1,
+                   provenance=None, started_at=None, revision_note=None, human_review_required=False):
+        rec = {"run_id": self.ctx.run_id, "case_id": self.ctx.case_id,
+               "stage": STAGE_NAME[stage_key.split("/")[0]], "agent_id": self.agent_id,
+               "schema_version": SCHEMA_VERSION, "method_version": METHOD_VERSION,
+               "model_version": model_version, "prompt_version": prompt_version, "status": status,
+               "source_evidence_ids": sorted(set(evidence_ids)), "human_review_required": human_review_required,
+               "uncertainties": list(uncertainties), "conflicts": list(conflicts),
+               "revision_note": revision_note, "output_reference": output_ref}
+        ext = dict(rec, condition_id=self.ctx.condition_id, attempt=attempt, provenance=provenance,
+                   started_at=started_at or now_iso(), ended_at=now_iso())
+        errors = validate_named("agent_run_ext", ext)
+        if self.agent_id != "single_llm" and status in ORIGINAL_AGENT_STATUSES:
+            errors += validate_named("agent_run", rec)  # original 06 schema still enforced
+        if errors:
+            raise ValueError(f"agent_run record invalid: {errors}")
+        self.ctx.log.event("agent_run", stage=stage_key.split("/")[0], agent_id=self.agent_id, status=status,
+                           model_version=model_version, prompt_version=prompt_version,
+                           evidence_ids=rec["source_evidence_ids"], details=ext)
+        return ext
+
+    def usable_evidence(self) -> tuple[list, list]:
+        items = self.mem.get("input/evidence") or []
+        usable, excluded = [], []
+        for it in items:
+            ok, why = ev.usable_for_analysis(it, self.ctx.authorization)
+            (usable if ok else excluded).append(it if ok else {"evidence_id": it["evidence_id"], "reason": why})
+        return usable, excluded
+
+    def invoke(self, task: str, stage_key: str, inputs: dict, attempt: int, notes: list, replicate: int = 1):
+        if not self.role.uses_llm:
+            raise PermissionError(f"{self.agent_id} is rule-based and may not call a semantic backend")
+        from .. import g2_targeted  # 0.4.6: engine request IDs in [engine] notes are bookkeeping, not packet content
+        inputs = g2_targeted.review_safe_tree(inputs)
+        sent = {e.get("evidence_id") for e in inputs.get("evidence", [])}
+        full = [e for e in (self.mem.get("input/evidence") or []) if e["evidence_id"] in sent]
+        t = AgentTask(self.agent_id, task, self.ctx.case_id, inputs, self.ctx.authorization, attempt, notes, full,
+                      replicate)
+        try:
+            result, ms = timed_generate(self.ctx.backend, t)
+        except AgentTaskPending as pending:
+            self.ctx.log.event("agent_task_pending", stage=stage_key.split("/")[0], agent_id=self.agent_id,
+                               status="awaiting_agent", input_hash=sha256_obj(inputs), details=pending.info)
+            raise
+        self.ctx.log.event("backend_call", stage=stage_key.split("/")[0], agent_id=self.agent_id,
+                           status="ok" if result.payload is not None else "no_output",
+                           model_version=result.model_version, prompt_version=result.prompt_version,
+                           input_hash=sha256_obj(inputs),
+                           output_hash=sha256_obj(result.payload) if result.payload is not None else None,
+                           duration_ms=round(ms, 3), tokens_in=result.tokens_in, tokens_out=result.tokens_out,
+                           retries=attempt - 1, error=result.error,
+                           details={"task": task, "provenance": result.provenance, "notes": result.notes,
+                                    "replicate": replicate})
+        return result
+
+    @staticmethod
+    def _envelope_lists(payload, provenance=None):
+        if isinstance(payload, dict):
+            conf, errs = normalize_conflicts(payload.get("conflicts"), strict=provenance == "claude_code_subagent")
+            return list(payload.get("uncertainties") or []) + errs, conf
+        return [], []
+
+    @staticmethod
+    def _no_output_note(result):
+        note = "; ".join(result.notes + ([result.error] if result.error else [])) or "no output"
+        if result.error and not result.error.startswith("external transfer blocked"):
+            return f"{INVALID_OUTPUT_PREFIX} {note}"
+        return note
+
+
+class ContextAnalyst(Agent):
+    AGENT_ID = "context_analyst"
+    KEY = "stage1/context_analysis"
+
+    def run(self, attempt: int = 1, notes: list | None = None) -> int:
+        started = now_iso()
+        usable, excluded = self.usable_evidence()
+        contexts = self.mem.get("input/contexts") or []
+        meta = self.mem.get("input/case_meta")
+        groups: dict[str, list] = {}
+        for e in usable:
+            groups.setdefault(e.get("context_id") or "UNSPECIFIED", []).append(e)
+        gaps = [f"context {c['context_id']} has no usable evidence"
+                for c in contexts if c.get("context_id") and c["context_id"] not in groups]
+        if "UNSPECIFIED" in groups:
+            gaps.append(f"{len(groups['UNSPECIFIED'])} usable evidence item(s) carry no context_id")
+        uncertainties, conflicts, risks, summaries = [], [], [], {}
+        result = None
+        if usable:
+            result = self.invoke("context_analysis", self.KEY,
+                                 {"case_title": meta.get("title"), "contexts": contexts,
+                                  "context_groups": [{"context_id": cid, "evidence_ids": [e["evidence_id"] for e in items]}
+                                                     for cid, items in sorted(groups.items())],
+                                  "evidence": [slim_evidence(e) for e in usable]}, attempt, notes or [])
+            if isinstance(result.payload, dict):
+                u, c = self._envelope_lists(result.payload, result.provenance)
+                uncertainties += u
+                conflicts += c
+                risks += list(result.payload.get("risks") or [])
+                for s in result.payload.get("context_summaries") or []:
+                    if s.get("context_id") in groups:
+                        summaries[s["context_id"]] = s.get("summary")
+                    else:
+                        uncertainties.append(f"backend summary for unknown context {s.get('context_id')} ignored")
+            else:
+                uncertainties.append("semantic context summary not generated: " + self._no_output_note(result))
+        else:
+            uncertainties.append("no usable evidence after authorization checks")
+        env = {"case_id": self.ctx.case_id,
+               "context_summaries": [{"context_id": cid,
+                                      "evidence_ids": [e["evidence_id"] for e in items],
+                                      "participant_ids": sorted({e["participant_id"] for e in items if e.get("participant_id")}),
+                                      "summary": summaries.get(cid)} for cid, items in sorted(groups.items())],
+               "data_gaps": gaps, "risks": risks, "excluded_evidence": excluded,
+               "uncertainties": uncertainties, "conflicts": conflicts,
+               "status": "proposed" if usable else "abstain"}
+        agent_status = result.payload.get("status") if result is not None and isinstance(result.payload, dict) else None
+        if agent_status in ("needs_review", "abstain"):
+            env["status"] = agent_status  # the agent's own abstention is kept, never overridden
+        ids = [e["evidence_id"] for e in usable]
+        version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self.record_run(self.KEY, env["status"], ids, model_version=getattr(result, "model_version", "n/a"),
+                        prompt_version=getattr(result, "prompt_version", "n/a"), uncertainties=uncertainties,
+                        conflicts=conflicts, output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                        provenance=getattr(result, "provenance", None), started_at=started,
+                        revision_note="; ".join(notes or []) or None)
+        return version
+
+
+class NeedStructurer(Agent):
+    AGENT_ID = "need_structurer"
+    KEY = "stage1/needs"
+
+    def build_inputs(self, view=None) -> dict:
+        view = view or self.mem
+        usable, _ = self.usable_evidence()
+        rules = view.get("rules/method_rules") or {}
+        ctx = view.get("stage1/context_analysis") or {}
+        return {"evidence": [slim_evidence(e) for e in usable],
+                "context_summaries": ctx.get("context_summaries", []),
+                "need_clues": view.get("input/need_clues") or [],
+                "classification_rules": rules.get("stage1", {})}
+
+    def replicates(self) -> int:
+        """Independent repeats of the same packet (classification-stability check,
+        OD-18). Only for the MAS need structurer; condition A never repeats."""
+        if self.agent_id != "need_structurer":
+            return 1
+        return max(1, int(self.ctx.config.get("classification_replicates") or 1))
+
+    def run_targeted(self, attempt: int, notes: list | None, adjudication_version: int) -> int:
+        """Targeted revision after a G1 human adjudication (0.3.2, spec 05/02 step 5):
+        one packet, no replicates (the person decided the disputed classifications),
+        context analysis untouched. Fidelity is checked by the quality checker."""
+        started = now_iso()
+        adj = self.mem.get("human/G1/adjudication", adjudication_version)
+        base = self.mem.get("stage1/needs", adj["base_ref"]["version"])
+        decided = adj["adjudication"]
+        cited = {e for d in decided["needs"] for e in (d.get("add_evidence_ids") or [])}
+        base_by_id = {n["need_id"]: n for n in base["needs"]}
+        for d in decided["needs"]:
+            cited |= set(base_by_id[d["need_id"]].get("evidence_ids") or [])
+        usable, _ = self.usable_evidence()
+        rules = self.mem.get("rules/method_rules") or {}
+        from ..adjudication import conflict_object
+        prev = {k: base.get(k) for k in ("needs", "dedup_review", "uncertainties")}
+        prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
+        inputs = {"previous_output": prev,
+                  "human_adjudication": {"needs": decided["needs"],
+                                         "conflicts": [{k: c[k] for k in ("conflict_text", "resolution", "rationale")}
+                                                       for c in decided["conflicts"]]},
+                  "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited],
+                  "classification_rules": rules.get("stage1", {})}
+        result = self.invoke("revise_needs", self.KEY, inputs, attempt, notes or [])
+        env = normalize_needs_payload(result, self.ctx.case_id)
+        payload = result.payload if isinstance(result.payload, dict) else {}
+        env["targeted_revision"] = {
+            "base_ref": adj["base_ref"], "adjudication_ref": {"key": "human/G1/adjudication", "version": adjudication_version},
+            "request_id": adj["request_id"],
+            "revision_log": [r for r in (payload.get("revision_log") or []) if isinstance(r, dict)]}
+        ids = sorted({e for n in env["needs"] for e in n.get("evidence_ids", [])})
+        version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
+                        prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
+                        conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                        provenance=result.provenance, started_at=started,
+                        revision_note=f"targeted revision applying human adjudication {adj['request_id']}")
+        return version
+
+    def run(self, attempt: int = 1, notes: list | None = None) -> int:
+        started = now_iso()
+        inputs = self.build_inputs()
+        results, pending = [], []
+        for r in range(1, self.replicates() + 1):
+            try:
+                results.append(self.invoke("structure_needs", self.KEY, inputs, attempt, notes or [], replicate=r))
+            except AgentTaskPending as p:
+                pending.append(p)
+        if pending:  # every replicate packet is written before the run waits
+            raise AgentTaskPending.combine(pending)
+        result = results[0]  # replicate 1 is the canonical proposal; the others only check it
+        env = normalize_needs_payload(result, self.ctx.case_id)
+        if len(results) > 1:
+            env["replicate_check"] = compare_replicates(
+                [env] + [normalize_needs_payload(r, self.ctx.case_id) for r in results[1:]])
+        ids = sorted({e for n in env["needs"] for e in n.get("evidence_ids", [])})
+        version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
+                        prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
+                        conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                        provenance=result.provenance, started_at=started,
+                        revision_note="; ".join(notes or []) or None)
+        return version
+
+
+def normalize_needs_payload(result, case_id: str) -> dict:
+    payload = result.payload
+    unc, conf = [], []
+    dedup, review = None, []
+    if isinstance(payload, dict):
+        needs = list(payload.get("needs") or [])
+        u, conf = Agent._envelope_lists(payload, result.provenance)
+        unc += u
+        dedup = payload.get("dedup_review")
+        review = [r for r in (payload.get("classification_review") or []) if isinstance(r, dict)]
+    elif isinstance(payload, list):
+        needs = list(payload)
+    else:
+        needs = []
+        unc.append("no structured needs generated: " + Agent._no_output_note(result))
+    alts = {r.get("need_id"): [a for a in (r.get("alternatives") or []) if isinstance(a, dict)] for r in review}
+    out = []
+    for n in needs:
+        n = dict(n)
+        n.setdefault("case_id", case_id)
+        if n.get("importance") is not None:
+            unc.append(f"{n.get('need_id')}: importance in backend output ignored (k_i comes only from recorded ratings)")
+        n["importance"] = None
+        # escalation rule (not a classification rule): an agent that names another
+        # plausible PRIMARY classification cannot also call the UR settled
+        if alts.get(n.get("need_id")) and n.get("status") == "proposed":
+            n["status"] = "needs_review"
+            unc.append(f"{n.get('need_id')}: status set to needs_review because the agent listed alternative "
+                       f"primary classification(s): " + "; ".join(
+                           f"{a.get('experience_level')}/{a.get('design_category')}" for a in alts[n.get("need_id")]))
+        out.append(n)
+    if not isinstance(dedup, dict):
+        dedup = {"performed": False, "merges": [], "splits": [],
+                 "note": "backend output contains no merge/split record"}
+    env = {"case_id": case_id, "needs": out, "dedup_review": dedup, "uncertainties": unc,
+           "conflicts": conf, "status": "proposed" if out else "abstain"}
+    if review:
+        env["classification_review"] = review
+    return env
+
+
+def compare_replicates(envs: list[dict]) -> dict:
+    """Deterministic comparison of independent need-structuring replicates run on
+    identical inputs. URs are matched by their evidence-ID set (IDs like UR03 may
+    differ between replicates). Nothing is merged or voted: replicate 1 stays the
+    proposal and every difference is reported for the G1 reviewer."""
+    def groups(env):
+        g = {}
+        for n in env["needs"]:
+            g.setdefault(tuple(sorted(n.get("evidence_ids") or [])), []).append(n)
+        return g
+
+    base = groups(envs[0])
+    report = {"replicates": len(envs), "canonical_replicate": 1, "compared_urs": 0, "disagreements": []}
+    for idx, env in enumerate(envs[1:], start=2):
+        other = groups(env)
+        for key, items in base.items():
+            peers = other.get(key, [])
+            for j, n in enumerate(items):
+                report["compared_urs"] += 1
+                m = peers[j] if j < len(peers) else None
+                if m is None:
+                    report["disagreements"].append({"need_id": n.get("need_id"), "replicate": idx, "field": "structure",
+                                                    "canonical": n.get("text"),
+                                                    "replicate_value": "no UR built from the same evidence"})
+                    continue
+                for f in ("experience_level", "design_category", "status"):
+                    if n.get(f) != m.get(f):
+                        report["disagreements"].append({"need_id": n.get("need_id"), "replicate": idx, "field": f,
+                                                        "canonical": n.get(f), "replicate_value": m.get(f)})
+                for f in ("secondary_levels", "secondary_categories"):
+                    if sorted(n.get(f) or []) != sorted(m.get(f) or []):
+                        report["disagreements"].append({"need_id": n.get("need_id"), "replicate": idx, "field": f,
+                                                        "canonical": sorted(n.get(f) or []),
+                                                        "replicate_value": sorted(m.get(f) or [])})
+        for key in other.keys() - base.keys():
+            for m in other[key]:
+                report["disagreements"].append({"need_id": None, "replicate": idx, "field": "structure",
+                                                "canonical": "no UR built from the same evidence",
+                                                "replicate_value": f"{m.get('need_id')}: {m.get('text')} {list(key)}"})
+    return report
+
+
+class QFDTranslator(Agent):
+    AGENT_ID = "qfd_translator"
+    KEY = "stage2/requirements"
+    SUPPLEMENTARY = ("stage1/context_analysis", "input/contexts", "input/need_clues")
+
+    def _needs(self) -> list:
+        if self.agent_id == "single_llm":  # condition A: no gates, reads its own stage-1 output
+            env = self.mem.get("stage1/needs") or {"needs": []}
+            return [n for n in env["needs"] if n.get("status") != "abstain"]
+        return approved_needs(self.mem)
+
+    def run(self, attempt: int = 1, notes: list | None = None) -> int:
+        started = now_iso()
+        needs = self._needs()
+        ev_ids = sorted({e for n in needs for e in n["evidence_ids"]})
+        usable, _ = self.usable_evidence()
+        k, _, missing = calc.resolve_importance([n["need_id"] for n in needs],
+                                                self.mem.get("input/importance_records"), human_importance(self.mem))
+        inputs = {"approved_needs": needs,
+                  "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
+                  "importance_readonly": k, "importance_missing": missing,
+                  "relation_scale": [0, 1, 3, 5, 7, 9],
+                  "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
+        supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
+        if supp["enabled"]:
+            inputs["supplementary_context"] = supp["results"]
+        result = self.invoke("translate_qfd", self.KEY, inputs, attempt, notes or [])
+        env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
+                                      extra={"roof": [], "mandatory_review_tags": []})
+        ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
+        version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
+                        prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
+                        conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                        provenance=result.provenance, started_at=started,
+                        revision_note="; ".join(notes or []) or None)
+        return version
+
+    def run_targeted(self, attempt: int, notes: list | None, revision_version: int) -> int:
+        """Targeted revision after a G2 human decision (E-1, 0.4.0; roof rationale
+        0.4.1): one packet that applies only the decided relation values, DR wording
+        and roof rationale corrections to the proposal the person reviewed. Fidelity
+        is checked by the quality checker."""
+        started = now_iso()
+        rec = self.mem.get("human/G2/revision", revision_version)
+        base = self.mem.get(self.KEY, rec["base_ref"]["version"])
+        decided = rec["revision"]
+        from .. import g2_targeted
+        if g2_targeted.correlation_only(decided):  # 0.4.6 (RD-E1R-20261110): no model or prompt runs
+            env, log = g2_targeted.apply_correlation_only(base, decided, f"human/G2/revision@v{revision_version}")
+            env["targeted_revision"] = {
+                "base_ref": rec["base_ref"], "revision_ref": {"key": "human/G2/revision", "version": revision_version},
+                "request_id": rec["request_id"], "revision_log": log}
+            ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
+            version = self.mem.put(self.KEY, env, evidence_ids=ids)
+            self.record_run(self.KEY, env["status"], ids, model_version="n/a (engine)", prompt_version="n/a (engine)",
+                            uncertainties=env["uncertainties"], conflicts=env["conflicts"],
+                            output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                            provenance="engine_applied_human_decision", started_at=started,
+                            revision_note=f"targeted G2 revision applying human decision {rec['request_id']}: roof "
+                                          "correlation only, applied deterministically by the engine (no model or "
+                                          "prompt ran)")
+            return version
+        needs = self._needs()
+        by_dr = {r["requirement_id"]: r for r in base["requirements"]}
+        from ..g2_targeted import pair
+        roof_decided = decided.get("roof", [])  # 0.4.1: roof rationale corrections
+        roof_pairs = {pair(x["requirement_a"], x["requirement_b"]) for x in roof_decided}
+        drs = {c["requirement_id"] for c in decided["relations"]} | {r["requirement_id"] for r in decided["requirements"]}
+        drs |= {d for p in roof_pairs for d in p}
+        urs = {c["need_id"] for c in decided["relations"]}
+        for rid in drs:
+            urs |= set(by_dr[rid].get("linked_need_ids") or [])
+        cited = {e for rid in drs for e in by_dr[rid].get("evidence_ids") or []}
+        cited |= {e for n in needs if n["need_id"] in urs for e in n.get("evidence_ids") or []}
+        cited |= {e for x in base.get("roof") or [] if pair(x.get("requirement_a"), x.get("requirement_b")) in roof_pairs
+                  for e in x.get("evidence_ids") or []}
+        usable, _ = self.usable_evidence()
+        from ..adjudication import conflict_object
+        prev = {k: base.get(k) for k in ("requirements", "roof", "mandatory_review_tags", "uncertainties")}
+        prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
+        inputs = {"previous_output": prev,
+                  "human_revision": {"relations": decided["relations"], "requirements": decided["requirements"],
+                                     "roof": roof_decided},
+                  "approved_needs": [n for n in needs if n["need_id"] in urs],
+                  "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited],
+                  "relation_scale": [0, 1, 3, 5, 7, 9],
+                  "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
+        result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
+        env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
+                                      extra={"roof": [], "mandatory_review_tags": []})
+        # 0.4.6: the base's [engine] notes stay verbatim (the agent saw them review-safe)
+        env["uncertainties"] = g2_targeted.restore_engine_notes(base.get("uncertainties"), env["uncertainties"])
+        payload = result.payload if isinstance(result.payload, dict) else {}
+        env["targeted_revision"] = {
+            "base_ref": rec["base_ref"], "revision_ref": {"key": "human/G2/revision", "version": revision_version},
+            "request_id": rec["request_id"],
+            "revision_log": [r for r in (payload.get("revision_log") or []) if isinstance(r, dict)]}
+        ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
+        version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
+                        prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
+                        conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                        provenance=result.provenance, started_at=started,
+                        revision_note=f"targeted G2 revision applying human decision {rec['request_id']}")
+        return version
+
+    def run_ur_removal(self, attempt: int, notes: list | None, carry: dict) -> int:
+        """Stage 2 carry-over after URs were removed at G1 (RD-OD19a, 0.4.3): one
+        revise_requirements packet that drops only the removed URs' relation columns
+        from the proposal made before the return; no translate_qfd. Fidelity is
+        checked by the quality checker; a DR left unlinked is kept for a person."""
+        from ..adjudication import conflict_object
+        from ..g2_targeted import droppable_evidence
+        started = now_iso()
+        base = self.mem.get(self.KEY, carry["base_ref"]["version"])
+        removed = sorted(carry["removed_need_ids"])
+        ap = current_approval(self.mem, "G1")
+        g1_env = self.mem.get(ap["needs_ref"]["key"], ap["needs_ref"]["version"])
+        droppable = droppable_evidence(g1_env["needs"], removed, ap["approved_need_ids"])
+        prev = {k: base.get(k) for k in ("requirements", "roof", "mandatory_review_tags", "uncertainties")}
+        prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
+        inputs = {"previous_output": prev,
+                  "human_revision": {"relations": [], "requirements": [], "roof": [], "drop_need_columns": removed},
+                  "droppable_evidence_ids": sorted(droppable),
+                  "relation_scale": [0, 1, 3, 5, 7, 9],
+                  "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
+        result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
+        env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
+                                      extra={"roof": [], "mandatory_review_tags": []})
+        payload = result.payload if isinstance(result.payload, dict) else {}
+        env["targeted_revision"] = {
+            "source": "ur_removal", "base_ref": carry["base_ref"], "revision_ref": carry["adjudication_ref"],
+            "approved_G1_ref": {"key": "approved/G1", "version": self.mem.latest_version("approved/G1")},
+            "removed_need_ids": removed, "request_id": carry["request_id"],
+            "revision_log": [r for r in (payload.get("revision_log") or []) if isinstance(r, dict)]}
+        ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
+        version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
+                        prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
+                        conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                        provenance=result.provenance, started_at=started,
+                        revision_note=f"UR removal carry-over (RD-OD19a): drop the columns of {', '.join(removed)}")
+        return version
+
+
+class SOCEvaluator(Agent):
+    AGENT_ID = "soc_evaluator"
+    KEY = "stage3/soc"
+    SUPPLEMENTARY = ("stage1/context_analysis", "input/contexts", "input/need_clues")
+
+    def _inputs(self):
+        if self.agent_id == "single_llm":  # condition A: reads its own earlier outputs
+            calc2 = self.mem.get("stage2/qfd_calc") or {}
+            active = set(calc2.get("active_requirement_ids") or [])
+            env = self.mem.get("stage2/requirements") or {"requirements": []}
+            reqs = [r for r in env["requirements"] if r["requirement_id"] in active]
+            return reqs, {n["need_id"]: n for n in QFDTranslator(self.ctx, "single_llm")._needs()}
+        reqs, _ = approved_requirements(self.mem)
+        return reqs, {n["need_id"]: n for n in approved_needs(self.mem)}
+
+    def run(self, attempt: int = 1, notes: list | None = None) -> int:
+        started = now_iso()
+        reqs, needs = self._inputs()
+        ev_ids = sorted({e for r in reqs for e in r["evidence_ids"]} |
+                        {e for r in reqs for nid in r["linked_need_ids"] for e in needs.get(nid, {}).get("evidence_ids", [])})
+        usable, _ = self.usable_evidence()
+        w = latest_weight_approval(self.mem, "soc_weights")
+        inputs = {"approved_requirements": reqs,
+                  "linked_needs": [needs[n] for n in sorted({x for r in reqs for x in r["linked_need_ids"]}) if n in needs],
+                  "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
+                  "soc_rules": (self.mem.get("rules/method_rules") or {}).get("stage3", {}),
+                  "approved_soc_weights_readonly": w["weights"] if w else None}
+        supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
+        if supp["enabled"]:
+            inputs["supplementary_context"] = supp["results"]
+        result = self.invoke("evaluate_soc", self.KEY, inputs, attempt, notes or [])
+        env = normalize_stage_payload(result, self.ctx.case_id, "assessments")
+        ids = sorted({e for a in env["assessments"] for e in a.get("evidence_ids", [])})
+        version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
+                        prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
+                        conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
+                        provenance=result.provenance, started_at=started,
+                        revision_note="; ".join(notes or []) or None)
+        return version
+
+
+def normalize_stage_payload(result, case_id: str, items_key: str, extra: dict | None = None) -> dict:
+    payload = result.payload
+    unc, conf = [], []
+    env = {"case_id": case_id, items_key: []}
+    env.update({k: list(v) for k, v in (extra or {}).items()})
+    if isinstance(payload, dict):
+        env[items_key] = list(payload.get(items_key) or [])
+        for k in (extra or {}):
+            env[k] = list(payload.get(k) or [])
+        u, conf = Agent._envelope_lists(payload, result.provenance)
+        unc += u
+    elif isinstance(payload, list):
+        env[items_key] = list(payload)
+    else:
+        unc.append(f"no {items_key} generated: " + Agent._no_output_note(result))
+    env[items_key] = [dict(x, case_id=x.get("case_id", case_id)) for x in env[items_key]]
+    env.update(uncertainties=unc, conflicts=conf, status="proposed" if env[items_key] else "abstain")
+    return env
+
+
+class Prioritizer(Agent):
+    """Reactive / rule-based: calls the fixed calculator, never an LLM."""
+    AGENT_ID = "prioritizer"
+    KEY = "stage4/prioritization"
+
+    def run(self) -> dict:
+        started = now_iso()
+        ap2, ap3 = current_approval(self.mem, "G2"), current_approval(self.mem, "G3")
+        calc2 = self.mem.get(ap2["calc_ref"]["key"], ap2["calc_ref"]["version"])
+        calc3 = self.mem.get(ap3["calc_ref"]["key"], ap3["calc_ref"]["version"])
+        ab = latest_weight_approval(self.mem, "integration_weights")
+        if ab is None:
+            self.record_run(self.KEY, "abstain", [], uncertainties=["alpha/beta not approved; nothing computed"],
+                            started_at=started, provenance="deterministic_calculator")
+            return {"status": "alpha_beta_not_approved"}
+        decision = self.mem.get("human/method_decision")
+        out = build_prioritization(self.ctx.case_id, calc2["q"], calc3["s"], ab["weights"], decision)
+        handoff.require_valid(self.KEY, out["prioritization"])
+        v = self.mem.put(self.KEY, out["prioritization"])
+        result = {"status": "ok", "prioritization_ref": {"key": self.KEY, "version": v},
+                  "integration_weights_approval": ab}
+        if out["final_selection"] is not None:
+            fv = self.mem.put("stage4/final_selection", out["final_selection"])
+            result["final_selection_ref"] = {"key": "stage4/final_selection", "version": fv}
+        self.record_run(self.KEY, "proposed", [], model_version="deterministic:smpf_scoring",
+                        prompt_version="n/a (rule-based)", output_ref=f"{self.KEY}@v{v}",
+                        started_at=started, provenance="deterministic_calculator")
+        return result
+
+
+def build_prioritization(case_id: str, q: dict, s: dict, ab: dict, decision: dict | None) -> dict:
+    rows = calc.compute_prioritization(q, s, ab)
+    pri = {"case_id": case_id, "formula_version": "0.7", "final_method": None,
+           "method_selection_decision": None, "integration_weights": ab, "requirements": rows,
+           "system_status": "awaiting_design_team_method_selection"}
+    final = None
+    if decision:
+        ordered = calc.apply_method_decision(rows, decision)
+        pri.update(final_method=decision["method"], method_selection_decision=decision,
+                   system_status="final_method_selected_by_design_team")
+        final = {"decision_id": decision["decision_id"], "decision_version": decision["decision_version"],
+                 "method": decision["method"], "ordered_requirement_ids": [r["requirement_id"] for r in ordered],
+                 "rows": ordered}
+    return {"prioritization": pri, "final_selection": final}

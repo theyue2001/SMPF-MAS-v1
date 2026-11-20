@@ -1,0 +1,123 @@
+"""Deterministic calculation steps (Steps 8–13) as pure functions.
+
+Every number comes from the pinned v0.10 module via smpf_mas.scoring; this file
+only assembles inputs, records which inputs were used, and turns calculator
+exceptions into explicit statuses so a Gate can stop (never default to 0/1).
+"""
+from __future__ import annotations
+
+from . import scoring, soc_review
+from .util import sha256_obj
+
+ONE_HOT = {d: {k: (1.0 if k == d else 0.0) for k in scoring.SOC_DIMS} for d in scoring.SOC_DIMS}
+
+
+def resolve_importance(need_ids, input_records, human_records) -> tuple[dict, list, list]:
+    """k_i comes only from recorded ratings. A human entry for the same UR
+    supersedes an imported one; both stay in memory. Returns (k, used, missing)."""
+    by_need = {}
+    for rec in input_records or []:
+        by_need[rec["need_id"]] = rec
+    for rec in human_records or []:
+        by_need[rec["need_id"]] = rec
+    k, used, missing = {}, [], []
+    for nid in need_ids:
+        rec = by_need.get(nid)
+        if rec is None:
+            missing.append(nid)
+        else:
+            k[nid] = rec["score"]
+            used.append(rec)
+    return k, used, missing
+
+
+def compute_qfd(needs: list, requirements: list, input_importance: list, human_importance: list,
+                excluded_requirement_ids=()) -> dict:
+    """Steps 8–9 + QFD-only ranking over the active, evaluated DR set of one case."""
+    need_ids = [n["need_id"] for n in needs]
+    active = [r for r in requirements if r["requirement_id"] not in set(excluded_requirement_ids)]
+    active_ids = [r["requirement_id"] for r in active]
+    k, used, missing_k = resolve_importance(need_ids, input_importance, human_importance)
+    relations, missing_rel = {}, []
+    for r in active:
+        given = {rel["need_id"]: rel.get("strength") for rel in r.get("relations", [])}
+        for nid in need_ids:
+            v = given.get(nid)
+            if v is None:
+                missing_rel.append(f"{r['requirement_id']}x{nid}")
+            else:
+                relations[(nid, r["requirement_id"])] = v
+    out = {"status": "ok", "need_ids": need_ids, "active_requirement_ids": active_ids,
+           "excluded_requirement_ids": sorted(excluded_requirement_ids),
+           "importance_used": used, "importance_missing": missing_k, "relations_missing": missing_rel,
+           "relations_used": [{"need_id": a, "requirement_id": b, "strength": v}
+                              for (a, b), v in sorted(relations.items())],
+           "h": None, "q": None, "qfd_only_rank": None, "error": None,
+           "formula_module_sha256": scoring.PINNED_SHA256}
+    if not active_ids:
+        out["status"] = "no_active_requirements"
+    elif missing_k:
+        out["status"] = "importance_missing"
+    elif missing_rel:
+        out["status"] = "relations_incomplete"
+    else:
+        try:
+            h = scoring.qfd_importance(k, active_ids, relations)
+        except ValueError as exc:
+            out.update(status="calc_error", error=str(exc))
+            return out
+        out["h"] = h
+        try:
+            q = scoring.minmax_qfd(h)
+        except ValueError as exc:
+            out.update(status="minmax_undefined", error=str(exc))
+            return out
+        out["q"] = q
+        out["qfd_only_rank"] = scoring.qfd_only_ranks(q)
+    out["input_hash"] = sha256_obj({"needs": need_ids, "k": k, "relations": out["relations_used"]})
+    return out
+
+
+def compute_soc(assessments: list, active_requirement_ids: list, weights: dict | None,
+                reviews: dict | None = None) -> dict:
+    """Steps 10–11. Per-dimension normalised values use the same approved
+    soc_weighted() with one-hot weights, so (x-1)/6 is never re-implemented.
+    0.4.4 (P1): `reviews` lays the human-reviewed ratings over the candidates
+    (soc_review.overlay); a dimension nobody rated stays missing — nothing is filled."""
+    prov = None
+    if reviews is not None:
+        assessments, prov = soc_review.overlay(assessments, reviews)
+    out = {"status": "ok", "active_requirement_ids": list(active_requirement_ids), "weights": weights,
+           "ratings": {}, "normalized": None, "s": None, "missing": [], "error": None,
+           "formula_module_sha256": scoring.PINNED_SHA256,
+           "rating_provenance": None if prov is None else
+           {rid: prov[rid] for rid in active_requirement_ids if rid in prov}}
+    by_id = {a["requirement_id"]: a for a in assessments}
+    for rid in active_requirement_ids:
+        a = by_id.get(rid)
+        if a is None or any(a["ratings"].get(d) is None for d in scoring.SOC_DIMS) or a.get("status") == "abstain":
+            out["missing"].append(rid)
+        else:
+            out["ratings"][rid] = {d: a["ratings"][d] for d in scoring.SOC_DIMS}
+    if out["missing"]:
+        out["status"] = "ratings_incomplete"
+        return out
+    if weights is None:
+        out["status"] = "weights_not_approved"
+        return out
+    try:
+        out["s"] = scoring.soc_weighted(out["ratings"], weights)
+        out["normalized"] = {d: scoring.soc_weighted(out["ratings"], ONE_HOT[d]) for d in scoring.SOC_DIMS}
+    except ValueError as exc:
+        out.update(status="calc_error", error=str(exc))
+    return out
+
+
+def compute_prioritization(q: dict, s: dict, integration_weights: dict) -> list[dict]:
+    """Steps 12–13: all three rankings, no final method chosen."""
+    return scoring.integrate(q, s, integration_weights)
+
+
+def apply_method_decision(rows: list, decision: dict) -> list[dict]:
+    """Only a recorded design-team decision orders the final list."""
+    return scoring.select_final_order(rows, decision["method"], decision)

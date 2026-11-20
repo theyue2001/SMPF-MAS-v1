@@ -1,0 +1,845 @@
+{
+  "task_id": "quality_checker__semantic_qc__a1__58254972",
+  "subagent": "smpf-quality-checker",
+  "agent_id": "quality_checker",
+  "task": "semantic_qc",
+  "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-11T02:43:28.318+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "quality_checker/semantic_qc@v5+865e85503e",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores.\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: semantic_qc\nAdvisory review of `inputs.stage_output` against `inputs.evidence` (and the approved URs/DRs when given). Report only concrete problems, each with the subject id, one allowed `code` and the evidence IDs involved: evidence that does not support the claim (`EVIDENCE_DOES_NOT_SUPPORT`), researcher inference or a group summary presented as one user's voice (`RESEARCHER_INFERENCE_AS_USER_VOICE`), doubtful or inconsistently applied classifications (`CLASSIFICATION_DOUBT`), compound or duplicate needs (`COMPOUND_NEED`, `DUPLICATE_MEANING`), needs without support (`UNSUPPORTED_NEED`), at G1 a UR written as a design requirement — a specific UI element, mechanism, parameter value or implementation instead of the user need (`SOLUTION_AS_NEED`), adjective-only or unverifiable DRs (`VAGUE_REQUIREMENT`), doubtful relation strengths (`RELATION_DOUBT`), weak SOC rationales (`SOC_RATIONALE_WEAK`), SOC derived from the emotion category (`SOC_DERIVED_FROM_CATEGORY`), anything else (`OTHER`). Never rewrite, re-classify or re-score content. If `inputs.human_adjudication` is present (revalidation after a human decision at G1, or at G2 where it holds the decided relation values, DR wording and roof rationale corrections, plus `earlier_decisions` from earlier G2 rounds and `accepted_findings` the person explicitly accepted), the person has already decided those points: do not dispute or repeat the decided points or the accepted findings; report only a decision that was not applied faithfully (`OTHER`), a new problem the revision introduced, or a problem in a UR the person did not decide that the earlier review missed. No findings is a valid result.\n`human_adjudication.earlier_need_decisions` are the person's decisions from earlier adjudication rounds and `human_adjudication.conflicts` holds every round's conflict rulings; they are decided as well.\nAt G2, `drop_need_columns` (in `human_adjudication` or an `earlier_decisions` entry) lists URs the person removed at G1; their relation columns were dropped on purpose. A DR left without a linked UR is already routed to the person by the engine and need not be reported again.\nChecklist (prompt v4, `inputs.checklist_version`). `inputs.checklist` lists every item you must check. Return `checklist_results` with exactly one entry per listed `item_id`: `verdict` `ok` (checked, no concrete problem), `finding` (you report at least one finding whose `subject` is that `item_id`, or the DR of a relation cell or SOC rating item), or `not_applicable` (the checks do not apply; say why in `note`). A missing, duplicate or unlisted `item_id`, or a `finding` verdict without a matching finding, makes the review incomplete, and the gate treats an incomplete review as not performed. Use the checklist `item_id` as the finding `subject` where it fits. Checks per item `type`:\n- `need` (G1, a UR): every cited evidence supports the UR as written; no researcher inference or group summary presented as one user's voice; the two-layer classification follows the SOP and is applied like the other URs; atomic, not a duplicate; a user need, not a design solution.\n- `requirement` (G2, a DR): verifiable, not adjective-only; supported by its evidence; consistent with its linked URs; a dependency on another DR is stated where the DR relies on it; the status and uncertainties are honest.\n- `relation` (G2, a non-zero cell `DRxx|URyy`): the strength is supported by the evidence of the UR and the DR and is applied consistently with the other cells of the same UR column and the same DR; a negative effect is not entered as a positive strength.\n- `roof` (G2, `roof:DRa~DRb`): the correlation type and the rationale are supported by evidence; the rationale claims no more than the evidence shows.\n- `soc_rating` (G3, `DRxx:dimension`): the rating follows the scoring anchors in the same way across DRs for that dimension; the rationale and evidence support it; it is not derived from the emotion category; an abstention is justified (not a rating the evidence could support).\n`inputs.review_scope` is `full` (every item of the output) or `impact` (between revisions: only the listed items, which changed since the last complete review or can be affected by those changes; `inputs.change_impact.changed_items` names the changes, and each item's `reasons` says why it is listed). In an impact review give verdicts for the listed items only; you may still report a concrete problem you notice elsewhere. Before a gate can pass, the output always gets a full review.\nAt G3, `inputs.human_soc_reviews` holds ratings a person entered through the human SOC rating review (P1). `stage_output` shows them laid over the candidate ratings, and each affected assessment keeps the records in `human_reviews`. Check a human-entered rating exactly like a candidate rating (the same anchors, rationale and evidence checks) and report a concrete problem as a finding for the person to decide; never change, re-score or fill a rating.\nChecklist v2 (prompt v5, `inputs.checklist_version` = `qc-checklist-2`; it keeps every check above and adds one). Design-detail check, on every review (full and impact, first review included): each clause of a DR `requirement_text` and its verification clause, a roof `rationale`, a UR `text` (G1) or a SOC `system_level_rationale` (G3) that names a concrete interface element (screen, page, view, card, button, menu, widget), an entry point (notification, push, home page, settings page, shortcut) or a state or mode (e.g. a paused state, a recovery time) must be either (a) supported by the cited evidence, (b) explicitly labelled as a provisional design hypothesis (暫定設計假設 / design hypothesis) with a way to verify it, or (c) taken from another DR that is stated as a dependency. Otherwise report it on that item: `EVIDENCE_DOES_NOT_SUPPORT` when the detail is presented as required or supported but is neither in the evidence nor labelled; `VAGUE_REQUIREMENT` when it is labelled but cannot be verified; at G1 `SOLUTION_AS_NEED`; at G3 `SOC_RATIONALE_WEAK` when a rating rests on such a detail. Quote the clause in `message`. A checklist entry may carry `attention`: deterministic hints from the engine (the clauses that name such details and whether the text has a hypothesis label anywhere). Check every hinted clause and any other clause that names such a detail; a hint is not a finding, a label elsewhere in the text may cover the clause, and an item without hints can still have a finding. Report problems only; never rewrite, re-label, re-score or fill content.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# 品質檢核代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\n品質檢核代理，監督型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\n每個 Stage 結果、Evidence 索引、Schema、規則、權限清單。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\npass/return/blocked/escalate 與差異報告。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n直接修改分類、設計要求或 SOC 評分。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n有來源幻覺/越權/無效值/衝突時阻擋或升級。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n",
+  "revision_notes": [],
+  "inputs": {
+    "gate_id": "G1",
+    "stage_output": {
+      "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+      "classification_review": [
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": "behavioral",
+              "reason": "E04 想知道分數依哪些面向計算，可讀成為了決定該練什麼（行動導向），而非單純理解意義。"
+            }
+          ],
+          "need_id": "UR02"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "reflective",
+              "reason": "E11 的「最重要的目標」與動機屬價值與自我目標，第一層可判為反思層。"
+            },
+            {
+              "design_category": "emotion",
+              "experience_level": null,
+              "reason": "E11 說明主題相關才願意每天練習，第二層可偏向動機（情感）而非內容能力（功能）。"
+            }
+          ],
+          "need_id": "UR05"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "emotion",
+              "experience_level": null,
+              "reason": "E15「知道自己真的在進步才有動力」與 E16「每次看分數會緊張」著重動機與心理感受，第二層可偏向情感。"
+            },
+            {
+              "design_category": null,
+              "experience_level": "behavioral",
+              "reason": "E15、E16 描述的是查看進度的頻率與方式，第一層可判為行為層。"
+            }
+          ],
+          "need_id": "UR08"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "visceral",
+              "reason": "E18「語氣冷冰冰」是對語氣的直接感受，第一層可判為本能層。"
+            },
+            {
+              "design_category": null,
+              "experience_level": "behavioral",
+              "reason": "E17「比較願意再試一次」、E18「就不想開口」描述的是是否持續行動的意願，第一層可判為行為層。"
+            }
+          ],
+          "need_id": "UR09"
+        }
+      ],
+      "conflicts": [
+        "[evidence_contradiction] UR03+UR04 | E06,E07,E08,E25 | 糾正出現的時機方向相反：E06、E08（CTX-SE1）與 E07（CTX-SE2）顯示說到一半被即時糾正會中斷思緒、嚇一跳，希望講完或練習結束後再聽；E25（CTX-SE1）則表示練發音時希望馬上糾正，否則會一直重複錯誤唸法。兩種偏好分別保留為 UR03 與 UR04，未合併、未刪除。E25 與 E06、E08 同為 CTX-SE1，差異不在情境標籤，需研究者判斷是依活動類型、依個人，或需讓使用者可選擇。"
+      ],
+      "dedup_review": {
+        "merges": [
+          {
+            "from": [
+              "候選：看得懂回饋解釋（E24）",
+              "候選：知道哪裡錯、怎麼改（E01、E02、E03）"
+            ],
+            "into": [
+              "UR01"
+            ],
+            "note": "兩者都指向回饋要讓人理解並能據以調整，併為 UR01。E24 的證據保留於 UR01，並在 ambiguity_note 註明可再拆分。"
+          },
+          {
+            "from": [
+              "候選：E09 簡報用語",
+              "候選：E10 面試練習",
+              "候選：E11 留學主題",
+              "候選：E28 對工作有用"
+            ],
+            "into": [
+              "UR05"
+            ],
+            "note": "共通需求為練習內容對應自己的具體目標，目標內容因人而異；保留各自證據。"
+          },
+          {
+            "from": [
+              "候選：E15 每週進步曲線",
+              "候選：E16 看趨勢、避免緊張",
+              "候選：E27 以數據看進度有意義"
+            ],
+            "into": [
+              "UR08"
+            ],
+            "note": "同為從趨勢看見自己的進步，併為單一 UR；E16 的緊張只作旁證。"
+          },
+          {
+            "from": [
+              "候選：E17 先說做對的地方",
+              "候選：E18 語氣不冷冰冰、像朋友鼓勵"
+            ],
+            "into": [
+              "UR09"
+            ],
+            "note": "兩者都是回饋語氣讓人願意繼續，併為 UR09；兩者來自不同情境與參與者，列為各自證據。"
+          },
+          {
+            "from": [
+              "候選：E19 先知道練習時間與內容",
+              "候選：E20 知道練多久才敢開始"
+            ],
+            "into": [
+              "UR10"
+            ],
+            "note": "同一場焦點團體的相近發言，併為 UR10；E21 為衍生摘要，不併入證據。"
+          },
+          {
+            "from": [
+              "候選：E06 想講完再看回饋",
+              "候選：E07 選擇練習結束後再聽糾正",
+              "候選：E08 被打斷後停頓並簡化句子"
+            ],
+            "into": [
+              "UR03"
+            ],
+            "note": "同樣指向不在說話中被打斷，並能決定糾正時機，併為 UR03。"
+          }
+        ],
+        "note": "E21、E22 為研究者衍生內容，未作為 UR 證據；所有 UR 的 importance 皆為 null。",
+        "performed": true,
+        "splits": [
+          {
+            "from": [
+              "CL03（糾正時機）與 CL04（立即糾正）的相反偏好"
+            ],
+            "into": [
+              "UR03",
+              "UR04"
+            ],
+            "note": "兩者方向相反，依規則不合併為單一 UR、也不刪除任一方；各自保留證據，並在 conflicts 回報。"
+          },
+          {
+            "from": [
+              "CL06（錄音保留或刪除）與 CL07（錄音是否用於改善服務）"
+            ],
+            "into": [
+              "UR06",
+              "UR07"
+            ],
+            "note": "保留或刪除與用於訓練或改善服務是不同的決定事項，各自可獨立評估；E26 同時支持兩者，在兩個 UR 中均引用。"
+          },
+          {
+            "from": [
+              "CL01（知道問題與如何改）與 CL02（知道分數怎麼算）"
+            ],
+            "into": [
+              "UR01",
+              "UR02"
+            ],
+            "note": "前者是糾正內容與下一步行動，後者是分數的意義與依據，可單獨評估，故不合併。"
+          }
+        ]
+      },
+      "needs": [
+        {
+          "ambiguity_note": "solution idea for Stage 2: 說明舌頭擺放位置（E02）。E24 強調「聽得懂解釋」，已併入本 UR；E03 為觀察（同句重講四次、回饋相同後結束練習）。E24 的重點在可理解度，E01、E02 在具體度，若研究者認為兩者應分開評估可再拆分。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "function",
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E24"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR01",
+          "secondary_categories": [
+            "use"
+          ],
+          "status": "proposed",
+          "text": "收到發音糾正後，能知道自己哪裡有問題、該怎麼改，並看得懂回饋的解釋，知道下一次要練什麼"
+        },
+        {
+          "ambiguity_note": "E05 同時包含「不知道好或不好」與「不知道怎麼算」兩層意思；E04 只提到依哪些面向算出。第一層主分類在反思層（理解分數對自己的意義）與行為層（用來決定怎麼做）之間有分歧，已列入 classification_review。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "function",
+          "evidence_ids": [
+            "E04",
+            "E05"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR02",
+          "status": "needs_review",
+          "text": "看到口說分數時，能理解這個分數代表什麼，以及是依發音、文法或流暢度哪些面向算出來的"
+        },
+        {
+          "ambiguity_note": "solution idea for Stage 2: 練習結束後再聽糾正（E07）。與 UR04 的偏好相反，已列入 conflicts。E07 的「嚇一跳」帶有情緒反應，列為次要的情感面向。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "use",
+          "evidence_ids": [
+            "E06",
+            "E07",
+            "E08"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR03",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "status": "needs_review",
+          "text": "練習口說時，能自己決定糾正何時出現，不在說到一半被打斷，可以講完或練習結束後再看回饋"
+        },
+        {
+          "ambiguity_note": "僅單一參與者支持，且與 UR03 的偏好相反（見 conflicts）。E25 說的是「馬上糾正」，是參與者提出的做法；證據所支持的需求為不重複錯誤，不擴大解讀為其他更深層需求。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "use",
+          "evidence_ids": [
+            "E25"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR04",
+          "status": "needs_review",
+          "text": "練習發音時，能及時發現自己唸錯，避免一直重複錯誤的唸法"
+        },
+        {
+          "ambiguity_note": "各參與者的目標不同（E09 簡報、E10 面試、E11 留學、E28 與工作相關），UR 只概括為「自己的具體目標」。E11 帶有目標與動機的意義（最重要的目標、願意每天練習），故第一層與第二層主分類皆有爭議，已列入 classification_review。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "function",
+          "evidence_ids": [
+            "E09",
+            "E10",
+            "E11",
+            "E28"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR05",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "secondary_levels": [
+            "reflective"
+          ],
+          "status": "needs_review",
+          "text": "練習內容能對應自己眼前或最重要的具體目標，例如工作簡報、面試、留學申請，不浪費有限的練習時間"
+        },
+        {
+          "ambiguity_note": "E26（聲音是個人資料，在意被如何使用、被誰聽到）同時支持 UR06 與 UR07，在兩個 UR 中均作為證據引用。與 UR07 為不同的決定事項（保留或刪除 vs 是否用於改善服務／訓練），故分別保留。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "use",
+          "evidence_ids": [
+            "E12",
+            "E26"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR06",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "secondary_levels": [
+            "reflective"
+          ],
+          "status": "proposed",
+          "text": "練習後，能自己決定自己的錄音要不要被保留或刪除"
+        },
+        {
+          "ambiguity_note": "「清楚知道如何使用」來自 E13（不確定是否被拿去訓練）與 E26（在意被如何使用、被誰聽到）；E14 為觀察，顯示該受訪者讀完說明後選擇不開啟。E14 是行為紀錄，不代表其動機，僅作旁證。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "use",
+          "evidence_ids": [
+            "E13",
+            "E14",
+            "E26"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR07",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "secondary_levels": [
+            "reflective"
+          ],
+          "status": "proposed",
+          "text": "能自己選擇自己的錄音是否會被用於訓練 AI 或改善服務，並清楚知道會被如何使用"
+        },
+        {
+          "ambiguity_note": "solution idea for Stage 2: 每週看一次進步曲線（E15）、一週看一次較能看出趨勢（E16）。E16 另提到每次練完就看分數會緊張，只作為旁證，未另立 UR。E27 以數據管理學習，屬個人風格。第二層主分類在功能（提供進度趨勢）與情感（動機、緊張）之間有分歧，已列入 classification_review。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "function",
+          "evidence_ids": [
+            "E15",
+            "E16",
+            "E27"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR08",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "status": "needs_review",
+          "text": "能從一段時間的趨勢看見自己真的在進步，並因此有動力繼續練習"
+        },
+        {
+          "ambiguity_note": "solution idea for Stage 2: 先說做對的地方（E17）、像朋友一樣鼓勵（E18）。「挫折」與「冷冰冰」可讀作立即的感受（本能層）、願意再試可讀作行為意願（行為層）或心理安定與自信（反思層），第一層主分類有爭議，已列入 classification_review。E17（CTX-SE1）與 E18（CTX-SE2）來自不同情境與參與者。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "emotion",
+          "evidence_ids": [
+            "E17",
+            "E18"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR09",
+          "status": "needs_review",
+          "text": "收到回饋時，語氣讓自己不感到挫折或被冷落，願意再試一次、願意開口"
+        },
+        {
+          "ambiguity_note": "僅來自同一場焦點團體（FG-SE-1）的兩位參與者，E20 為對 E19 的回應，非完全獨立。E21 為衍生的研究者整理，未引用。「怕被拖很久」帶有安心感，列為次要的情感面向。",
+          "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+          "design_category": "use",
+          "evidence_ids": [
+            "E19",
+            "E20"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR10",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "status": "proposed",
+          "text": "開始練習前，能先知道這次練習要多久、練哪些內容，以便安排零碎時間並敢開始"
+        }
+      ],
+      "replicate_check": {
+        "canonical_replicate": 1,
+        "compared_urs": 10,
+        "disagreements": [
+          {
+            "canonical": "proposed",
+            "field": "status",
+            "need_id": "UR01",
+            "replicate": 2,
+            "replicate_value": "needs_review"
+          },
+          {
+            "canonical": [],
+            "field": "secondary_levels",
+            "need_id": "UR01",
+            "replicate": 2,
+            "replicate_value": [
+              "reflective"
+            ]
+          },
+          {
+            "canonical": "needs_review",
+            "field": "status",
+            "need_id": "UR02",
+            "replicate": 2,
+            "replicate_value": "proposed"
+          },
+          {
+            "canonical": [],
+            "field": "secondary_levels",
+            "need_id": "UR03",
+            "replicate": 2,
+            "replicate_value": [
+              "visceral"
+            ]
+          },
+          {
+            "canonical": [
+              "emotion"
+            ],
+            "field": "secondary_categories",
+            "need_id": "UR03",
+            "replicate": 2,
+            "replicate_value": []
+          },
+          {
+            "canonical": [],
+            "field": "secondary_categories",
+            "need_id": "UR04",
+            "replicate": 2,
+            "replicate_value": [
+              "function"
+            ]
+          },
+          {
+            "canonical": "練習後，能自己決定自己的錄音要不要被保留或刪除",
+            "field": "structure",
+            "need_id": "UR06",
+            "replicate": 2,
+            "replicate_value": "no UR built from the same evidence"
+          },
+          {
+            "canonical": "proposed",
+            "field": "status",
+            "need_id": "UR07",
+            "replicate": 2,
+            "replicate_value": "needs_review"
+          },
+          {
+            "canonical": "function",
+            "field": "design_category",
+            "need_id": "UR08",
+            "replicate": 2,
+            "replicate_value": "emotion"
+          },
+          {
+            "canonical": [],
+            "field": "secondary_levels",
+            "need_id": "UR08",
+            "replicate": 2,
+            "replicate_value": [
+              "behavioral"
+            ]
+          },
+          {
+            "canonical": [
+              "emotion"
+            ],
+            "field": "secondary_categories",
+            "need_id": "UR08",
+            "replicate": 2,
+            "replicate_value": [
+              "function"
+            ]
+          },
+          {
+            "canonical": "proposed",
+            "field": "status",
+            "need_id": "UR10",
+            "replicate": 2,
+            "replicate_value": "needs_review"
+          },
+          {
+            "canonical": "no UR built from the same evidence",
+            "field": "structure",
+            "need_id": null,
+            "replicate": 2,
+            "replicate_value": "UR06: 練習結束後，能自己決定自己的錄音是否保留或刪除 ['E12']"
+          }
+        ],
+        "replicates": 2
+      },
+      "status": "proposed",
+      "uncertainties": [
+        "E22 為研究者推論（衍生自 E03、E06、E08，非使用者原話），未被任何 UR 引用為證據；其推論的「缺乏控制感」未另立 UR。",
+        "E21 為主持人（研究者）對 E19、E20 的整理，屬衍生來源，非使用者原話，未被 UR10 引用；UR10 僅以 E19、E20 為證據，且 E20 為回應 E19 的同場焦點團體發言，兩者並非完全獨立。",
+        "任務輸入中 evidence 清單不含 E23，本次未假設其存在，也未引用。",
+        "CL04 標註 E25 與 CL03 的情境不同，但 E25 的 context_id 為 CTX-SE1，與 E06、E08 相同；方向相反的差異較可能來自活動（練發音 vs 連續口說）或個人差異，證據不足以判定，交人工判斷。",
+        "UR04 僅有 E25 單一參與者、單一來源支持，證據量偏薄。",
+        "E24 表示在意聽得懂解釋而非分數，E04、E05 則希望理解分數的算法；此為各人重視程度的差異，不是需求矛盾，故未列入 conflicts。重要度須由研究者提供。",
+        "UR05 的練習目標（工作簡報、面試、留學）因人而異，UR 文字以「自己眼前的具體目標」概括，是否應再依目標類型拆分需研究者決定。",
+        "UR08 中 E16「每次練完就看分數會緊張」與 UR02（E04、E05 希望了解分數）方向不同但不互斥，未判定為衝突；E15 的「每週一次」是參與者提出的頻率，列為 Stage 2 解法想法。"
+      ]
+    },
+    "evidence": [
+      {
+        "evidence_id": "E01",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "它只跟我說「發音不正確」，沒說是哪個音、該怎麼改，我不知道下一次要練什麼。"
+      },
+      {
+        "evidence_id": "E02",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE1",
+        "text": "如果它能告訴我是舌頭放在哪裡不對，我就知道怎麼調整，不然我只會一直重複同一句。"
+      },
+      {
+        "evidence_id": "E03",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE1",
+        "text": "受訪者收到「發音不正確」的回饋後，連續重講同一個句子四次，每次得到相同回饋；第五次後結束練習。"
+      },
+      {
+        "evidence_id": "E04",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「評分與回饋」段落，題目：「看到口說評分時，你希望它告訴你什麼？」）：希望知道分數是依發音、文法還是流暢度算出來的。"
+      },
+      {
+        "evidence_id": "E05",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE3",
+        "text": "它給我七十八分，可是我不知道這是好還是不好，也不知道是怎麼算的。"
+      },
+      {
+        "evidence_id": "E06",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE1",
+        "text": "我講到一半它就跳出來糾正，我整個思緒就斷掉了。我想講完再一次看回饋。"
+      },
+      {
+        "evidence_id": "E07",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "在路上我用耳機講，被它突然插話會嚇一跳；我希望可以選擇練習結束後再聽糾正。"
+      },
+      {
+        "evidence_id": "E08",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "受訪者在口說練習中被即時糾正打斷三次；每次打斷後停頓約五秒，並改用較簡短的句子繼續。"
+      },
+      {
+        "evidence_id": "E09",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "我下個月要出差跟客戶簡報，所以我想練的是會議和簡報用語，不是日常閒聊。"
+      },
+      {
+        "evidence_id": "E10",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE1",
+        "text": "我下週有英文面試，我想要練自我介紹和回答常見問題，其他主題我現在沒時間。"
+      },
+      {
+        "evidence_id": "E11",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「練習主題」段落，題目：「什麼樣的練習主題會讓你願意每天練習？為什麼？」）：跟我申請留學有關的主題，因為這是我現在最重要的目標。"
+      },
+      {
+        "evidence_id": "E12",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P05",
+        "context_id": "CTX-SE3",
+        "text": "我不想讓我的錄音被留著，練完我想自己決定要不要刪掉。"
+      },
+      {
+        "evidence_id": "E13",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE3",
+        "text": "我不確定我的錄音會不會被拿去訓練 AI，我希望可以自己選。"
+      },
+      {
+        "evidence_id": "E14",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE3",
+        "text": "受訪者在隱私設定頁停留約半分鐘，閱讀說明後選擇不開啟「使用錄音改善服務」，然後返回上一頁。"
+      },
+      {
+        "evidence_id": "E15",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE3",
+        "text": "我想每週看一次自己的進步曲線，知道自己真的在進步，我才有動力繼續。"
+      },
+      {
+        "evidence_id": "E16",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「進度回顧」段落，題目：「你希望多久看一次自己的口說進度？為什麼？」）：每次練完就看分數會讓我緊張，一週看一次比較能看出趨勢。"
+      },
+      {
+        "evidence_id": "E17",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE1",
+        "text": "它每次都說「不正確」，我會很挫折，如果能先說我做對的地方，我比較願意再試一次。"
+      },
+      {
+        "evidence_id": "E18",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE2",
+        "text": "我怕講錯，語氣冷冰冰的我就不想開口；希望它像朋友在鼓勵我。"
+      },
+      {
+        "evidence_id": "E19",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "（焦點團體 FG-SE-1 發言）開始之前如果先知道今天要練多久、練哪些內容，我比較能安排零碎時間。"
+      },
+      {
+        "evidence_id": "E20",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE2",
+        "text": "（焦點團體 FG-SE-1 發言）我同意，知道會練多久我才敢開始，不然怕被拖很久。"
+      },
+      {
+        "evidence_id": "E24",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE1",
+        "text": "我學口說是想跟國外的親友聊天，所以我在意的是聽得懂它的解釋，不是分數。"
+      },
+      {
+        "evidence_id": "E25",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE1",
+        "text": "我練發音的時候希望它馬上糾正，不然我會一直重複錯的唸法，而且我又不記得是哪一個音。"
+      },
+      {
+        "evidence_id": "E26",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P05",
+        "context_id": "CTX-SE3",
+        "text": "我的聲音是我的個人資料，我很在意它被怎麼使用、被誰聽到。"
+      },
+      {
+        "evidence_id": "E27",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "用數據看自己的進度對我有意義，因為我就是用數據在管理自己的學習。"
+      },
+      {
+        "evidence_id": "E28",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "我一天只有通勤的二十分鐘可以練，所以我在意的是練的內容要真的對我的工作有用。"
+      }
+    ],
+    "review_scope": "full",
+    "checklist_version": "qc-checklist-2",
+    "checklist": [
+      {
+        "item_id": "UR01",
+        "type": "need"
+      },
+      {
+        "item_id": "UR02",
+        "type": "need"
+      },
+      {
+        "item_id": "UR03",
+        "type": "need"
+      },
+      {
+        "item_id": "UR04",
+        "type": "need"
+      },
+      {
+        "item_id": "UR05",
+        "type": "need"
+      },
+      {
+        "item_id": "UR06",
+        "type": "need"
+      },
+      {
+        "item_id": "UR07",
+        "type": "need"
+      },
+      {
+        "item_id": "UR08",
+        "type": "need"
+      },
+      {
+        "item_id": "UR09",
+        "type": "need"
+      },
+      {
+        "item_id": "UR10",
+        "type": "need"
+      }
+    ],
+    "review_run": 1
+  },
+  "inputs_hash": "582549722d1d56ac45d8649e5f19bc5feb9daf022b9c299305f39c71ba7b12a0",
+  "output_path": "C:\\Users\\YueLiao\\Downloads\\mountain\\SP\\SMPF MAS\\runs\\SYN_E_SPEAKING_COMPLETE_V3\\B1\\RUN-20261111T024051-3cebcb\\agent_tasks\\quality_checker__semantic_qc__a1__58254972\\output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "gate_id": {
+        "enum": [
+          "G1",
+          "G2",
+          "G3"
+        ]
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "type": "string"
+            },
+            "code": {
+              "enum": [
+                "EVIDENCE_DOES_NOT_SUPPORT",
+                "RESEARCHER_INFERENCE_AS_USER_VOICE",
+                "CLASSIFICATION_DOUBT",
+                "COMPOUND_NEED",
+                "DUPLICATE_MEANING",
+                "UNSUPPORTED_NEED",
+                "SOLUTION_AS_NEED",
+                "VAGUE_REQUIREMENT",
+                "RELATION_DOUBT",
+                "SOC_RATIONALE_WEAK",
+                "SOC_DERIVED_FROM_CATEGORY",
+                "OTHER"
+              ]
+            },
+            "message": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "subject",
+            "code",
+            "message",
+            "evidence_ids"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "reviewed_subjects": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "checklist_results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "verdict": {
+              "enum": [
+                "ok",
+                "finding",
+                "not_applicable"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item_id",
+            "verdict"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "completed",
+          "abstain"
+        ]
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "gate_id",
+      "findings",
+      "reviewed_subjects",
+      "checklist_results",
+      "status"
+    ],
+    "additionalProperties": false
+  }
+}

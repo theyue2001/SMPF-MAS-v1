@@ -1,0 +1,426 @@
+{
+  "task_id": "context_analyst__context_analysis__a1__a11d912e",
+  "subagent": "smpf-context-analyst",
+  "agent_id": "context_analyst",
+  "task": "context_analysis",
+  "case_id": "SYN_E_SPEAKING_COMPLETE_V3",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-11T02:40:51.439+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "context_analyst/context_analysis@v3+b28f498f10",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores.\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: context_analysis\nSummarise each group in `inputs.context_groups` (one summary per `context_id`; `UNSPECIFIED` = usable evidence that carries no context_id — summarise it as such without inventing a setting) from the supplied evidence only: situation, activity, what the evidence shows. Report source relationships, data gaps and risks (sensitive content, contradictory sources). Do not classify needs and do not infer participants' psychology. Output `context_summaries[{context_id, evidence_ids, summary}]`, `risks`, `uncertainties`, `conflicts`, `status`.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# 情境分析代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\n情境分析代理，預期型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\n核准的 Evidence 與匿名化研究情境。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n情境摘要、來源關係、資料不足與風險。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n自行決定 UR 主類別；猜測參與者心理或填補未提供的研究資料。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n出現矛盾來源、語境無法推斷、來源未授權時 abstain。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n",
+  "revision_notes": [],
+  "inputs": {
+    "case_title": "合成驗收案例 v3：AI 口說練習夥伴的回饋、控制與個人資料（證據完整、端到端驗收用）",
+    "contexts": [
+      {
+        "context_id": "CTX-SE1",
+        "environment": "居家安靜環境的晚間練習時段",
+        "task": "對 AI 口說並接收糾正回饋",
+        "user_goal": "改善發音與表達"
+      },
+      {
+        "context_id": "CTX-SE2",
+        "environment": "通勤或零碎時間（使用耳機，環境有雜音）",
+        "task": "利用短時間練習口說",
+        "user_goal": "在有限時間內完成練習"
+      },
+      {
+        "context_id": "CTX-SE3",
+        "environment": "週末居家，查看進度與管理個人資料",
+        "task": "查看進度、設定隱私與練習主題",
+        "user_goal": "掌握自己的進步並管理個人資料"
+      }
+    ],
+    "context_groups": [
+      {
+        "context_id": "CTX-SE1",
+        "evidence_ids": [
+          "E01",
+          "E02",
+          "E03",
+          "E06",
+          "E08",
+          "E09",
+          "E10",
+          "E17",
+          "E22",
+          "E24",
+          "E25"
+        ]
+      },
+      {
+        "context_id": "CTX-SE2",
+        "evidence_ids": [
+          "E07",
+          "E18",
+          "E19",
+          "E20",
+          "E21",
+          "E28"
+        ]
+      },
+      {
+        "context_id": "CTX-SE3",
+        "evidence_ids": [
+          "E04",
+          "E05",
+          "E11",
+          "E12",
+          "E13",
+          "E14",
+          "E15",
+          "E16",
+          "E26",
+          "E27"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E01",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "它只跟我說「發音不正確」，沒說是哪個音、該怎麼改，我不知道下一次要練什麼。"
+      },
+      {
+        "evidence_id": "E02",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE1",
+        "text": "如果它能告訴我是舌頭放在哪裡不對，我就知道怎麼調整，不然我只會一直重複同一句。"
+      },
+      {
+        "evidence_id": "E03",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE1",
+        "text": "受訪者收到「發音不正確」的回饋後，連續重講同一個句子四次，每次得到相同回饋；第五次後結束練習。"
+      },
+      {
+        "evidence_id": "E04",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「評分與回饋」段落，題目：「看到口說評分時，你希望它告訴你什麼？」）：希望知道分數是依發音、文法還是流暢度算出來的。"
+      },
+      {
+        "evidence_id": "E05",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE3",
+        "text": "它給我七十八分，可是我不知道這是好還是不好，也不知道是怎麼算的。"
+      },
+      {
+        "evidence_id": "E06",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE1",
+        "text": "我講到一半它就跳出來糾正，我整個思緒就斷掉了。我想講完再一次看回饋。"
+      },
+      {
+        "evidence_id": "E07",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "在路上我用耳機講，被它突然插話會嚇一跳；我希望可以選擇練習結束後再聽糾正。"
+      },
+      {
+        "evidence_id": "E08",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "受訪者在口說練習中被即時糾正打斷三次；每次打斷後停頓約五秒，並改用較簡短的句子繼續。"
+      },
+      {
+        "evidence_id": "E09",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P01",
+        "context_id": "CTX-SE1",
+        "text": "我下個月要出差跟客戶簡報，所以我想練的是會議和簡報用語，不是日常閒聊。"
+      },
+      {
+        "evidence_id": "E10",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P02",
+        "context_id": "CTX-SE1",
+        "text": "我下週有英文面試，我想要練自我介紹和回答常見問題，其他主題我現在沒時間。"
+      },
+      {
+        "evidence_id": "E11",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「練習主題」段落，題目：「什麼樣的練習主題會讓你願意每天練習？為什麼？」）：跟我申請留學有關的主題，因為這是我現在最重要的目標。"
+      },
+      {
+        "evidence_id": "E12",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P05",
+        "context_id": "CTX-SE3",
+        "text": "我不想讓我的錄音被留著，練完我想自己決定要不要刪掉。"
+      },
+      {
+        "evidence_id": "E13",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE3",
+        "text": "我不確定我的錄音會不會被拿去訓練 AI，我希望可以自己選。"
+      },
+      {
+        "evidence_id": "E14",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE3",
+        "text": "受訪者在隱私設定頁停留約半分鐘，閱讀說明後選擇不開啟「使用錄音改善服務」，然後返回上一頁。"
+      },
+      {
+        "evidence_id": "E15",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE3",
+        "text": "我想每週看一次自己的進步曲線，知道自己真的在進步，我才有動力繼續。"
+      },
+      {
+        "evidence_id": "E16",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "問卷開放題（「進度回顧」段落，題目：「你希望多久看一次自己的口說進度？為什麼？」）：每次練完就看分數會讓我緊張，一週看一次比較能看出趨勢。"
+      },
+      {
+        "evidence_id": "E17",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P06",
+        "context_id": "CTX-SE1",
+        "text": "它每次都說「不正確」，我會很挫折，如果能先說我做對的地方，我比較願意再試一次。"
+      },
+      {
+        "evidence_id": "E18",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE2",
+        "text": "我怕講錯，語氣冷冰冰的我就不想開口；希望它像朋友在鼓勵我。"
+      },
+      {
+        "evidence_id": "E19",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "（焦點團體 FG-SE-1 發言）開始之前如果先知道今天要練多久、練哪些內容，我比較能安排零碎時間。"
+      },
+      {
+        "evidence_id": "E20",
+        "evidence_type": "quote",
+        "source_type": "focus_group",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE2",
+        "text": "（焦點團體 FG-SE-1 發言）我同意，知道會練多久我才敢開始，不然怕被拖很久。"
+      },
+      {
+        "evidence_id": "E21",
+        "evidence_type": "researcher_inference",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": "CTX-SE2",
+        "text": "主持人摘要（FG-SE-1，成員 SE-P04、SE-P07、SE-P08；研究者整理，非逐字、非使用者原話）：SE-P07 與 SE-P08 表示事先知道練習長度與內容比較能安排時間；SE-P04 未對此發言。"
+      },
+      {
+        "evidence_id": "E22",
+        "evidence_type": "researcher_inference",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": "CTX-SE1",
+        "text": "研究者推論：受訪者對糾正的負面反應可能與缺乏控制感及回饋不明確有關（整理自 E03、E06、E08，皆屬 CTX-SE1；屬研究者推論，非使用者原話）。"
+      },
+      {
+        "evidence_id": "E24",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P04",
+        "context_id": "CTX-SE1",
+        "text": "我學口說是想跟國外的親友聊天，所以我在意的是聽得懂它的解釋，不是分數。"
+      },
+      {
+        "evidence_id": "E25",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P03",
+        "context_id": "CTX-SE1",
+        "text": "我練發音的時候希望它馬上糾正，不然我會一直重複錯的唸法，而且我又不記得是哪一個音。"
+      },
+      {
+        "evidence_id": "E26",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P05",
+        "context_id": "CTX-SE3",
+        "text": "我的聲音是我的個人資料，我很在意它被怎麼使用、被誰聽到。"
+      },
+      {
+        "evidence_id": "E27",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P08",
+        "context_id": "CTX-SE3",
+        "text": "用數據看自己的進度對我有意義，因為我就是用數據在管理自己的學習。"
+      },
+      {
+        "evidence_id": "E28",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SE-P07",
+        "context_id": "CTX-SE2",
+        "text": "我一天只有通勤的二十分鐘可以練，所以我在意的是練的內容要真的對我的工作有用。"
+      }
+    ]
+  },
+  "inputs_hash": "a11d912e25226c1181defd516f5b99f1f719215a1a9187e8a830c17fe82f68fd",
+  "output_path": "C:\\Users\\YueLiao\\Downloads\\mountain\\SP\\SMPF MAS\\runs\\SYN_E_SPEAKING_COMPLETE_V3\\B1\\RUN-20261111T024051-3cebcb\\agent_tasks\\context_analyst__context_analysis__a1__a11d912e\\output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "context_summaries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "context_id",
+            "evidence_ids",
+            "summary"
+          ],
+          "properties": {
+            "context_id": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "participant_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "summary": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "risks": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "context_summaries",
+      "risks"
+    ],
+    "additionalProperties": false
+  }
+}

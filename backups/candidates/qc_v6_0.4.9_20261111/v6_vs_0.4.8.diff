@@ -1,0 +1,299 @@
+diff --git a/smpf_mas/agents/backends.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/smpf_mas/agents/backends.py
+index cd6edcf..5e9733a 100644
+--- a/smpf_mas/agents/backends.py
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/smpf_mas/agents/backends.py
+@@ -120,7 +120,8 @@ def compose_prompt(agent_id: str, task: str) -> tuple[str, str]:
+ # prompt label per task; the suffix after '+' is the hash of the composed text either way.
+ # semantic_qc v4 (engine 0.4.5, RD-Q2-20261109): stage-specific checklist + per-item coverage ledger.
+ # semantic_qc v5 (engine 0.4.8, RD-QCA-20261111): qc-checklist-2 design-detail evidence / hypothesis check.
+-TASK_PROMPT_LABEL = {"semantic_qc": "v5"}
++# semantic_qc v6 (0.4.9 candidate, isolated test only): qc-checklist-3 roof consistency check.
++TASK_PROMPT_LABEL = {"semantic_qc": "v6"}
+ 
+ 
+ def declared_subagent_model(subagent: str) -> str:
+diff --git a/smpf_mas/prompts/tasks.md b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/smpf_mas/prompts/tasks.md
+index c0f4e7c..30dc257 100644
+--- a/smpf_mas/prompts/tasks.md
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/smpf_mas/prompts/tasks.md
+@@ -47,3 +47,4 @@ Checklist (prompt v4, `inputs.checklist_version`). `inputs.checklist` lists ever
+ `inputs.review_scope` is `full` (every item of the output) or `impact` (between revisions: only the listed items, which changed since the last complete review or can be affected by those changes; `inputs.change_impact.changed_items` names the changes, and each item's `reasons` says why it is listed). In an impact review give verdicts for the listed items only; you may still report a concrete problem you notice elsewhere. Before a gate can pass, the output always gets a full review.
+ At G3, `inputs.human_soc_reviews` holds ratings a person entered through the human SOC rating review (P1). `stage_output` shows them laid over the candidate ratings, and each affected assessment keeps the records in `human_reviews`. Check a human-entered rating exactly like a candidate rating (the same anchors, rationale and evidence checks) and report a concrete problem as a finding for the person to decide; never change, re-score or fill a rating.
+ Checklist v2 (prompt v5, `inputs.checklist_version` = `qc-checklist-2`; it keeps every check above and adds one). Design-detail check, on every review (full and impact, first review included): each clause of a DR `requirement_text` and its verification clause, a roof `rationale`, a UR `text` (G1) or a SOC `system_level_rationale` (G3) that names a concrete interface element (screen, page, view, card, button, menu, widget), an entry point (notification, push, home page, settings page, shortcut) or a state or mode (e.g. a paused state, a recovery time) must be either (a) supported by the cited evidence, (b) explicitly labelled as a provisional design hypothesis (暫定設計假設 / design hypothesis) with a way to verify it, or (c) taken from another DR that is stated as a dependency. Otherwise report it on that item: `EVIDENCE_DOES_NOT_SUPPORT` when the detail is presented as required or supported but is neither in the evidence nor labelled; `VAGUE_REQUIREMENT` when it is labelled but cannot be verified; at G1 `SOLUTION_AS_NEED`; at G3 `SOC_RATIONALE_WEAK` when a rating rests on such a detail. Quote the clause in `message`. A checklist entry may carry `attention`: deterministic hints from the engine (the clauses that name such details and whether the text has a hypothesis label anywhere). Check every hinted clause and any other clause that names such a detail; a hint is not a finding, a label elsewhere in the text may cover the clause, and an item without hints can still have a finding. Report problems only; never rewrite, re-label, re-score or fill content.
++Checklist v3 (prompt v6, `inputs.checklist_version` = `qc-checklist-3`; it keeps every check above and adds one). Roof consistency check, on every `roof` item: (1) each claim in the `rationale` about how the two DRs relate (a necessary condition, precondition or dependency, a main or key link, shared state, competition or conflict) must be supported by the roof's evidence or the two DRs' evidence, or be labelled as a provisional design hypothesis; otherwise report `EVIDENCE_DOES_NOT_SUPPORT`. (2) The rationale must describe each DR as its `requirement_text` does; a feature, screen, state or behaviour that neither DR contains is `EVIDENCE_DOES_NOT_SUPPORT`. (3) The correlation must match what the rationale establishes: a `strong_` value needs a strong, direct link (an optional reuse or a mere possibility is at most weak), and a rationale that describes competition or conflict cannot carry a positive correlation (nor a cooperative rationale a negative one); report a mismatch as `RELATION_DOUBT`. (4) Compare with `attention.roof_consistency.related_pairs` (roof pairs that share a DR): the same kind of link with a different strength needs a stated reason; otherwise `RELATION_DOUBT`. `attention.roof_consistency` gives the stated correlation, the clauses that claim a relationship, the related pairs and any roof evidence neither DR cites; it is context, not a finding. Do not report a roof only because its strength could be argued either way when none of these four problems is present. Never change a correlation or rewrite a rationale.
+diff --git a/smpf_mas/qc_scope.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/smpf_mas/qc_scope.py
+index 8345e6b..abcca60 100644
+--- a/smpf_mas/qc_scope.py
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/smpf_mas/qc_scope.py
+@@ -15,7 +15,7 @@ Pure functions: nothing here reads or writes the run.
+ """
+ from __future__ import annotations
+ 
+-CHECKLIST_VERSION = "qc-checklist-2"
++CHECKLIST_VERSION = "qc-checklist-3"  # v6 candidate (isolated test; not integrated until the researcher confirms)
+ # qc-checklist-1 (0.4.5): one verdict per item.
+ # qc-checklist-2 (0.4.8, RD-QCA-20261111, researcher approved QC improvement A): the same items,
+ # plus the evidence / design-hypothesis check for named interface details, entry points and
+@@ -76,6 +76,44 @@ def _with_hint(item: dict, obj: dict) -> dict:
+     return dict(item, attention=h) if h else item
+ 
+ 
++# qc-checklist-3 (v6 candidate, RD-QCA-20261111 follow-up; isolated test only): roof consistency.
++# Words that make a claim about HOW two DRs relate (necessity, dependency, strength, conflict).
++RELATIONSHIP_TERMS = ("必要", "必須", "前提", "才能", "才可", "取決", "依賴", "主要", "關鍵", "一定", "直接", "互斥",
++                      "競爭", "衝突", "抵觸", "共用", "沿用", "necessary", "prerequisite", "precondition", "requires",
++                      "depends on", "only if", "must", "key", "primary", "conflict", "compete")
++
++
++def roof_context(payload: dict, rf: dict) -> dict:
++    """Deterministic context for one roof pair: the stated correlation, the clauses of its
++    rationale that claim how the two DRs relate, the other roof pairs that share a DR (for
++    consistency), and roof evidence that neither DR cites. Context only, never a finding."""
++    import re
++    a, b = rf.get("requirement_a"), rf.get("requirement_b")
++    claims = []
++    for c in _clauses(rf.get("rationale") or ""):
++        low = c.lower()
++        terms = [t for t in RELATIONSHIP_TERMS
++                 if (re.search(rf"\b{re.escape(t)}\b", low) if t.isascii() else t in c)]
++        if terms:
++            claims.append({"clause": c[:160], "terms": sorted(set(terms))})
++    drs = {r["requirement_id"]: r for r in payload.get("requirements") or []}
++    dr_ev = set((drs.get(a) or {}).get("evidence_ids") or []) | set((drs.get(b) or {}).get("evidence_ids") or [])
++    related = [{"pair": f"roof:{o['requirement_a']}~{o['requirement_b']}", "correlation": o.get("correlation")}
++               for o in payload.get("roof") or []
++               if o is not rf and {o.get("requirement_a"), o.get("requirement_b")} & {a, b}]
++    low_all = (rf.get("rationale") or "").lower()
++    return {"correlation": rf.get("correlation"), "relationship_claims": claims, "related_pairs": related,
++            "roof_evidence_not_cited_by_either_dr": sorted(set(rf.get("evidence_ids") or []) - dr_ev),
++            "hypothesis_label_present": any(m.lower() in low_all for m in HYPOTHESIS_MARKERS)}
++
++
++def _roof_item(payload: dict, rf: dict) -> dict:
++    item = _with_hint({"item_id": f"roof:{rf['requirement_a']}~{rf['requirement_b']}", "type": "roof"}, rf)
++    att = dict(item.get("attention") or {})
++    att["roof_consistency"] = roof_context(payload, rf)
++    return dict(item, attention=att)
++
++
+ # ---------------------------------------------------------------- Q-2: checklist
+ def checklist_items(gate: str, payload: dict | None) -> list[dict]:
+     """Item IDs the reviewer must give a verdict on, in a stable order (qc-checklist-2:
+@@ -95,8 +133,7 @@ def checklist_items(gate: str, payload: dict | None) -> list[dict]:
+                 if isinstance(s, (int, float)) and not isinstance(s, bool) and s > 0:
+                     items.append({"item_id": f"{rid}|{rel['need_id']}", "type": "relation"})
+         for rf in p.get("roof") or []:
+-            items.append(_with_hint({"item_id": f"roof:{rf['requirement_a']}~{rf['requirement_b']}", "type": "roof"},
+-                                    rf))
++            items.append(_roof_item(p, rf))
+     elif gate == "G3":
+         for a in p.get("assessments") or []:
+             for d in SOC_DIMS:
+diff --git a/smpf_mas/__init__.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/smpf_mas/__init__.py
+index 5dd259d..6e3485d 100644
+--- a/smpf_mas/__init__.py
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/smpf_mas/__init__.py
+@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
+ ablation) come from the specification folders 00–08 and are not redefined here.
+ """
+ 
+-ENGINE_VERSION = "0.4.8"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
++ENGINE_VERSION = "0.4.9"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+                           # decision provenance, classification-stability check
+                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
+                           # semantic-QC code SOLUTION_AS_NEED
+@@ -50,6 +50,9 @@ ENGINE_VERSION = "0.4.8"  # 0.3.0 acceptance fixes: approval supersession, struc
+                           # qc-checklist-2 - every review checks that named interface details, entry points and
+                           # states are evidenced, labelled as design hypotheses, or taken from a stated dependency;
+                           # deterministic attention hints per item. Same items, codes, gate rules and approvals.
++                          # 0.4.9 CANDIDATE (isolated test, not integrated; researcher 2026-11-11 roof QC v6): prompt v6 /
++                          # qc-checklist-3 roof consistency check (relationship claims, DR description, strength vs
++                          # rationale, related pairs) with roof_consistency context. Same items, codes and gate rules.
+ SPEC_PACKAGE_VERSION = "v0.10"
+ FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
+ METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
+diff --git a/tests/test_qc_checklist2.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tests/test_qc_checklist2.py
+index 3a731f8..ac56ca7 100644
+--- a/tests/test_qc_checklist2.py
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tests/test_qc_checklist2.py
+@@ -67,7 +67,7 @@ class TestAttentionHints(unittest.TestCase):
+     def test_items_without_named_details_have_no_hint(self):
+         self.assertNotIn("attention", self.items["DR01"])
+         self.assertNotIn("attention", self.items["DR01|UR01"], "relation cells carry no text hint")
+-        self.assertNotIn("attention", self.items["roof:DR01~DR03"])
++        self.assertNotIn("design_detail_clauses", self.items["roof:DR01~DR03"].get("attention") or {})
+         self.assertIn("attention", self.items["roof:DR01~DR02"])  # 狀態
+ 
+     def test_g1_and_g3_texts(self):
+@@ -91,11 +91,11 @@ class TestAttentionHints(unittest.TestCase):
+ class TestPromptV5(unittest.TestCase):
+     def test_label_and_text(self):
+         text, version = compose_prompt("quality_checker", "semantic_qc")
+-        self.assertIn("/semantic_qc@v5+", version)
++        self.assertIn("/semantic_qc@v6+", version)
+         self.assertIn("Design-detail check", text)
+         self.assertIn("qc-checklist-2", text)
+         self.assertIn("Checks per item `type`", text, "the v4 checklist text is kept (append-only)")
+-        self.assertEqual(qc_scope.CHECKLIST_VERSION, "qc-checklist-2")
++        self.assertIn(qc_scope.CHECKLIST_VERSION, ("qc-checklist-2", "qc-checklist-3"))
+ 
+     def test_tasks_md_is_append_only_crlf(self):
+         raw = (PKG / "prompts" / "tasks.md").read_bytes()
+@@ -120,10 +120,10 @@ class TestPacketCarriesChecklist2(Base):
+         case, run = self.to_g2(drv)
+         pk = drv.qc_packets()[0]
+         out = run.ctx.memory.view("human").get("stage2/requirements")
+-        self.assertEqual(pk["inputs"]["checklist_version"], "qc-checklist-2")
++        self.assertEqual(pk["inputs"]["checklist_version"], qc_scope.CHECKLIST_VERSION)
+         self.assertEqual(pk["inputs"]["checklist"], qc_scope.checklist_items("G2", out))
+-        self.assertIn("/semantic_qc@v5+", pk["prompt_version"])
++        self.assertRegex(pk["prompt_version"], r"/semantic_qc@v[56]\+")
+         rec = self.qc(run)
+-        self.assertEqual(rec["checklist_version"], "qc-checklist-2")
++        self.assertEqual(rec["checklist_version"], qc_scope.CHECKLIST_VERSION)
+         self.assertTrue(QualityChecker.qualifies_for_approval(rec))
+         self.assertEqual(run.state()["phase"], "G2", "nothing passes the gate automatically")
+diff --git a/tests/test_qc_q2q3.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tests/test_qc_q2q3.py
+index 56d8149..79b9434 100644
+--- a/tests/test_qc_q2q3.py
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tests/test_qc_q2q3.py
+@@ -89,7 +89,7 @@ class TestChecklistQC(Base):
+         self.assertEqual([c["item_id"] for c in pk["inputs"]["checklist"]],
+                          [c["item_id"] for c in qc_scope.checklist_items("G2", out)])
+         self.assertIn("checklist_results", pk["output_schema"]["required"])
+-        self.assertIn("/semantic_qc@v5+", pk["prompt_version"])
++        self.assertIn("/semantic_qc@v6+", pk["prompt_version"])
+         self.assertIn("Checks per item `type`", pk["instructions"])
+         rec = self.qc(run)
+         self.assertTrue(QualityChecker.qualifies_for_approval(rec))
+diff --git a/tools/qc_firstpass_eval.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tools/qc_firstpass_eval.py
+index 481aa53..2130415 100644
+--- a/tools/qc_firstpass_eval.py
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tools/qc_firstpass_eval.py
+@@ -37,10 +37,12 @@ def _engine(root: str | None):
+             "engine_version": smpf_mas.ENGINE_VERSION}
+ 
+ 
+-def build_task(E, run_dir: Path, version: int):
++def build_task(E, run_dir: Path, version: int, payload_file: str | None = None):
+     view = E["qcc"].ReadOnlyView(run_dir)
+     try:
+         payload = view.get("stage2/requirements", version)
++        if payload_file:  # a seeded synthetic variant of that version (evaluation only)
++            payload = json.loads(Path(payload_file).read_text(encoding="utf-8"))
+         if not payload:
+             raise SystemExit(f"no stage2/requirements v{version}")
+         meta = view.get("input/case_meta")
+@@ -99,12 +101,14 @@ def main(argv=None) -> int:
+     ap.add_argument("--version", type=int, required=True, help="stage2/requirements version to review")
+     ap.add_argument("--out", required=True, help="sandbox folder for the packet (never inside the run)")
+     ap.add_argument("--engine-root", help="engine to build the packet with (default: this repository)")
++    ap.add_argument("--payload-file", help="seeded synthetic variant of the stage output (evaluation only)")
++    ap.add_argument("--truth-file", help="JSON list of seeded item IDs; replaces the run-history known set")
+     args = ap.parse_args(argv)
+     E = _engine(args.engine_root)
+     run_dir, out = Path(args.run_dir).resolve(), Path(args.out).resolve()
+     if run_dir in out.parents or out == run_dir:
+         raise SystemExit("refused: --out must be outside the run dir")
+-    task, payload, checklist = build_task(E, run_dir, args.version)
++    task, payload, checklist = build_task(E, run_dir, args.version, args.payload_file)
+     backend = E["Backend"](out / "agent_tasks")
+     try:
+         result, _ = E["timed_generate"](backend, task)
+@@ -119,7 +123,9 @@ def main(argv=None) -> int:
+     findings = [f for f in raw.get("findings") or [] if isinstance(f, dict)]
+     cov = E["qc_scope"].validate_coverage("G2", payload, raw.get("checklist_results"), findings,
+                                           required_ids=[c["item_id"] for c in checklist])
+-    known = known_items(E, run_dir, args.version)
++    known = (({i: [{"qc_version": 0, "code": "SEEDED", "subject_version": args.version}]
++              for i in json.loads(Path(args.truth_file).read_text(encoding="utf-8"))})
++             if args.truth_file else known_items(E, run_dir, args.version))
+     owner = E["qc_scope"].owner
+     on_version = [h["qc_version"] for hits in known.values() for h in hits if h["subject_version"] == args.version]
+     first_qc = min(on_version) if on_version else None
+@@ -134,7 +140,8 @@ def main(argv=None) -> int:
+            "baseline_first_qc_items": sorted(first),
+            "missed_known": sorted(set(known) - set(detected)), "extra_items": extra,
+            "hinted_items": len(hinted), "known_items_hinted": sorted(s for s in known if s in hinted),
+-           "finding_list": [{"subject": f.get("subject"), "code": f.get("code")} for f in findings]}
++           "finding_list": [{"subject": f.get("subject"), "code": f.get("code")} for f in findings],
++           "verdicts": cov.get("verdict_by_item") or {}}
+     print(json.dumps(rep, ensure_ascii=False, indent=2))
+     (out / "score.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+     return 0
+diff --git a/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tests/test_qc_checklist3.py b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tests/test_qc_checklist3.py
+new file mode 100644
+index 0000000..c245cff
+--- /dev/null
++++ b/C:/Users/YueLiao/AppData/Local/Temp/claude/9905ed52388a956f/64cd32a1-1f72-42ec-bc36-3682eaf9c4e0/scratchpad/dev/tests/test_qc_checklist3.py
+@@ -0,0 +1,70 @@
++"""Roof QC v6 candidate (qc-checklist-3 / prompt v6): isolated test only, not integrated.
++
++Researcher 2026-11-11: roof rationale consistency with the DRs, the evidence and the
++correlation; Stage Gate rules unchanged. Pins: every roof item carries deterministic
++context (never a finding), item IDs / codes / schema are unchanged."""
++import unittest
++
++from smpf_mas import qc_scope
++from smpf_mas.agents.backends import SEMANTIC_QC_CODES, compose_prompt, llm_output_schema
++
++
++def payload():
++    def dr(rid, ev, text="t"):
++        return {"requirement_id": rid, "requirement_text": text, "evidence_ids": ev, "status": "proposed",
++                "relations": [{"need_id": "UR01", "strength": 3, "direction": "positive"}]}
++    return {"requirements": [dr("DR01", ["E01"]), dr("DR02", ["E02"]), dr("DR03", ["E03"])],
++            "roof": [{"requirement_a": "DR01", "requirement_b": "DR02", "correlation": "strong_positive",
++                      "rationale": "DR01 是 DR02 的必要前提。兩者共用排程狀態。", "evidence_ids": ["E01", "E09"]},
++                     {"requirement_a": "DR01", "requirement_b": "DR03", "correlation": "weak_positive",
++                      "rationale": "可沿用同一份清單（暫定設計假設）。", "evidence_ids": ["E01"]},
++                     {"requirement_a": "DR02", "requirement_b": "DR03", "correlation": "weak_negative",
++                      "rationale": "the two compete for the same screen space", "evidence_ids": ["E02"]}]}
++
++
++class TestRoofContext(unittest.TestCase):
++    def setUp(self):
++        self.items = {i["item_id"]: i for i in qc_scope.checklist_items("G2", payload())}
++
++    def test_every_roof_item_carries_context(self):
++        roofs = [i for i in self.items.values() if i["type"] == "roof"]
++        self.assertEqual(len(roofs), 3)
++        self.assertTrue(all("roof_consistency" in i["attention"] for i in roofs))
++
++    def test_relationship_claims_related_pairs_and_uncited_evidence(self):
++        ctx = self.items["roof:DR01~DR02"]["attention"]["roof_consistency"]
++        self.assertEqual(ctx["correlation"], "strong_positive")
++        terms = {t for c in ctx["relationship_claims"] for t in c["terms"]}
++        self.assertTrue({"必要", "前提", "共用"} <= terms)
++        self.assertEqual(sorted(p["pair"] for p in ctx["related_pairs"]), ["roof:DR01~DR03", "roof:DR02~DR03"])
++        self.assertEqual(ctx["roof_evidence_not_cited_by_either_dr"], ["E09"])
++        self.assertFalse(ctx["hypothesis_label_present"])
++
++    def test_hypothesis_label_and_english_terms(self):
++        self.assertTrue(self.items["roof:DR01~DR03"]["attention"]["roof_consistency"]["hypothesis_label_present"])
++        terms = {t for c in self.items["roof:DR02~DR03"]["attention"]["roof_consistency"]["relationship_claims"]
++                 for t in c["terms"]}
++        self.assertIn("compete", terms)
++
++    def test_ids_unchanged_and_coverage_unaffected(self):
++        items = qc_scope.checklist_items("G2", payload())
++        self.assertEqual([i["item_id"] for i in items],
++                         ["DR01", "DR01|UR01", "DR02", "DR02|UR01", "DR03", "DR03|UR01",
++                          "roof:DR01~DR02", "roof:DR01~DR03", "roof:DR02~DR03"])
++        res = [{"item_id": i["item_id"], "verdict": "ok"} for i in items]
++        self.assertTrue(qc_scope.validate_coverage("G2", payload(), res, [],
++                                                   required_ids=[i["item_id"] for i in items])["complete"])
++
++    def test_context_is_deterministic(self):
++        self.assertEqual(qc_scope.checklist_items("G2", payload()), qc_scope.checklist_items("G2", payload()))
++
++
++class TestPromptV6(unittest.TestCase):
++    def test_label_text_and_unchanged_contract(self):
++        text, version = compose_prompt("quality_checker", "semantic_qc")
++        self.assertIn("/semantic_qc@v6+", version)
++        self.assertIn("Roof consistency check", text)
++        self.assertIn("Design-detail check", text, "v5 text kept (append-only)")
++        self.assertEqual(qc_scope.CHECKLIST_VERSION, "qc-checklist-3")
++        self.assertEqual(len(SEMANTIC_QC_CODES), 12)
++        self.assertIn("checklist_results", llm_output_schema("semantic_qc")["required"])

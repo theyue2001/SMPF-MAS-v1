@@ -1,0 +1,6352 @@
+{
+  "task_id": "soc_evaluator__evaluate_soc__a2__b970606c",
+  "subagent": "smpf-soc-evaluator",
+  "agent_id": "soc_evaluator",
+  "task": "evaluate_soc",
+  "case_id": "TEST_G_INTERVIEW15",
+  "attempt": 2,
+  "replicate": 1,
+  "created_at": "2026-11-13T06:12:00.259+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "soc_evaluator/evaluate_soc@v3+06344bd0d5",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: evaluate_soc\nFor each approved DR, propose expected psychological-support ratings 1–7 for comprehensibility, manageability and meaningfulness, judged separately with evidence IDs and a `system_level_rationale`. These are candidate ratings of expected support, not measured user SOC or mental-health outcomes. Do not derive meaningfulness from the emotion category. Detailed anchors are unvalidated drafts: if a dimension cannot be judged, set it to `null` and `status: abstain`. Do not modify URs or DRs.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# SOC 評估代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\nSOC 評估代理，受約束處方型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\nG2 通過 DR、證據、SOC 三構面定義、已批准的權重。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n各 DR × 三構面 1–7 候選值、證據、待覆核理由與狀態。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n改上游需求或設計要求；將評分當作心理健康成效。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n證據不足/高分歧時需人工覆核；1–7 具體錨點目前為候選。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Method SOP (02_SMPF_Method_Rules)\n# 03｜SOC 三構面心理支持價值評估 SOP（G3）\n\n## 評估單位與理論邊界\n對象為 G2 通過的個別設計要求 DR，評估其在該使用情境下**預期能提供的心理支持**。不可將 DR 得分稱為使用者實際 SOC、心理健康或介入成效。\n\n## 三構面操作定義\n- 可理解性（comprehensibility）：DR 是否讓 AI 狀態、建議理由、互動與回饋可理解、較可預期。例如明確的狀態提示與推薦說明。\n- 可管理性（manageability）：DR 是否提供選擇、可用資源、調整、自主控制、拒絕或復原機制。\n- 意義感（meaningfulness）：DR 是否連結使用者明確表述的目標、價值、重要性及反思參與。\n\n## 1–7 量尺（已確認）\n1 表示很低的預期支持，7 表示很高的預期支持；2–6 為中間序位。每個構面都必須有有效整數 1…7，缺值不得當作 1 或 0。\n\n## 詳細錨點（候選草案；不宣稱已驗證）\n| 原始分數 | 暫定判讀詞 | 研究上的狀態 |\n|1|極低|需要案例證據檢視|\n|2|低|候選標籤|\n|3|偏低|候選標籤|\n|4|中等|候選標籤|\n|5|偏高|候選標籤|\n|6|高|候選標籤|\n|7|極高|需要案例證據檢視|\n這只是共通強度詞，不代表三構面已完成逐分、可重複操作的情境錨點。詳細範例仍應於試行階段審核核定。\n\n## 評估程序\n1. 讀取同一筆 DR、其關聯 UR、來源 Evidence 及情境。\n2. 各構面分別判斷，不從「情感分類」直接推定意義感分數。\n3. Claude 可提出候選 1–7 分數及「系統層級」證據與理由，但尚待人工核准政策確立。\n4. 不足以評估時合法 abstain，保留問題供人工補充，不得任意推估。\n5. 每構面 n=(x−1)/6，以專案核准的非負權重（總和1）求 S_j。\n6. 保留不同領域評分分歧與後續人工處理紀錄，不直接改寫上游 UR 或 DR。\n\n## G3 必要輸出\n每 DR 的三構面原始分數、正規化值、SOC 權重、加權值、Evidence ID、狀態、需人工介入的衝突／證據不足；系統層級理由另存。\n",
+  "revision_notes": [
+    "reviewer: 要求 SOC 代理重新檢視 DR21；證據確實不足時才可棄權，不得補值"
+  ],
+  "inputs": {
+    "approved_requirements": [
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0015",
+          "E-SRC-INT-S05-0015",
+          "E-SRC-INT-S06-0020",
+          "E-SRC-INT-S10-0015",
+          "E-SRC-INT-S11-0012",
+          "E-SRC-INT-S13-0015"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR03",
+          "UR04",
+          "UR05",
+          "UR11",
+          "UR15",
+          "UR25",
+          "UR26"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR26",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR01",
+        "requirement_text": "優先順序建議：系統依使用者可設定的因子（截止日、未完成後果、預估工時）對所有待辦事項產生排序，並在每一項旁顯示排序依據；使用者可手動調整順序，調整結果在重新載入後仍保留。驗證：以 10 項測試作業，排序結果與設定因子的計算一致，每項至少顯示 1 項依據，手動調整後重新載入仍維持。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0012",
+          "E-SRC-INT-S02-0012",
+          "E-SRC-INT-S02-0024",
+          "E-SRC-INT-S07-0012",
+          "E-SRC-INT-S08-0012",
+          "E-SRC-INT-S09-0012",
+          "E-SRC-INT-S12-0015",
+          "E-SRC-INT-S12-0016"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR03",
+          "UR05",
+          "UR09",
+          "UR15",
+          "UR20",
+          "UR26"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR20",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR26",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR02",
+        "requirement_text": "下一步建議：當使用者選取一項未開始或長時間無進度的任務並要求協助時，系統在一次互動內提供一個以動詞開頭、可立即動手的具體下一步，並提供『換一個』選項。驗證：對 20 項測試任務，每項都產出恰好一個下一步且含動詞；使用者可在一次操作內取得或更換。「長時間無進度」的天數由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0015",
+          "E-SRC-INT-S03-0015",
+          "E-SRC-INT-S10-0017",
+          "E-SRC-INT-S11-0017",
+          "E-SRC-INT-S13-0012",
+          "E-SRC-INT-S15-0015",
+          "E-SRC-INT-S15-0022",
+          "E-SRC-INT-S14-0022"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR03",
+          "UR04",
+          "UR05",
+          "UR07",
+          "UR15",
+          "UR17",
+          "UR23",
+          "UR25",
+          "UR26",
+          "UR27"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR17",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR26",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR27",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR03",
+        "requirement_text": "作業拆解與時間排程：使用者輸入一項作業與截止日後，系統產生階段性子任務（每項含名稱與預估時長），並排入具體日期或時間軸；所有子任務的排定日期不晚於截止日；使用者可編輯子任務與其時間。驗證：以 10 項測試作業，100% 子任務有排定日期、最後一項不晚於截止日，編輯後排程隨之更新。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S05-0015",
+          "E-SRC-INT-S05-0016",
+          "E-SRC-INT-S06-0010",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0016",
+          "E-SRC-INT-S03-0016",
+          "E-SRC-INT-S02-0010",
+          "E-SRC-INT-S11-0010",
+          "E-SRC-INT-S12-0010"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR03",
+          "UR04",
+          "UR15",
+          "UR16",
+          "UR24",
+          "UR25",
+          "UR26",
+          "UR32"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR16",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR24",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR26",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR32",
+            "strength": 1
+          }
+        ],
+        "requirement_id": "DR04",
+        "requirement_text": "可設定的提醒：系統依截止日與排程在使用者設定的時間點提前提醒；使用者可設定提醒時間點、每日提醒數量上限與靜音時段，並可一鍵暫停；預設提醒文案不含責備或倒數施壓用語，語氣依 DR23 的設定。驗證：在設定時間點前後 1 分鐘內送出提醒；每日提醒數不超過使用者設定的上限；靜音時段內不送出；文案以檢核清單審查無責備用語。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S06-0022",
+          "E-SRC-INT-S10-0010",
+          "E-SRC-INT-S11-0015",
+          "E-SRC-INT-S12-0017",
+          "E-SRC-INT-S15-0016",
+          "E-SRC-INT-S15-0018",
+          "E-SRC-INT-S15-0019"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR03",
+          "UR05",
+          "UR06",
+          "UR15",
+          "UR17",
+          "UR18",
+          "UR21",
+          "UR22",
+          "UR23",
+          "UR25",
+          "UR27"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR17",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR18",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR21",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR27",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR05",
+        "requirement_text": "全域總覽視圖：提供單一畫面，列出所有進行中的事項，每項顯示截止日、完成比例（已完成子任務數／全部子任務數）與剩餘未完成項目；開啟後不需切換頁面或分頁即可看到所有未完成事項；完成狀態變更後總覽於數秒內更新（上限由設計團隊核定）。驗證：以 10 項以上事項的測試資料，使用者在一個畫面內指出所有未完成項目與各自截止日。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0012",
+          "E-SRC-INT-S04-0022",
+          "E-SRC-INT-S04-0023",
+          "E-SRC-INT-S10-0010"
+        ],
+        "linked_need_ids": [
+          "UR05",
+          "UR06",
+          "UR07",
+          "UR08",
+          "UR14",
+          "UR22",
+          "UR25",
+          "UR28"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR14",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR28",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR06",
+        "requirement_text": "集中式工作區：使用者可把設計相關資料（檔案、圖片、連結、筆記）附加在對應的待辦事項下，並在同一工作區內開啟與追蹤；支援匯入的資料類型清單（至少含圖片、文件、連結、文字）由設計團隊核定。驗證：以一個模擬專題，使用者不需開啟其他應用程式或瀏覽器分頁，即可從任務存取其全部附件並更新其狀態。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0022",
+          "E-SRC-INT-S02-0024",
+          "E-SRC-INT-S04-0012",
+          "E-SRC-INT-S06-0015",
+          "E-SRC-INT-S06-0018",
+          "E-SRC-INT-S09-0015",
+          "E-SRC-INT-S11-0015",
+          "E-SRC-INT-S14-0015"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR05",
+          "UR06",
+          "UR07",
+          "UR08",
+          "UR09",
+          "UR10",
+          "UR11",
+          "UR14",
+          "UR15",
+          "UR22",
+          "UR23",
+          "UR28",
+          "UR29"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR14",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR28",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR29",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR07",
+        "requirement_text": "內容整理與歸納：對使用者提供的文字、筆記或多份資料，系統輸出分類條列的摘要，每個要點可展開並對照其來源段落；摘要與原文一致性由設計團隊定義的抽樣檢核方式驗證。驗證：以含多份資料的測試集，每個摘要要點都能追溯到至少一個來源段落，且使用者可在摘要中刪改分類。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S06-0014",
+          "E-SRC-INT-S06-0016",
+          "E-SRC-INT-S06-0024",
+          "E-SRC-INT-S13-0008",
+          "E-SRC-INT-S13-0014",
+          "E-SRC-INT-S10-0016",
+          "E-SRC-INT-S10-0017"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR07",
+          "UR08",
+          "UR09",
+          "UR10",
+          "UR11",
+          "UR15",
+          "UR23",
+          "UR25",
+          "UR28",
+          "UR29"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR28",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR29",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR08",
+        "requirement_text": "想法收斂與方案比較：使用者輸入多個想法或多方意見後，系統產生對照表（每個方案列出優點、風險或不採用的後果、以及使用者自訂準則下的符合程度），並提出收斂為少數候選方向的建議（數量由設計團隊核定）；最終選擇由使用者做出並被記錄。驗證：以含 3 個以上方案的測試輸入，對照表每個方案皆有後果欄；未經使用者確認不得標記為已選定方案。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S08-0017",
+          "E-SRC-INT-S14-0017",
+          "E-SRC-INT-S15-0017",
+          "E-SRC-INT-S06-0017",
+          "E-SRC-INT-S04-0017",
+          "E-SRC-INT-S05-0017",
+          "E-SRC-INT-S10-0017",
+          "E-SRC-INT-S11-0017"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR03",
+          "UR05",
+          "UR07",
+          "UR08",
+          "UR14",
+          "UR15",
+          "UR21",
+          "UR22",
+          "UR23",
+          "UR24",
+          "UR27"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR14",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR21",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR24",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR27",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR09",
+        "requirement_text": "簡潔呈現規範：所有主要畫面預設以條列、表格、圖示或時間軸呈現資訊，不以連續長段文字作為預設；單一資訊區塊的文字長度上限由設計團隊核定；使用者在首屏即可辨識最重要的待辦項目。驗證：對主要畫面逐一檢查，預設呈現皆符合上述形式；以首次看畫面的測試，受測者能在限定時間內（時間由設計團隊核定）回答『下一件要做什麼』。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0018",
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S10-0018",
+          "E-SRC-INT-S11-0018",
+          "E-SRC-INT-S14-0018",
+          "E-SRC-INT-S15-0018",
+          "E-SRC-INT-S04-0024",
+          "E-SRC-INT-S04-0025"
+        ],
+        "linked_need_ids": [
+          "UR22",
+          "UR23",
+          "UR31"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR31",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR10",
+        "requirement_text": "低學習成本操作：核心流程（新增任務、取得優先順序或下一步、標記完成）各自在少數步驟內完成（步數上限由設計團隊核定）；任務可用一句口語輸入建立，不需要指令語法；並提供語音輸入作為建立任務與標記完成的替代方式，且核心流程可不使用滑鼠完成。驗證：首次使用者不看教學即可完成上述核心流程；以語音與鍵盤各完成一次核心流程。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S09-0014",
+          "E-SRC-INT-S09-0015",
+          "E-SRC-INT-S09-0018",
+          "E-SRC-INT-S07-0014",
+          "E-SRC-INT-S08-0018",
+          "E-SRC-INT-S12-0003",
+          "E-SRC-INT-S04-0014",
+          "E-SRC-INT-S01-0014"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR09",
+          "UR10",
+          "UR11",
+          "UR12",
+          "UR13",
+          "UR14",
+          "UR29"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR12",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR13",
+            "strength": 7
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR14",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR29",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR11",
+        "requirement_text": "製作與成果呈現卡關協助：使用者描述建模、實體模型製作（例如公差、拆件列印）或成果呈現（渲染、展板排版）遇到的問題時，系統提供步驟式的處理建議與需要確認的參數，並說明建議依據；建議標示為參考，不自動修改使用者檔案。驗證：以一組測試問題，每個回覆含至少一組可逐步執行的步驟並附說明；系統不寫入使用者的任何設計檔案。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0015",
+          "E-SRC-INT-S01-0016",
+          "E-SRC-INT-S01-0017",
+          "E-SRC-INT-S01-0022",
+          "E-SRC-INT-S12-0015",
+          "E-SRC-INT-S12-0016",
+          "E-SRC-INT-S14-0015",
+          "E-SRC-INT-S08-0015"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR09",
+          "UR10",
+          "UR11",
+          "UR12",
+          "UR23",
+          "UR29"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 7
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR12",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR29",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR12",
+        "requirement_text": "結構拆解與靈感提案：使用者提供設計圖或概念描述後，系統輸出以圖片呈現的結構拆解（零件或層次、拆件方式）與文字說明，並可提出若干張新方向靈感卡（張數由設計團隊核定），每張附說明；所有輸出標示為建議，使用者可採納或捨棄且不影響原始輸入。驗證：以測試輸入，輸出含圖片、拆件方式與說明三項；靈感卡每張皆有說明；捨棄建議後原始內容不變。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0015",
+          "E-SRC-INT-S04-0016",
+          "E-SRC-INT-S04-0017",
+          "E-SRC-INT-S08-0015",
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S12-0018"
+        ],
+        "linked_need_ids": [
+          "UR12",
+          "UR13",
+          "UR14",
+          "UR22",
+          "UR23",
+          "UR29",
+          "UR30"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR12",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR13",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR14",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR29",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR30",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR13",
+        "requirement_text": "工具推薦：依使用者描述的當下作業（例如生圖、修圖、建模外掛、渲染、排版），系統提供分類清單，每項標示用途、適用情境與費用型態（免費、付費或部分付費），並可依費用型態篩選；清單長度上限由設計團隊核定。驗證：以測試作業描述，每個推薦項皆含用途、適用情境與費用型態；依費用篩選後只顯示符合者。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0015",
+          "E-SRC-INT-S02-0016",
+          "E-SRC-INT-S02-0017",
+          "E-SRC-INT-S02-0018",
+          "E-SRC-INT-S07-0018",
+          "E-SRC-INT-S05-0017",
+          "E-SRC-INT-S11-0017",
+          "E-SRC-INT-S14-0017"
+        ],
+        "linked_need_ids": [
+          "UR05",
+          "UR15",
+          "UR18",
+          "UR19",
+          "UR20",
+          "UR21",
+          "UR24",
+          "UR26"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR18",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR19",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR20",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR21",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR24",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR26",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR15",
+        "requirement_text": "完成回饋與可選用的獎勵機制：每完成一個子任務顯示完成回饋；使用者可選擇啟用累積達成天數與獎勵等遊戲化元素，預設為關閉；關閉時介面不出現任何遊戲化元素。驗證：預設設定下畫面無遊戲化元素；啟用後完成子任務時出現回饋並累計天數；關閉後所有遊戲化元素消失。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S13-0013",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0016",
+          "E-SRC-INT-S13-0018",
+          "E-SRC-INT-S13-0024",
+          "E-SRC-INT-S10-0021",
+          "E-SRC-INT-S08-0013",
+          "E-SRC-INT-S12-0018"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR05",
+          "UR15",
+          "UR16",
+          "UR17",
+          "UR18",
+          "UR20",
+          "UR21",
+          "UR23",
+          "UR25",
+          "UR26"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR16",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR17",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR18",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR20",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR21",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR26",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR16",
+        "requirement_text": "任務意義與累積進步呈現：每個任務可顯示其目的與預期收穫（使用者可填寫；系統若提出建議須標示為建議）；系統彙整並以圖表顯示使用者在一段期間內完成的任務數量與完成速度，並可查看歷史累積趨勢（資料期間由設計團隊核定）。驗證：任務詳情可見目的與預期收穫欄位；圖表資料與使用者實際完成紀錄一致；歷史資料可依期間檢視。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S15-0008",
+          "E-SRC-INT-S15-0016",
+          "E-SRC-INT-S15-0024",
+          "E-SRC-INT-S06-0024",
+          "E-SRC-INT-S06-0008",
+          "E-SRC-INT-S08-0007"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR03",
+          "UR04",
+          "UR05",
+          "UR08",
+          "UR19",
+          "UR27",
+          "UR28"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR19",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR27",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR28",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR17",
+        "requirement_text": "小組分工與相依任務板：小組任務可指定負責人與前置任務；當前置任務未完成時，後續負責人看到『等待中』與預計可開始日；小組可在共享清單列出待確認事項與各人的看法供比較。驗證：建立含前置關係的測試任務，前置任務完成後後續任務狀態在數秒內更新（上限由設計團隊核定）；待確認事項清單可由多名成員檢視。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S07-0015",
+          "E-SRC-INT-S07-0017",
+          "E-SRC-INT-S07-0018",
+          "E-SRC-INT-S02-0018",
+          "E-SRC-INT-S03-0021",
+          "E-SRC-INT-S02-0021"
+        ],
+        "linked_need_ids": [
+          "UR15",
+          "UR16",
+          "UR18",
+          "UR19",
+          "UR24",
+          "UR26",
+          "UR27"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR16",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR18",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR19",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR24",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR26",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR27",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR18",
+        "requirement_text": "可選用的同儕在場與互動：使用者可自行選擇是否與指定好友分享目前狀態（例如工作中、休息中）與進度，預設不分享；可隨時停止分享並撤回；好友之間可使用輕量互動（例如送出鼓勵或共同完成的小任務）。驗證：預設設定下不對任何人顯示狀態；停止分享後好友端不再看見使用者狀態；互動功能可獨立關閉。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0016",
+          "E-SRC-INT-S03-0017",
+          "E-SRC-INT-S01-0025",
+          "E-SRC-INT-S01-0024",
+          "E-SRC-INT-S10-0022",
+          "E-SRC-INT-S03-0020",
+          "E-SRC-INT-S15-0020",
+          "E-SRC-INT-S11-0020"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR03",
+          "UR04",
+          "UR05",
+          "UR11",
+          "UR15",
+          "UR16",
+          "UR17",
+          "UR25",
+          "UR32"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR16",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR17",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR32",
+            "strength": 3
+          }
+        ],
+        "requirement_id": "DR19",
+        "requirement_text": "彈性調整與重排：使用者標示『做不完』、『狀態不佳』或有任務逾期時，系統在一次操作內提出調整方案（順延、減量、重排），並顯示對其他任務截止日的影響；使用者確認後才套用，並可一鍵還原；調整過程的文案不含責備用語。驗證：以測試資料，系統提出至少一個調整方案並列出受影響的截止日；未確認前排程不變；還原後排程回到調整前。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0018",
+          "E-SRC-INT-S06-0018",
+          "E-SRC-INT-S05-0018",
+          "E-SRC-INT-S09-0018",
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S15-0018",
+          "E-SRC-INT-S11-0018",
+          "E-SRC-INT-S14-0018"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR07",
+          "UR08",
+          "UR10",
+          "UR11",
+          "UR12",
+          "UR13",
+          "UR14",
+          "UR29"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR12",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR13",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR14",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR29",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR20",
+        "requirement_text": "內容可信度與可驗證：系統所有 AI 產出（摘要、建議、排序、推薦）標示其依據或來源，並提供『回報不準確』操作；回報會累計並可由設計團隊檢視；以固定測試集定期檢核並留存結果。驗證：每項 AI 產出皆有依據標示；回報操作可用且累計數可查；測試集檢核結果有保存紀錄。準確度的合格門檻由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S12-0018"
+        ],
+        "linked_need_ids": [
+          "UR30"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR30",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR21",
+        "requirement_text": "免費核心功能：核心功能（待辦、排程、優先順序、提醒、總覽）不需付費即可使用；任何需付費或訂閱的功能在使用前明確標示費用。驗證：未付費帳號可完整使用核心功能清單所列項目；付費功能在啟用前顯示費用說明。核心功能清單由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0024",
+          "E-SRC-INT-S01-0025",
+          "E-SRC-INT-S12-0025",
+          "E-SRC-INT-S08-0023",
+          "E-SRC-INT-S13-0025",
+          "E-SRC-INT-S05-0025"
+        ],
+        "linked_need_ids": [
+          "UR03",
+          "UR04",
+          "UR17",
+          "UR25",
+          "UR32"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR17",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR32",
+            "strength": 7
+          }
+        ],
+        "requirement_id": "DR22",
+        "requirement_text": "排程保留休息時段：使用者可設定睡眠時段與每日工作時數上限；排程不排入睡眠時段；排入量超過每日上限時顯示提示並建議順延，預設不自動更動使用者已安排的內容。驗證：設定睡眠時段後，系統產生的排程沒有任何子任務落入該時段；超過上限時出現提示；使用者未確認前排程不變。",
+        "status": "approved"
+      },
+      {
+        "case_id": "TEST_G_INTERVIEW15",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0018",
+          "E-SRC-INT-S05-0016",
+          "E-SRC-INT-S11-0017",
+          "E-SRC-INT-S14-0017"
+        ],
+        "linked_need_ids": [
+          "UR04",
+          "UR15",
+          "UR16",
+          "UR18",
+          "UR22",
+          "UR23",
+          "UR24"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR16",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR18",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR24",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR28",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR29",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR30",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR31",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR32",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR23",
+        "requirement_text": "外觀與語氣可選：提供至少兩組外觀主題（含預設的極簡主題與一組較可愛的主題）與至少三種文案語氣（中性、溫和、幽默），使用者可隨時切換；預設為極簡主題與中性語氣；所有語氣下的文案皆須通過 DR04 與 DR14 的無責備用語檢核。驗證：切換後所有主要畫面與提醒文案隨之改變；預設設定符合上述組合；各語氣的提醒文案以檢核清單審查通過。",
+        "status": "approved"
+      }
+    ],
+    "linked_needs": [
+      {
+        "ambiguity_note": "S11-0012 為痛點（不知道先做什麼），其餘為期望。S05-0015 提到「找出最優解」，排序依據（截止日、後果、重要性）各人不同，未限定。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0015",
+          "E-SRC-INT-S05-0015",
+          "E-SRC-INT-S06-0020",
+          "E-SRC-INT-S10-0015",
+          "E-SRC-INT-S11-0012",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR01",
+        "secondary_categories": [
+          "use"
+        ],
+        "status": "approved",
+        "text": "多項作業同時出現時，能知道哪些該先處理（輕重緩急）"
+      },
+      {
+        "ambiguity_note": "S01、S02-0012、S07、S08、S09 為「不知道怎麼開始」的痛點，S02-0024、S12-0015/0016 為明確期望。部分受訪者的「不想開始」含情緒因素（S02-0013、S08-0013），本 UR 只取「不知如何開始／下一步」部分。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0012",
+          "E-SRC-INT-S02-0012",
+          "E-SRC-INT-S02-0024",
+          "E-SRC-INT-S07-0012",
+          "E-SRC-INT-S08-0012",
+          "E-SRC-INT-S09-0012",
+          "E-SRC-INT-S12-0015",
+          "E-SRC-INT-S12-0016"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR02",
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "卡住或不知如何開始時，能知道下一步該做什麼，不會整個停住"
+      },
+      {
+        "ambiguity_note": "S02-0015 同時含獎勵機制，已拆到 UR18；S13-0012 與 S15-0022 為痛點。S10-0017 的時間軸為 solution idea for Stage 2: 時間軸呈現。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0015",
+          "E-SRC-INT-S03-0015",
+          "E-SRC-INT-S10-0017",
+          "E-SRC-INT-S11-0017",
+          "E-SRC-INT-S13-0012",
+          "E-SRC-INT-S15-0015",
+          "E-SRC-INT-S15-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR03",
+        "status": "approved",
+        "text": "能把作業拆成階段性的小任務，並看到各自安排在什麼時間"
+      },
+      {
+        "ambiguity_note": "多數證據是現況記錄做法（以免遺忘、避免遺漏），需求為由做法反映的推定，僅 S05-0015/0016、S06-0010 直接談提醒。提醒的強度與語氣見 conflicts 第一項。S10-0010 另見 UR06。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0010",
+          "E-SRC-INT-S03-0010",
+          "E-SRC-INT-S05-0015",
+          "E-SRC-INT-S05-0016",
+          "E-SRC-INT-S06-0010",
+          "E-SRC-INT-S07-0010",
+          "E-SRC-INT-S10-0010",
+          "E-SRC-INT-S11-0010",
+          "E-SRC-INT-S12-0010",
+          "E-SRC-INT-S14-0010",
+          "E-SRC-INT-S15-0010"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR04",
+        "status": "approved",
+        "text": "待辦事項與截止日不會被遺漏，需要時能在適當時間被提醒"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 進度條（S10-0010）、流程視覺化（S12-0017）。S15-0019 為痛點（需先整理才知道主要問題）。視覺呈現本身另見 UR23。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S06-0022",
+          "E-SRC-INT-S10-0010",
+          "E-SRC-INT-S10-0018",
+          "E-SRC-INT-S11-0015",
+          "E-SRC-INT-S11-0018",
+          "E-SRC-INT-S12-0017",
+          "E-SRC-INT-S15-0016",
+          "E-SRC-INT-S15-0018",
+          "E-SRC-INT-S15-0019"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR05",
+        "secondary_categories": [
+          "function"
+        ],
+        "status": "approved",
+        "text": "能一眼看懂目前全部事項與進度，知道還剩哪些要做"
+      },
+      {
+        "ambiguity_note": "僅 S04 與 S10 兩人。S04-0022 提出「統整所有設計工具的 app」，solution idea for Stage 2: 整合型 app；其需求核心為資料與工具分散。S04-0012、S04-0023 為痛點。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0012",
+          "E-SRC-INT-S04-0022",
+          "E-SRC-INT-S04-0023",
+          "E-SRC-INT-S10-0010"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR06",
+        "status": "approved",
+        "text": "待辦事項與設計相關資料能集中在同一處管理與追蹤，不必在多個工具與分頁間切換"
+      },
+      {
+        "ambiguity_note": "S06-0018 另含準確度前提（見 UR29）；S09-0015 僅取「整理要跟老師討論的內容」部分。S04-0012 為痛點。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0022",
+          "E-SRC-INT-S02-0024",
+          "E-SRC-INT-S04-0012",
+          "E-SRC-INT-S06-0015",
+          "E-SRC-INT-S06-0018",
+          "E-SRC-INT-S09-0015",
+          "E-SRC-INT-S11-0015",
+          "E-SRC-INT-S14-0015"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR07",
+        "status": "approved",
+        "text": "大量資料與內容能被快速整理歸納，省下整理時間"
+      },
+      {
+        "ambiguity_note": "S06 為明確期望（圖示與表格收斂想法，為 solution idea for Stage 2）；S13-0008/0014 為取捨與整合多方意見的痛點，未明說期望工具協助。僅兩位受訪者。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S06-0014",
+          "E-SRC-INT-S06-0015",
+          "E-SRC-INT-S06-0016",
+          "E-SRC-INT-S13-0008",
+          "E-SRC-INT-S13-0014"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR08",
+        "status": "approved",
+        "text": "發散的想法與多方意見能收斂成可討論、可往下做的方向"
+      },
+      {
+        "ambiguity_note": "S08-0015 為「幫忙想產品名稱」，屬發想協助的一種具體情境，不擴大解讀為一般創意需求。S07、S14-0014 的發想卡關為痛點，未列入。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S08-0015",
+          "E-SRC-INT-S12-0015",
+          "E-SRC-INT-S12-0016",
+          "E-SRC-INT-S14-0015"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR09",
+        "status": "approved",
+        "text": "發想卡住時，能獲得新的靈感或刺激"
+      },
+      {
+        "ambiguity_note": "僅 S01 一人。solution idea for Stage 2: 圖片、拆件方式與說明（S01-0016），丟入設計圖後自動產生拆解結構（S01-0017，未列為證據）。S01-0014 為不確定拆件列印是否符合想像的痛點。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0014",
+          "E-SRC-INT-S01-0015",
+          "E-SRC-INT-S01-0016",
+          "E-SRC-INT-S01-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR10",
+        "status": "approved",
+        "text": "設計初期能釐清並確認產品結構是否合理，使設計一開始就有清楚的方向與架構"
+      },
+      {
+        "ambiguity_note": "S01 與 S10 兩人，場景不同（結構合理性、方案後果）。solution idea for Stage 2: 列出各方案後果、對比方案分析（S10）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0016",
+          "E-SRC-INT-S10-0016",
+          "E-SRC-INT-S10-0017"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR11",
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "取得足夠的說明或比較資訊後，仍由自己判斷與決定"
+      },
+      {
+        "ambiguity_note": "S09 為明確期望；S08-0018（省掉重複處理細節）為間接；S07-0022 是想加強自身製作能力，與期望工具代勞不同；S07-0014、S09-0014、S12-0003 為痛點。solution idea for Stage 2: 說完需求就直接做出實物，像什麼都能做的列印機（S09-0017）；此為理想化想法，不擴大成更深的需求。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S07-0014",
+          "E-SRC-INT-S07-0022",
+          "E-SRC-INT-S08-0018",
+          "E-SRC-INT-S09-0014",
+          "E-SRC-INT-S09-0015",
+          "E-SRC-INT-S09-0018",
+          "E-SRC-INT-S12-0003"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR12",
+        "status": "approved",
+        "text": "建模與實體模型製作遇到困難時能獲得協助，減少卡關與耗時"
+      },
+      {
+        "ambiguity_note": "只有 S09-0015 一句明確期望（渲染、排展板），S04-0014 為痛點，證據偏薄，需研究者確認是否保留。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0014",
+          "E-SRC-INT-S09-0015"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR13",
+        "status": "approved",
+        "text": "成果呈現（渲染、展板排版、場景圖）也能獲得協助"
+      },
+      {
+        "ambiguity_note": "S04 為明確期望（AI 生圖、修圖工具）；S08-0015 僅取「找真正好用的建模外掛」部分。S04-0017 的文字、分類呈現為 solution idea for Stage 2。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0015",
+          "E-SRC-INT-S04-0016",
+          "E-SRC-INT-S08-0015"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR14",
+        "status": "approved",
+        "text": "能快速找到適合當下作業的工具，不必逐一試用"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 安撫情緒的互動或文字激勵（S10-0018）、聊天室引導紓解壓力（S13-0017）。多筆證據為複合句，其他成分已拆至 UR01、UR03、UR05、UR22。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0015",
+          "E-SRC-INT-S10-0015",
+          "E-SRC-INT-S10-0018",
+          "E-SRC-INT-S10-0024",
+          "E-SRC-INT-S12-0017",
+          "E-SRC-INT-S13-0017",
+          "E-SRC-INT-S13-0022"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR15",
+        "secondary_levels": [
+          "behavioral"
+        ],
+        "status": "approved",
+        "text": "使用工具時壓力與焦慮能被安撫與減輕，不會越看越慌"
+      },
+      {
+        "ambiguity_note": "S03、S05、S13 三人。S05-0017 想要情緒勒索式提醒，與本 UR 方向有張力，見 conflicts 第一項。solution idea for Stage 2: 聊天引導式規劃（S03-0017）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0016",
+          "E-SRC-INT-S03-0017",
+          "E-SRC-INT-S05-0016",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0016"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR16",
+        "secondary_levels": [
+          "behavioral"
+        ],
+        "status": "approved",
+        "text": "規劃與完成作業的過程中感到被陪伴與支持，提醒不變成催促、責備或額外負擔"
+      },
+      {
+        "ambiguity_note": "S03 為明確期望，S01-0025（計畫大於實際狀態）為間接痛點。S03-0017 的「結束後回顧或調整份量」為 solution idea for Stage 2。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0025",
+          "E-SRC-INT-S03-0016",
+          "E-SRC-INT-S03-0017",
+          "E-SRC-INT-S03-0018"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR17",
+        "status": "approved",
+        "text": "計畫做不完或自身狀態改變時，能自行調整任務份量與安排"
+      },
+      {
+        "ambiguity_note": "主要來自 S02，S07-0018 為輔。solution idea for Stage 2: 小獎勵機制、闖關遊戲（多鄰國）、累積堅持天數與獎勵。S02-0021 自述沒有外在獎勵也會努力，且 S11、S14 偏好極簡，見 conflicts 第三項。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0015",
+          "E-SRC-INT-S02-0016",
+          "E-SRC-INT-S02-0017",
+          "E-SRC-INT-S02-0018",
+          "E-SRC-INT-S07-0018"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR18",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [
+          "behavioral"
+        ],
+        "status": "approved",
+        "text": "完成任務的過程能帶來成就感與樂趣，作業不只是負擔，更願意持續投入"
+      },
+      {
+        "ambiguity_note": "S02-0021 與 S03-0021 描述的是現實中看到他人也有壓力而感到安慰，並非對工具的期望，屬間接支持。同儕比較也被 S02 視為壓力來源，見 conflicts 第二項。solution idea for Stage 2: 虛擬城市、好友狀態（工作中、洗澡中、放空中）、去朋友房間澆花、雙人小遊戲（S07）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0018",
+          "E-SRC-INT-S02-0021",
+          "E-SRC-INT-S03-0021",
+          "E-SRC-INT-S07-0015",
+          "E-SRC-INT-S07-0017",
+          "E-SRC-INT-S07-0018"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR19",
+        "secondary_categories": [
+          "function"
+        ],
+        "status": "approved",
+        "text": "能感受到同儕也在做作業或承受同樣壓力，並透過互動獲得動力與不孤單的感覺"
+      },
+      {
+        "ambiguity_note": "主要來自 S13，S08-0013 為輔。S13-0016 表達「告訴我這一步在做什麼、完成後有什麼意義」，可能偏提供說明的功能，見 classification_review。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S08-0013",
+          "E-SRC-INT-S13-0013",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0016",
+          "E-SRC-INT-S13-0025"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR20",
+        "secondary_categories": [
+          "function"
+        ],
+        "status": "approved",
+        "text": "能理解手上每件任務對自己的意義與收穫，不是只為了交差而做"
+      },
+      {
+        "ambiguity_note": "S13-0018 提出圖表或數據記錄學習進展，為 solution idea for Stage 2。與 UR18 的單步成就感不同：本 UR 是跨時間的累積進步。S10-0021 為受訪者自己的因應想法。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S10-0021",
+          "E-SRC-INT-S12-0018",
+          "E-SRC-INT-S13-0018",
+          "E-SRC-INT-S13-0024"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR21",
+        "secondary_categories": [
+          "function"
+        ],
+        "status": "approved",
+        "text": "能看見自己的努力與進步逐步累積，建立信心"
+      },
+      {
+        "ambiguity_note": "六人提及，為涵蓋面最廣的使用面需求之一。S14-0018 的「講一下它就懂」為 solution idea for Stage 2: 以簡短口語輸入。多為複合句，其他成分已拆至 UR05、UR24、UR29。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0018",
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S10-0018",
+          "E-SRC-INT-S11-0018",
+          "E-SRC-INT-S14-0018",
+          "E-SRC-INT-S15-0018"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR22",
+        "status": "approved",
+        "text": "工具操作簡單，不需下複雜指令或花力氣學習就能使用"
+      },
+      {
+        "ambiguity_note": "「看起來比較直覺」偏直接視覺感知，但也可讀為資訊結構與使用效率，見 classification_review。S11、S14 只要時間表或條列即可，與 S02、S07 的遊戲化期望有張力（conflicts 第三項）。S01-0017 的圖片呈現與 S06-0017 的圖示表格為 solution idea for Stage 2。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "form",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0017",
+          "E-SRC-INT-S04-0017",
+          "E-SRC-INT-S05-0017",
+          "E-SRC-INT-S06-0017",
+          "E-SRC-INT-S08-0017",
+          "E-SRC-INT-S10-0017",
+          "E-SRC-INT-S14-0017",
+          "E-SRC-INT-S15-0017"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR23",
+        "secondary_categories": [
+          "use"
+        ],
+        "status": "approved",
+        "text": "資訊以簡潔、條列或圖示呈現，一看就直覺好懂，不必讀冗長內容"
+      },
+      {
+        "ambiguity_note": "S03-0018 的「可愛」偏外觀，S05-0016 的「幽默」偏語氣，兩者是否同一需求不確定，且只有兩人各一句，證據偏薄。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "form",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0018",
+          "E-SRC-INT-S05-0016"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR24",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "status": "approved",
+        "text": "工具的外觀與互動語氣親切討喜（可愛、有點幽默）"
+      },
+      {
+        "ambiguity_note": "僅 S10-0022 直接表達想要掌控度；S03、S11、S15 為趕工或狀態不佳時掌控感下降的痛點。S10-0022 提到的時間管理、預期管理、自我管理範圍較廣，未逐項展開。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0020",
+          "E-SRC-INT-S10-0022",
+          "E-SRC-INT-S11-0020",
+          "E-SRC-INT-S15-0020"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR25",
+        "status": "approved",
+        "text": "對自己的時間、預期與產出相關因素保有掌控感，趕工時也不失控"
+      },
+      {
+        "ambiguity_note": "六人在「最想改善什麼」中提到拖延或提早開始，但沒有說明期望工具如何協助；與 UR02（不知如何開始）成因不同（拖延 vs 不知道做什麼），分開保留。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0022",
+          "E-SRC-INT-S08-0022",
+          "E-SRC-INT-S09-0022",
+          "E-SRC-INT-S11-0022",
+          "E-SRC-INT-S12-0022",
+          "E-SRC-INT-S14-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR26",
+        "status": "approved",
+        "text": "能更早開始作業，不必每次都拖到最後一刻才趕工"
+      },
+      {
+        "ambiguity_note": "僅 S15 一人。S15-0008 為痛點（需等前面設計確定），S15-0016、S15-0024 為期望。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S15-0008",
+          "E-SRC-INT-S15-0016",
+          "E-SRC-INT-S15-0024"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR27",
+        "secondary_categories": [
+          "use"
+        ],
+        "status": "approved",
+        "text": "能清楚看到小組分工與各人進度，知道自己的工作何時才能開始"
+      },
+      {
+        "ambiguity_note": "僅 S06-0024 明確期望，S06-0008、S08-0007 為共識未建立或討論沒效率的痛點。solution idea for Stage 2: 把想法與待確認事項攤開供大家比較。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S06-0008",
+          "E-SRC-INT-S06-0024",
+          "E-SRC-INT-S08-0007"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR28",
+        "status": "approved",
+        "text": "團隊成員的想法與差異能被攤開並有效討論，及早建立共識"
+      },
+      {
+        "ambiguity_note": "八人提到「真的有幫助／準確／有用才會用」。這是持續使用的前提條件，與 UR07、UR12 等具體功能需求不同，後者描述工具要做什麼，本 UR 描述品質門檻。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0018",
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S05-0018",
+          "E-SRC-INT-S06-0018",
+          "E-SRC-INT-S09-0018",
+          "E-SRC-INT-S11-0018",
+          "E-SRC-INT-S14-0018",
+          "E-SRC-INT-S15-0018"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR29",
+        "status": "approved",
+        "text": "工具提供的內容準確、合理且確實有幫助，才願意持續使用"
+      },
+      {
+        "ambiguity_note": "僅 S04、S12 各一句提到免費，屬取得與使用門檻；「使用」面向以可近性為準，但免費是否屬設計面向有疑義，需研究者判定。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S12-0018"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR30",
+        "status": "approved",
+        "text": "工具不需額外花費即可使用"
+      },
+      {
+        "ambiguity_note": "僅 S04 一人。S04-0025 以疑問句提出「設計軟體能否做部分語音」，solution idea for Stage 2: 部分語音操作；轉錄文字有疑似錯字，語意不完全確定。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0024",
+          "E-SRC-INT-S04-0025"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR31",
+        "status": "approved",
+        "text": "使用設計軟體時能減輕長時間操作造成的手腕等身體負擔"
+      },
+      {
+        "ambiguity_note": "多數證據只描述睡眠不足影響效率的後果，未表達要工具協助；僅 S12-0025 明確表達熬夜不健康的不認同。是否成立為對工具的需求不確定，需研究者確認。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0024",
+          "E-SRC-INT-S05-0025",
+          "E-SRC-INT-S08-0023",
+          "E-SRC-INT-S12-0025",
+          "E-SRC-INT-S13-0025"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR32",
+        "status": "approved",
+        "text": "趕工期間仍能維持足夠睡眠與身體狀況"
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E-SRC-INT-S01-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "主要是事情太多，會擔心自己做不完，但同時也會有不知道怎麼開始的狀況，兩者其實都會造成困難。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "坦白說，做模型 因為要建模 可能需要做拆件列印不確定會不會符合當初想像的樣子。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "希望可以幫忙想出一個合理的產品結構，讓設計在一開始就有清楚的方向與架構。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "我希望能有圖片、拆件方式跟說明，讓我自己再去判斷合理不合理。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "希望用圖片的方式呈現，例如丟入設計圖後，可以自動產生拆解好的結構，並搭配說明來理解內容。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "如果工具能讓人感覺真的有在幫助思考，且提供的內容具有合理性，會比較願意持續使用。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "希望能有工具幫助處理實際遇到的問題，例如在設計過程中協助釐清結構。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "會，明明計畫排很多，可是睡不好就做不到原本想的量。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "睡眠不足會導致精神狀態不好，也會出現計畫大於實際狀態的情況，影響整體執行效率。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "平常我會用 Google 行事曆來管理作業和待辦事項，把每件事的大致時間安排好，這樣可以避免遺漏，也能清楚看到進度，讓自己在學習和設計工作上有比較穩定的節奏。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我覺得最困難的不是事情太多，而是不知道怎麼開始，或者當下沒有動力去開始做，即使知道要完成，也容易被不確定感或拖延影響，讓整個計畫進展緩慢。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我希望這個工具能先幫我拆解作業的步驟，然後把每個步驟排進時間裡，讓我可以看到階段性的細任務，最好還能設計一些小獎勵機制，完成每個階段就能得到鼓勵，這樣會讓壓力感降低，也更有動力持續推進。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "就是完成一個小步驟就有一點成就感，像闖關一樣，比較願意繼續。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "其實，希望它像闖關遊戲一樣操作，類似多鄰國的方式，每完成一個任務就像闖過一關，有可視化的進度呈現和互動感，這樣做作業就不只是負擔，而是有趣的挑戰，比如多鄰國。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我會願意持續使用的功能是可以看到自己每天的達成目標，累積堅持的天數，然後能知道堅持下去會得到什麼獎勵，如果能和他人互動、分享進度，像皮克敏互動式那樣，也會增加使用動力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我會專注在眼前要做的事情，而不是想太多未來或結果，看到別人也在承受壓力時，反而覺得自己並不孤單，這種共感讓我能繼續前進，即使沒有特別的外在動機或獎勵，也會努力完成任務。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "嗯，我最想改善的是資訊整理，因為課業和作業內容非常多，每次整理資料、分類步驟都花很多時間，若能有工具或方法幫我快速整理和歸納，壓力會減少，也能把時間更多投入到實際創作。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "對，我希望能整理資訊、減少反覆想要從哪裡開始的時間。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "我會使用紙本筆記、Line 自己的群組、iPhone 備忘錄以及電腦便利貼，來記錄作業和待辦事項，這樣可以清楚看到進度，也方便安排時間，減少遺漏與焦慮，每天不對自己過度要求完成八成就覺得自己很棒。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "可以幫助我釐清思緒甚麼需要先做，希望幫我釐清思緒、決定任務優先順序，把每個步驟拆解並排入時間表，讓我能看到階段性細任務，降低壓力，也更容易持續推進。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "我覺得，它可以先陪我釐清想法，再整理成清單，做不完也可以調整，不會一直責備我。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "希望用聊天引導的方式，幫我製作代辦清單，結束後還能回顧或調整份量，這樣工具不只是提醒，也像有人陪伴我規劃和檢視進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "操作頁面簡單可愛 可以自由調整 好用的小工具。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "有時可以，要看當下狀態，如果精神或身體狀況好，就能安排得比較有條理，狀態不好時，掌控感就會下降，還會陷入負面循環。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "靠 截止日 推進，也害怕拖累組員，還有畢業目標作為壓力來源，專注在眼前的任務而不是結果，看到別人也承受壓力時會讓我覺得不是只有我這麼慘還有更慘的人安慰到自己。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "專注改善，希望可以讓自己更快進入工作狀態並提高效率。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "比較有困難的是事情太多，整理資料很麻煩，不喜歡整理資料，有各種不同檔案和格式。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "建模很花時間，比如公差的部分很難調整，資料整理有時也會拖很久，要作展版的步驟時，場景p圖永遠p不好。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "我覺得，整理各個ai生圖app用途和用法，因為在短時間不可能每種app都嘗試使用，需要此時的動作匹配的ai工具幫忙。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "我更希望它幫我找到適合的工具，因為要一個個試 AI 生圖或修圖工具太花時間。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "簡單清楚的文字，有分類，快速找到匹配工具，看起來比較直覺。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "操作簡單，功能精準，基本上是免費的，可以快速解決問題。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "需要一個可以統整所有設計工具的app，不管是生圖、改檔案或是統整每次連續提案的資料等等。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "懶惰整理資料，同時開多個分頁，這個反覆發生。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "睡眠跟身體狀況也會影響，像滑鼠、鍵盤用久手腕會痛。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "有時候睡眠不足和身體不好會影響效率，每次打字和握滑鼠都會手腕痛，壓力大的時候會比較難專心，會不會設計軟體做部分語音的有淺力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "幫我整理事情、找出最優解、提醒我什麼時間該做什麼事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "可以適度提醒甚至有點幽默，但不能變成另一個讓我很煩的負擔。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "簡潔明瞭的清單、也可以額外像多鄰國有小程序放在手機桌面對我進行情緒勒索，提醒我盡快將事情完成。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "坦白說，真的對我來說有用，可以減輕我的負擔，要真的能幫到我才有用。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "睡眠不足導致身體健康拉警報，無法理想的完成所有事項。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "都有，因為共識沒有建立，後面的設計會一直改，也會影響對成品的期待。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "GOOGLE 日曆以及NOTION，日曆的好處是可以提前提醒。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "對，有時會因為發想太過發散，以至於收斂不太起來，畫圖以及做模型，通常希望自己能夠提出沒有過的外型而必須一直修正。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "統整提案發想，有助於後續的發展以及設計，這樣應該能少花一些時間。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "最好有圖示跟表格，能把發散的想法收斂成可討論的重點。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "以圖示及表格方式幫助我快速掌握，這樣比較有條理以及直覺性較強。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "真的能夠準確生成如同我想法的統整表格，我願意持續用的前提是它真的能減少我混亂的感覺，像是真的能夠把我的想法精準的給我。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "平常還可以，但到了期中期末就很難，因為會有大大小小的提案要收尾，這時候會很需要一個分類輕重緩急的行事曆。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "如果只能改一件事，我最想改的是讓所有事情透明化，這我覺得是心態以及了解曾度不同而影響的，當所有事情都可以攤在眼前，斯可如何去做就相對輕鬆許多。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "至少先把想法和待確認的事攤開，讓大家可以看見差異，再去討論。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "我會寫在記事本裡，主要就是提醒自己還有什麼沒做。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "我覺得是不知道怎麼開始。尤其是發想，有時候想很久也沒有結果。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "功能跟外型的發想都會卡，建模也會。有想法不代表軟體一定做得出來。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "我反而會想要一個虛擬城市，可以加好友、看大家的狀態，像工作中、洗澡中、放空中。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "嗯，我想看到同學或朋友現在在做什麼。如果有人顯示正在做作業，我可能也會想跟著認真。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "如果朋友之間可以互動就會比較有趣，比如去對方的虛擬房間澆花，或玩雙人小遊戲。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "大概是，如果要改善，我想加強實體模型製作的能力，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "嗯，有一次發表前一天，大家一直用很沒效率的方式討論，講了很久還是沒有決定，製作進度就被拖住。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "比較難的是不知道怎麼開始，有時候根本不想打開那個工作。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "有，尤其畢業製作。我有時候會覺得不知道做這件事有什麼意義，就不想動。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "希望能幫忙想產品名稱，或幫我找真正好用的建模外掛。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "就直接條列重點給我，不要很多冗長的內容，看起來比較直覺。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "如果可以省掉一直重複處理細節的步驟，我會比較願意打開。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "我最想改掉的就是拖延，能早點開始事情就沒那麼趕。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "很常太想睡覺，睡眠跟趕工一直互相影響，這個反覆發生。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "就是不知道怎麼開始，尤其想法還沒確定的時候。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "模型製作最卡，真的很麻煩，會卡在實際的製作過程。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "就，如果有工具可以幫我建模、做模型、渲染、排展板，甚至整理要跟老師討論的內容，當然最好。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "最需要的是建模協助，這個功能有用我才會常開。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "最想改善拖延，這個真的影響很多事情，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "Notion，集中放置所有設計相關待辦的事情跟資料，要得檔案及內容都在同一個軟體哩，方便記錄追蹤自己做了哪些事，有進度條顯示。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "幫我分析哪個不做後果比較嚴重，有優先排序出來好處理後面的事項，減輕執行中的心理負擔。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "兩個都要，最好把各方案的後果列出來，我比較能決定。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "列點清單式，時間軸，視覺化流程，有對比方案分析。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "對，操作跟視覺上很簡單、看得懂進度，有一些安撫情緒效果的互動或文字激勵??。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "聽音樂，調動一下情緒跟心情，想像一下做完就能休息，再撐一下子，或者做完了我能學到甚麼，或者強烈看見自己進步??。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "能對於手頭上的東西有一點掌控度 ，比如時間管理、預期管理、自我管理，能影響到自身產出相關的因素都需要做點控制。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "除了清單，也能有一些讓我穩住心情的提醒，至少別讓我越看越慌。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "用行事曆，也有很多事情直接記在腦袋裡，以免事情忘記。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "不知道先做什麼比較困難，事情一多就會亂，一旦卡住就會拖慢後面的進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "希望能幫我整理內容和收尾工作，讓我知道還剩哪些要補。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "時間表就好，我比較想看清楚什麼時候該做什麼。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "介面簡單、能看得懂進度，我才會想繼續用，要真的能幫到我才有用。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "嗯，有時候可以控制，但趕起來就不一定，只是趕工的時候不一定。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "最想改善時間安排，別每次都拖到最後，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0003",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "專題進度緊迫，特別是當你感覺時間一直在過，但靈感卻完全卡住，或者是腦中想出的造型與結構，在實際建模或製作模型時怎麼做都做不出來，這種挫折跟截稿壓力是最大負擔。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "Time tree，以免事情忘記。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "提供給我更多有關設計的靈感，或是我下一步應該先做什麼。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "我想要有一些新的靈感，也希望它幫我看下一步，至少不要整個停住。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "大概是，清單、流程視覺化，明確感受到事情的量感，跟分析後帶來情緒的安撫感。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "具有一定的效益、免費，能明確看見自己在使用的這段期間有大幅改善生活或進步。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "我覺得，不要拖延症！早點開始做，但還是蠻看當下的心態跟情緒，畢竟事多壓力大容易很地落，導致行動力低下，盡量早做~避免崩潰。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "睡眠時間，感覺每個讀設計的都很會熬夜，但實在很不健康ㄚ！！！。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "坦白說，最難的是取捨，每個人都有在意的部分，我要把那些意見整理成可以往下做的方向。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "短時間內事情太多且內容廣泛，不知道如何規劃每天進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "我覺得，從這些事情找不到成就感，不知道具體收穫是什麼，所以不想做。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "內容整合是一件很困難的事，尤其與夥伴、老師等多方意見同時提出的時候必須要學會抉擇。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "整理待辦事項順序與其完成的意義，提醒我該完成的時間點，適時給予陪伴而不是催稿的壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "坦白說，我不想它一直催稿，我比較希望能告訴我這一步在做什麼、完成後有什麼意義。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "清單式的待辦事項與文字輔助內容和處理方向，聊天室引導紓解壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "幫我記錄每個學期的學習進展，讓我透過圖表或數據看見自己的努力是有根據的，待辦事項可以看見自己完成事情的速度和內容，給自己信心。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "任務順序、情緒支持，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "坦白說，有時候忙一整學期卻不知道收穫在哪，看到累積的成果會比較有信心。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "坦白說，睡眠不足與運動量不夠導致精神不集中、容易陷入憂鬱情緒難以排解，但是截止時間不等人、情緒影響思考的結果不同，通常較無靈感，偏向為了給進度而做的東西，找不到學習意義。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "就，很多都直接記在腦袋裡，有時候室友也會提醒我。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "坦白說，希望它可以幫我整理資料，也給一點發想上的刺激。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "條列式就好，或一步一步問我也可以，看起來比較直覺。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "不要我下很複雜的指令，最好講一下它就懂，要真的能幫到我才有用。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "我想把時間安排好，盡量提前做完，不要每次都在最後趕。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "我負責圖面跟排版，要等前面設計確定，組員拖到最後，我能處理的時間就被壓縮了。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "會寫下交件日期，但多半是接記在腦中，以免事情忘記。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "幫我快速統整各個比賽截止日期的交件時間與進度排程。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "比賽截止日、誰還沒完成、我的工作什麼時候才能開始，最好一眼就看懂。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "時間表、視覺化流程、，看起來比較直覺。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "其實，能即時整理進度、降低混亂感、操作簡單且確實有助於安排作業的功能，較能提升持續使用意願。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0019",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "不一定能立即判斷，通常只能感受到整體負荷增加，需要先整理一下才知道主要問題在哪裡。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "一般情況下尚可安排，但在高密度交件期間，掌控感會明顯下降，容易受到外部條件與臨時修正影響。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "時間安排與作業分配問題，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "不一定，討論很多，但如果前一步沒完成，後面還是動不了，分工要清楚比較重要。"
+      }
+    ],
+    "soc_rules": {
+      "candidate_anchors": true,
+      "dimensions": [
+        "comprehensibility",
+        "manageability",
+        "meaningfulness"
+      ],
+      "human_approval_policy": "D3 pending",
+      "missing_ratings_block": true,
+      "raw_rating_integer_range": [
+        1,
+        7
+      ],
+      "soc_norm": "(x_jd - 1)/6",
+      "soc_weighted": "w_C*C_j + w_M*M_j + w_Me*Me_j",
+      "weights_context_specific": true,
+      "weights_sum": 1
+    },
+    "approved_soc_weights_readonly": null,
+    "supplementary_context": [
+      {
+        "key": "stage1/context_analysis",
+        "version": 1,
+        "payload": {
+          "case_id": "TEST_G_INTERVIEW15",
+          "conflicts": [],
+          "context_summaries": [
+            {
+              "context_id": "CTX01",
+              "evidence_ids": [
+                "E-SRC-INT-S01-0001",
+                "E-SRC-INT-S01-0002",
+                "E-SRC-INT-S01-0003",
+                "E-SRC-INT-S01-0004",
+                "E-SRC-INT-S01-0005",
+                "E-SRC-INT-S01-0006",
+                "E-SRC-INT-S01-0007",
+                "E-SRC-INT-S01-0008",
+                "E-SRC-INT-S01-0009",
+                "E-SRC-INT-S01-0010",
+                "E-SRC-INT-S01-0011",
+                "E-SRC-INT-S01-0012",
+                "E-SRC-INT-S01-0013",
+                "E-SRC-INT-S01-0014",
+                "E-SRC-INT-S01-0015",
+                "E-SRC-INT-S01-0016",
+                "E-SRC-INT-S01-0017",
+                "E-SRC-INT-S01-0018",
+                "E-SRC-INT-S01-0019",
+                "E-SRC-INT-S01-0020",
+                "E-SRC-INT-S01-0021",
+                "E-SRC-INT-S01-0022",
+                "E-SRC-INT-S01-0023",
+                "E-SRC-INT-S01-0024",
+                "E-SRC-INT-S01-0025",
+                "E-SRC-INT-S01-0026",
+                "E-SRC-INT-S02-0001",
+                "E-SRC-INT-S02-0002",
+                "E-SRC-INT-S02-0003",
+                "E-SRC-INT-S02-0004",
+                "E-SRC-INT-S02-0005",
+                "E-SRC-INT-S02-0006",
+                "E-SRC-INT-S02-0007",
+                "E-SRC-INT-S02-0008",
+                "E-SRC-INT-S02-0009",
+                "E-SRC-INT-S02-0010",
+                "E-SRC-INT-S02-0011",
+                "E-SRC-INT-S02-0012",
+                "E-SRC-INT-S02-0013",
+                "E-SRC-INT-S02-0014",
+                "E-SRC-INT-S02-0015",
+                "E-SRC-INT-S02-0016",
+                "E-SRC-INT-S02-0017",
+                "E-SRC-INT-S02-0018",
+                "E-SRC-INT-S02-0019",
+                "E-SRC-INT-S02-0020",
+                "E-SRC-INT-S02-0021",
+                "E-SRC-INT-S02-0022",
+                "E-SRC-INT-S02-0023",
+                "E-SRC-INT-S02-0024",
+                "E-SRC-INT-S02-0025",
+                "E-SRC-INT-S02-0026",
+                "E-SRC-INT-S03-0001",
+                "E-SRC-INT-S03-0002",
+                "E-SRC-INT-S03-0003",
+                "E-SRC-INT-S03-0004",
+                "E-SRC-INT-S03-0005",
+                "E-SRC-INT-S03-0006",
+                "E-SRC-INT-S03-0007",
+                "E-SRC-INT-S03-0008",
+                "E-SRC-INT-S03-0009",
+                "E-SRC-INT-S03-0010",
+                "E-SRC-INT-S03-0011",
+                "E-SRC-INT-S03-0012",
+                "E-SRC-INT-S03-0013",
+                "E-SRC-INT-S03-0014",
+                "E-SRC-INT-S03-0015",
+                "E-SRC-INT-S03-0016",
+                "E-SRC-INT-S03-0017",
+                "E-SRC-INT-S03-0018",
+                "E-SRC-INT-S03-0019",
+                "E-SRC-INT-S03-0020",
+                "E-SRC-INT-S03-0021",
+                "E-SRC-INT-S03-0022",
+                "E-SRC-INT-S03-0023",
+                "E-SRC-INT-S03-0024",
+                "E-SRC-INT-S03-0025",
+                "E-SRC-INT-S03-0026",
+                "E-SRC-INT-S04-0001",
+                "E-SRC-INT-S04-0002",
+                "E-SRC-INT-S04-0003",
+                "E-SRC-INT-S04-0004",
+                "E-SRC-INT-S04-0005",
+                "E-SRC-INT-S04-0006",
+                "E-SRC-INT-S04-0007",
+                "E-SRC-INT-S04-0008",
+                "E-SRC-INT-S04-0009",
+                "E-SRC-INT-S04-0010",
+                "E-SRC-INT-S04-0011",
+                "E-SRC-INT-S04-0012",
+                "E-SRC-INT-S04-0013",
+                "E-SRC-INT-S04-0014",
+                "E-SRC-INT-S04-0015",
+                "E-SRC-INT-S04-0016",
+                "E-SRC-INT-S04-0017",
+                "E-SRC-INT-S04-0018",
+                "E-SRC-INT-S04-0019",
+                "E-SRC-INT-S04-0020",
+                "E-SRC-INT-S04-0021",
+                "E-SRC-INT-S04-0022",
+                "E-SRC-INT-S04-0023",
+                "E-SRC-INT-S04-0024",
+                "E-SRC-INT-S04-0025",
+                "E-SRC-INT-S04-0026",
+                "E-SRC-INT-S05-0001",
+                "E-SRC-INT-S05-0002",
+                "E-SRC-INT-S05-0003",
+                "E-SRC-INT-S05-0004",
+                "E-SRC-INT-S05-0005",
+                "E-SRC-INT-S05-0006",
+                "E-SRC-INT-S05-0007",
+                "E-SRC-INT-S05-0008",
+                "E-SRC-INT-S05-0009",
+                "E-SRC-INT-S05-0010",
+                "E-SRC-INT-S05-0011",
+                "E-SRC-INT-S05-0012",
+                "E-SRC-INT-S05-0013",
+                "E-SRC-INT-S05-0014",
+                "E-SRC-INT-S05-0015",
+                "E-SRC-INT-S05-0016",
+                "E-SRC-INT-S05-0017",
+                "E-SRC-INT-S05-0018",
+                "E-SRC-INT-S05-0019",
+                "E-SRC-INT-S05-0020",
+                "E-SRC-INT-S05-0021",
+                "E-SRC-INT-S05-0022",
+                "E-SRC-INT-S05-0023",
+                "E-SRC-INT-S05-0024",
+                "E-SRC-INT-S05-0025",
+                "E-SRC-INT-S05-0026",
+                "E-SRC-INT-S06-0001",
+                "E-SRC-INT-S06-0002",
+                "E-SRC-INT-S06-0003",
+                "E-SRC-INT-S06-0004",
+                "E-SRC-INT-S06-0005",
+                "E-SRC-INT-S06-0006",
+                "E-SRC-INT-S06-0007",
+                "E-SRC-INT-S06-0008",
+                "E-SRC-INT-S06-0009",
+                "E-SRC-INT-S06-0010",
+                "E-SRC-INT-S06-0011",
+                "E-SRC-INT-S06-0012",
+                "E-SRC-INT-S06-0013",
+                "E-SRC-INT-S06-0014",
+                "E-SRC-INT-S06-0015",
+                "E-SRC-INT-S06-0016",
+                "E-SRC-INT-S06-0017",
+                "E-SRC-INT-S06-0018",
+                "E-SRC-INT-S06-0019",
+                "E-SRC-INT-S06-0020",
+                "E-SRC-INT-S06-0021",
+                "E-SRC-INT-S06-0022",
+                "E-SRC-INT-S06-0023",
+                "E-SRC-INT-S06-0024",
+                "E-SRC-INT-S06-0025",
+                "E-SRC-INT-S06-0026",
+                "E-SRC-INT-S07-0001",
+                "E-SRC-INT-S07-0002",
+                "E-SRC-INT-S07-0003",
+                "E-SRC-INT-S07-0004",
+                "E-SRC-INT-S07-0005",
+                "E-SRC-INT-S07-0006",
+                "E-SRC-INT-S07-0007",
+                "E-SRC-INT-S07-0008",
+                "E-SRC-INT-S07-0009",
+                "E-SRC-INT-S07-0010",
+                "E-SRC-INT-S07-0011",
+                "E-SRC-INT-S07-0012",
+                "E-SRC-INT-S07-0013",
+                "E-SRC-INT-S07-0014",
+                "E-SRC-INT-S07-0015",
+                "E-SRC-INT-S07-0016",
+                "E-SRC-INT-S07-0017",
+                "E-SRC-INT-S07-0018",
+                "E-SRC-INT-S07-0019",
+                "E-SRC-INT-S07-0020",
+                "E-SRC-INT-S07-0021",
+                "E-SRC-INT-S07-0022",
+                "E-SRC-INT-S07-0023",
+                "E-SRC-INT-S07-0024",
+                "E-SRC-INT-S07-0025",
+                "E-SRC-INT-S07-0026",
+                "E-SRC-INT-S08-0001",
+                "E-SRC-INT-S08-0002",
+                "E-SRC-INT-S08-0003",
+                "E-SRC-INT-S08-0004",
+                "E-SRC-INT-S08-0005",
+                "E-SRC-INT-S08-0006",
+                "E-SRC-INT-S08-0007",
+                "E-SRC-INT-S08-0008",
+                "E-SRC-INT-S08-0009",
+                "E-SRC-INT-S08-0010",
+                "E-SRC-INT-S08-0011",
+                "E-SRC-INT-S08-0012",
+                "E-SRC-INT-S08-0013",
+                "E-SRC-INT-S08-0014",
+                "E-SRC-INT-S08-0015",
+                "E-SRC-INT-S08-0016",
+                "E-SRC-INT-S08-0017",
+                "E-SRC-INT-S08-0018",
+                "E-SRC-INT-S08-0019",
+                "E-SRC-INT-S08-0020",
+                "E-SRC-INT-S08-0021",
+                "E-SRC-INT-S08-0022",
+                "E-SRC-INT-S08-0023",
+                "E-SRC-INT-S08-0024",
+                "E-SRC-INT-S08-0025",
+                "E-SRC-INT-S08-0026",
+                "E-SRC-INT-S09-0001",
+                "E-SRC-INT-S09-0002",
+                "E-SRC-INT-S09-0003",
+                "E-SRC-INT-S09-0004",
+                "E-SRC-INT-S09-0005",
+                "E-SRC-INT-S09-0006",
+                "E-SRC-INT-S09-0007",
+                "E-SRC-INT-S09-0008",
+                "E-SRC-INT-S09-0009",
+                "E-SRC-INT-S09-0010",
+                "E-SRC-INT-S09-0011",
+                "E-SRC-INT-S09-0012",
+                "E-SRC-INT-S09-0013",
+                "E-SRC-INT-S09-0014",
+                "E-SRC-INT-S09-0015",
+                "E-SRC-INT-S09-0016",
+                "E-SRC-INT-S09-0017",
+                "E-SRC-INT-S09-0018",
+                "E-SRC-INT-S09-0019",
+                "E-SRC-INT-S09-0020",
+                "E-SRC-INT-S09-0021",
+                "E-SRC-INT-S09-0022",
+                "E-SRC-INT-S09-0023",
+                "E-SRC-INT-S09-0024",
+                "E-SRC-INT-S09-0025",
+                "E-SRC-INT-S09-0026",
+                "E-SRC-INT-S10-0001",
+                "E-SRC-INT-S10-0002",
+                "E-SRC-INT-S10-0003",
+                "E-SRC-INT-S10-0004",
+                "E-SRC-INT-S10-0005",
+                "E-SRC-INT-S10-0006",
+                "E-SRC-INT-S10-0007",
+                "E-SRC-INT-S10-0008",
+                "E-SRC-INT-S10-0009",
+                "E-SRC-INT-S10-0010",
+                "E-SRC-INT-S10-0011",
+                "E-SRC-INT-S10-0012",
+                "E-SRC-INT-S10-0013",
+                "E-SRC-INT-S10-0014",
+                "E-SRC-INT-S10-0015",
+                "E-SRC-INT-S10-0016",
+                "E-SRC-INT-S10-0017",
+                "E-SRC-INT-S10-0018",
+                "E-SRC-INT-S10-0019",
+                "E-SRC-INT-S10-0020",
+                "E-SRC-INT-S10-0021",
+                "E-SRC-INT-S10-0022",
+                "E-SRC-INT-S10-0023",
+                "E-SRC-INT-S10-0024",
+                "E-SRC-INT-S10-0025",
+                "E-SRC-INT-S10-0026",
+                "E-SRC-INT-S11-0001",
+                "E-SRC-INT-S11-0002",
+                "E-SRC-INT-S11-0003",
+                "E-SRC-INT-S11-0004",
+                "E-SRC-INT-S11-0005",
+                "E-SRC-INT-S11-0006",
+                "E-SRC-INT-S11-0007",
+                "E-SRC-INT-S11-0008",
+                "E-SRC-INT-S11-0009",
+                "E-SRC-INT-S11-0010",
+                "E-SRC-INT-S11-0011",
+                "E-SRC-INT-S11-0012",
+                "E-SRC-INT-S11-0013",
+                "E-SRC-INT-S11-0014",
+                "E-SRC-INT-S11-0015",
+                "E-SRC-INT-S11-0016",
+                "E-SRC-INT-S11-0017",
+                "E-SRC-INT-S11-0018",
+                "E-SRC-INT-S11-0019",
+                "E-SRC-INT-S11-0020",
+                "E-SRC-INT-S11-0021",
+                "E-SRC-INT-S11-0022",
+                "E-SRC-INT-S11-0023",
+                "E-SRC-INT-S11-0024",
+                "E-SRC-INT-S11-0025",
+                "E-SRC-INT-S11-0026",
+                "E-SRC-INT-S12-0001",
+                "E-SRC-INT-S12-0002",
+                "E-SRC-INT-S12-0003",
+                "E-SRC-INT-S12-0004",
+                "E-SRC-INT-S12-0005",
+                "E-SRC-INT-S12-0006",
+                "E-SRC-INT-S12-0007",
+                "E-SRC-INT-S12-0008",
+                "E-SRC-INT-S12-0009",
+                "E-SRC-INT-S12-0010",
+                "E-SRC-INT-S12-0011",
+                "E-SRC-INT-S12-0012",
+                "E-SRC-INT-S12-0013",
+                "E-SRC-INT-S12-0014",
+                "E-SRC-INT-S12-0015",
+                "E-SRC-INT-S12-0016",
+                "E-SRC-INT-S12-0017",
+                "E-SRC-INT-S12-0018",
+                "E-SRC-INT-S12-0019",
+                "E-SRC-INT-S12-0020",
+                "E-SRC-INT-S12-0021",
+                "E-SRC-INT-S12-0022",
+                "E-SRC-INT-S12-0023",
+                "E-SRC-INT-S12-0024",
+                "E-SRC-INT-S12-0025",
+                "E-SRC-INT-S12-0026",
+                "E-SRC-INT-S13-0001",
+                "E-SRC-INT-S13-0002",
+                "E-SRC-INT-S13-0003",
+                "E-SRC-INT-S13-0004",
+                "E-SRC-INT-S13-0005",
+                "E-SRC-INT-S13-0006",
+                "E-SRC-INT-S13-0007",
+                "E-SRC-INT-S13-0008",
+                "E-SRC-INT-S13-0009",
+                "E-SRC-INT-S13-0010",
+                "E-SRC-INT-S13-0011",
+                "E-SRC-INT-S13-0012",
+                "E-SRC-INT-S13-0013",
+                "E-SRC-INT-S13-0014",
+                "E-SRC-INT-S13-0015",
+                "E-SRC-INT-S13-0016",
+                "E-SRC-INT-S13-0017",
+                "E-SRC-INT-S13-0018",
+                "E-SRC-INT-S13-0019",
+                "E-SRC-INT-S13-0020",
+                "E-SRC-INT-S13-0021",
+                "E-SRC-INT-S13-0022",
+                "E-SRC-INT-S13-0023",
+                "E-SRC-INT-S13-0024",
+                "E-SRC-INT-S13-0025",
+                "E-SRC-INT-S13-0026",
+                "E-SRC-INT-S14-0001",
+                "E-SRC-INT-S14-0002",
+                "E-SRC-INT-S14-0003",
+                "E-SRC-INT-S14-0004",
+                "E-SRC-INT-S14-0005",
+                "E-SRC-INT-S14-0006",
+                "E-SRC-INT-S14-0007",
+                "E-SRC-INT-S14-0008",
+                "E-SRC-INT-S14-0009",
+                "E-SRC-INT-S14-0010",
+                "E-SRC-INT-S14-0011",
+                "E-SRC-INT-S14-0012",
+                "E-SRC-INT-S14-0013",
+                "E-SRC-INT-S14-0014",
+                "E-SRC-INT-S14-0015",
+                "E-SRC-INT-S14-0016",
+                "E-SRC-INT-S14-0017",
+                "E-SRC-INT-S14-0018",
+                "E-SRC-INT-S14-0019",
+                "E-SRC-INT-S14-0020",
+                "E-SRC-INT-S14-0021",
+                "E-SRC-INT-S14-0022",
+                "E-SRC-INT-S14-0023",
+                "E-SRC-INT-S14-0024",
+                "E-SRC-INT-S14-0025",
+                "E-SRC-INT-S14-0026",
+                "E-SRC-INT-S15-0001",
+                "E-SRC-INT-S15-0002",
+                "E-SRC-INT-S15-0003",
+                "E-SRC-INT-S15-0004",
+                "E-SRC-INT-S15-0005",
+                "E-SRC-INT-S15-0006",
+                "E-SRC-INT-S15-0007",
+                "E-SRC-INT-S15-0008",
+                "E-SRC-INT-S15-0009",
+                "E-SRC-INT-S15-0010",
+                "E-SRC-INT-S15-0011",
+                "E-SRC-INT-S15-0012",
+                "E-SRC-INT-S15-0013",
+                "E-SRC-INT-S15-0014",
+                "E-SRC-INT-S15-0015",
+                "E-SRC-INT-S15-0016",
+                "E-SRC-INT-S15-0017",
+                "E-SRC-INT-S15-0018",
+                "E-SRC-INT-S15-0019",
+                "E-SRC-INT-S15-0020",
+                "E-SRC-INT-S15-0021",
+                "E-SRC-INT-S15-0022",
+                "E-SRC-INT-S15-0023",
+                "E-SRC-INT-S15-0024",
+                "E-SRC-INT-S15-0025",
+                "E-SRC-INT-S15-0026"
+              ],
+              "participant_ids": [
+                "S01",
+                "S02",
+                "S03",
+                "S04",
+                "S05",
+                "S06",
+                "S07",
+                "S08",
+                "S09",
+                "S10",
+                "S11",
+                "S12",
+                "S13",
+                "S14",
+                "S15"
+              ],
+              "summary": "CTX01 涵蓋 15 位受訪者（S01–S15）的訪談逐字稿，每人 26 筆，共 390 筆，來源類型皆為 interview、證據類型皆為 quote；沒有 researcher_inference 或其他來源類型。各人的 -0001（「好，可以。」）與 -0026（「好，謝謝。」）是開場與結束的應答，不含情境內容。\n\n情境與活動：受訪者描述的是設計系的課程與專題作業。常見工作有草圖、3D 建模、實體模型製作、簡報、展板與圖面排版（例如 E-SRC-INT-S02-0002、E-SRC-INT-S05-0002、E-SRC-INT-S12-0002、E-SRC-INT-S15-0002）。多位受訪者明確提到畢業製作或畢業專題（例如 E-SRC-INT-S03-0002、E-SRC-INT-S08-0002、E-SRC-INT-S09-0003、E-SRC-INT-S12-0002、E-SRC-INT-S13-0003、E-SRC-INT-S15-0002）。部分受訪者另有比賽、企業或產學合作（E-SRC-INT-S04-0003、E-SRC-INT-S10-0003、E-SRC-INT-S13-0003、E-SRC-INT-S15-0007）。S01、S02、S10、S11 的描述偏向一般課程作業與期中期末展。\n\n作息與時程：多數受訪者描述白天上課、晚上或深夜做作業（E-SRC-INT-S01-0004、E-SRC-INT-S02-0004、E-SRC-INT-S05-0004、E-SRC-INT-S06-0004、E-SRC-INT-S13-0004）。S07（E-SRC-INT-S07-0004）與 S14（E-SRC-INT-S14-0004）自述有上班或打工，作業時間因此受限。S08 與 S15 描述每週固定與指導老師討論或沒有固定作息（E-SRC-INT-S08-0004、E-SRC-INT-S15-0004）。多數人自述先做截止日最近或最容易的項目，截止前趕工（例如 E-SRC-INT-S10-0004、E-SRC-INT-S11-0004、E-SRC-INT-S12-0004）。待辦記錄方式不一：紙本便條或清單、手機或行事曆、Notion、Time Tree、記在腦中（E-SRC-INT-S01-0010、E-SRC-INT-S02-0010、E-SRC-INT-S06-0010、E-SRC-INT-S10-0010、E-SRC-INT-S12-0010、E-SRC-INT-S14-0010）；S08 自述沒有使用管理工具（E-SRC-INT-S08-0010）。\n\n證據所顯示的情境特徵：受訪者自述的壓力時點集中在期中期末、提案、發表或交件前（E-SRC-INT-S03-0006、E-SRC-INT-S04-0006、E-SRC-INT-S09-0006、E-SRC-INT-S11-0006、E-SRC-INT-S14-0006、E-SRC-INT-S15-0006）。他們提到的作業環節包括發想與概念階段（E-SRC-INT-S01-0003、E-SRC-INT-S07-0005、E-SRC-INT-S12-0003）、建模與模型製作（E-SRC-INT-S02-0014、E-SRC-INT-S09-0014、E-SRC-INT-S11-0007、E-SRC-INT-S14-0003）、資料與內容整合（E-SRC-INT-S04-0012、E-SRC-INT-S10-0014、E-SRC-INT-S11-0014）。他們也提到老師回饋或否決（E-SRC-INT-S01-0007、E-SRC-INT-S07-0007、E-SRC-INT-S12-0005）、組員協作與分工（E-SRC-INT-S04-0007、E-SRC-INT-S05-0005、E-SRC-INT-S06-0003、E-SRC-INT-S15-0007），以及睡眠與身體狀況對作業的影響（E-SRC-INT-S01-0024、E-SRC-INT-S04-0024、E-SRC-INT-S05-0025、E-SRC-INT-S08-0023、E-SRC-INT-S13-0025）。因應方式的自述包括先休息或暫時放下、先做簡單或緊急的項目、找人討論（E-SRC-INT-S01-0009、E-SRC-INT-S04-0009、E-SRC-INT-S09-0009、E-SRC-INT-S12-0009、E-SRC-INT-S14-0009）。被問到輔助工具時，各人的描述內容不同，例如任務拆解與排程（E-SRC-INT-S02-0015、E-SRC-INT-S03-0015）、結構圖示與說明（E-SRC-INT-S01-0016）、找合適的 AI 工具（E-SRC-INT-S04-0016）、建模協助（E-SRC-INT-S09-0018）、後果分析與優先排序（E-SRC-INT-S10-0015）、好友狀態與互動（E-SRC-INT-S07-0015）。本摘要僅描述證據內容，不對這些內容分類。\n\n來源關係：全部證據為同一種來源類型（訪談），15 位受訪者各自獨立成篇。證據中看不出受訪者之間是否同班、同組或同校，也沒有其他來源類型可供交叉印證。S04（E-SRC-INT-S04-0020「大五」）、S03（E-SRC-INT-S03-0007「大三上」）等少數年級線索，不足以推斷全體的年級分布。"
+            }
+          ],
+          "data_gaps": [],
+          "excluded_evidence": [],
+          "risks": [
+            "敏感內容，健康與情緒：E-SRC-INT-S03-0013、E-SRC-INT-S03-0024（頭痛、肌肉酸痛）、E-SRC-INT-S04-0013、E-SRC-INT-S04-0024、E-SRC-INT-S04-0025（手腕痛）、E-SRC-INT-S05-0009（受訪者自述焦慮到想吐、發抖）、E-SRC-INT-S13-0025（受訪者自述容易陷入憂鬱情緒）、E-SRC-INT-S10-0023（身體撐不住）。後續引用需限於研究必要範圍，並確認授權與去識別化範圍涵蓋健康相關自述。",
+            "敏感內容，家庭、就業與個人處境：E-SRC-INT-S03-0007（家庭壓力）、E-SRC-INT-S13-0021（家人支持）、E-SRC-INT-S07-0004 與 E-SRC-INT-S14-0004（上班或打工）、E-SRC-INT-S04-0007（轉學經驗）、E-SRC-INT-S08-0008（對設計出路的疑慮）。",
+            "再識別風險：E-SRC-INT-S13-0006 提到具名機構（台灣設計研究院），E-SRC-INT-S15-0007 提到具名活動（新一代&青春設計節），E-SRC-INT-S02-0007（腳踏車花鼓與手把設計）與 E-SRC-INT-S03-0007（吹風機）提到具體專題。再加上年級線索（E-SRC-INT-S03-0007、E-SRC-INT-S04-0020），組合起來可能辨識個人或所屬單位，應由研究者確認這些細節是否已完成去識別化。",
+            "第三方指涉：E-SRC-INT-S05-0005、E-SRC-INT-S05-0007、E-SRC-INT-S06-0003、E-SRC-INT-S06-0007、E-SRC-INT-S15-0007、E-SRC-INT-S15-0013 描述組員，E-SRC-INT-S09-0007（老師登記分數有誤）、E-SRC-INT-S09-0008 描述老師或系上，內容負面且僅有單方說法，沒有被指涉者的說法可對照。S15-0007 含有帶諷刺口吻的語句（「我謝謝他們」），字面意義與語意可能不同。",
+            "來源完整性：S07、S08、S09、S11、S14 各有 4 筆逐字相同的文字（各人的 -0008、-0016、-0024、-0025）。例如 E-SRC-INT-S07-0008、E-SRC-INT-S07-0016、E-SRC-INT-S07-0024、E-SRC-INT-S07-0025 全文相同；S11 的 -0008、-0016、-0024、-0025 為「情緒真的會影響效率」同一句；S14 的 -0008、-0016、-0024、-0025 為「我真的常常想睡覺」同一句。這些重複回應不一定對應不同的訪談問題，若當作獨立證據計算，可能誇大單一說法的份量。",
+            "來源完整性：不同受訪者之間有多句逐字或近乎逐字相同的語句。例如「這會讓我比較好做事」見於 E-SRC-INT-S05-0022、E-SRC-INT-S07-0022、E-SRC-INT-S09-0022、E-SRC-INT-S11-0022、E-SRC-INT-S13-0022、E-SRC-INT-S15-0022。「只是趕工的時候不一定」見於 E-SRC-INT-S05-0020、E-SRC-INT-S09-0020、E-SRC-INT-S11-0020、E-SRC-INT-S13-0020。「先讓自己緩一下」見於 E-SRC-INT-S05-0009、E-SRC-INT-S08-0009、E-SRC-INT-S09-0009、E-SRC-INT-S11-0009、E-SRC-INT-S13-0009。「要真的能幫到我才有用」見於 E-SRC-INT-S05-0018、E-SRC-INT-S11-0018、E-SRC-INT-S14-0018。另外 E-SRC-INT-S02-0002 與 E-SRC-INT-S03-0002、E-SRC-INT-S02-0003 與 E-SRC-INT-S03-0003、E-SRC-INT-S02-0014 與 E-SRC-INT-S03-0014 的後半句措辭高度相近。案例標題標示為「TEST ONLY 模擬訪談演練」，建議由品質檢核與研究者確認這些重複是逐字稿處理方式造成，還是來源本身的特性；本分析不對其成因下結論，也不把這些句子視為彼此獨立的證據。",
+            "逐字稿品質：部分語句不完整或疑有轉寫錯誤，例如 E-SRC-INT-S06-0005（句尾「因為有時自己像做」）、E-SRC-INT-S06-0002（「跌代」「曾度」）、E-SRC-INT-S04-0025（「有淺力」語意不明）、E-SRC-INT-S10-0010（「哩」）、E-SRC-INT-S10-0018 與 E-SRC-INT-S10-0021（「??」）、E-SRC-INT-S06-0025（句尾附有「(認同)」）。以這些句子為依據時，語意解讀有誤的風險較高。",
+            "證據只有訪談一種來源，且不含訪談問題本身，也沒有時間戳記或受訪者基本資料。許多回答以「對」「有」「大概是」「就」開頭（例如 E-SRC-INT-S01-0020、E-SRC-INT-S04-0013、E-SRC-INT-S07-0013），沒有問題文字就無法確認其所答的題目。"
+          ],
+          "status": "proposed",
+          "uncertainties": [
+            "CTX01 只有一個情境，其描述為「設計課程與作業情境（虛構）」，涵蓋範圍很廣。證據顯示受訪者所處的子情境不同：畢業製作與一般課程、有無上班或打工、有無比賽或企業合作、個人作業與團隊分工。輸入沒有為這些子情境提供 context_id，本摘要不新增或拆分情境，只在此註明該情境內部有異質性，是否需要細分由研究者決定。",
+            "輸入未含訪談問題與時序，無法把各回答對應到具體題目；摘要只能依回答內容歸納，不能判斷哪些內容是回應提問、哪些是自發陳述。",
+            "S03 的 E-SRC-INT-S03-0004 寫「彈性完成七成」，E-SRC-INT-S03-0010 寫「每天不對自己過度要求完成八成就覺得自己很棒」。兩者可能指不同事項（每日計畫完成比例與自我評價門檻），證據不足以判斷是否一致，故不列為衝突。",
+            "S12 的 E-SRC-INT-S12-0012 說「沒有做不完的事」，E-SRC-INT-S12-0014 與 E-SRC-INT-S12-0020 說「時間不夠」「最大的問題還是沒時間」。兩者可能對應不同問題面向，證據不足以判斷是否矛盾。",
+            "S02 的 E-SRC-INT-S02-0012 說「最困難的不是事情太多」，E-SRC-INT-S02-0023 說「對我影響最大的是任務量太多」。兩句所回應的問題不同，輸入沒有問題文字，無法判斷是否矛盾。",
+            "S05、S06、S15 對組員的描述（E-SRC-INT-S05-0005、E-SRC-INT-S06-0007、E-SRC-INT-S15-0007）、S09 對老師與系上的描述（E-SRC-INT-S09-0007、E-SRC-INT-S09-0008）只有受訪者單方說法，事實是否如此無從核對。",
+            "S07、S08、S09、S11、S14 的重複語句，以及跨受訪者的相同語句（見 risks），在輸入中無法確定是否為原始訪談所有。是否去重或如何計算證據份量，需由研究者或品質檢核代理判定。"
+          ]
+        }
+      },
+      {
+        "key": "input/contexts",
+        "version": 1,
+        "payload": [
+          {
+            "context_id": "CTX01",
+            "environment": "設計課程與作業情境（虛構）",
+            "task": "完成設計課程作業與專題",
+            "user_goal": "在時程壓力下完成作業並維持身心狀態"
+          }
+        ]
+      },
+      {
+        "key": "input/need_clues",
+        "version": 1,
+        "payload": []
+      }
+    ]
+  },
+  "inputs_hash": "b970606ce81dfb998532e030870e33570b5de16b38dbf87ab1de18bbc3c34f1e",
+  "output_path": "C:\\Users\\YueLiao\\Downloads\\mountain\\SP\\SMPF MAS\\runs\\TEST_G_INTERVIEW15\\B1\\RUN-20261113T054951-36305f\\agent_tasks\\soc_evaluator__evaluate_soc__a2__b970606c\\output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "assessments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "requirement_id",
+            "ratings",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "requirement_id": {
+              "type": "string"
+            },
+            "ratings": {
+              "type": "object",
+              "required": [
+                "comprehensibility",
+                "manageability",
+                "meaningfulness"
+              ],
+              "properties": {
+                "comprehensibility": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "manageability": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "meaningfulness": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "system_level_rationale": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "assessments"
+    ],
+    "additionalProperties": false
+  }
+}

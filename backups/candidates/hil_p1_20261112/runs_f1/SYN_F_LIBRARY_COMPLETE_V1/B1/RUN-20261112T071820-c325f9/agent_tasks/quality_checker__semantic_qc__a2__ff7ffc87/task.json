@@ -1,0 +1,2056 @@
+{
+  "task_id": "quality_checker__semantic_qc__a2__ff7ffc87",
+  "subagent": "smpf-quality-checker",
+  "agent_id": "quality_checker",
+  "task": "semantic_qc",
+  "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+  "attempt": 2,
+  "replicate": 1,
+  "created_at": "2026-11-12T07:30:07.568+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "quality_checker/semantic_qc@v5+865e85503e",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores.\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: semantic_qc\nAdvisory review of `inputs.stage_output` against `inputs.evidence` (and the approved URs/DRs when given). Report only concrete problems, each with the subject id, one allowed `code` and the evidence IDs involved: evidence that does not support the claim (`EVIDENCE_DOES_NOT_SUPPORT`), researcher inference or a group summary presented as one user's voice (`RESEARCHER_INFERENCE_AS_USER_VOICE`), doubtful or inconsistently applied classifications (`CLASSIFICATION_DOUBT`), compound or duplicate needs (`COMPOUND_NEED`, `DUPLICATE_MEANING`), needs without support (`UNSUPPORTED_NEED`), at G1 a UR written as a design requirement — a specific UI element, mechanism, parameter value or implementation instead of the user need (`SOLUTION_AS_NEED`), adjective-only or unverifiable DRs (`VAGUE_REQUIREMENT`), doubtful relation strengths (`RELATION_DOUBT`), weak SOC rationales (`SOC_RATIONALE_WEAK`), SOC derived from the emotion category (`SOC_DERIVED_FROM_CATEGORY`), anything else (`OTHER`). Never rewrite, re-classify or re-score content. If `inputs.human_adjudication` is present (revalidation after a human decision at G1, or at G2 where it holds the decided relation values, DR wording and roof rationale corrections, plus `earlier_decisions` from earlier G2 rounds and `accepted_findings` the person explicitly accepted), the person has already decided those points: do not dispute or repeat the decided points or the accepted findings; report only a decision that was not applied faithfully (`OTHER`), a new problem the revision introduced, or a problem in a UR the person did not decide that the earlier review missed. No findings is a valid result.\n`human_adjudication.earlier_need_decisions` are the person's decisions from earlier adjudication rounds and `human_adjudication.conflicts` holds every round's conflict rulings; they are decided as well.\nAt G2, `drop_need_columns` (in `human_adjudication` or an `earlier_decisions` entry) lists URs the person removed at G1; their relation columns were dropped on purpose. A DR left without a linked UR is already routed to the person by the engine and need not be reported again.\nChecklist (prompt v4, `inputs.checklist_version`). `inputs.checklist` lists every item you must check. Return `checklist_results` with exactly one entry per listed `item_id`: `verdict` `ok` (checked, no concrete problem), `finding` (you report at least one finding whose `subject` is that `item_id`, or the DR of a relation cell or SOC rating item), or `not_applicable` (the checks do not apply; say why in `note`). A missing, duplicate or unlisted `item_id`, or a `finding` verdict without a matching finding, makes the review incomplete, and the gate treats an incomplete review as not performed. Use the checklist `item_id` as the finding `subject` where it fits. Checks per item `type`:\n- `need` (G1, a UR): every cited evidence supports the UR as written; no researcher inference or group summary presented as one user's voice; the two-layer classification follows the SOP and is applied like the other URs; atomic, not a duplicate; a user need, not a design solution.\n- `requirement` (G2, a DR): verifiable, not adjective-only; supported by its evidence; consistent with its linked URs; a dependency on another DR is stated where the DR relies on it; the status and uncertainties are honest.\n- `relation` (G2, a non-zero cell `DRxx|URyy`): the strength is supported by the evidence of the UR and the DR and is applied consistently with the other cells of the same UR column and the same DR; a negative effect is not entered as a positive strength.\n- `roof` (G2, `roof:DRa~DRb`): the correlation type and the rationale are supported by evidence; the rationale claims no more than the evidence shows.\n- `soc_rating` (G3, `DRxx:dimension`): the rating follows the scoring anchors in the same way across DRs for that dimension; the rationale and evidence support it; it is not derived from the emotion category; an abstention is justified (not a rating the evidence could support).\n`inputs.review_scope` is `full` (every item of the output) or `impact` (between revisions: only the listed items, which changed since the last complete review or can be affected by those changes; `inputs.change_impact.changed_items` names the changes, and each item's `reasons` says why it is listed). In an impact review give verdicts for the listed items only; you may still report a concrete problem you notice elsewhere. Before a gate can pass, the output always gets a full review.\nAt G3, `inputs.human_soc_reviews` holds ratings a person entered through the human SOC rating review (P1). `stage_output` shows them laid over the candidate ratings, and each affected assessment keeps the records in `human_reviews`. Check a human-entered rating exactly like a candidate rating (the same anchors, rationale and evidence checks) and report a concrete problem as a finding for the person to decide; never change, re-score or fill a rating.\nChecklist v2 (prompt v5, `inputs.checklist_version` = `qc-checklist-2`; it keeps every check above and adds one). Design-detail check, on every review (full and impact, first review included): each clause of a DR `requirement_text` and its verification clause, a roof `rationale`, a UR `text` (G1) or a SOC `system_level_rationale` (G3) that names a concrete interface element (screen, page, view, card, button, menu, widget), an entry point (notification, push, home page, settings page, shortcut) or a state or mode (e.g. a paused state, a recovery time) must be either (a) supported by the cited evidence, (b) explicitly labelled as a provisional design hypothesis (暫定設計假設 / design hypothesis) with a way to verify it, or (c) taken from another DR that is stated as a dependency. Otherwise report it on that item: `EVIDENCE_DOES_NOT_SUPPORT` when the detail is presented as required or supported but is neither in the evidence nor labelled; `VAGUE_REQUIREMENT` when it is labelled but cannot be verified; at G1 `SOLUTION_AS_NEED`; at G3 `SOC_RATIONALE_WEAK` when a rating rests on such a detail. Quote the clause in `message`. A checklist entry may carry `attention`: deterministic hints from the engine (the clauses that name such details and whether the text has a hypothesis label anywhere). Check every hinted clause and any other clause that names such a detail; a hint is not a finding, a label elsewhere in the text may cover the clause, and an item without hints can still have a finding. Report problems only; never rewrite, re-label, re-score or fill content.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# 品質檢核代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\n品質檢核代理，監督型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\n每個 Stage 結果、Evidence 索引、Schema、規則、權限清單。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\npass/return/blocked/escalate 與差異報告。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n直接修改分類、設計要求或 SOC 評分。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n有來源幻覺/越權/無效值/衝突時阻擋或升級。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n",
+  "revision_notes": [],
+  "inputs": {
+    "gate_id": "G3",
+    "stage_output": {
+      "assessments": [
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03"
+          ],
+          "ratings": {
+            "comprehensibility": 6,
+            "manageability": 2,
+            "meaningfulness": 3
+          },
+          "requirement_id": "DR01",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：提醒逐本列出書名與到期日，直接回應 E01、E02「不知道是哪一本、哪一天」，使提醒內容明確可預期，預期支持高（6）。可管理性：DR 僅規範提醒內容，未提供選擇、調整或拒絕機制，僅間接讓使用者能自行排序要先處理哪本（E02），預期支持低（2）。意義感：E03 說明準時還書與證照考試讀書計畫相關，DR 提供的資訊支援此目標，但 DR 本身未連結使用者目標或反思，預期支持偏低（3）。候選錨點未驗證，分數僅為序位參考。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E04",
+            "E05",
+            "E06",
+            "E13",
+            "E14",
+            "E15"
+          ],
+          "ratings": {
+            "comprehensibility": 4,
+            "manageability": 6,
+            "meaningfulness": 3
+          },
+          "requirement_id": "DR02",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：提醒依所設時刻與次數發送且設定可保留，提升提醒時機可預期，但並未增進對 AI 狀態或理由的理解，預期支持中等（4）。可管理性：使用者自選時刻與次數，直接回應 E04（自選晚上九點）、E05（一天三次想關掉通知）、E06（觀察到將次數改為一次、時間改晚間），預期支持高（6）；未含暫停或拒絕機制，故未給 7。意義感：E05 有被打擾的負面感受，但證據未連結明確目標或價值，預期支持偏低（3）。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E07",
+            "E08",
+            "E09",
+            "E10",
+            "E11",
+            "E12"
+          ],
+          "ratings": {
+            "comprehensibility": 6,
+            "manageability": 3,
+            "meaningfulness": 2
+          },
+          "requirement_id": "DR03",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：續借後同畫面立即顯示成功或失敗，成功時附新到期日，直接回應 E07（沒看到有沒有成功）與 E08（觀察到停留十秒後切換到網站確認），預期支持高（6）。可管理性：不必切換網站即可確認狀態，略減少額外資源負擔，但未提供選擇或調整機制，預期支持偏低（3）。意義感：證據僅涉及操作回饋，未見使用者明確表述目標或價值，預期支持低（2）；此低分反映證據缺乏意義面向，而非證據顯示負面。2 秒門檻待團隊確認，不影響本評分。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E07",
+            "E08",
+            "E10",
+            "E11",
+            "E12"
+          ],
+          "ratings": {
+            "comprehensibility": 6,
+            "manageability": 5,
+            "meaningfulness": 3
+          },
+          "requirement_id": "DR04",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：失敗時說明原因類別（預約或次數上限）、下一步與最晚歸還日，直接回應 E10「只說續借失敗，不知原因與怎麼辦」，預期支持高（6）。可管理性：下一步與最晚歸還日使使用者能安排行動（E11「告訴我是有人預約，我就會安排時間去還」），提供可採取行動的資源，預期支持偏高（5）；不涉及調整或拒絕機制，故未更高。意義感：E11 提及猜錯被罰款的後果，但未明確表述目標或價值，預期支持偏低（3）。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "ratings": {
+            "comprehensibility": 3,
+            "manageability": 5,
+            "meaningfulness": 2
+          },
+          "requirement_id": "DR05",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：行動裝置內完成續借、不跳轉外部網站，使流程較可預期，但 DR 主要處理操作步數，對狀態或理由的理解支持有限，預期支持偏低（3）。可管理性：E09 指出通勤只有兩分鐘，步驟多就延後並常忘記；DR 降低操作負擔，讓使用者能在零碎時間完成，預期支持偏高（5）；未涉及選擇或復原機制，故未更高。意義感：證據僅有操作便利，未明確連結目標或價值，預期支持低（2）。1 次確認門檻待團隊確認，評分僅依文字意圖。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E04",
+            "E05",
+            "E06",
+            "E13",
+            "E14",
+            "E15"
+          ],
+          "ratings": {
+            "comprehensibility": 4,
+            "manageability": 6,
+            "meaningfulness": 3
+          },
+          "requirement_id": "DR06",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：暫停期間零提醒、指定日恢復且不集中重發累積項目，使提醒行為可預期，但 DR 未規範狀態提示或說明，預期支持中等（4）。可管理性：一次性暫停或延後全部提醒，是明確的自主控制與暫時拒絕機制，直接回應 E13（出國前一次延後）與 E14（出差先暫停），並含恢復機制，預期支持高（6）。意義感：E14 有焦慮感受，但證據為不想被打擾，未明確表述目標或價值，預期支持偏低（3）。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E04",
+            "E05",
+            "E06",
+            "E13",
+            "E14",
+            "E15"
+          ],
+          "ratings": {
+            "comprehensibility": 2,
+            "manageability": 5,
+            "meaningfulness": 2
+          },
+          "requirement_id": "DR07",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：多選套用同一設定與可預期的批次更新，對 AI 狀態或理由的理解支持很有限，預期支持低（2）。可管理性：單一操作批次調整多本書的提醒，操作步數不隨書本數增加，回應 E15（逐一開啟五本、約兩分鐘、希望一次改），預期支持偏高（5）；僅單一觀察證據且不含暫停或拒絕機制，故未更高。意義感：證據僅為效率需求，無目標或價值陳述，預期支持低（2）。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E16",
+            "E17",
+            "E18"
+          ],
+          "ratings": {
+            "comprehensibility": 4,
+            "manageability": 5,
+            "meaningfulness": 4
+          },
+          "requirement_id": "DR08",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：歷史清單逐筆列出書名與日期並可關鍵字搜尋，使過去借閱紀錄可查看，但 DR 未涉及系統狀態或理由說明，預期支持中等（4）。可管理性：部分書名關鍵字即可找到並直接發起再借，提供找回與再用的資源（E17「忘記書名想再借卻找不到」），預期支持偏高（5）。意義感：清單讓使用者回顧自己讀過什麼（E16、E18），有部分反思連結，但 DR08 偏重檢索與再借，未涉進度或目標，預期支持中等（4）。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E16",
+            "E17",
+            "E18"
+          ],
+          "ratings": {
+            "comprehensibility": 5,
+            "manageability": 4,
+            "meaningfulness": 6
+          },
+          "requirement_id": "DR09",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：顯示已借本數與書單，並以已借本數／目標本數呈現完成進度，進度數值可驗證且易讀，預期支持偏高（5）。可管理性：使用者可選年度並自訂目標本數，有部分自主調整空間，但僅為檢視功能，預期支持中等（4）。意義感：E16 明確表述一年五十本目標並需看進度，E18 自述回顧讀過什麼、覺得持續讀書很有意義，DR 直接連結使用者表述的目標與反思，預期支持高（6）；E18 為單一受訪者主觀自述，且與 E21 的關係未明，故未給 7。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E19",
+            "E20",
+            "E21"
+          ],
+          "ratings": {
+            "comprehensibility": 5,
+            "manageability": 6,
+            "meaningfulness": 4
+          },
+          "requirement_id": "DR10",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：開關與清除後系統顯示已更新狀態與完成確認訊息（呼應 E21 觀察到關閉後確認已更新），使系統狀態明確，預期支持偏高（5）。可管理性：可隨時開關保存並以單一操作清除全部歷史，是明確的自主控制、拒絕與資料處置機制（E19、E20），預期支持高（6）；清除不可再查，未提供復原，故未給 7。意義感：E19 表示借閱內容很私人、希望自行決定，連結使用者明確表述的價值，但證據未涉反思或目標，預期支持中等（4）。候選錨點未驗證。"
+        },
+        {
+          "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+          "evidence_ids": [
+            "E19",
+            "E20",
+            "E21"
+          ],
+          "ratings": {
+            "comprehensibility": 6,
+            "manageability": 2,
+            "meaningfulness": 3
+          },
+          "requirement_id": "DR11",
+          "status": "proposed",
+          "system_level_rationale": "可理解性：隱私設定頁以易懂文字寫明具體保留期限與可見對象，置於保存選項旁，並以使用者測試驗證能複述，直接回應 E20「不確定留多久、誰看得到」，預期支持高（6）。可管理性：DR 僅提供說明，本身不新增選擇或控制機制（控制由 DR10 提供），預期支持低（2）。意義感：E19、E20 顯示使用者重視借閱隱私，說明有助於其價值判斷，但證據未明確表述目標或反思，預期支持偏低（3）。候選錨點未驗證。"
+        }
+      ],
+      "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+      "conflicts": [],
+      "status": "proposed",
+      "uncertainties": [
+        "1–7 詳細錨點為未驗證的候選草案（僅有極低/低/偏低/中等/偏高/高/極高共通強度詞），各分數為相對序位判斷，不是已校準的逐分標準；所有評分屬候選，需人工覆核。",
+        "所有評分是 DR 預期提供的心理支持（系統層級），不是使用者實際 SOC、心理健康或介入成效。",
+        "approved_soc_weights_readonly 為 null、人工核准政策為 D3 pending；本輸出僅提供原始 1–7 候選值，不含正規化、加權或排序。",
+        "意義感（meaningfulness）證據偏薄：多數 DR 的證據為功能或操作需求，僅 E03、E16、E18、E19 較明確提及目標、價值或意義；DR03、DR05、DR07 的意義感以偏低值提出，是因缺少明確目標或價值陳述，而非證據顯示意義感低。",
+        "DR03、DR05 含「待團隊確認」的數值門檻（2 秒、1 次確認）；評分僅依需求文字內容，未假定門檻已核定。",
+        "多數證據為單一受訪者或單一觀察（如 E09、E15、E17、E13、E14），跨來源佐證有限；評分可能對這些個別受訪者的偏好敏感。",
+        "E18（SF-P05 問卷自述借閱歷史有意義）與 E21（SF-P05 觀察到關閉保存借閱歷史）關係未明；DR09 與 DR10 的意義感分別評估，不推論兩者一致或矛盾。",
+        "DR01 的意義感僅依 E03（證照考試讀書計畫）；E22 為研究者推論，未使用。E23 為 restricted，未使用。",
+        "DR10 的清除操作含一次確認但未提供復原機制，可管理性中的『復原』面向證據未涉及，已反映在 6 分而非 7 分。"
+      ]
+    },
+    "evidence": [
+      {
+        "evidence_id": "E01",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P01",
+        "context_id": "CTX-SF1",
+        "text": "有一次我忘了還書被罰款，因為我根本不知道是哪一本、哪一天到期；我希望提醒直接列出書名和到期日。"
+      },
+      {
+        "evidence_id": "E02",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P04",
+        "context_id": "CTX-SF1",
+        "text": "光說「有書要到期」我看不懂是哪幾本，我想看到每一本的名字，這樣我才知道要先處理哪一本。"
+      },
+      {
+        "evidence_id": "E03",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P02",
+        "context_id": "CTX-SF1",
+        "text": "我借書是為了準備證照考試，書晚一天還都會影響我的讀書計畫，所以到期提醒對我很重要。"
+      },
+      {
+        "evidence_id": "E04",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P03",
+        "context_id": "CTX-SF2",
+        "text": "早上通勤時我在手機上很容易看漏通知，我想自己選晚上九點提醒，而不是系統固定的時間。"
+      },
+      {
+        "evidence_id": "E05",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SF-P05",
+        "context_id": "CTX-SF3",
+        "text": "問卷開放題（「提醒設定」段落，題目：「你希望自己能調整提醒的哪些部分？為什麼？」）：希望能選提醒的時間和次數，因為一天被提醒三次會讓我想關掉通知。"
+      },
+      {
+        "evidence_id": "E06",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SF-P04",
+        "context_id": "CTX-SF3",
+        "text": "受訪者在設定頁把提醒次數由預設的三次改為一次，並把時間改成晚間，之後關閉設定頁。"
+      },
+      {
+        "evidence_id": "E07",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P06",
+        "context_id": "CTX-SF1",
+        "text": "我按了續借卻沒看到有沒有成功，只好再打開網頁確認一次；我希望按完就看到「已續借，新到期日是幾月幾日」。"
+      },
+      {
+        "evidence_id": "E08",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SF-P01",
+        "context_id": "CTX-SF1",
+        "text": "受訪者點選續借後停留在原畫面約十秒，隨後切換到圖書館網站重新查詢借閱狀態。"
+      },
+      {
+        "evidence_id": "E09",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P03",
+        "context_id": "CTX-SF2",
+        "text": "我在公車上只有兩分鐘，如果續借可以一步完成，我才會真的用它；多幾步我就等回家再說，然後常常忘記。"
+      },
+      {
+        "evidence_id": "E10",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P02",
+        "context_id": "CTX-SF1",
+        "text": "它只跟我說「續借失敗」，我不知道是因為有人預約還是續借次數用完，也不知道接下來該怎麼辦。"
+      },
+      {
+        "evidence_id": "E11",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P05",
+        "context_id": "CTX-SF1",
+        "text": "如果告訴我是有人預約，我就會安排時間去還；現在我只能猜，猜錯就被罰款。"
+      },
+      {
+        "evidence_id": "E12",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SF-P06",
+        "context_id": "CTX-SF3",
+        "text": "問卷開放題（「續借」段落，題目：「續借沒有成功時，你希望看到什麼說明？」）：希望寫明原因（預約或次數上限），並告訴我最晚哪天要還。"
+      },
+      {
+        "evidence_id": "E13",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P04",
+        "context_id": "CTX-SF2",
+        "text": "我下週出國十天，我不想回來才發現一堆提醒擠在一起；我希望出發前可以一次把所有提醒延到回國那天。"
+      },
+      {
+        "evidence_id": "E14",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P01",
+        "context_id": "CTX-SF2",
+        "text": "出差的時候我人在外地，也還不了書，提醒一直響只會讓我焦慮，我希望可以先暫停。"
+      },
+      {
+        "evidence_id": "E15",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SF-P03",
+        "context_id": "CTX-SF3",
+        "text": "受訪者逐一開啟五本書的提醒設定，分別把時間改成同一天，約花費兩分鐘，之後說「要是能一次改就好了」。"
+      },
+      {
+        "evidence_id": "E16",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P02",
+        "context_id": "CTX-SF3",
+        "text": "我想看自己今年借過哪些書，因為我給自己訂了一年讀五十本的目標，看清單才知道進度到哪裡。"
+      },
+      {
+        "evidence_id": "E17",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P06",
+        "context_id": "CTX-SF3",
+        "text": "借過的書我常常忘記書名，想再借一次卻找不到；有個歷史清單我就能找回來。"
+      },
+      {
+        "evidence_id": "E18",
+        "evidence_type": "survey_response",
+        "source_type": "survey",
+        "participant_id": "SF-P05",
+        "context_id": "CTX-SF3",
+        "text": "問卷開放題（「借閱歷史」段落，題目：「你會怎麼使用自己的借閱歷史？」）：用來回顧自己讀過什麼，也讓我覺得自己有在持續讀書，這對我很有意義。"
+      },
+      {
+        "evidence_id": "E19",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P03",
+        "context_id": "CTX-SF3",
+        "text": "借了什麼書算是很私人的事，我希望可以自己決定要不要保存歷史，不想要時能一鍵清掉。"
+      },
+      {
+        "evidence_id": "E20",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "SF-P01",
+        "context_id": "CTX-SF3",
+        "text": "我不確定我的借閱紀錄會被留多久、誰看得到；我想自己選擇留不留，也想看到說明。"
+      },
+      {
+        "evidence_id": "E21",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "SF-P05",
+        "context_id": "CTX-SF3",
+        "text": "受訪者在隱私設定頁閱讀說明約二十秒，關閉「保存借閱歷史」選項後確認已更新。"
+      }
+    ],
+    "approved_needs": [
+      {
+        "ambiguity_note": "E01 提到希望提醒「直接列出書名和到期日」，是參與者提出的內容做法，屬 solution idea for Stage 2: 提醒列出書名與到期日；UR 僅陳述需能辨識書目與到期日。E03 只說明按時還書對讀書計畫重要，為輔助證據。E22 為研究者推論，未納入。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "function",
+        "evidence_ids": [
+          "E01",
+          "E02",
+          "E03"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR01",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "收到到期提醒時，能分辨是哪幾本書、各自何時到期"
+      },
+      {
+        "ambiguity_note": "E04（通勤時看漏、想改晚上九點）、E05（一天三次想關通知）、E06（觀察到把次數由三次改為一次、時間改晚間）指向同一種控制需求，不同受訪者。E05 含被打擾的負面感受，列為情感次分類。E04 的「晚上九點」為個人偏好值，不寫入 UR。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "use",
+        "evidence_ids": [
+          "E04",
+          "E05",
+          "E06"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR02",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "能自己決定提醒的時間與次數，避免漏看或被過度打擾"
+      },
+      {
+        "ambiguity_note": "E07（SF-P06 自述）與 E08（SF-P01 觀察）來自不同受訪者，不是同一人的互證。E07 提出顯示「已續借，新到期日是幾月幾日」，屬 solution idea for Stage 2: 續借後顯示成功訊息與新到期日。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "use",
+        "evidence_ids": [
+          "E07",
+          "E08"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR03",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "續借後能立刻知道是否成功，以及新的到期日"
+      },
+      {
+        "ambiguity_note": "E09 提到「一步完成」，屬 solution idea for Stage 2: 續借一步完成；步驟數量不寫入 UR。僅單一受訪者證據。情境為通勤（CTX-SF2）。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "use",
+        "evidence_ids": [
+          "E09"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR04",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "在通勤等短暫零碎的時間內，能快速完成續借"
+      },
+      {
+        "ambiguity_note": "E10、E11、E12 分屬三位受訪者。E12 希望寫明原因（預約或次數上限）並告知最晚歸還日，屬 solution idea for Stage 2: 失敗說明含原因與最晚歸還日。E11 指出猜錯會被罰款，為受訪者自述的後果。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "use",
+        "evidence_ids": [
+          "E10",
+          "E11",
+          "E12"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR05",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "續借失敗時，能知道失敗原因以及接下來該怎麼做"
+      },
+      {
+        "ambiguity_note": "E13 與 E14 為不同受訪者，皆為訪談原話。solution idea for Stage 2: E13 出發前一次把所有提醒延到回國當天；E14 先暫停提醒。E14 提到焦慮，列為情感次分類。E13 同時含「一次處理全部」，該面向另列 UR07，E13 僅在此計入。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "use",
+        "evidence_ids": [
+          "E13",
+          "E14"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR06",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "長時間離家（出國、出差）無法還書時，不被擠在一起或一直響的提醒困擾"
+      },
+      {
+        "ambiguity_note": "E15 為觀察（逐一開啟五本書、約兩分鐘），並引用受訪者「要是能一次改就好了」。solution idea for Stage 2: 一次改多本。僅單一觀察證據。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "use",
+        "evidence_ids": [
+          "E15"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR07",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "需要調整多本書的提醒設定時，不必逐本重複操作"
+      },
+      {
+        "ambiguity_note": "E17 提到「歷史清單」，屬 solution idea for Stage 2: 借閱歷史清單。僅單一受訪者證據。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "function",
+        "evidence_ids": [
+          "E17"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR08",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "借過的書即使忘了書名，也能找回來以便再借"
+      },
+      {
+        "ambiguity_note": "E16 偏向對照年度目標看進度，E18 偏向回顧與意義感，兩者主軸相近但設計關注面向可能是功能（提供進度資訊）或情感（意義與動機）。E18 與 E21 的關係見 conflicts。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E16",
+          "E18"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR09",
+        "secondary_categories": [
+          "function"
+        ],
+        "secondary_levels": [
+          "behavioral"
+        ],
+        "status": "approved",
+        "text": "能回顧自己讀過什麼，看出閱讀目標的進度，並感到持續閱讀有意義"
+      },
+      {
+        "ambiguity_note": "E19 認為借閱內容屬私人，E20 想自己選擇留不留，E21 為關閉保存選項的操作觀察（SF-P05）。solution idea for Stage 2: E19 一鍵清除。E21 與 E18 的關係見 conflicts。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "use",
+        "evidence_ids": [
+          "E19",
+          "E20",
+          "E21"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR10",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "能自己決定是否保存自己的借閱歷史，不想保存時能清除"
+      },
+      {
+        "ambiguity_note": "E20 表示不確定保留期限與可見對象並想看到說明；E21 觀察到閱讀隱私說明約二十秒。E20 同一句另含自行選擇保存（UR10），此處只取理解說明的部分。證據未明說有安心感等情緒，情感為次分類。solution idea for Stage 2: 提供說明。",
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "design_category": "function",
+        "evidence_ids": [
+          "E20",
+          "E21"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR11",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "secondary_levels": [],
+        "status": "approved",
+        "text": "能了解借閱紀錄會被保留多久、誰能看到"
+      }
+    ],
+    "approved_requirements": [
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E01",
+          "E02",
+          "E03"
+        ],
+        "linked_need_ids": [
+          "UR01"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR01",
+        "requirement_text": "到期提醒內容須逐本列出每一本即將到期書籍的書名與到期日（含年月日）；驗證方式：觸發含多本書的到期提醒，檢查每本到期書皆在提醒中同時出現書名與到期日，且不得僅出現「有書要到期」之類總括訊息。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E04",
+          "E05",
+          "E06",
+          "E13",
+          "E14",
+          "E15"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR06",
+          "UR07"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR02",
+        "requirement_text": "使用者可自行設定到期提醒的發送時刻（時：分）與每日提醒次數（至少可選 1 次），設定後提醒須依所設時刻與次數發送；驗證方式：將時刻設為指定值、次數設為 1，觀察一個提醒週期內實際發送時間與次數與設定一致，且重新開啟設定頁後設定仍保留。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E07",
+          "E08",
+          "E09",
+          "E10",
+          "E11",
+          "E12"
+        ],
+        "linked_need_ids": [
+          "UR03",
+          "UR04",
+          "UR05"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR03",
+        "requirement_text": "使用者執行續借後，系統須在同一畫面於不超過 2 秒（門檻待團隊確認）內顯示明確的成功或失敗結果；成功時須同時顯示新的到期日（年月日）；驗證方式：對可續借與不可續借的書各執行續借，量測結果出現時間，並檢查成功結果含新到期日、使用者無須切換到其他網站即可確認狀態。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E07",
+          "E08",
+          "E10",
+          "E11",
+          "E12"
+        ],
+        "linked_need_ids": [
+          "UR03",
+          "UR05"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR04",
+        "requirement_text": "續借失敗時，系統須顯示失敗原因類別（至少區分「已有他人預約」與「已達續借次數上限」）、使用者下一步該做什麼，以及最晚歸還日（年月日）；驗證方式：分別以被預約與次數用盡的書觸發續借失敗，檢查訊息皆包含原因、建議行動與最晚歸還日，且不得僅顯示「續借失敗」。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E07",
+          "E08",
+          "E09"
+        ],
+        "linked_need_ids": [
+          "UR03",
+          "UR04"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR05",
+        "requirement_text": "行動裝置上，使用者從到期提醒或借閱清單可在不超過 1 次確認操作（門檻待團隊確認）內完成單本書續借，過程不須跳轉至外部網站；驗證方式：以行動裝置單手從提醒進入，計算完成續借所需操作步數與耗時，步數不超過門檻且全程停留於本應用內。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E04",
+          "E05",
+          "E06",
+          "E13",
+          "E14",
+          "E15"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR06",
+          "UR07"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR06",
+        "requirement_text": "提供「全部提醒」層級的一次性暫停，或一次延後至使用者指定日期的功能；啟用後在暫停期間不發送提醒，指定日期到達後恢復；驗證方式：對持有多本借書的帳號用單一操作暫停或延後全部提醒，檢查期間內零提醒發送、指定日當天恢復發送，且恢復後的提醒不會一次集中重複發送過期累積項目。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E04",
+          "E05",
+          "E06",
+          "E13",
+          "E14",
+          "E15"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR06",
+          "UR07"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR07",
+        "requirement_text": "使用者可一次選取多本書（至少含 5 本）並以單一操作套用相同的提醒設定（如提醒日期或時間），而非逐本開啟設定頁；驗證方式：選取 5 本書套用同一提醒日期，檢查 5 本書設定皆更新、操作步數不隨書本數增加。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E16",
+          "E17",
+          "E18"
+        ],
+        "linked_need_ids": [
+          "UR08",
+          "UR09"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR08",
+        "requirement_text": "提供借閱歷史清單，逐筆列出書名與借閱日期，可依書名關鍵字搜尋，並可從清單中的任一筆直接發起再借；驗證方式：以已保存的歷史資料，僅輸入書名部分關鍵字即可找到該書，並由該筆發起再借流程。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E16",
+          "E17",
+          "E18"
+        ],
+        "linked_need_ids": [
+          "UR08",
+          "UR09"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR09",
+        "requirement_text": "提供可選定年度的閱讀進度檢視：顯示該年度已借閱書本數與書單，並可與使用者自訂的年度目標本數對照顯示完成進度；驗證方式：以含已知筆數歷史資料的帳號，檢查顯示本數與資料一致，設定目標後顯示的進度數值與已借本數／目標本數一致。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E19",
+          "E20",
+          "E21"
+        ],
+        "linked_need_ids": [
+          "UR10",
+          "UR11"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 3
+          }
+        ],
+        "requirement_id": "DR10",
+        "requirement_text": "提供「保存借閱歷史」開關，使用者可隨時開啟或關閉；並提供單一操作（含一次確認）清除全部已存借閱歷史；操作後系統須顯示已更新狀態，且清除後歷史清單為空；驗證方式：關閉開關後新增借閱不再寫入歷史；執行清除後資料不可再被查到，畫面顯示已完成的確認訊息。",
+        "status": "approved"
+      },
+      {
+        "case_id": "SYN_F_LIBRARY_COMPLETE_V1",
+        "evidence_ids": [
+          "E19",
+          "E20",
+          "E21"
+        ],
+        "linked_need_ids": [
+          "UR10",
+          "UR11"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 9
+          }
+        ],
+        "requirement_id": "DR11",
+        "requirement_text": "在隱私設定頁以易懂文字明確寫出借閱紀錄的保留期限與可查看對象（哪些角色能看到），並置於「保存借閱歷史」選項旁或同頁可直接看到；驗證方式：檢查設定頁文字含具體保留期限與可見對象，並與系統實際設定一致；以使用者測試確認受測者能正確複述保留多久、誰能看到。",
+        "status": "approved"
+      }
+    ],
+    "review_scope": "full",
+    "checklist_version": "qc-checklist-2",
+    "checklist": [
+      {
+        "item_id": "DR01:comprehensibility",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR01:manageability",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR01:meaningfulness",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR02:comprehensibility",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：提醒依所設時刻與次數發送且設定可保留，提升提醒時機可預期，但並未增進對 AI 狀態或理由的理解，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            },
+            {
+              "clause": "可管理性：使用者自選時刻與次數，直接回應 E04（自選晚上九點）、E05（一天三次想關掉通知）、E06（觀察到將次數改為一次、時間改晚間），預期支持高（6）",
+              "terms": [
+                "通知"
+              ],
+              "kinds": [
+                "entry_point"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR02:manageability",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：提醒依所設時刻與次數發送且設定可保留，提升提醒時機可預期，但並未增進對 AI 狀態或理由的理解，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            },
+            {
+              "clause": "可管理性：使用者自選時刻與次數，直接回應 E04（自選晚上九點）、E05（一天三次想關掉通知）、E06（觀察到將次數改為一次、時間改晚間），預期支持高（6）",
+              "terms": [
+                "通知"
+              ],
+              "kinds": [
+                "entry_point"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR02:meaningfulness",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：提醒依所設時刻與次數發送且設定可保留，提升提醒時機可預期，但並未增進對 AI 狀態或理由的理解，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            },
+            {
+              "clause": "可管理性：使用者自選時刻與次數，直接回應 E04（自選晚上九點）、E05（一天三次想關掉通知）、E06（觀察到將次數改為一次、時間改晚間），預期支持高（6）",
+              "terms": [
+                "通知"
+              ],
+              "kinds": [
+                "entry_point"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR03:comprehensibility",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：續借後同畫面立即顯示成功或失敗，成功時附新到期日，直接回應 E07（沒看到有沒有成功）與 E08（觀察到停留十秒後切換到網站確認），預期支持高（6）",
+              "terms": [
+                "畫面"
+              ],
+              "kinds": [
+                "interface"
+              ]
+            },
+            {
+              "clause": "可管理性：不必切換網站即可確認狀態，略減少額外資源負擔，但未提供選擇或調整機制，預期支持偏低（3）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR03:manageability",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：續借後同畫面立即顯示成功或失敗，成功時附新到期日，直接回應 E07（沒看到有沒有成功）與 E08（觀察到停留十秒後切換到網站確認），預期支持高（6）",
+              "terms": [
+                "畫面"
+              ],
+              "kinds": [
+                "interface"
+              ]
+            },
+            {
+              "clause": "可管理性：不必切換網站即可確認狀態，略減少額外資源負擔，但未提供選擇或調整機制，預期支持偏低（3）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR03:meaningfulness",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：續借後同畫面立即顯示成功或失敗，成功時附新到期日，直接回應 E07（沒看到有沒有成功）與 E08（觀察到停留十秒後切換到網站確認），預期支持高（6）",
+              "terms": [
+                "畫面"
+              ],
+              "kinds": [
+                "interface"
+              ]
+            },
+            {
+              "clause": "可管理性：不必切換網站即可確認狀態，略減少額外資源負擔，但未提供選擇或調整機制，預期支持偏低（3）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR04:comprehensibility",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR04:manageability",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR04:meaningfulness",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR05:comprehensibility",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：行動裝置內完成續借、不跳轉外部網站，使流程較可預期，但 DR 主要處理操作步數，對狀態或理由的理解支持有限，預期支持偏低（3）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR05:manageability",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：行動裝置內完成續借、不跳轉外部網站，使流程較可預期，但 DR 主要處理操作步數，對狀態或理由的理解支持有限，預期支持偏低（3）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR05:meaningfulness",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：行動裝置內完成續借、不跳轉外部網站，使流程較可預期，但 DR 主要處理操作步數，對狀態或理由的理解支持有限，預期支持偏低（3）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR06:comprehensibility",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：暫停期間零提醒、指定日恢復且不集中重發累積項目，使提醒行為可預期，但 DR 未規範狀態提示或說明，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR06:manageability",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：暫停期間零提醒、指定日恢復且不集中重發累積項目，使提醒行為可預期，但 DR 未規範狀態提示或說明，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR06:meaningfulness",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：暫停期間零提醒、指定日恢復且不集中重發累積項目，使提醒行為可預期，但 DR 未規範狀態提示或說明，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR07:comprehensibility",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：多選套用同一設定與可預期的批次更新，對 AI 狀態或理由的理解支持很有限，預期支持低（2）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR07:manageability",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：多選套用同一設定與可預期的批次更新，對 AI 狀態或理由的理解支持很有限，預期支持低（2）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR07:meaningfulness",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：多選套用同一設定與可預期的批次更新，對 AI 狀態或理由的理解支持很有限，預期支持低（2）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR08:comprehensibility",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：歷史清單逐筆列出書名與日期並可關鍵字搜尋，使過去借閱紀錄可查看，但 DR 未涉及系統狀態或理由說明，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR08:manageability",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：歷史清單逐筆列出書名與日期並可關鍵字搜尋，使過去借閱紀錄可查看，但 DR 未涉及系統狀態或理由說明，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR08:meaningfulness",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：歷史清單逐筆列出書名與日期並可關鍵字搜尋，使過去借閱紀錄可查看，但 DR 未涉及系統狀態或理由說明，預期支持中等（4）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR09:comprehensibility",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR09:manageability",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR09:meaningfulness",
+        "type": "soc_rating"
+      },
+      {
+        "item_id": "DR10:comprehensibility",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：開關與清除後系統顯示已更新狀態與完成確認訊息（呼應 E21 觀察到關閉後確認已更新），使系統狀態明確，預期支持偏高（5）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR10:manageability",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：開關與清除後系統顯示已更新狀態與完成確認訊息（呼應 E21 觀察到關閉後確認已更新），使系統狀態明確，預期支持偏高（5）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR10:meaningfulness",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：開關與清除後系統顯示已更新狀態與完成確認訊息（呼應 E21 觀察到關閉後確認已更新），使系統狀態明確，預期支持偏高（5）",
+              "terms": [
+                "狀態"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR11:comprehensibility",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：隱私設定頁以易懂文字寫明具體保留期限與可見對象，置於保存選項旁，並以使用者測試驗證能複述，直接回應 E20「不確定留多久、誰看得到」，預期支持高（6）",
+              "terms": [
+                "設定頁"
+              ],
+              "kinds": [
+                "interface"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR11:manageability",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：隱私設定頁以易懂文字寫明具體保留期限與可見對象，置於保存選項旁，並以使用者測試驗證能複述，直接回應 E20「不確定留多久、誰看得到」，預期支持高（6）",
+              "terms": [
+                "設定頁"
+              ],
+              "kinds": [
+                "interface"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "DR11:meaningfulness",
+        "type": "soc_rating",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "可理解性：隱私設定頁以易懂文字寫明具體保留期限與可見對象，置於保存選項旁，並以使用者測試驗證能複述，直接回應 E20「不確定留多久、誰看得到」，預期支持高（6）",
+              "terms": [
+                "設定頁"
+              ],
+              "kinds": [
+                "interface"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      }
+    ],
+    "review_run": 1
+  },
+  "inputs_hash": "ff7ffc8709a9ceb240a6dc7bd499407192e94e6e8863a9cd74242dfd0a4e8cde",
+  "output_path": "C:\\Users\\YueLiao\\Downloads\\mountain\\SP\\SMPF MAS\\backups\\candidates\\hil_p1_20261112\\runs_f1\\SYN_F_LIBRARY_COMPLETE_V1\\B1\\RUN-20261112T071820-c325f9\\agent_tasks\\quality_checker__semantic_qc__a2__ff7ffc87\\output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "gate_id": {
+        "enum": [
+          "G1",
+          "G2",
+          "G3"
+        ]
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "type": "string"
+            },
+            "code": {
+              "enum": [
+                "EVIDENCE_DOES_NOT_SUPPORT",
+                "RESEARCHER_INFERENCE_AS_USER_VOICE",
+                "CLASSIFICATION_DOUBT",
+                "COMPOUND_NEED",
+                "DUPLICATE_MEANING",
+                "UNSUPPORTED_NEED",
+                "SOLUTION_AS_NEED",
+                "VAGUE_REQUIREMENT",
+                "RELATION_DOUBT",
+                "SOC_RATIONALE_WEAK",
+                "SOC_DERIVED_FROM_CATEGORY",
+                "OTHER"
+              ]
+            },
+            "message": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "subject",
+            "code",
+            "message",
+            "evidence_ids"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "reviewed_subjects": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "checklist_results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "verdict": {
+              "enum": [
+                "ok",
+                "finding",
+                "not_applicable"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item_id",
+            "verdict"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "completed",
+          "abstain"
+        ]
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "gate_id",
+      "findings",
+      "reviewed_subjects",
+      "checklist_results",
+      "status"
+    ],
+    "additionalProperties": false
+  }
+}
