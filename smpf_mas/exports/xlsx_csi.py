@@ -23,8 +23,14 @@ def csi_sheets(wb, model, header, row, widths, review_fill) -> None:
     # ---------------------------------------------------------------- result status
     ws = wb.create_sheet("結果狀態")
     rs = rep["result_status"]
+    an = model.get("analysis") or {}
     rows = [("結果狀態", rs["label_zh"]),
-            ("完整性", {"complete": "完整結果", "partial": "部分結果"}.get(rs["completeness"], "封鎖／診斷結果（不可作為完整結果）")),
+            ("完整性", an.get("label_zh") if an.get("rule", "current") != "current" else
+             {"complete": "完整結果", "partial": "部分結果"}.get(rs["completeness"], "封鎖／診斷結果（不可作為完整結果）")),
+            # 0.9.5: which rule decided the status, and the three layers kept apart
+            ("判定規則", an.get("rule_zh") or "現行規則"),
+            *[(lay["label_zh"], lay.get("status_zh")) for lay in
+              ((model.get("release_criteria") or {}).get("layers") or {}).values()],
             ("決策", "設計團隊已決策" if rs["decision"] == "final_decision" else "暫定（尚無設計團隊決策）"),
             ("資料性質", {"formal_evaluation": "正式評估", "synthetic_test": "合成工程測試",
                       "development_test": "開發測試（非正式評估）"}[rs["data"]]),
@@ -92,14 +98,17 @@ def _rest(wb, model, rep, names, needs, header, row, widths, review_fill) -> Non
     row_fill = None if model.get("registry") is not None else review_fill
     # ---------------------------------------------------------------- coverage recomputed
     ws = wb.create_sheet("覆蓋重算")
+    from .decision_pages import approved_disposition
     header(ws, 1, ["UR", "需求", "代理宣稱", "以有效 DR 重算", "分組", "有效支撐 DR", "已不在有效集合的 DR", "缺口",
-                   "建議處置（待人決定）"])
+                   "建議處置（代理，G2 提出；不是決定）", "已核准處置（研究者）"])
     for i, (nid, x) in enumerate(sorted(rep["coverage"]["per_ur"].items()), 2):
         grp = csi.COVERAGE_GROUP_ZH[csi.COVERAGE_GROUP[x["recomputed"]]]
+        appr = approved_disposition(model, nid)
         row(ws, i, [nid, (needs.get(nid) or {}).get("text"), COV_ZH.get(x["claimed"]), COV_ZH.get(x["recomputed"]), grp,
                     ", ".join(x["active_supporting"]), ", ".join(x["inactive_claimed"]), x.get("gap"),
-                    x.get("disposition_proposal")], fill=None if x["recomputed"] == "full" else row_fill)
-    widths(ws, [8, 50, 10, 12, 16, 22, 18, 50, 40])
+                    x.get("disposition_proposal"), appr or ("—" if x["recomputed"] == "full" else "待研究者決定")],
+            fill=None if x["recomputed"] == "full" else row_fill)
+    widths(ws, [8, 50, 10, 12, 16, 22, 18, 50, 40, 60])
 
     # ---------------------------------------------------------------- roof states
     ws = wb.create_sheet("屋頂狀態")

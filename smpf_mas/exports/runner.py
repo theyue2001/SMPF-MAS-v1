@@ -87,7 +87,7 @@ def export_run(run_dir, out_dir=None, draft: bool = False, include_excerpts: boo
                          "(no stage output, gate decision, number or formula changed; not a new analysis)"
                          if model.get("review") else "re-export of an existing analysis state (not a new analysis)"),
                 **({"corrections": sorted({c["decision_ref"] for c in model["corrections"]}),
-                    "corrections_verified": all(c["verified"] for c in model["corrections"])}
+                    "corrections_verified": all(c["verified"] or c.get("superseded_by") for c in model["corrections"])}
                    if model.get("corrections") else {}),
                 **({"review_id": model["review"]["review_id"], "review_sha256": model["review"]["_sha256"],
                     "base_revision_id": model["review"]["base"].get("revision_id"),

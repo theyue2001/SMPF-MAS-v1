@@ -154,6 +154,66 @@ def fork(parent_dir, *, purpose: str, decision_id: str, approved_by: str, approv
         raise
 
 
+AMENDMENT_FILE = "sandbox_amendment.json"
+
+
+def apply_rule_amendment(sandbox_dir, *, decision_id: str, approved_by: str, human_review_drs=(),
+                         approver_role: str = "researcher") -> dict:
+    """Turn the proposed rule amendment CSI-0.2 on in a pilot SANDBOX only (never in a formal run). The sandbox's own
+    run.json config gets `rule_amendment` (+ `soc_human_review_drs`); the change is traced in sandbox_amendment.json and
+    as a `sandbox_rule_amendment_applied` event appended to the sandbox's hash chain. The parent run is not touched;
+    nothing already stored (outputs, gate reports, decisions) is rewritten. Applied once; needs the researcher's decision
+    id. The sandbox's open request and approved history stay as they were."""
+    from . import csi
+    from .workflow import validate_config
+    sandbox_dir = Path(sandbox_dir).resolve()
+    rec = read(sandbox_dir)
+    if rec is None:
+        raise SandboxError(f"refused: {sandbox_dir} is not a pilot sandbox; the amendment is never applied to a formal run")
+    if approver_role != "researcher":
+        raise SandboxError("refused: the amendment is applied on a researcher's decision (approver_role must be 'researcher')")
+    for name, val in (("decision_id", decision_id), ("approved_by", approved_by)):
+        if not (val or "").strip():
+            raise SandboxError(f"refused: {name} is required (traceable to a recorded decision)")
+    if (sandbox_dir / ".lock").exists():
+        raise SandboxError("refused: the sandbox is being advanced by another process (.lock present)")
+    if (sandbox_dir / AMENDMENT_FILE).exists():
+        raise SandboxError("refused: the amendment was already applied to this sandbox")
+    info = read_json(sandbox_dir / "run.json")
+    cfg = dict(info.get("config") or {})
+    if not csi.is_csi(cfg):
+        raise SandboxError("refused: the amendment amends CSI-0.1; this sandbox's run does not use csi_rules")
+    before = {k: cfg.get(k) for k in ("rule_amendment", "soc_human_review_drs")}
+    cfg["rule_amendment"] = csi.AMENDMENT_ID
+    drs = sorted({str(x).strip() for x in human_review_drs if str(x).strip()})
+    if drs:
+        cfg["soc_human_review_drs"] = drs
+    try:
+        validate_config(cfg)
+    except ValueError as exc:
+        raise SandboxError(f"refused: {exc}") from exc
+    core_before = core_hashes(sandbox_dir)
+    info["config"] = cfg
+    write_json(sandbox_dir / "run.json", info)
+    record = {"schema": "smpf-sandbox-rule-amendment/1", "amendment_id": csi.AMENDMENT_ID, "status": csi.AMENDMENT_STATUS,
+              "sandbox_dir": str(sandbox_dir), "parent_run_id": rec["parent_run_id"], "decision_id": decision_id.strip(),
+              "approved_by": approved_by.strip(), "approver_role": approver_role, "applied_at": now_iso(),
+              "engine_version": ENGINE_VERSION, "config_before": before,
+              "config_after": {"rule_amendment": cfg["rule_amendment"], "soc_human_review_drs": cfg.get("soc_human_review_drs")},
+              "run_json_sha256_before": core_before["run.json"], "run_json_sha256_after": _sha256(sandbox_dir / "run.json"),
+              "not_a_g3_approval": True, "not_formal_evaluation": True}
+    write_json(sandbox_dir / AMENDMENT_FILE, record)
+    log = ExecutionLog(sandbox_dir / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"])
+    log.event("sandbox_rule_amendment_applied", reviewer_role=approver_role, status="pilot_only",
+              details={"amendment_id": csi.AMENDMENT_ID, "decision_id": record["decision_id"],
+                       "approved_by": record["approved_by"], "human_review_drs": drs,
+                       "run_json_sha256_after": record["run_json_sha256_after"], "not_a_g3_approval": True})
+    ok, problems = verify_log(sandbox_dir)
+    if not ok:
+        raise SandboxError(f"aborted check: the sandbox log no longer verifies: {problems[:3]}")
+    return record
+
+
 def isolation_report(sandbox_dir) -> dict:
     """Read-only: does the sandbox's task-packet folder resolve inside the sandbox, and is the parent still intact?"""
     sandbox_dir = Path(sandbox_dir)

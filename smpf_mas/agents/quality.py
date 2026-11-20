@@ -510,7 +510,8 @@ class QualityChecker(Agent):
         outputs whose UR / DR wording a quoted span may repeat (a reference, not a participant quotation)."""
         out = []
         for code, subj, msg, eids, content in csi.quote_findings(payload, self.evidence,
-                                                                 internal=csi.internal_texts(*context)):
+                                                                 internal=csi.internal_texts(*context),
+                                                                 attribution=csi.attribution_mode(self.ctx.config)):
             sev, waiv = self.QUOTE_SEVERITY[code]
             out.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
         return out
@@ -625,6 +626,11 @@ class QualityChecker(Agent):
         out = list(issues) + self._csi_quote_issues(g, env, reqs, approved_needs(self.mem))
         for code, subj, msg, content in csi.soc_findings(env, checked):
             out.append(make_issue(g, code, "return", subj, msg, waivable=False, content=content))
+        if csi.amendment_on(self.ctx.config):  # CSI-0.2 (proposed): meaningfulness basis / link strength / endpoints
+            chain = csi.goal_evidence_chain(reqs, approved_needs(self.mem))
+            for code, subj, msg, content, sev, waiv in csi.soc_amendment_findings(
+                    env, checked, chain, self.ctx.config.get("soc_human_review_drs") or []):
+                out.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content))
         for i in out:
             if i["code"] != "SOC_ABSTAIN":
                 continue

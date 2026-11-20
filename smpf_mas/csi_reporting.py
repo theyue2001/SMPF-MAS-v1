@@ -123,11 +123,12 @@ def coverage(env2: dict, need_ids: list, active: list) -> dict:
 
 
 # ----------------------------------------------------------------- P0-3 quotations in the approved outputs
-def quote_summary(evidence: dict, *payloads) -> dict:
+def quote_summary(evidence: dict, *payloads, attribution: str = csi.ATTR_PROXIMITY) -> dict:
     internal = csi.internal_texts(*payloads)
     rows = []
     for p in payloads:
-        for code, subj, msg, eids, content in csi.quote_findings(p or {}, evidence, internal=internal):
+        for code, subj, msg, eids, content in csi.quote_findings(p or {}, evidence, internal=internal,
+                                                                 attribution=attribution):
             if code != "QUOTE_UNATTRIBUTED_NOT_FOUND":
                 rows.append({"code": code, "subject": subj, "field": content["field"], "quote": content["quote"],
                              "cited": content["cited"]})
@@ -197,7 +198,8 @@ def build(view, info: dict, model: dict, env1: dict, env2: dict, soc_env: dict |
         "dependencies": deps,
         "invalid_references": [{"code": c, "subject": s, "message": m, "refs": x.get("invalid_refs") or x.get("invalid")}
                                for c, s, m, x in refs],
-        "quotes": quote_summary(evidence, env1, env2, soc_env),
+        "quotes": quote_summary(evidence, env1, env2, soc_env,
+                                attribution=csi.attribution_mode(info.get("config"))),
         "evidence_by_provenance": prov,
         "g3_exclusions_without_basis": no_basis,
         "relation_notes": {f"{x.get('requirement_id')}|{x.get('need_id')}": x

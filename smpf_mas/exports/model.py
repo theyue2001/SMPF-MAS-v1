@@ -254,7 +254,7 @@ def add_quality(model: dict, v, info: dict, run_dir=None) -> None:
     review = post_run_review.load(run_dir) if run_dir is not None and model.get("layout") == "decision" else None
     ic = integ.current_integrity(v, info)
     reg = issue_registry.build_registry(v, ic, review)
-    an = integ.analysis_status(v, ic, reg)
+    an = integ.analysis_status(v, ic, reg, review)
     model["integrity"], model["registry"], model["analysis"] = ic, reg, an
     model["markers"] = issue_registry.markers_by_subject(reg)
     model["field_markers"] = issue_registry.field_markers(reg)
@@ -267,8 +267,14 @@ def add_quality(model: dict, v, info: dict, run_dir=None) -> None:
     model["corrections"] = post_run_correction.applied_ops(v)
     ap2 = current_approval(v, "G2")
     details = {r["requirement_id"]: r.get("details") or {} for r in model.get("requirements") or []}
-    model["hypotheses"] = post_run_review.hypothesis_rows(reg, details, (ap2 or {}).get("requirements_ref"))
-    model["release_criteria"] = release_criteria.evaluate(ic, reg, review, an) if review else None
+    rs0 = (model.get("csi_report") or {}).get("result_status") or {}
+    model["release_criteria"] = release_criteria.evaluate(ic, reg, review, an, release_criteria.context_from_view(v, review),
+                                                          rs0.get("data") or "development_test") if review else None
+    # 0.9.6: the "blocks" field of the assumption register follows the adopted criteria (if any)
+    model["hypotheses"] = post_run_review.hypothesis_rows(reg, details, (ap2 or {}).get("requirements_ref"),
+                                                          model["release_criteria"])
+    if review:  # 0.9.5: the mandatory review records with the results their named reviewers submitted
+        model["review"] = post_run_review.merge_mr_results(review, model["corrections"])
     model["ids"].update({k: x for k, x in versioning.revision_info(v, info["run_id"], review).items() if k != "run_id"})
     model["ids"].setdefault("export_id", None)
     rs = (model.get("csi_report") or {}).get("result_status")

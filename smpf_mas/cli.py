@@ -157,7 +157,7 @@ def cmd_integrity(args):
         reg = issue_registry.build_registry(v, ic, review)
         out = {"run_id": info["run_id"], **{k: x for k, x in versioning.revision_info(v, info["run_id"], review).items()
                                             if k != "run_id"},
-               "analysis": integ.analysis_status(v, ic, reg), "integrity": ic,
+               "analysis": integ.analysis_status(v, ic, reg, review), "integrity": ic,
                "registry": {"counts": reg["counts"], "open_red": reg["open_red"], "open_yellow": reg["open_yellow"],
                             "items": reg["items"]}}
     finally:
@@ -179,7 +179,8 @@ def cmd_post_run_correction(args):
     approve = [a.strip() for a in (args.approve or "").split(",") if a.strip()]
     try:
         if args.mode == "preview":
-            out = prc.preview(args.run_dir, args.proposal, approve, args.relation, args.review_file)
+            out = prc.preview(args.run_dir, args.proposal, approve, args.relation, args.review_file,
+                              args.review_outcome)
             if args.out:
                 Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
             _print({k: out[k] for k in ("run_id", "correction_id", "review_id", "applied_op_ids", "keys_written_on_submit",
@@ -190,7 +191,7 @@ def cmd_post_run_correction(args):
         if not (args.reviewer_id and args.reviewer_role and args.suffix):
             raise prc.CorrectionError("submit needs --reviewer-id, --reviewer-role and --suffix")
         _print(prc.submit(args.run_dir, args.proposal, approve, args.relation, args.reviewer_id, args.reviewer_role,
-                          args.suffix, args.review_file))
+                          args.suffix, args.review_file, args.review_outcome))
         return 0
     except prc.CorrectionError as exc:
         sys.stderr.write(f"post-run correction refused: {exc}\n")
@@ -198,7 +199,8 @@ def cmd_post_run_correction(args):
 
 
 def cmd_release_criteria(args):
-    """0.9.4: the proposed release criteria next to the current analysis status (read-only)."""
+    """0.9.4/0.9.5: the G4 release criteria next to the current analysis status (read-only). They bind only after
+    the researcher's PRR-D14 adoption is recorded through post-run-correction submit; otherwise they are a proposal."""
     from . import csi, integrity as integ, issue_registry, post_run_review, release_criteria
     from .util import read_json
     info = read_json(Path(args.run_dir) / "run.json")
@@ -207,12 +209,13 @@ def cmd_release_criteria(args):
         review = post_run_review.load(args.run_dir) if csi.is_csi(info.get("config")) else None
         ic = integ.current_integrity(v, info)
         reg = issue_registry.build_registry(v, ic, review)
-        an = integ.analysis_status(v, ic, reg)
-        rc = release_criteria.evaluate(ic, reg, review, an)
+        an = integ.analysis_status(v, ic, reg, review)
+        rc = release_criteria.evaluate(ic, reg, review, an, release_criteria.context_from_view(v, review))
     finally:
         v.close()
-    _print({"run_id": info["run_id"], "analysis_status_current_rule": an["analysis_status"],
-            "proposed_criteria": rc["version"], "binding": rc["binding"], "would_be_status": rc["would_be_status"],
+    _print({"run_id": info["run_id"], "analysis_status": an["analysis_status"], "analysis_rule": an["rule"],
+            "criteria_version": rc["version"], "binding": rc["binding"], "adopted_by": rc["adopted_by"],
+            "would_be_status": rc["would_be_status"], "layers": rc["layers"],
             "criteria": [{k: c[k] for k in ("id", "status", "open_count", "text_zh")} for c in rc["criteria"]],
             "note": rc["note"]})
     return 0
@@ -379,6 +382,23 @@ def cmd_pilot_fork(args):
             "banner": rec["banner"],
             "next": "advance the sandbox like any run (python -m smpf_mas advance <sandbox_dir>); nothing here is a G1 "
                     "approval and nothing is written back to the parent"})
+    return 0
+
+
+def cmd_pilot_amend(args):
+    """Rule amendment CSI-0.2 (proposed, not ratified): turn it on in a pilot sandbox only. Needs the researcher's
+    decision id; the parent run and everything stored in the sandbox stay as they are."""
+    from . import sandbox
+    try:
+        rec = sandbox.apply_rule_amendment(args.sandbox_dir, decision_id=args.decision_id, approved_by=args.approved_by,
+                                           human_review_drs=args.human_review_drs or [],
+                                           approver_role=args.approver_role)
+    except sandbox.SandboxError as exc:
+        raise SystemExit(f"pilot-amend refused: {exc}") from exc
+    _print({"sandbox_dir": rec["sandbox_dir"], "amendment_id": rec["amendment_id"], "status": rec["status"],
+            "config_after": rec["config_after"], "decision_id": rec["decision_id"],
+            "next": "the sandbox's open G3 request is unchanged; a researcher's request_revision (target_stage stage3) "
+                    "makes the SOC evaluator run under the amended rules. Nothing here is a G3 approval."})
     return 0
 
 
@@ -642,6 +662,10 @@ def build_parser():
     pc.add_argument("--relation", action="append", default=[],
                     help="a relation value the researcher decides for a listed candidate, e.g. 'DR25|UR25=5' "
                          "(the current value records that it is kept)")
+    pc.add_argument("--review-outcome", action="append", default=[],
+                    help="0.9.5: the named reviewer's outcome of a mandatory review in this submission, e.g. "
+                         "'MR-DR09=approved_with_conditions' (approved / approved_with_conditions / revise_dr / "
+                         "not_acceptable); never pre-filled in a file")
     pc.add_argument("--review-file", help="post_run_review.json draft to read the state with (preview) / to place "
                                           "in the new copy (submit)")
     pc.add_argument("--reviewer-id", help="submit: the researcher's own reviewer id")
@@ -649,8 +673,10 @@ def build_parser():
     pc.add_argument("--suffix", help="submit: name of the new copy, e.g. PRC-20261119-01")
     pc.add_argument("--out", help="preview: also write the JSON preview to this file")
     pc.set_defaults(fn=cmd_post_run_correction)
-    rcq = sub.add_parser("release-criteria", help="0.9.4: evaluate the PROPOSED G4 release criteria G4-RC-0.1 on a "
-                                                  "run (read-only; not binding; the analysis status is unchanged)")
+    rcq = sub.add_parser("release-criteria", help="evaluate the G4 release criteria (G4-RC-0.2) on a run (read-only). "
+                                                  "Binding, and deciding the analysis status, only when the researcher's "
+                                                  "PRR-D14 adoption is recorded via post-run-correction submit; "
+                                                  "otherwise a proposal that leaves the status unchanged")
     rcq.add_argument("run_dir")
     rcq.set_defaults(fn=cmd_release_criteria)
     ui = sub.add_parser("ui", help="start the local review interface (127.0.0.1 only)")
@@ -677,6 +703,13 @@ def build_parser():
     pf.add_argument("--approver-role", default="researcher")
     pf.add_argument("--label", default="SBX01")
     pf.set_defaults(fn=cmd_pilot_fork)
+    pa = sub.add_parser("pilot-amend", help="proposed rule amendment CSI-0.2: turn it on in a pilot sandbox only")
+    pa.add_argument("sandbox_dir")
+    pa.add_argument("--decision-id", required=True, help="the researcher's recorded decision (e.g. RD-...)")
+    pa.add_argument("--approved-by", required=True)
+    pa.add_argument("--approver-role", default="researcher")
+    pa.add_argument("--human-review-drs", nargs="*", help="DR IDs listed for human review of SOC meaningfulness")
+    pa.set_defaults(fn=cmd_pilot_amend)
     us = sub.add_parser("ur-sensitivity",
                         help="read-only: rankings with URs removed vs the full set (run must have passed G3)")
     us.add_argument("run_dir")

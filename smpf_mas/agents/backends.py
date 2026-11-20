@@ -152,6 +152,22 @@ def _csi_section(task: str) -> str:
     return "\n\n".join(x for x in ((common.group(1).strip() if common else ""), m.group(1).strip()) if x)
 
 
+AMENDED_TASKS = ("evaluate_soc", "semantic_qc")   # tasks that carry the proposed amendment CSI-0.2 text
+
+
+def amended_packet(rules_version: str | None) -> bool:
+    return bool(rules_version) and "+AMD-0.2" in rules_version
+
+
+def _amendment_section(task: str) -> str:
+    """Task section of the proposed rule amendment CSI-0.2 (prompts/rules_amendment.md) plus its `## common`; '' if none."""
+    text = (PKG / "prompts" / "rules_amendment.md").read_text(encoding="utf-8")
+    m = re.search(rf"^## {task}\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
+    common = re.search(r"^## common\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
+    parts = [(common.group(1).strip() if common else ""), (m.group(1).strip() if m else "")]
+    return "\n\n".join(x for x in parts if x)
+
+
 def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tuple[str, str]:
     """Instructions = common rules + task section + role spec file + task SOP
     (+ the handbook v0.10.7 rules for runs that use them, 0.6.0).
@@ -178,6 +194,10 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
             parts.append("# CSI-0.1 rules (researcher instruction 2026-11-18, RD-CSI-20261118; development trial). "
                          "They add to the rules above and never change a formula, an anchor or a threshold.\n" + extra)
             label = f"{label}+csi01"
+        if amended_packet(rules_version) and task in AMENDED_TASKS:  # proposed amendment CSI-0.2 (not ratified)
+            parts.append("# Rule amendment CSI-0.2 (PROPOSED 2026-11-20, not ratified; pilot / development only). "
+                         "It adds to the rules above.\n" + _amendment_section(task))
+            label = f"{label}+amd02"
     text = "\n\n".join(parts)
     return text, f"{agent_id}/{task}@{label}+{sha256_text(text)[:10]}"
 

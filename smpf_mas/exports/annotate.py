@@ -171,13 +171,14 @@ def registry_sheet(wb, model, header, row, widths, locs) -> None:
     ds = bool(model.get("drafts_submitted"))
     ws["A2"] = registry_counts_text(reg) + \
         f"　｜目前阻擋（紅字未解決）{reg['open_red']}｜需覆核未解決 {reg['open_yellow']}"
+    from ..post_run_review import blocks_header, blocks_text
+    rc = model.get("release_criteria")  # 0.9.6: the last column follows the adopted criteria, if any
     cols = ["議題ID", "Gate", "對象", "受影響 UR/DR", "代碼", "類別", "狀態", "目前阻擋", "Gate 當時是否阻擋",
             "來源", "原始問題", "最新訊息", "建議修正（人工指示）", "人工決定", "修正前（節錄）", "修正後（節錄）",
             "內容是否改變", "重檢結果", "狀態理由", "目前完整性檢核", "標記位置",
             # 0.9.3 post-run review (Claude-drafted classification; not a human decision)
-            "標記欄位", "事後分類", "事後發現", "建議處置（待研究者決定）", "決策編號", "是否阻擋完整結果"]
+            "標記欄位", "事後分類", "事後發現", "建議處置（待研究者決定）", "決策編號", blocks_header(rc)]
     header(ws, 4, cols)
-    from ..post_run_review import blocks_text
     for i, it in enumerate(reg["items"], 5):
         ch, rv = it.get("change_record") or {}, it.get("revalidation") or {}
         loc = locs.get(it["issue_id"]) or []
@@ -196,7 +197,7 @@ def registry_sheet(wb, model, header, row, widths, locs) -> None:
                     "、".join(f"{s}!{c}" for s, c in loc[:4]) or "—",
                     tri.get("field") or it.get("field_key") or "—", tri.get("triage_zh") or "—",
                     tri.get("finding") or "—", tri.get("proposed_action") or "—", tri.get("decision_id") or "—",
-                    blocks_text([it]) if (it["status"] == "unresolved" or it["marker"]) else "否"])
+                    blocks_text([it], rc) if (it["status"] == "unresolved" or it["marker"]) else "否"])
         idc, clc = ws.cell(row=i, column=1), ws.cell(row=i, column=6)
         if it["marker"] == "red":
             idc.font = clc.font = RED_FONT

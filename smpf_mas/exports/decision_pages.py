@@ -102,6 +102,19 @@ def _missing_aspects(m, nid) -> str:
     return "；".join(parts) or "—"
 
 
+def approved_disposition(m, nid) -> str | None:
+    """0.9.5: the researcher's recorded disposition of a UR's coverage gap (post-run correction operations with a
+    disposition), in words; None when nothing is recorded for the UR."""
+    ops = [c for c in (m.get("corrections") or []) if c.get("need_id") == nid and c.get("disposition")]
+    if not ops:
+        return None
+    kind = {"accepted_limitation": "已核准限制"}
+    return "；".join(f"{kind.get(c['disposition'], c['disposition'])}"
+                    + (f"（{c['aspect_id']}）" if c.get("aspect_id") else "")
+                    + f"，{c['op_id']}，{c.get('reviewer_role')} {c.get('reviewer_id')} {str(c.get('decided_at'))[:10]}"
+                    + ("" if c.get("verified") else "，未驗證") + f"：{c.get('disposition_basis')}" for c in ops)
+
+
 def _mr_rows(m) -> dict:
     return {r["requirement_id"]: r for r in ((m.get("review") or {}).get("mandatory_reviews") or [])}
 
@@ -116,8 +129,44 @@ def issue_mark_summary(ic, reg) -> tuple[str, str | None]:
     live_ae = sum(1 for i in reg["items"] if i["status"] == "approved_exception" and i["marker"])
     text = (f"確認錯誤（紅字）{len(red_items)} 項" + (f"（確定性檢核 {det}、事後審查 {extra}）" if extra else "")
             + (f"：{'、'.join(i['issue_id'] for i in red_items[:6])}" if red_items else "")
-            + f"｜需覆核未解決（黃底）{reg['open_yellow']} 項｜核准例外但條件仍在（黃底）{live_ae} 項")
+            + f"｜需覆核未解決（黃底）{reg['open_yellow']} 項" + _open_split(reg)
+            + f"｜核准例外但條件仍在（黃底）{live_ae} 項" + _accepted_split(reg))
     return text, ("red" if red_items else "yellow" if reg["open_yellow"] else None)
+
+
+def _open_split(reg) -> str:
+    """0.9.5: what the open yellow items are, in the categories of the shared registry (same words as the analysis
+    status reasons)."""
+    parts = _split(reg, "unresolved", ("researcher_decision", "mandatory_review", "design_assumption",
+                                       "pending_specification", "unclassified"))
+    return f"（{'、'.join(parts)}）" if parts and reg["open_yellow"] else ""
+
+
+def _accepted_split(reg) -> str:
+    parts = _split(reg, "approved_exception", ("accepted_limitation", "accepted_linked", "pending_specification"))
+    return f"（{'、'.join(parts)}）" if len(parts) > 1 else ""
+
+
+def _split(reg, status: str, keys) -> list:
+    from ..issue_registry import CATEGORY_ZH, category_of
+    n = {}
+    for it in reg["items"]:
+        if it["status"] == status and it.get("marker") != "red":
+            k = category_of(it)
+            n[k] = n.get(k, 0) + 1
+    return [f"{CATEGORY_ZH[k]} {n[k]}" for k in keys if n.get(k)]
+
+
+def detection_text(ic, reg) -> str:
+    """0.9.5: the deterministic check counts conditions, the registry counts issues; say how they relate instead of
+    showing two unexplained numbers."""
+    from ..integrity import CODES as IC_CODES
+    by = {}
+    for f in ic["findings"]:
+        by[f["code"]] = by.get(f["code"], 0) + 1
+    parts = "、".join(f"{IC_CODES[c][2] if c in IC_CODES else c} {n}" for c, n in sorted(by.items(), key=lambda kv: -kv[1]))
+    return (f"確定性檢核偵測到的條件：紅字 {ic['counts']['red']}、黃底 {ic['counts']['yellow']}"
+            + (f"（{parts}）" if parts else "") + "；同一條件依處置可能是未解決議題或已核准限制，分類以議題登錄為準")
 
 
 def _assumption_cell(m, rid, base: str = "", spec: bool = False):
@@ -158,8 +207,7 @@ def quality_summary(p, y) -> float:
     summary, scls = issue_mark_summary(ic, reg)
     rows = [["歷史 Gate（照原紀錄）", hist],
             ["目前完整性（今日以確定性規則重新檢核）",
-             {"v": f"{STATUS_ZH[ic['status']]}｜確定性檢核：紅字 {ic['counts']['red']} 項、黃底 {ic['counts']['yellow']} 項"
-                   "（歷史通過不覆蓋目前的確認錯誤）",
+             {"v": f"{STATUS_ZH[ic['status']]}｜{detection_text(ic, reg)}（歷史通過不覆蓋目前的確認錯誤）",
               "mark": "red" if ic["status"] == "blocked" else ("yellow" if ic["status"] == "review_required" else None)}],
             ["議題標記（PDF 與 Excel 共用）", {"v": summary, "mark": scls} if scls else summary],
             ["議題狀態（Excel 同一份登錄）", registry_counts_text(reg)],
@@ -167,10 +215,9 @@ def quality_summary(p, y) -> float:
                    + (f"｜事後審查 {m['review']['review_id']}（基準 {m['review']['base'].get('revision_id')}）"
                       if m.get("review") else "")]]
     if reg.get("triage_counts"):
-        from ..post_run_review import TRIAGE_ZH
-        rows.insert(3, ["事後分類（未解決或連到待決事項）", "｜".join(f"{TRIAGE_ZH[k]} {reg['triage_counts'].get(k, 0)}"
-                                                for k in ("confirmed_error", "design_assumption", "researcher_decision"))
-                    + "（Claude 起草的分類，不是人工決定；處置見第 9 頁）"])
+        # 0.9.5: the classification is now part of the shared marking sentence above (same categories and numbers as
+        # the analysis status reasons and the workbook); this row only says who classified
+        rows.insert(3, ["事後分類", "上列分類由 Claude 起草，不是人工決定；決定與處置見第 9 頁"])
     y = _T(p, 24, y, [200, p.W - 48 - 200], ["分析狀態：" + an["label_zh"], "內容"], rows, p._title) - 8
     red = [it for it in reg["items"] if it["blocking"]]
     if red:
@@ -258,7 +305,9 @@ def decision_pages(p) -> None:
                 + (f"；紀錄 {mrs[r['requirement_id']]['review_id']} 已備妥，待覆核" if r["requirement_id"] in mrs else "")
                 for r in m["requirements"] if r["mandatory"]]
     if m.get("review"):
-        pending.append(f"待研究者決定事項 {len(m['review'].get('decisions') or [])} 項，見第 9 頁")
+        from ..post_run_review import decision_rows, decision_status_text
+        pending.append(decision_status_text(decision_rows(m["review"], m["registry"], m.get("corrections")))
+                       + "，見第 9 頁")
     caveats = []
     if m.get("dev_test") or rs["data"] != "formal_evaluation":
         caveats.append("本結果為開發測試，非正式實證評估；不得作為正式研究結論。")
@@ -325,9 +374,12 @@ def decision_pages(p) -> None:
             gap = "；".join(i["triage"]["finding"] for i in m["registry"]["items"]
                            if i["issue_id"] in cmk["issues"] and (i.get("triage") or {}).get("finding"))
         mark = (lambda v: {"v": v, "mark": cmk["class"]}) if cmk else (lambda v: v)
+        # 0.9.5: the disposition in effect is the researcher's recorded one; the agent's G2 proposal is shown only
+        # when no disposition is recorded (it is a proposal, not a decision)
+        appr = approved_disposition(m, nid)
         row = [mark(nid), (needs[nid]["text"] or "")[:90], COV_ZH.get(x["claimed"]), mark(COV_ZH.get(x["recomputed"])),
                ", ".join(x["active_supporting"]) or "（無）", ", ".join(x["inactive_claimed"]) or "—",
-               mark(gap or "—"), x.get("disposition_proposal") or "—"]
+               mark(gap or "—"), appr or ("代理建議（待人決定）：" + (x.get("disposition_proposal") or "—"))]
         if reviewed:
             row.insert(7, _missing_aspects(m, nid))
         rows.append(row)
@@ -335,11 +387,12 @@ def decision_pages(p) -> None:
     if reviewed:
         y = _T(p, 24, p.H - 62, [45, w * 0.15, 50, 55, 80, 70, w * 0.2, w * 0.2, w - 300 - w * 0.55],
                ["UR", "需求", "代理宣稱", "以有效 DR 重算", "有效支撐 DR", "已不在有效集合的 DR", "缺口",
-                "缺少的子面向（事後重評）", "建議處置（待人決定）"],
+                "缺少的子面向（事後重評）", "處置（已核准者列研究者決定）"],
                rows or [["—", "所有 UR 都有完整回應", "", "", "", "", "", "", ""]], p._title, size=7) - 10
     else:
         y = _T(p, 24, p.H - 62, [45, w * 0.2, 55, 55, 90, 80, w * 0.25, w - 325 - w * 0.45],
-               ["UR", "需求", "代理宣稱", "以有效 DR 重算", "有效支撐 DR", "已不在有效集合的 DR", "缺口", "建議處置（待人決定）"],
+               ["UR", "需求", "代理宣稱", "以有效 DR 重算", "有效支撐 DR", "已不在有效集合的 DR", "缺口",
+                "處置（已核准者列研究者決定）"],
                rows or [["—", "所有 UR 都有完整回應", "", "", "", "", "", ""]], p._title, size=7) - 10
     risks = []
     for x in (m.get("v0107") or {}).get("negative_impacts") or []:
@@ -523,28 +576,34 @@ def _correction_text(c: dict) -> str:
 def review_page(p) -> None:
     """0.9.3: the post-run review's decision table, mandatory review records and UR re-assessment (same content as
     the workbook sheets 研究者決策表 / 強制覆核紀錄 / UR缺口重評). Nothing here is decided or approved."""
-    from ..post_run_review import MANDATORY_ZH, MR_STATUS_ZH, decision_rows
+    from ..post_run_review import (MANDATORY_ZH, MR_OUTCOME_ZH, MR_STATUS_ZH, blocks_header, blocks_note,
+                                   conditions_text, decision_rows)
     m = p.m
     rv = m["review"]
+    rc = m.get("release_criteria")
     p._title = REVIEW_TITLE
     p.frame(p._title)
     y = _T(p, 24, p.H - 62, [p.W - 48], ["說明"], [[
         f"事後審查 {rv['review_id']}：{rv['prepared_by'].get('note')}。{rv.get('scope_note') or ''}"
-        "「是否阻擋完整結果」由同一份議題登錄依現行規則算出。"]], p._title) - 8
+        + blocks_note(rc)]], p._title) - 8
     w = p.W - 48
     rows = []
-    for d in decision_rows(rv, m["registry"]):
+    for d in decision_rows(rv, m["registry"], m.get("corrections"), rc):
         blk = d["blocks"]
-        rows.append([d["decision_id"], d["issue"], d["evidence"], d["proposed_action"], d["ur_dr_impact"],
+        st = d["status_zh"] + ("：" + "；".join(d["recorded"]) if d["recorded"] else "") \
+            + (f"｜仍待：{'、'.join(d['still_open_ids'][:4])}" + ("…" if len(d["still_open_ids"]) > 4 else "")
+               if d["status"] == "partly_decided" else "")
+        rows.append([d["decision_id"], st if d["status"] == "decided" else {"v": st, "mark": "yellow"}, d["issue"],
+                     d["proposed_action"], d["ur_dr_impact"],
                      {"v": blk, "mark": "red"} if blk.startswith("是（確認錯誤") else blk])
-    y = _T(p, 24, y, [70, w * 0.22, w * 0.16, w * 0.3, w * 0.14, w - 70 - w * 0.82],
-           ["決策編號", "議題", "證據", "建議處置（待研究者決定）", "對 UR／DR 覆蓋的影響", "是否阻擋完整結果"],
+    y = _T(p, 24, y, [60, w * 0.16, w * 0.2, w * 0.3, w * 0.12, w - 60 - w * 0.78],
+           ["決策編號", "決定狀態（依已記錄的決定）", "議題", "建議處置（尚未決定的部分由研究者決定）", "對 UR／DR 覆蓋的影響",
+            blocks_header(rc)],
            rows, p._title, size=7) - 10
     corr = m.get("corrections") or []
     if corr:  # 0.9.4: the researcher's recorded post-run corrections (applied by the engine on this copy)
         crow = [[c["op_id"], c["decision_id"], _correction_text(c), f"{c['reviewer_role']} {c['reviewer_id']}｜"
-                 f"{str(c['decided_at'])[:19]}", "已驗證（目前核准的 G2 輸出含更正值；重檢通過）" if c["verified"] else
-                 {"v": "未驗證：目前狀態未見更正值", "mark": "red"},
+                 f"{str(c['decided_at'])[:19]}", _verify_cell(c),
                  f"{c['correction_id']}｜{c['decision_ref']}｜{c.get('recheck_ref') or '—'}"]
                 for c in corr]
         y = _T(p, 24, y, [50, 60, w * 0.38, 140, w * 0.2, w - 250 - w * 0.58],
@@ -553,14 +612,19 @@ def review_page(p) -> None:
     from ..post_run_review import PV_STATUS_ZH, plan_text
     mrows = []
     for r in rv.get("mandatory_reviews") or []:
-        st = MR_STATUS_ZH[r["status"]]
+        st = MR_STATUS_ZH[r["status"]] + (
+            f"：{MR_OUTCOME_ZH.get(r.get('outcome'), r.get('outcome'))}（{r.get('reviewer_role')} {r.get('reviewer_id')}，"
+            f"{str(r.get('reviewed_at'))[:10]}）" + (f"；條件：{conditions_text(r.get('conditions'))}" if r.get("conditions") else "")
+            if r["status"] == "completed" else "（審查檔標示完成但未經提交，不算覆核）" if r.get("unsubmitted_completion") else "")
         drr, pv = r.get("design_risk_review") or {}, r.get("product_validation") or {}
         mrows.append([r["review_id"], _name(m, r["requirement_id"]), "、".join(MANDATORY_ZH.get(c, c) for c in r["categories"]),
-                      {"v": st, "mark": "yellow"} if r["status"] == "pending" else st,
+                      {"v": st, "mark": "yellow"} if r["status"] == "pending" or r.get("outcome") not in (
+                          "approved", "approved_with_conditions") else st,
                       (drr.get("scope") or "—") + ("；問題：" + "；".join(r.get("review_questions") or [])
                                                    if r.get("review_questions") else ""),
                       (f"{PV_STATUS_ZH.get(pv.get('status'), pv.get('status'))}：{pv.get('plan')}" if pv else "—"),
-                      "；".join(r.get("open_items") or []) or "—"])
+                      "；".join(r.get("open_items") or []) + ("｜風險相關規格（須在本覆核內決定）：" + "、".join(
+                          r["bound_spec_items"]) if r.get("bound_spec_items") else "") or "—"])
     y = _T(p, 24, y, [70, 120, 60, 110, w * 0.3, w * 0.2, w - 360 - w * 0.5],
            ["覆核紀錄", "設計要求", "類別", "設計風險覆核狀態", "設計風險覆核（分析階段，現在）：範圍與問題",
             "實作產品驗證（原型階段，之後）", "待設計團隊決定的規格"],
@@ -581,10 +645,62 @@ def review_page(p) -> None:
                           plan_text(h["verification_plan"]), h["provenance"], h["blocks"]])
         y = _T(p, 24, y, [80, 50, w * 0.17, w * 0.15, 90, w * 0.25, w * 0.1, w - 220 - w * 0.67],
                [f"設計假設（{len(hyp)} 項未證實，不自動關閉）", "DR／#", "假設", "狀態與證據", "分類",
-                "驗證計畫（Claude 起草，研究者可改）", "來源", "是否阻擋完整結果（現行規則）"], hrows, p._title, size=6.5) - 10
+                "驗證計畫（Claude 起草，研究者可改）", "來源", blocks_header(rc)], hrows, p._title, size=6.5) - 10
     urows = []
     for u in rv.get("ur_reassessment") or []:
         urows.append([("★ " if u.get("priority") else "") + u["need_id"], _missing_aspects(m, u["need_id"]),
                       u.get("existing_dr_improvement") or "—", u.get("recommendation") or "—", u.get("decision_id") or "—"])
     _T(p, 24, y, [60, w * 0.33, w * 0.3, w * 0.2, w - 60 - w * 0.83],
        ["UR（★優先）", "缺少的子面向", "既有 DR 能否合理改進", "建議", "決策編號"], urows, p._title, size=7)
+    criteria_page(p)
+
+
+def _verify_cell(c: dict):
+    if c["verified"]:
+        return (("已記錄（覆核結果；不改 G2 欄位；重檢通過）" if c["type"] == "mandatory_review_result" else "已記錄（決定；不改 G2 欄位；重檢通過）") if c["type"] in ("decision_record", "mandatory_review_result")
+                else "已驗證（目前核准的 G2 輸出含更正值；重檢通過）")
+    if c.get("superseded_by"):
+        return f"已由 {c['superseded_by']} 取代（紀錄保留）"
+    return {"v": "未驗證：目前狀態未見更正值", "mark": "red"}
+
+
+CRITERIA_TITLE = "10｜三層狀態、發布準則、待定規格與覆核條件"
+
+
+def criteria_page(p) -> None:
+    """0.9.5: the three layers (analysis completeness / prototype validation / formal evaluation), the release criteria,
+    every design-team specification item (L4) and every condition of a passed mandatory review (L5). Everything open
+    stays listed; nothing here is closed."""
+    m = p.m
+    rc = m.get("release_criteria")
+    if not rc:
+        return
+    an = m.get("analysis") or {}
+    p._title = CRITERIA_TITLE
+    p.frame(p._title)
+    w = p.W - 48
+    rows = [["判定規則", an.get("rule_zh") or "現行規則"]] + [[lay["label_zh"], lay.get("status_zh")]
+                                                             for lay in rc["layers"].values()]
+    y = _T(p, 24, p.H - 62, [w * 0.3, w * 0.7], ["層次", "狀態"], rows, p._title, size=8) - 8
+    zh = {"pass": "通過", "fail": "未通過", "visible": "可見（不阻擋）"}
+    crows = [[c["id"], c["group_zh"], c["text_zh"],
+              {"v": zh[c["status"]], "mark": "yellow"} if c["status"] == "fail" else zh[c["status"]], c["open_count"],
+              "、".join(c["open_items"][:8]) + ("…" if len(c["open_items"]) > 8 else "")] for c in rc["criteria"]]
+    y = _T(p, 24, y, [50, w * 0.2, w * 0.33, 80, 60, w - 190 - w * 0.53],
+           [f"{rc['version']}" + ("（已採用）" if rc["binding"] else "（尚未經提交機制採用）"), "層次", "準則", "結果",
+            "未決數", "未決項目"], crows, p._title, size=7) - 8
+    srows = []
+    for s in rc["spec_register"]:
+        res = s.get("resolution") or {}
+        st = s["state_zh"] + (f"：{res.get('text')}" if res else "")
+        srows.append([s["requirement_id"], s["item"], s["value"] if s["value"] is not None else "（空白，待決定）",
+                      s["decision_maker"] or "（未登錄）", s["timing_zh"] or "（未登錄）", s["resolve_in"] or "—",
+                      st if s["state"] == "resolved_in_review" else {"v": st, "mark": "yellow"}])
+    y = _T(p, 24, y, [50, w * 0.2, w * 0.2, w * 0.15, w * 0.12, 70, w - 120 - w * 0.67],
+           [f"待定規格（設計團隊，{len(srows)} 項；不進 r、k、SOC）", "規格項", "目前值", "決定者", "時機", "負責覆核", "狀態"],
+           srows or [["—", "無", "", "", "", "", ""]], p._title, size=7) - 8
+    krows = [[c["id"], c["text"], c["owner"], c["due_zh"], "是" if c["safety"] else "否",
+              {"v": c["status_zh"], "mark": "yellow"}, c["reviewer"]] for c in rc["conditions"]]
+    _T(p, 24, y, [90, w * 0.35, w * 0.12, w * 0.15, 50, w * 0.15, w - 140 - w * 0.77],
+       ["強制覆核條件（L5）", "條件內容", "負責人", "期限", "安全相關", "狀態", "覆核者"],
+       krows or [["—", "目前沒有已提交且通過的強制覆核，所以沒有條件", "", "", "", "", ""]], p._title, size=7)

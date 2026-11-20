@@ -373,14 +373,50 @@ def build_registry(view, integrity: dict | None = None, review: dict | None = No
     return {"items": ordered, "counts": counts,
             "open_red": sum(1 for x in ordered if x["blocking"]),
             "open_yellow": sum(1 for x in ordered if x["status"] == "unresolved" and x["class"] == YELLOW),
-            "triage_counts": triage_counts, "review_id": (review or {}).get("review_id"),
+            "triage_counts": triage_counts, "categories": open_categories(ordered),
+            "review_id": (review or {}).get("review_id"),
             "definitions": {"statuses": STATUS_ZH, "classes": {"red": CLASS_ZH[RED], "yellow": CLASS_ZH[YELLOW],
                                                                "none": CLASS_ZH[None]}},
             "note": "closure_unverified is never counted as repaired; informational notes are not issues."}
 
 
+CATEGORY_ZH = {"confirmed_error": "確認錯誤", "researcher_decision": "待研究者決定", "mandatory_review": "強制覆核待完成",
+               "design_assumption": "待原型驗證（未證實設計假設）", "unclassified": "需覆核（未分類）",
+               "pending_specification": "待定規格（設計團隊）",
+               "accepted_limitation": "已核准限制", "accepted_linked": "已核准例外，連到待決事項"}
+
+
+def category_of(it: dict) -> str | None:
+    """0.9.5: the one category of a marked item, used by both deliverables, the analysis status reasons and the
+    release-criteria trial: open work (confirmed error / researcher decision / mandatory review / prototype
+    validation) is kept apart from accepted limitations whose condition is still present."""
+    tri = (it.get("triage") or {}).get("triage")
+    if it.get("blocking"):
+        return "confirmed_error"
+    if it["status"] == "unresolved":
+        if it["code"] == "MANDATORY_REVIEW_PENDING":
+            return "mandatory_review"
+        if tri in ("researcher_decision", "design_assumption", "pending_specification"):
+            return tri
+        return "unclassified" if it.get("marker") else None
+    if it["status"] == "approved_exception" and it.get("marker"):
+        if tri == "pending_specification":
+            return tri
+        return "accepted_linked" if tri else "accepted_limitation"
+    return None
+
+
+def open_categories(items: list) -> dict:
+    out = {k: [] for k in CATEGORY_ZH}
+    for it in items:
+        k = category_of(it)
+        if k:
+            out[k].append(it["issue_id"])
+    return out
+
+
 # ----------------------------------------------------------------- 0.9.3 field-level marking and post-run review
-COVERAGE_CODES = frozenset({"IC_UR_PARTIAL", "IC_UR_UNADDRESSED", "IC_COVERAGE_RECHECK", "IC_COVERAGE_UNCERTAIN",
+COVERAGE_CODES =frozenset({"IC_UR_PARTIAL", "IC_UR_UNADDRESSED", "IC_COVERAGE_RECHECK", "IC_COVERAGE_UNCERTAIN",
                             "COVERAGE_GAP", "COVERAGE_ASPECT_GAP", "COVERAGE_GAP_AFTER_EXCLUSION",
                             "COVERAGE_RECHECK_REQUIRED", "TRACE_UR_NOT_ADDRESSED", "UR_UNADDRESSED_AFTER_DR_CHANGE"})
 
@@ -478,7 +514,14 @@ def _resolve_by_correction(items: dict, it: dict, t: dict, op: dict, review: dic
         return
     it["human_decisions"] = list(it["human_decisions"]) + [prc.human_decision(op)]
     it["change_record"], it["revalidation"] = ch, reval
-    if op["changed_value"]:
+    gap_kept = (op["type"] == "coverage_status" and op.get("disposition") == "accepted_limitation"
+                and op["expect"].get("status", op["set"].get("status")) == op["set"].get("status") != "full")
+    if op["changed_value"] and gap_kept:
+        # 0.9.5: only the documented gap text was corrected; the gap itself stays an accepted limitation (not a repair)
+        it["status"] = "approved_exception"
+        it["status_reason"] = (f"gap text corrected by {who} and verified; the gap stays a known limitation accepted by "
+                               f"the researcher ({op.get('disposition_basis')})")
+    elif op["changed_value"]:
         it["status"] = "resolved_verified"
         it["status_reason"] = f"corrected by {who}; the current approved G2 output holds the corrected values and the " \
                               "post-run G2 re-check passed"
@@ -490,15 +533,25 @@ def _resolve_by_correction(items: dict, it: dict, t: dict, op: dict, review: dic
 
 
 def _apply_review(items: dict, review: dict, applied: list | None = None) -> None:
+    from . import post_run_correction as prc
     from . import post_run_review as prr
     unmatched = []
-    done = {r["review_id"]: r for r in review.get("mandatory_reviews") or [] if r.get("status") == "completed"}
-    for t in review.get("issue_triage") or []:
-        hits = [it for it in items.values() if _matches(it, t["match"])]
+    # 0.9.5: a mandatory review counts only as SUBMITTED by its named reviewer (recorded mandatory_review_result), and
+    # only a closing outcome (approved / approved_with_conditions) decides the items handed to it; a recorded
+    # 'revise_dr' or 'not_acceptable' leaves them open
+    review = prr.merge_mr_results(review, applied or [])
+    done = {r["review_id"]: r for r in review.get("mandatory_reviews") or [] if prr.mr_closed(r)}
+    decisions = prc.recorded_decisions(applied or [])
+    for t0 in review.get("issue_triage") or []:
+        hits = [it for it in items.values() if _matches(it, t0["match"])]
         if len(hits) != 1:
-            unmatched.append((t["match"], len(hits)))
+            unmatched.append((t0["match"], len(hits)))
             continue
         it = hits[0]
+        t, cond = prr.effective_entry(t0, decisions, set(done))
+        if cond is not None:  # 0.9.5: the classification follows a recorded decision / passed review, nothing else
+            it["status_reason"] += "；分類依已記錄的決定改為「" + prr.TRIAGE_ZH[t["triage"]] + "」（" + "、".join(
+                r.get("review_passed") or f"{r['decision_id']} 選 {r['option']}" for r in cond["requires"]) + "）"
         op = _correction_for(t, applied or [])
         if op is not None and op["verified"]:
             _resolve_by_correction(items, it, t, op, review)
@@ -512,10 +565,13 @@ def _apply_review(items: dict, review: dict, applied: list | None = None) -> Non
             it["human_decisions"] = list(it["human_decisions"]) + [{
                 "request_id": mr["review_id"], "decision": f"mandatory_review:{mr['outcome']}",
                 "reviewer_role": mr["reviewer_role"], "reviewer_id": mr["reviewer_id"], "decided_at": mr["reviewed_at"],
-                "rationale": mr.get("conditions"), "instruction": None}]
+                "rationale": prr.conditions_text(mr.get("conditions")), "instruction": None}]
             it["triage"] = None
             continue
         it["triage"] = {**prr.triage_view(t, review), "field_key": t.get("field_key")}
+        wait = prr.waiting_reviews(t0, decisions, set(done)) if cond is None else []
+        if wait:  # 0.9.6: decided by the researcher; moves only once these reviews have passed (shown, not applied)
+            it["triage"]["waiting_on_review"] = wait
         if op is not None:  # recorded, but the current state does not hold it: never shown as corrected
             it["status_reason"] += f"；事後更正 {op['decision_ref']} 已記錄，但目前核准的 G2 輸出未見更正後的值"
         if t["triage"] == "confirmed_error":
@@ -526,7 +582,8 @@ def _apply_review(items: dict, review: dict, applied: list | None = None) -> Non
             it["class"] = YELLOW
     if unmatched:
         raise prr.ReviewFileError(f"post-run review entries match no single registry item: {unmatched}")
-    for t in review.get("added_items") or []:
+    for t0 in review.get("added_items") or []:
+        t, _ = prr.effective_entry(t0, decisions, set(done))
         cls = RED if t["triage"] == "confirmed_error" else YELLOW
         sid = stable_id(t["gate"], t["code"], t["subject"], t["key"])
         mr = done.get(t.get("resolved_by_review")) if cls != RED else None
@@ -546,33 +603,53 @@ def _apply_review(items: dict, review: dict, applied: list | None = None) -> Non
                 status_reason=f"由強制覆核 {mr['review_id']} 決定（{mr['reviewer_role']} {mr['reviewer_id']}，{mr['outcome']}）",
                 human_decisions=[{"request_id": mr["review_id"], "decision": f"mandatory_review:{mr['outcome']}",
                                   "reviewer_role": mr["reviewer_role"], "reviewer_id": mr["reviewer_id"],
-                                  "decided_at": mr["reviewed_at"], "rationale": mr.get("conditions"),
+                                  "decided_at": mr["reviewed_at"], "rationale": prr.conditions_text(mr.get("conditions")),
                                   "instruction": None}])
+        op = _correction_for(t, applied or []) if cls != RED else None
+        if op is not None and op["verified"] and mr is None:
+            # 0.9.5: a review-found inconsistency that a recorded, verified researcher correction removed
+            items[sid].update(
+                status="resolved_verified", triage=None, human_decisions=[prc.human_decision(op)],
+                status_reason=f"corrected by {op['reviewer_role']} {op['reviewer_id']} ({op['decision_ref']} "
+                              f"{op['op_id']}); the current approved G2 output holds the corrected value and the "
+                              "post-run G2 re-check passed",
+                revalidation={"result": "verified", "attempt": None, "report_version": op.get("recheck_ref")})
     for r in review.get("mandatory_reviews") or []:
         sid = stable_id("G4", "MANDATORY_REVIEW_PENDING", r["requirement_id"], r["review_id"])
-        done = r["status"] == "completed"
+        completed = r["status"] == "completed"
+        done = prr.mr_closed(r)
         cats = "、".join(prr.MANDATORY_ZH.get(c, c) for c in r.get("categories") or [])
+        outcome_zh = prr.MR_OUTCOME_ZH.get(r.get("outcome"), r.get("outcome"))
         items[sid] = {
             "issue_id": sid, "gate": "G4", "code": "MANDATORY_REVIEW_PENDING", "subject": r["requirement_id"],
             "affected": [r["requirement_id"]], "origin": "post_run_review",
             "source": f"post-run review {review['review_id']} / {r['review_id']}",
             "problem": f"{r['requirement_id']} 的{cats}強制覆核（{r['review_id']}）"
-                       + ("已完成" if done else "尚未完成；紀錄已備妥，未核准"),
+                       + (f"已完成（{outcome_zh}）" if done else
+                          f"已覆核但結果為「{outcome_zh}」，未結案" if completed else "尚未完成；紀錄已備妥，未核准"),
             "latest_message": prr.MR_STATUS_ZH[r["status"]], "severity": "escalate", "class": YELLOW,
             "gate_blocking": False, "occurrences": 1, "first_seen": None, "last_seen": None, "engine_issue_ids": [],
             "human_decisions": ([{"request_id": r["review_id"], "decision": f"mandatory_review:{r.get('outcome')}",
                                   "reviewer_role": r.get("reviewer_role"), "reviewer_id": r.get("reviewer_id"),
-                                  "decided_at": r.get("reviewed_at"), "rationale": r.get("conditions"),
-                                  "instruction": None}] if done else []),
+                                  "decided_at": r.get("reviewed_at"), "rationale": prr.conditions_text(r.get("conditions")),
+                                  "instruction": None}] if completed else []),
             "waiver": None, "proposed_correction": None, "change_record": None, "revalidation": None,
             "status": "approved_exception" if done else "unresolved",
-            "status_reason": (f"mandatory review completed by {r.get('reviewer_role')} {r.get('reviewer_id')}"
-                              if done else "mandatory review not yet done (the G4 acknowledgement only confirmed that it "
-                                           "must be done separately)"),
+            "status_reason": (f"mandatory review completed by {r.get('reviewer_role')} {r.get('reviewer_id')} "
+                              f"({r.get('outcome')})" if done else
+                              f"mandatory review recorded '{r.get('outcome')}' by {r.get('reviewer_role')} "
+                              f"{r.get('reviewer_id')}: not a pass; the DR must be revised through an authorised "
+                              "correction or reviewed again" if completed else
+                              "mandatory review not yet done (the G4 acknowledgement only confirmed that it "
+                              "must be done separately)"
+                              + ("; the review file marks it completed, but no named reviewer SUBMITTED a result, so "
+                                 "it is not a review" if r.get("unsubmitted_completion") else "")),
             "current_integrity": None, "review_key": r["review_id"],
             "triage": {"triage": "researcher_decision", "triage_zh": prr.TRIAGE_ZH["researcher_decision"],
-                       "field": f"{r['review_id']} 覆核結果", "finding": None, "evidence": [],
-                       "proposed_action": "完成覆核並記錄覆核者、時間與結果", "decision_id": r.get("decision_id"),
+                       "field": f"{r['review_id']} 覆核結果", "finding": (f"覆核結果：{outcome_zh}；{prr.conditions_text(r.get('conditions'))}"
+                                                                      if completed else None), "evidence": [],
+                       "proposed_action": ("依覆核要求修改 DR（須另行授權更正）或重新覆核" if completed else
+                                           "完成覆核並記錄覆核者、時間與結果"), "decision_id": r.get("decision_id"),
                        "coverage_impact": "低名次不得刪除強制要求", "field_key": "mandatory_review",
                        "source": f"post-run review {review['review_id']}"} if not done else None}
 

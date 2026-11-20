@@ -213,7 +213,8 @@ def current_integrity(view, info: dict | None = None) -> dict:
     for gate, payload in stage_of:
         if not payload:
             continue
-        for code, subj, msg, eids, content in csi.quote_findings(payload, evidence, internal=internal):
+        for code, subj, msg, eids, content in csi.quote_findings(payload, evidence, internal=internal,
+                                                                 attribution=csi.attribution_mode(info.get("config"))):
             if code == "QUOTE_UNATTRIBUTED_NOT_FOUND":  # quotation marks without an evidence ID: a note, as in CSI-0.1
                 unattributed += 1
                 continue
@@ -304,7 +305,7 @@ def current_integrity(view, info: dict | None = None) -> dict:
                     "finding."}
 
 
-def analysis_status(view, integrity: dict, registry: dict | None = None) -> dict:
+def analysis_status(view, integrity: dict, registry: dict | None = None, review: dict | None = None) -> dict:
     """complete / partial / blocked_diagnostic. Blocked: the run has not passed G4 with a recorded design-team
     decision, or the current integrity check finds a confirmed error. Partial: no confirmed error, but a UR has no
     active DR, a coverage status must be re-judged, a G3 exclusion has no recorded basis, or an issue is still
@@ -341,15 +342,34 @@ def analysis_status(view, integrity: dict, registry: dict | None = None) -> dict
     if registry is not None:
         unresolved = [i for i in registry["items"] if i["status"] == "unresolved" and i["class"] == YELLOW]
         if unresolved:
+            from .issue_registry import CATEGORY_ZH, category_of
             kinds = {}
             for i in unresolved:  # 0.9.3: what the open review work is (post-run review classes when present)
-                k = (i.get("triage") or {}).get("triage_zh") or "需覆核"
-                if i["code"] == "MANDATORY_REVIEW_PENDING":
-                    k = "強制覆核待完成"
+                c = category_of(i)  # 0.9.5: the same categories as both deliverables
+                k = "需覆核" if c in (None, "unclassified") else CATEGORY_ZH[c]
                 kinds[k] = kinds.get(k, 0) + 1
             detail = "、".join(f"{k} {n}" for k, n in kinds.items()) if len(kinds) > 1 or "需覆核" not in kinds else ""
             partial.append(f"{len(unresolved)} 項需覆核議題仍未解決" + (f"（{detail}）" if detail else ""))
     kind = "blocked_diagnostic" if blocked else ("partial" if partial else "complete")
-    return {"analysis_status": kind, "label_zh": ANALYSIS_ZH[kind], "short_zh": ANALYSIS_SHORT_ZH[kind],
-            "blocked_reasons": reasons, "partial_reasons": partial, "completed": completed, "decided": decided,
-            "integrity_status": integrity["status"]}
+    out = {"analysis_status": kind, "label_zh": ANALYSIS_ZH[kind], "short_zh": ANALYSIS_SHORT_ZH[kind],
+           "blocked_reasons": reasons, "partial_reasons": partial, "completed": completed, "decided": decided,
+           "integrity_status": integrity["status"], "rule": "current", "rule_zh": "現行規則（任何未解決議題 → 部分結果）"}
+    if registry is not None and not blocked:
+        # 0.9.5: the release criteria become the rule only when the researcher's adoption (PRR-D14) is recorded
+        # through the post-run decision submission; a confirmed error or an unfinished run stays blocked regardless
+        from . import release_criteria
+        try:
+            ctx = release_criteria.context_from_view(view, review)
+        except Exception:  # noqa: BLE001 - a view without these keys (test doubles, older runs): nothing adopted
+            ctx = None
+        if release_criteria.adoption(ctx):
+            rc = release_criteria.evaluate(integrity, registry, review, out, ctx)
+            k2 = rc["would_be_status"]
+            out.update(
+                analysis_status=k2, rule=release_criteria.VERSION, rule_zh=f"{release_criteria.VERSION}（{rc['adopted_by']}）",
+                label_zh=("開發試行分析完成（非產品驗證、非正式研究評估）" if k2 == "complete" else ANALYSIS_ZH[k2]),
+                short_zh=("開發試行分析完成" if k2 == "complete" else ANALYSIS_SHORT_ZH[k2]),
+                partial_reasons=[f"{c['id']} 未通過：{c['text_zh']}（{c['open_count']} 項）" for c in rc["criteria"]
+                                 if c["status"] == "fail"],
+                layers=rc["layers"])
+    return out

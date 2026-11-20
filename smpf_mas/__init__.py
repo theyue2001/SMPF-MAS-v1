@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.9.4"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.9.7"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -110,6 +110,22 @@ ENGINE_VERSION = "0.9.4"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # verification plans, two-part mandatory reviews (design-risk review now / product validation
                           # later), one red/yellow summary shared by both files, and the PROPOSED, non-binding G4 release
                           # criteria G4-RC-0.1 (release_criteria.py; the analysis status rule is unchanged)
+                          # 0.9.5 (development, not ratified; report layer and review rules only): a mandatory review
+                          # closes only with outcome approved / approved_with_conditions (revise_dr / not_acceptable keep
+                          # it and its items open); one category set (researcher decision / mandatory review / prototype
+                          # validation / accepted limitation) shared by the analysis reasons and both files; decision-table
+                          # status computed from recorded decisions; the researcher's recorded coverage disposition shown
+                          # next to the agent's G2 proposal; proposed criteria revised to G4-RC-0.2 (still not binding)
+                          # 0.9.6 (development, report layer only): once the researcher's G4-RC-0.2 adoption is
+                          # recorded, the "blocks analysis completion" field of the issue registry, decision table and
+                          # assumption register follows the criterion each item is held under (an assumption awaiting
+                          # prototype validation is not shown as blocking); export check BLOCKS_FOLLOW_RULE
+                          # 0.9.7 (development, PROPOSED rule amendment CSI-0.2, not ratified, opt-in through the config key
+                          # rule_amendment, sandbox / pilot use; every run without it is unchanged): R-A quotation
+                          # attribution by the citation attached to the quote instead of a 24-character window; R-B explicit
+                          # SOC 1-7 anchors; R-C..R-F SOC meaningfulness only from a participant-stated goal / value /
+                          # importance / reflective engagement, QFD links of strength < 5 are not user evidence; endpoint and
+                          # listed-DR human-review flags; `pilot-amend` applies it to a sandbox copy only
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

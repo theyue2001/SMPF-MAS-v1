@@ -30,8 +30,18 @@ Allowed operations (closed list):
   spec_item_source     the source label and basis of one specification item (e.g. a design derivation labelled as a
                        user statement); never its value
 
+0.9.5 adds two RECORD operations that change no G2 field; they only put a person's decision on record through the same
+submission (own reviewer id and role, recorded in Shared Memory, hash-chained log, new copy):
+  decision_record          the researcher's chosen option on a post-run review decision (PRR-Dxx), optionally adopting
+                           the release criteria (PRR-D14) with the register of every design-team specification item
+                           (decision-maker, timing, or the mandatory review that must settle it)
+  mandatory_review_result  a named reviewer's outcome of one mandatory design-risk review; the outcome is given only
+                           on the command line (--review-outcome MR-DRxx=<outcome>), never pre-filled in a file, and a
+                           submission that records a review contains nothing else
+
 Never: adding or removing a UR, DR, relation cell, evidence item or roof pair; changing importance, SOC ratings,
-weights, formulas or the design team's method decision; approving a mandatory review; changing a gate rule.
+weights, formulas or the design team's method decision; approving a mandatory review on anyone's behalf; changing a
+gate rule.
 """
 from __future__ import annotations
 
@@ -49,7 +59,17 @@ from .views import current_approval
 SCHEMA = "smpf-post-run-correction-0.1"
 DECISION_KEY = "human/G2/post_run_correction"
 RECHECK_KEY = "gate/G2/post_run_recheck"
-OP_TYPES = ("assumption_evidence", "coverage_status", "relation_strength", "spec_item_source")
+OP_TYPES = ("assumption_evidence", "coverage_status", "relation_strength", "spec_item_source", "decision_record",
+            "mandatory_review_result")
+RECORD_TYPES = ("decision_record", "mandatory_review_result")  # 0.9.5: recorded decisions; no G2 field changes
+DECISION_ID = re.compile(r"^PRR-D\d{2}$")
+REVIEW_ID = re.compile(r"^MR-(DR\d+)$")
+REVIEW_ARG = re.compile(r"^(MR-DR\d+)=([a-z_]+)$")
+SPEC_TIMING = ("before_prototype_build", "before_participant_testing", "during_prototype", "before_formal_evaluation")
+CONDITION_DUE = SPEC_TIMING
+TIMING_ZH = {"before_prototype_build": "原型建置前", "before_participant_testing": "受測者參與的原型測試前",
+             "during_prototype": "原型階段", "before_formal_evaluation": "正式評估前"}
+SPEC_RESOLUTION = ("decided", "condition")
 SPEC_SOURCES = ("user_statement", "design_derivation", "design_team_decision", "external_standard")
 REL_SCALE = (0, 1, 3, 5, 7, 9)
 ASSUMPTION_FIELDS = ("assumption", "evidence_ids", "counter_evidence_ids", "status", "risk_ref",
@@ -93,9 +113,21 @@ def validate_proposal(doc: dict) -> list[str]:
         if not op.get("op_id") or op["op_id"] in seen:
             errs.append(f"{where}.op_id missing or repeated")
         seen.add(op.get("op_id"))
-        for k in ("decision_id", "rationale", "expect", "set"):
+        need = ("decision_id", "rationale") if op.get("type") in RECORD_TYPES else ("decision_id", "rationale", "expect", "set")
+        for k in need:
             if op.get(k) in (None, "", {}):
                 errs.append(f"{where}.{k} missing")
+        if op.get("type") == "decision_record":
+            for k in ("option", "statement"):
+                if not op.get(k):
+                    errs.append(f"{where}.{k} missing")
+        if op.get("type") == "mandatory_review_result":
+            for k in ("review_id", "requirement_id"):
+                if not op.get(k):
+                    errs.append(f"{where}.{k} missing")
+            if "outcome" in op or "outcome" in (op.get("set") or {}):
+                errs.append(f"{where}: a review outcome is never pre-filled; the named reviewer gives it on the command "
+                            "line (--review-outcome MR-DRxx=<outcome>)")
         if op.get("type") == "relation_strength":
             errs.append(f"{where}: a relation value is never pre-filled; list the cell under relation_candidates and "
                         "let the researcher give the value on the command line")
@@ -106,14 +138,32 @@ def validate_proposal(doc: dict) -> list[str]:
     return errs
 
 
-def select_ops(doc: dict, approve, relations, env2: dict) -> list[dict]:
-    """The operations the researcher approved, plus relation values the researcher gave (for listed candidates)."""
+def select_ops(doc: dict, approve, relations, env2: dict, review_outcomes=None) -> list[dict]:
+    """The operations the researcher approved, plus relation values the researcher gave (for listed candidates).
+    0.9.5: a mandatory review's outcome comes only from --review-outcome, given by the reviewer who submits it."""
     approve = [a for a in (approve or []) if a]
     by_id = {op["op_id"]: op for op in doc["operations"]}
     unknown = [a for a in approve if a not in by_id]
     if unknown:
         raise CorrectionError(f"--approve names operations the proposal does not have: {unknown}")
     ops = [copy.deepcopy(by_id[a]) for a in approve]
+    outcomes = {}
+    for arg in review_outcomes or []:
+        m = REVIEW_ARG.match(arg.strip())
+        if not m:
+            raise CorrectionError(f"--review-outcome must look like MR-DR09=approved, got {arg!r}")
+        outcomes[m[1]] = m[2]
+    mr_ops = {op["review_id"]: op for op in ops if op["type"] == "mandatory_review_result"}
+    stray = sorted(set(outcomes) - set(mr_ops))
+    if stray:
+        raise CorrectionError(f"--review-outcome for reviews not approved in this submission: {stray}")
+    for rid, op in mr_ops.items():
+        if rid not in outcomes:
+            raise CorrectionError(f"{op['op_id']}: the reviewer's outcome for {rid} is missing (--review-outcome)")
+        op["outcome"] = outcomes[rid]
+    if mr_ops and (len(mr_ops) != len(ops) or relations):
+        raise CorrectionError("a mandatory review result is submitted by its reviewer on its own: no other operation "
+                              "or relation value may be in the same submission")
     cands = {(c["requirement_id"], c["need_id"]): c for c in doc.get("relation_candidates") or []}
     for arg in relations or []:
         m = CELL.match(arg.strip())
@@ -180,6 +230,8 @@ def _note(env2, rid, nid):
 def current_value(env2: dict, op: dict) -> dict | None:
     """The fields an operation addresses, as they are now (None when the field does not exist)."""
     t = op["type"]
+    if t in RECORD_TYPES:  # 0.9.5: a recorded decision addresses no G2 field
+        return {}
     if t == "assumption_evidence":
         a = _assumption(env2, op["requirement_id"], op["assumption_index"])
         return None if a is None else {k: a.get(k) for k in set(op["expect"]) | set(op["set"])}
@@ -202,6 +254,8 @@ def current_value(env2: dict, op: dict) -> dict | None:
 
 def is_applied(env2: dict, op: dict) -> bool:
     """True when the current state holds the values the operation set (verification of a recorded correction)."""
+    if op["type"] in RECORD_TYPES:  # holds by being recorded (and re-checked); it sets no field
+        return True
     cur = current_value(env2, op)
     if cur is None:
         return False
@@ -219,16 +273,119 @@ def _same(a, b) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ checks
+def design_team_specs(env2: dict) -> list[dict]:
+    """0.9.5: every specification item whose value the design team owns (source design_team_decision), in DR order."""
+    out = []
+    for d in env2.get("dr_details") or []:
+        for s in d.get("specification_items") or []:
+            if s.get("source") == "design_team_decision":
+                out.append({"requirement_id": d["requirement_id"], "item": s.get("item"), "value": s.get("value"),
+                            "status": s.get("status")})
+    return out
+
+
+def _check_decision_record(env2: dict, op: dict) -> list[str]:
+    from . import release_criteria
+    oid, errs = op["op_id"], []
+    if not DECISION_ID.match(op.get("decision_id") or ""):
+        errs.append(f"{oid}: decision_id must look like PRR-D14")
+    if op.get("adopt") is not None:
+        if op["adopt"] != release_criteria.VERSION or op.get("decision_id") != "PRR-D14":
+            errs.append(f"{oid}: only PRR-D14 can adopt release criteria, and only the implemented version "
+                        f"{release_criteria.VERSION}")
+        if op.get("spec_register") is None:
+            errs.append(f"{oid}: adopting {release_criteria.VERSION} needs the register of every design-team "
+                        "specification item (decision-maker and timing)")
+    reg = op.get("spec_register")
+    if reg is not None:
+        specs = {(s["requirement_id"], s["item"]) for s in design_team_specs(env2)}
+        seen = set()
+        for i, r in enumerate(reg):
+            k = (r.get("requirement_id"), r.get("item"))
+            if k not in specs:
+                errs.append(f"{oid}.spec_register[{i}]: {k} is not a design-team specification item of the approved G2")
+            if k in seen:
+                errs.append(f"{oid}.spec_register[{i}]: {k} listed twice")
+            seen.add(k)
+            if not (r.get("decision_maker") or "").strip():
+                errs.append(f"{oid}.spec_register[{i}]: decision_maker missing")
+            if r.get("timing") not in SPEC_TIMING:
+                errs.append(f"{oid}.spec_register[{i}]: timing must be one of {SPEC_TIMING}")
+            if r.get("resolve_in"):
+                m = REVIEW_ID.match(r["resolve_in"])
+                if not m or m[1] != r.get("requirement_id"):
+                    errs.append(f"{oid}.spec_register[{i}]: resolve_in must name the mandatory review of "
+                                f"{r.get('requirement_id')}")
+        missing = sorted(specs - seen)
+        if missing:
+            errs.append(f"{oid}: the register leaves out design-team specification items: {missing}")
+    return errs
+
+
+def _check_review_result(env2: dict, op: dict) -> list[str]:
+    from . import post_run_review as prr
+    oid, errs = op["op_id"], []
+    m = REVIEW_ID.match(op.get("review_id") or "")
+    if not m or m[1] != op.get("requirement_id"):
+        errs.append(f"{oid}: review_id must be MR-<requirement_id>")
+    outcome = op.get("outcome")
+    if outcome not in prr.MR_OUTCOMES:
+        errs.append(f"{oid}: outcome must be one of {prr.MR_OUTCOMES}")
+    s = op.get("set") or {}
+    conds = s.get("conditions") or []
+    if outcome in ("approved_with_conditions", "revise_dr") and not conds:
+        errs.append(f"{oid}: outcome {outcome} needs the conditions / requested changes")
+    if outcome == "approved" and conds:
+        errs.append(f"{oid}: conditions were written; the outcome is then approved_with_conditions")
+    ids = set()
+    for i, c in enumerate(conds):
+        for k in ("id", "text", "owner"):
+            if not (c.get(k) or "").strip():
+                errs.append(f"{oid}.conditions[{i}].{k} missing")
+        if c.get("due") not in CONDITION_DUE:
+            errs.append(f"{oid}.conditions[{i}].due must be one of {CONDITION_DUE}")
+        if "safety" in (op.get("categories") or []) and c.get("due") not in ("before_prototype_build",
+                                                                              "before_participant_testing"):
+            errs.append(f"{oid}.conditions[{i}]: a safety review's condition is due before the prototype is built or "
+                        "before any participant tests it")
+        if c.get("id") in ids:
+            errs.append(f"{oid}.conditions[{i}].id repeated")
+        ids.add(c.get("id"))
+    own = {x["item"] for x in design_team_specs(env2) if x["requirement_id"] == op.get("requirement_id")}
+    bound = op.get("bound_spec_items") or []
+    for b in bound:
+        if b not in own:
+            errs.append(f"{oid}: bound specification item {b!r} is not a design-team item of {op.get('requirement_id')}")
+    if outcome in prr.MR_CLOSING_OUTCOMES:
+        res = {r.get("item"): r for r in s.get("spec_resolutions") or []}
+        for b in bound:
+            r = res.get(b)
+            if not r or r.get("resolution") not in SPEC_RESOLUTION or not (r.get("text") or "").strip():
+                errs.append(f"{oid}: the review must settle the risk-bound specification item {b!r} "
+                            f"(resolution one of {SPEC_RESOLUTION}, with its text)")
+            elif r["resolution"] == "condition" and r.get("condition_id") not in ids:
+                errs.append(f"{oid}: specification item {b!r} refers to a condition that is not listed")
+    return errs
+
+
 def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
     errs = []
     keys = set()
     for op in ops:
         t, oid = op["type"], op["op_id"]
-        key = (t, op.get("requirement_id"), op.get("need_id"), op.get("assumption_index"), op.get("aspect_id"),
-               op.get("item"))
+        key = ((t, op.get("decision_id"), op.get("option")) if t == "decision_record" else
+               (t, op.get("review_id")) if t == "mandatory_review_result" else
+               (t, op.get("requirement_id"), op.get("need_id"), op.get("assumption_index"), op.get("aspect_id"),
+                op.get("item")))
         if key in keys:
             errs.append(f"{oid}: two operations address the same field")
         keys.add(key)
+        if t == "decision_record":
+            errs += _check_decision_record(env2, op)
+            continue
+        if t == "mandatory_review_result":
+            errs += _check_review_result(env2, op)
+            continue
         cur = current_value(env2, op)
         if cur is None:
             errs.append(f"{oid}: the field does not exist in the approved G2 output")
@@ -300,7 +457,14 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
 
 # ------------------------------------------------------------------------------------------------ apply
 def _describe(op) -> str:
-    s = op["set"]
+    s = op.get("set") or {}
+    if op["type"] == "decision_record":
+        return f"{op['decision_id']} 選 {op['option']}：{op['statement']}" + (
+            f"（採用 {op['adopt']}）" if op.get("adopt") else "")
+    if op["type"] == "mandatory_review_result":
+        from .post_run_review import MR_OUTCOME_ZH
+        return f"{op['review_id']} 覆核結果：{MR_OUTCOME_ZH.get(op.get('outcome'), op.get('outcome'))}" + (
+            f"（條件 {len(s.get('conditions') or [])} 項）" if s.get("conditions") else "")
     if op["type"] == "assumption_evidence":
         parts = []
         if "counter_evidence_ids" in s:
@@ -326,8 +490,12 @@ def apply_ops(env2: dict, ops: list, decision_ref: str, correction_id: str) -> t
     env["uncertainties"] = list(env.get("uncertainties") or [])
     log = []
     for op in ops:
-        s = op["set"]
+        s = op.get("set") or {}
         changed = not is_applied(env2, op)
+        if op["type"] in RECORD_TYPES:
+            log.append({"op_id": op["op_id"], "type": op["type"], "decision_id": op["decision_id"], "changed": False,
+                        "what": _describe(op) + "（只記錄決定，不改 G2 欄位）"})
+            continue
         if op["type"] == "assumption_evidence":
             a = _assumption(env, op["requirement_id"], op["assumption_index"])
             for k, v in s.items():
@@ -368,6 +536,8 @@ def fidelity(base: dict, new: dict, ops: list) -> list[str]:
     ref = copy.deepcopy(base)
     ref.pop("post_run_correction", None)
     for op in ops:
+        if op["type"] in RECORD_TYPES:
+            continue
         if op["type"] == "assumption_evidence":
             a, b = _assumption(probe, op["requirement_id"], op["assumption_index"]), \
                 _assumption(ref, op["requirement_id"], op["assumption_index"])
@@ -520,7 +690,8 @@ class OverlayView:
         return e["payload"] if e else None
 
 
-def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | None = None) -> dict:
+def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | None = None,
+         review_outcomes=None) -> dict:
     """Every write of the correction, computed on an overlay of `view` (nothing is written here). Raises
     CorrectionError when an operation does not fit the run or the re-check does not pass."""
     ap2, ap4 = current_approval(view, "G2"), current_approval(view, "G4")
@@ -531,7 +702,7 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
         raise CorrectionError(f"the proposal is for run {doc['base']['run_id']}, not {run_info['run_id']}")
     req_ref = ap2["requirements_ref"]
     env2 = view.get(req_ref["key"], req_ref["version"])
-    ops = select_ops(doc, approve, relations, env2)
+    ops = select_ops(doc, approve, relations, env2, review_outcomes)
     evidence = {e["evidence_id"] for e in view.get("input/evidence") or []}
     errs = check_ops(env2, ops, evidence)
     if errs:
@@ -552,7 +723,9 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
                                                 "approved_G4_version": view.latest_version("approved/G4")},
               "base_revision_id": (doc.get("base") or {}).get("revision_id"),
               "prepared_by": doc.get("prepared_by"), "judgment_review": doc.get("judgment_review") or [],
-              "note": "研究者的事後更正決定；只套用列出的欄位，由引擎直接套用，不執行模型或提示。"}
+              "note": ("具名覆核者的強制覆核結果；只記錄，不改 G2 欄位。" if ops and all(
+                  o["type"] == "mandatory_review_result" for o in ops) else
+                  "研究者的事後更正決定；只套用列出的欄位，由引擎直接套用，不執行模型或提示。")}
     ov.add(DECISION_KEY, record)
     new_env, log = apply_ops(env2, ops, decision_ref, doc["correction_id"])
     problems = fidelity(env2, new_env, ops) + [f"schema: {e}" for e in handoff.validate("stage2/requirements", new_env)]
@@ -618,7 +791,7 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
             "integrity_after": after}
 
 
-def preview(run_dir, proposal_path, approve=None, relations=None, review_file=None) -> dict:
+def preview(run_dir, proposal_path, approve=None, relations=None, review_file=None, review_outcomes=None) -> dict:
     """Read-only: what the correction would change, recompute and re-check, and how the shared registry, the analysis
     status (current rule) and the proposed release criteria would read afterwards. review_file: a draft review to
     read the state with (default: the run's own post_run_review.json). Nothing is written anywhere."""
@@ -631,16 +804,18 @@ def preview(run_dir, proposal_path, approve=None, relations=None, review_file=No
     try:
         ic0 = integ.current_integrity(v, info)
         reg0 = issue_registry.build_registry(v, ic0, review)
-        an0 = integ.analysis_status(v, ic0, reg0)
+        an0 = integ.analysis_status(v, ic0, reg0, review)
         p = plan(v, info, doc, approve, relations,
-                 {"reviewer_id": "(預覽，未提交)", "reviewer_role": "(預覽)", "decided_at": "(preview)"})
+                 {"reviewer_id": "(預覽，未提交)", "reviewer_role": "(預覽)", "decided_at": "(preview)"},
+                 review_outcomes)
         reg = issue_registry.build_registry(p["overlay"], p["integrity_after"], review)
-        an = integ.analysis_status(p["overlay"], p["integrity_after"], reg)
+        an = integ.analysis_status(p["overlay"], p["integrity_after"], reg, review)
 
-        def state(r, a, ic):
-            rc = release_criteria.evaluate(ic, r, review, a)
+        def state(r, a, ic, view_):
+            rc = release_criteria.evaluate(ic, r, review, a, release_criteria.context_from_view(view_, review))
             return {"registry_counts": r["counts"], "open_red": r["open_red"], "open_yellow": r["open_yellow"],
-                    "triage_counts": r.get("triage_counts"), "analysis_status": a["analysis_status"],
+                    "triage_counts": r.get("triage_counts"), "categories": {k: len(x) for k, x in r["categories"].items() if x},
+                    "analysis_status": a["analysis_status"], "analysis_rule": a["rule"], "analysis_label": a["label_zh"],
                     "blocked_reasons": a["blocked_reasons"], "partial_reasons": a["partial_reasons"],
                     "release_criteria_preview": {"would_be_status": rc["would_be_status"], "failed": rc["failed"],
                                                  "criteria": [{k: c[k] for k in ("id", "status", "open_count",
@@ -649,7 +824,7 @@ def preview(run_dir, proposal_path, approve=None, relations=None, review_file=No
         return {"run_id": info["run_id"], "correction_id": doc["correction_id"], "proposal_sha256": doc["_sha256"],
                 "review_id": (review or {}).get("review_id"), "applied_op_ids": [op["op_id"] for op in p["ops"]],
                 "recheck": p["recheck"], "keys_written_on_submit": [f"{k} ({a})" for a, k, _ in p["writes"]],
-                "before": state(reg0, an0, ic0), "after": state(reg, an, p["integrity_after"]),
+                "before": state(reg0, an0, ic0, v), "after": state(reg, an, p["integrity_after"], p["overlay"]),
                 "note": "preview only: nothing was written; the source run is unchanged"}
     finally:
         v.close()
@@ -663,7 +838,7 @@ def target_dir(source: Path, suffix: str) -> Path:
 
 
 def submit(source_run_dir, proposal_path, approve, relations, reviewer_id: str, reviewer_role: str, suffix: str,
-           review_file=None) -> dict:
+           review_file=None, review_outcomes=None) -> dict:
     """The researcher's decision: copy the source run to <run>__<suffix>, record the decision and apply it there.
     The source run is opened read-only and never written."""
     from .execlog import ExecutionLog
@@ -678,7 +853,7 @@ def submit(source_run_dir, proposal_path, approve, relations, reviewer_id: str, 
     reviewer = {"reviewer_id": reviewer_id, "reviewer_role": reviewer_role, "decided_at": now_iso()}
     v = integ.ReadOnlyView(source)
     try:
-        p = plan(v, info, doc, approve, relations, reviewer)  # everything is checked before anything is copied
+        p = plan(v, info, doc, approve, relations, reviewer, review_outcomes)  # all checked before any copy
     finally:
         v.close()
     dest = target_dir(source, suffix)
@@ -754,7 +929,37 @@ def applied_ops(view) -> list[dict]:
                         "reviewer_id": rec.get("reviewer_id"), "reviewer_role": rec.get("reviewer_role"),
                         "decided_at": rec.get("decided_at"), "recheck_ref": rk[0], "recheck": rk[1],
                         "verified": bool(env2) and rk[1] == "pass" and is_applied(env2, op),
-                        "changed_value": bool(op.get("changes_value", True))})
+                        "changed_value": bool(op.get("changes_value", True)), "superseded_by": None})
+    # 0.9.5: an earlier operation on a field that a later recorded and verified operation changed again is superseded
+    # (kept in the record, never shown as a failed correction, never used as the current decision)
+    for i, op in enumerate(out):
+        if op["type"] in RECORD_TYPES or op["verified"]:
+            continue
+        later = [x for x in out[i + 1:] if x["verified"] and x["type"] == op["type"] and _field_key(x) == _field_key(op)]
+        if later:
+            op["superseded_by"] = f"{later[-1]['correction_id']}/{later[-1]['op_id']}"
+    return out
+
+
+def _field_key(op: dict) -> tuple:
+    return (op.get("requirement_id"), op.get("need_id"), op.get("assumption_index"), op.get("aspect_id"), op.get("item"))
+
+
+def recorded_decisions(ops: list) -> dict:
+    """0.9.5: decision_id -> the latest verified decision_record (the researcher's current choice)."""
+    out = {}
+    for op in ops:
+        if op.get("type") == "decision_record" and op.get("verified"):
+            out[op["decision_id"]] = op
+    return out
+
+
+def recorded_reviews(ops: list) -> dict:
+    """0.9.5: review_id -> the latest verified mandatory_review_result (submitted by its named reviewer)."""
+    out = {}
+    for op in ops:
+        if op.get("type") == "mandatory_review_result" and op.get("verified"):
+            out[op["review_id"]] = op
     return out
 
 

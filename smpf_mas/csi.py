@@ -97,6 +97,69 @@ ADJACENT = 24  # characters around a quote searched for an evidence-ID mention (
 #               on research data)
 _PUNCT = re.compile(r"[\s\W_]+", flags=re.UNICODE)
 
+# ----------------------------------------------------------------- rule amendment CSI-0.2 (draft, 2026-11-20)
+# A PROPOSED, versioned amendment (docs/RULE_AMENDMENT_CSI02_20261120.md). Opt-in per run / sandbox through the
+# experiment config key `rule_amendment`; every run without it keeps the CSI-0.1 behaviour byte for byte.
+AMENDMENT_ID = "CSI-0.2-DRAFT-20261120"
+AMENDMENT_LABEL = "AMD-0.2"                    # suffix of the packet rules label
+AMENDMENT_PACKET_LABEL = "CSI-0.2-DRAFT"       # the only form that goes into task inputs (no 8-digit run, see transfer guard)
+AMENDMENT_STATUS = "proposed_not_ratified"
+ATTR_PROXIMITY, ATTR_EVIDENCE = "proximity", "evidence_aware"
+STRONG_LINK_MIN = 5       # R-E: a QFD link supplies goal evidence for meaningfulness only from this strength up
+SENTENCE_END = "。！？!?；;\n"
+_GAP = re.compile(r"^[\s、，,/及和與()（）\[\]【】：:]*$")          # between the IDs of one citation group
+_ADJACENT_TAIL = re.compile(r"^[\s：:()（）\[\]【】]*$")                  # between a citation and its quotation
+
+
+def amendment_on(config: dict | None) -> bool:
+    return (config or {}).get("rule_amendment") == AMENDMENT_ID
+
+
+def attribution_mode(config: dict | None) -> str:
+    """R-A: how a quoted span is tied to an evidence ID. CSI-0.1 runs keep the proximity window."""
+    return ATTR_EVIDENCE if amendment_on(config) else ATTR_PROXIMITY
+
+
+def _id_chain(segment: str, rx, aliases: dict) -> list:
+    """The group of evidence-ID mentions that ends `segment` ONLY IF nothing but whitespace, a colon or a bracket
+    follows it (the ID stands directly in front of the quotation: 'S10-0024「…」', '（E1）「…」'). IDs of one group are
+    joined by separators ('、' ',' brackets). Anything else between the ID and the quote ('E1 說「…」', '（E1）與「…」',
+    '（E1）、「…」') means the ID is not a claim about this quote. Returns full evidence IDs in reading order."""
+    ms = list(rx.finditer(segment))
+    if not ms or not _ADJACENT_TAIL.match(segment[ms[-1].end():]):
+        return []
+    grp, first = [ms[-1]], ms[-1]
+    for mm in reversed(ms[:-1]):
+        if _GAP.match(segment[mm.end():first.start()]):
+            grp.insert(0, mm)
+            first = mm
+        else:
+            break
+    return [aliases[m.group(1)] for m in grp]
+
+
+def attributed_ids(node: str, start: int, end: int, rx, aliases: dict) -> list:
+    """R-A, evidence-aware attribution of the quote node[start:end] (no character window). Two tiers:
+    (1) an evidence-ID group standing DIRECTLY in front of the quotation is an explicit claim ('S10-0024「…」'): the
+        quotation must occur in it, else it is misattributed (a swap such as 'E1「a」，E2「b」' is caught);
+    (2) every other way of writing a citation ('P08 說「…」（E1）', '「…」（E1、E2）', 'E1 說「…」', several quotes sharing
+        one group, '（E1）與「…」（E2）') is read at the sentence: the quotation is attributed when it occurs in any evidence
+        item cited in its own sentence (sentence = up to 。！？；; or a line break). A neighbouring sentence's ID is never
+        taken. Returns the IDs the caller compares with the items that contain the quotation; [] when there is none (the
+        caller then falls back to the CSI-0.1 window)."""
+    if rx is None:
+        return []
+    head = node[max(0, start - 400):start]
+    cut = max((head.rfind(c) for c in SENTENCE_END), default=-1)
+    head_sentence = head[cut + 1:]
+    direct = _id_chain(head_sentence, rx, aliases)
+    if direct:
+        return sorted(set(direct))
+    tail = node[end:end + 600]
+    stop = min((i for i in (tail.find(c) for c in SENTENCE_END) if i >= 0), default=len(tail))
+    ids = {aliases[m.group(1)] for m in rx.finditer(head_sentence + "\x00" + tail[:stop])}
+    return sorted(ids)
+
 
 def is_csi(config: dict | None) -> bool:
     return (config or {}).get("csi_rules") == CSI_VERSION
@@ -107,11 +170,16 @@ def packet_rules(config: dict | None) -> str:
     CSI run (so packets of earlier runs stay byte-identical)."""
     from .rules_v0107 import rules_of
     base = rules_of(config)
-    return f"{base}+{CSI_VERSION}" if is_csi(config) else base
+    label = f"{base}+{CSI_VERSION}" if is_csi(config) else base
+    return f"{label}+{AMENDMENT_LABEL}" if is_csi(config) and amendment_on(config) else label
 
 
 def packet_is_csi(rules_version: str | None) -> bool:
-    return bool(rules_version) and rules_version.endswith("+" + CSI_VERSION)
+    return bool(rules_version) and ("+" + CSI_VERSION) in rules_version
+
+
+def packet_is_amended(rules_version: str | None) -> bool:
+    return bool(rules_version) and ("+" + AMENDMENT_LABEL) in rules_version
 
 
 STAGE3_KEYS = ("dimension_rationales", "abstain_diagnoses")
@@ -218,7 +286,8 @@ def internal_texts(*payloads) -> list:
     return [x for x in out if x]
 
 
-def quote_findings(payload, evidence: dict, *, skip_keys=DESIGN_COPY_KEYS, internal=None) -> list:
+def quote_findings(payload, evidence: dict, *, skip_keys=DESIGN_COPY_KEYS, internal=None,
+                   attribution: str = ATTR_PROXIMITY) -> list:
     """Every quoted span in an agent output's prose fields, checked against the case evidence texts.
 
     A span next to an evidence-ID mention (within ADJACENT characters) is attributed: it must occur in one of the
@@ -258,6 +327,8 @@ def quote_findings(payload, evidence: dict, *, skip_keys=DESIGN_COPY_KEYS, inter
                 window = node[max(0, m.start() - ADJACENT):m.end() + ADJACENT]
                 cited = _mentioned_ids(window, aliases, rx)
                 found = where(parts)
+                if attribution == ATTR_EVIDENCE and found:   # R-A: the citation attached to this quote, not a window
+                    cited = attributed_ids(node, m.start(), m.end(), rx, aliases) or cited
                 if not found and all(any(pp in o for o in own) for pp in parts):
                     continue  # repeats a UR / DR wording of the system: a reference, not a participant quotation
                 content = {"field": path, "quote": span, "cited": cited, "record_evidence": list(record_ids)}
@@ -588,6 +659,72 @@ def soc_findings(env: dict, active_drs: set) -> list:
         if missing_diag:
             out.append(("SOC_ABSTAIN_DIAGNOSIS_MISSING", rid, f"{rid}: dimensions {missing_diag} are null without an "
                         f"abstain_diagnoses record ({'/'.join(ABSTAIN_REASONS)})", a))
+    return out
+
+
+# ----------------------------------------------------------------- amendment CSI-0.2: SOC meaningfulness (R-B..R-F)
+SOC_ENDPOINTS = (1, 7)   # SOP 03: the endpoints need a case-evidence inspection by a person
+
+
+def goal_evidence_chain(requirements: list, needs: list) -> dict:
+    """R-E. Per DR: the evidence a QFD link may supply as USER evidence for meaningfulness.
+    strong = evidence of URs linked with strength >= STRONG_LINK_MIN; weak = evidence reachable only through a link of
+    strength 1-3. A QFD relation is a design hypothesis: a weak link never makes evidence about another need into
+    evidence for this DR's meaningfulness. Returns {requirement_id: {"strong": set, "weak": set, "links": {UR: r}}}."""
+    ev_of = {n.get("need_id"): set(n.get("evidence_ids") or []) for n in needs or []}
+    out = {}
+    for r in requirements or []:
+        links = {x.get("need_id"): x.get("strength") for x in r.get("relations") or [] if (x.get("strength") or 0) > 0}
+        strong = {e for u, st in links.items() if st >= STRONG_LINK_MIN for e in ev_of.get(u, ())}
+        weak = {e for u, st in links.items() if st < STRONG_LINK_MIN for e in ev_of.get(u, ())} - strong
+        out[r.get("requirement_id")] = {"strong": strong, "weak": weak, "links": links}
+    return out
+
+
+def soc_amendment_findings(env: dict, active_drs: set, chain: dict, review_drs=()) -> list:
+    """Amendment CSI-0.2 checks on a stage-3 envelope. Never writes, rates or fills anything.
+    Returns [(code, subject, message, content, severity, waivable)].
+      SOC_MEANINGFULNESS_BASIS            R-C  meaningfulness rated on `design_mechanism` (SOP 03: a stated goal / value /
+                                               importance / reflective engagement is required; otherwise abstain)
+      SOC_MEANINGFULNESS_EVIDENCE_WEAK    R-E  rated on evidence reachable only through a weak QFD link (r < 5)
+      SOC_MEANINGFULNESS_EVIDENCE_OFFCHAIN R-E rated on evidence outside the DR's chain
+      SOC_ENDPOINT_REVIEW                 R-B  a rating of 1 or 7 (a person inspects the case evidence)
+      SOC_HUMAN_REVIEW_FLAG               a DR the researcher listed for human review (soc_human_review_drs)"""
+    out = []
+    rats = {(x.get("requirement_id"), x.get("dimension")): x for x in env.get("dimension_rationales") or []
+            if isinstance(x, dict)}
+    flagged = set(review_drs or [])
+    for a in env.get("assessments") or []:
+        rid = a.get("requirement_id")
+        if rid not in active_drs:
+            continue
+        ratings = a.get("ratings") or {}
+        for d, v in ratings.items():
+            if v in SOC_ENDPOINTS:
+                out.append(("SOC_ENDPOINT_REVIEW", rid, f"{rid}: {d} = {v} is a scale endpoint; SOP 03 requires a "
+                            "person to inspect the case evidence before it is used", a, "escalate", True))
+        me = rats.get((rid, "meaningfulness"))
+        if ratings.get("meaningfulness") is not None and me:
+            if me.get("basis") == "design_mechanism":
+                out.append(("SOC_MEANINGFULNESS_BASIS", rid, f"{rid}: meaningfulness is rated on basis design_mechanism; "
+                            "amendment R-C: without a participant-stated goal, value, importance or reflective "
+                            "engagement (or a provided use-context goal) the dimension is null with an abstain "
+                            "diagnosis, never a rating", me, "return", False))
+            c = chain.get(rid) or {"strong": set(), "weak": set()}
+            cited = set(me.get("evidence_ids") or [])
+            weak = sorted(cited & c["weak"])
+            off = sorted(cited - c["strong"] - c["weak"])
+            if weak:
+                out.append(("SOC_MEANINGFULNESS_EVIDENCE_WEAK", rid, f"{rid}: meaningfulness cites {weak}, reachable "
+                            "only through a weak QFD link (strength < 5); amendment R-E: a QFD relation is a design "
+                            "hypothesis, not user evidence for this DR - abstain or have a person decide", me,
+                            "return", False))
+            if off:
+                out.append(("SOC_MEANINGFULNESS_EVIDENCE_OFFCHAIN", rid, f"{rid}: meaningfulness cites {off}, which "
+                            "are not on this DR's chain", me, "return", False))
+        if rid in flagged:
+            out.append(("SOC_HUMAN_REVIEW_FLAG", rid, f"{rid}: the researcher listed this DR for human review of its "
+                        "meaningfulness (amendment CSI-0.2); no rating is accepted automatically", a, "escalate", True))
     return out
 
 

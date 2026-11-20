@@ -253,12 +253,91 @@ def _registry_checks(model, pdf_text: str, xlsx_path, add) -> None:
             add("MANDATORY_REVIEW_NOT_AUTO_APPROVED", not approved and len(mr) == len(rv.get("mandatory_reviews") or []),
                 f"強制覆核紀錄 {len(mr)} 筆：沒有覆核者、角色、時間與結果者一律是「待覆核」" if not approved else
                 f"未填覆核者卻不是待覆核：{approved}", kind="consistency")
+            # 0.9.5: a completed review in the deliverables must be one a named reviewer submitted
+            unsub = [r["review_id"] for r in rv.get("mandatory_reviews") or [] if r.get("status") == "completed"
+                     and not r.get("recorded_ref")]
+            add("MANDATORY_REVIEW_SUBMITTED", not unsub,
+                "每筆已完成的強制覆核都有提交紀錄（具名覆核者以自己的身分提交）" if not unsub else f"沒有提交紀錄：{unsub}",
+                kind="consistency")
+        rc = model.get("release_criteria")
+        if rc:
+            # 0.9.5 (G4-RC-0.2 L4 / L5): every design-team specification item and every review condition is listed in
+            # both files, and the three layers are shown
+            sheet = lambda n, col=0: {r[col] for r in wb[n].iter_rows(min_row=4, values_only=True) if r and r[col]} \
+                if n in wb.sheetnames else set()  # noqa: E731
+            specs = {s["id"] for s in rc["spec_register"]}
+            items = {s["item"] for s in rc["spec_register"]}
+            ok_s = sheet("待定規格登錄") == specs and all(_norm(i) in flat for i in items)
+            add("SPECS_VISIBLE", ok_s, f"設計團隊規格項 {len(specs)} 項全部列在 Excel「待定規格登錄」與 PDF 第 10 頁" if ok_s
+                else f"缺漏：{sorted(specs - sheet('待定規格登錄'))[:5]}", kind="consistency")
+            conds = {c["id"] for c in rc["conditions"]}
+            ok_c = sheet("覆核條件追蹤") == conds and all(_norm(c["text"]) in flat for c in rc["conditions"])
+            add("CONDITIONS_VISIBLE", ok_c, f"強制覆核條件 {len(conds)} 項全部列在 Excel「覆核條件追蹤」與 PDF 第 10 頁"
+                if ok_c else f"缺漏：{sorted(conds - sheet('覆核條件追蹤'))[:5]}", kind="consistency")
+            ok_l = all(_norm(lay["label_zh"]) in flat for lay in rc["layers"].values()) and "三層狀態" in wb.sheetnames
+            add("LAYERS_VISIBLE", ok_l, "分析完整性／原型驗證／正式研究評估三層狀態在兩份檔案都列出", kind="consistency")
+            if rc["binding"]:
+                _blocks_check(model, rc, wb, flat, rows, add)
     finally:
         wb.close()
     subjects = [s for e in model["trace"]["exclusions"] for s in e["subjects"]]
     dup = sorted({s for s in subjects if subjects.count(s) > 1})
     add("EXCLUSIONS_UNIQUE", not dup, "每個被排除或合併的 UR 只列一列" if not dup else f"重複的排除紀錄：{dup}",
         kind="consistency")
+
+
+def _blocks_check(model, rc, wb, flat, reg_rows, add) -> None:
+    """0.9.6: under the adopted criteria, the "blocks analysis completion" field of the issue registry, the decision
+    table and the assumption register says 'yes' exactly for a confirmed error, an open item of a layer-A criterion
+    or an item failing the visibility requirement of RC8-RC10, and 'no' for everything else (a design assumption
+    awaiting prototype validation is never shown as blocking). The predicate is re-derived here from the criteria
+    rows, not from the function that wrote the field."""
+    from ..post_run_review import blocks_header
+    crit = {r["id"]: r for r in rc["criteria"]}
+    where = rc.get("issue_criterion") or {}
+    items = {i["issue_id"]: i for i in model["registry"]["items"]}
+
+    def holds(iid):
+        it, cid = items.get(iid), where.get(iid)
+        return bool(it and it["blocking"]) or bool(cid and iid in (crit[cid].get("deficient_items") or []))
+
+    def says_yes(r, k):
+        return str((r[k] if len(r) > k else None) or "").startswith("是")
+
+    head = blocks_header(rc)
+    bad = []
+    cols = list(next(wb["議題登錄"].iter_rows(min_row=4, max_row=4, values_only=True)))
+    if head not in cols:
+        bad.append(f"議題登錄 欄名不是「{head}」")
+    else:
+        k = cols.index(head)
+        bad += [f"議題登錄 {r[0]}" for r in reg_rows if r[0] in items and says_yes(r, k) != holds(r[0])]
+    if "設計假設驗證計畫" in wb.sheetnames:
+        hs = list(wb["設計假設驗證計畫"].iter_rows(min_row=3, values_only=True))
+        hc = list(hs[0]) if hs else []
+        if head not in hc:
+            bad.append(f"設計假設驗證計畫 欄名不是「{head}」")
+        else:
+            k = hc.index(head)
+            bad += [f"設計假設 {r[0]}" for r in hs[1:] if r and r[0] in items and says_yes(r, k) != holds(r[0])]
+    if "研究者決策表" in wb.sheetnames:
+        ds = list(wb["研究者決策表"].iter_rows(min_row=3, values_only=True))
+        dc = list(ds[0]) if ds else []
+        if head not in dc:
+            bad.append(f"研究者決策表 欄名不是「{head}」")
+        else:
+            k, li = dc.index(head), dc.index("相關議題ID")
+            for r in ds[1:]:
+                if not (r and r[0]):
+                    continue
+                linked = [x for x in str(r[li] or "").split("、") if x in items]
+                if says_yes(r, k) != any(holds(x) for x in linked):
+                    bad.append(f"研究者決策表 {r[0]}")
+    in_pdf = _norm(head) in flat
+    add("BLOCKS_FOLLOW_RULE", not bad and in_pdf,
+        f"「{head}」在議題登錄、研究者決策表與設計假設表都依已採用準則判定：只有確認錯誤、A 層未決項目或未滿足"
+        "可見性要求者為「是」；待原型驗證的設計假設不標為阻擋（PDF 第 9 頁同欄名）" if not bad and in_pdf else
+        f"不一致：{bad[:6]}；PDF 欄名 {in_pdf}", kind="consistency")
 
 
 def write_check(result: dict, run_dir) -> Path:

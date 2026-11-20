@@ -382,6 +382,8 @@ def write_xlsx(model: dict, path) -> None:
         review_sheets(wb, model, _header, _row, _widths)  # 0.9.3 post-run review sheets (before marking)
         from .xlsx_review import correction_sheets
         correction_sheets(wb, model, _header, _row, _widths)  # 0.9.4 corrections, assumption register, criteria
+        from .xlsx_review import criteria_sheets
+        criteria_sheets(wb, model, _header, _row, _widths)  # 0.9.5 spec register (L4), conditions (L5), layers
         locs = annotate_workbook(wb, model)
         registry_sheet(wb, model, _header, _row, _widths, locs)
         integrity_sheet(wb, model, _header, _row, _widths)
@@ -548,13 +550,17 @@ def _v0107_sheets(wb, model):
     _widths(ws, [12, 44, 22, 10, 14, 50])
 
     ws = wb.create_sheet("UR覆蓋")
-    _header(ws, 1, ["UR", "覆蓋狀態", "支持 DR", "缺口", "處置建議（代理）"])
+    # 0.9.5: the agent's G2 proposal and the researcher's recorded disposition are separate columns
+    from .decision_pages import approved_disposition
+    _header(ws, 1, ["UR", "覆蓋狀態", "支持 DR", "缺口", "處置建議（代理，G2 提出；不是決定）", "已核准處置（研究者）"])
     for i, c in enumerate(x["coverage"], 2):
         sup = [f"{d} {names[d]}" if names.get(d) else d for d in c.get("supporting_requirement_ids") or []]
+        appr = approved_disposition(model, c.get("need_id"))
         _row(ws, i, [c.get("need_id"), COVERAGE_ZH.get(c.get("status"), c.get("status")), "；".join(sup) or "—",
-                     c.get("gap") or "—", c.get("disposition_proposal") or "—"],
+                     c.get("gap") or "—", c.get("disposition_proposal") or "—",
+                     appr or ("—" if c.get("status") == "full" else "待研究者決定")],
              fill=None if c.get("status") == "full" else REVIEW)
-    _widths(ws, [8, 18, 36, 50, 40])
+    _widths(ws, [8, 18, 36, 50, 40, 60])
 
     ws = wb.create_sheet("關係理由")
     _header(ws, 1, ["DR", "核心解方名稱", "UR", "r", "理由（代理詮釋）", "Evidence ID"])

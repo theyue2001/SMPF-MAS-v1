@@ -67,6 +67,11 @@ def validate_config(config: dict) -> dict:
         _check_formal_config(cfg)
     if cfg.get("csi_rules") and not rules_v0107.is_v0107(cfg):
         raise ValueError("experiment config invalid: csi_rules (RD-CSI-20261118) applies to handbook_rules v0.10.7 runs only")
+    if cfg.get("rule_amendment") and not csi.is_csi(cfg):
+        raise ValueError("experiment config invalid: rule_amendment (CSI-0.2 draft) amends the CSI-0.1 rules and needs "
+                         "csi_rules CSI-0.1-20261118")
+    if cfg.get("soc_human_review_drs") and not csi.amendment_on(cfg):
+        raise ValueError("experiment config invalid: soc_human_review_drs belongs to rule_amendment CSI-0.2")
     if cfg.get("sensitivity_alphas") is not None:
         from . import supp_sensitivity
         supp_sensitivity.validate_alphas(cfg["sensitivity_alphas"])

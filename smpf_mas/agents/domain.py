@@ -705,6 +705,16 @@ class SOCEvaluator(Agent):
                   "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
                   "soc_rules": (self.mem.get("rules/method_rules") or {}).get("stage3", {}),
                   "approved_soc_weights_readonly": w["weights"] if w else None}
+        if csi.amendment_on(self.ctx.config):  # proposed amendment CSI-0.2: which evidence may carry a goal (R-E)
+            chain = csi.goal_evidence_chain(reqs, list(needs.values()))
+            inputs["soc_amendment"] = {
+                # no 8-digit run in anything sent to an agent: the transfer guard reads it as a possible identifier
+                "amendment_id": csi.AMENDMENT_PACKET_LABEL, "status": csi.AMENDMENT_STATUS,
+                "strong_link_min": csi.STRONG_LINK_MIN,
+                "human_review_drs": list(self.ctx.config.get("soc_human_review_drs") or []),
+                "per_dr": {rid: {"goal_evidence_ids": sorted(c["strong"]), "context_only_evidence_ids": sorted(c["weak"]),
+                                 "qfd_links": {u: s for u, s in sorted(c["links"].items())}}
+                           for rid, c in sorted(chain.items())}}
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]
