@@ -48,7 +48,8 @@ class TestFork(V0107Flow):
         tree_before, core_before = sandbox.tree_hashes(parent), sandbox.core_hashes(parent)
         rec = fork(parent)
         sb = Path(rec["sandbox_dir"])
-        self.assertEqual(sb, parent.parent.parent / "PILOT_SANDBOX" / f"{rec['parent_run_id']}-SBX01")
+        # resolve(): on macOS the temp dir /var is a symlink to /private/var
+        self.assertEqual(sb.resolve(), (parent.parent.parent / "PILOT_SANDBOX" / f"{rec['parent_run_id']}-SBX01").resolve())
         # the parent: not one byte changed anywhere
         self.assertEqual(sandbox.tree_hashes(parent), tree_before)
         self.assertEqual(sandbox.core_hashes(parent), core_before)

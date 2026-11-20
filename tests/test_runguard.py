@@ -86,6 +86,24 @@ class TestSandboxBinding(TmpCase):
         with self.assertRaises(runguard.SandboxError):
             MASRun.open(cp)
 
+    def test_windows_path_recorded_on_another_machine_rebinds_to_own_folder(self):
+        _, rd = self._fresh_run()
+        cp = self._copy(rd)
+        info = json.loads((cp / "run.json").read_text(encoding="utf-8"))
+        for parent in (info["run_id"], cp.name):  # the run's own id (sandbox) or the copy's folder name
+            info["backend"]["tasks_dir"] = "C:\\Users\\someone\\SMPF MAS\\runs\\C\\B1\\" + parent + "\\agent_tasks"
+            b = runguard.tasks_dir_binding(cp, info)
+            self.assertEqual(b["action"], "rebound")
+            self.assertEqual(Path(b["tasks_dir"]), cp / "agent_tasks")
+
+    def test_windows_path_of_another_run_is_still_refused(self):
+        _, rd = self._fresh_run()
+        cp = self._copy(rd)
+        info = json.loads((cp / "run.json").read_text(encoding="utf-8"))
+        info["backend"]["tasks_dir"] = "C:\\Users\\someone\\runs\\C\\B1\\RUN-20000101T000000-ffffff\\agent_tasks"
+        with self.assertRaises(runguard.SandboxError):
+            runguard.tasks_dir_binding(cp, info)
+
     def test_file_backend_runs_are_not_affected(self):
         case, run = self.mas(SYN[0])
         info = json.loads((Path(run.run_dir) / "run.json").read_text(encoding="utf-8"))

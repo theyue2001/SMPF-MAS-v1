@@ -31,6 +31,8 @@ FONT_CANDIDATES = [
     ("C:/Windows/Fonts/msjh.ttc", "C:/Windows/Fonts/msjhbd.ttc"),
     ("C:/Windows/Fonts/mingliu.ttc", None),
     ("/System/Library/Fonts/PingFang.ttc", None),
+    ("/System/Library/Fonts/STHeiti Medium.ttc", None),  # recent macOS no longer ships PingFang.ttc at this path
+    ("/System/Library/Fonts/STHeiti Light.ttc", None),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
 ]
 GREY, DARK, LIGHT = (0.85, 0.85, 0.85), (0.15, 0.15, 0.15), (0.95, 0.95, 0.95)

@@ -99,7 +99,8 @@ class TestPromptV5(unittest.TestCase):
 
     def test_tasks_md_is_append_only_crlf(self):
         raw = (PKG / "prompts" / "tasks.md").read_bytes()
-        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""), "CRLF throughout")
+        # one line-ending style throughout: git stores LF, Windows (autocrlf) checks out CRLF
+        self.assertTrue(b"\n" not in raw.replace(b"\r\n", b"") or b"\r\n" not in raw, "no mixed line endings")
         self.assertLess(raw.index(b"Checklist (prompt v4"), raw.index(b"Checklist v2 (prompt v5"))
 
     def test_codes_and_schema_are_unchanged(self):

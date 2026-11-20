@@ -36,7 +36,8 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+import re
+from pathlib import Path, PurePath, PureWindowsPath
 
 from .util import now_iso
 
@@ -72,7 +73,10 @@ def tasks_dir_binding(run_dir, info: dict) -> dict:
     rec = Path(recorded)
     if _inside(rec, run_dir):
         return {"tasks_dir": recorded, "action": "unchanged", "recorded": recorded}
-    if rec.name == "agent_tasks" and rec.parent.name == info.get("run_id"):
+    # A path recorded on another OS (e.g. "C:\\...\\RUN-x\\agent_tasks" opened on macOS/Linux) is read with that
+    # OS's separators; only its last two components are compared, so it can still only rebind to this run's own folder.
+    named: PurePath = PureWindowsPath(recorded) if ("\\" in recorded or re.match(r"^[A-Za-z]:", recorded)) else rec
+    if named.name == "agent_tasks" and named.parent.name in (info.get("run_id"), run_dir.name):
         return {"tasks_dir": str(run_dir / "agent_tasks"), "action": "rebound", "recorded": recorded}
     raise SandboxError(
         f"refused: run.json binds task packets to {recorded}, which is outside this run dir ({run_dir}) and is "
