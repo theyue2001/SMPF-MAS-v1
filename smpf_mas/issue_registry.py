@@ -77,6 +77,12 @@ def _discriminator(code: str, subject: str, issue: dict) -> str:
     if code.startswith("QUOTE_") or code.startswith("IC_QUOTE"):
         d = issue.get("detail") or {}
         return f"{d.get('field', '')}|{d.get('quote', '')}" if d else _msg_key(issue.get("message"))
+    if code == "IC_DESIGN_ASSUMPTION_UNCONFIRMED":
+        # 0.9.3: one item per assumption. Before, several assumptions of one DR shared one ID and all but the last
+        # disappeared from the registry. The first assumption keeps the earlier ID (no discriminator); later ones
+        # are told apart by their position in the DR's list, so rewording an assumption keeps its ID.
+        idx = (issue.get("detail") or {}).get("assumption_index") or 1
+        return "" if idx == 1 else f"#{idx}"
     if not affected_ids(subject) or subject in AGENT_SUBJECTS:
         return _msg_key(issue.get("message"))
     return ""
@@ -200,7 +206,7 @@ def _adjudications(view) -> list:
     return out
 
 
-def build_registry(view, integrity: dict | None = None) -> dict:
+def build_registry(view, integrity: dict | None = None, review: dict | None = None) -> dict:
     requests = view.get("human/requests") or {}
     decisions = view.get("human/decisions") or []
     dec_by_req = {}
@@ -308,7 +314,8 @@ def build_registry(view, integrity: dict | None = None) -> dict:
         rel = RELATED.get(f["code"], set())
         hits = [it for it in items.values() if it["code"] in rel and f["subject"] in (it["subject"], *it["affected"])
                 and (not f["code"].startswith("IC_QUOTE") or _discriminator(it["code"], it["subject"], {"detail": f["detail"]})
-                     == _discriminator(f["code"], f["subject"], f))]
+                     == _discriminator(f["code"], f["subject"], f))
+                and not (f["code"] == "IC_DESIGN_ASSUMPTION_UNCONFIRMED" and it.get("current_integrity"))]
         cur = {"code": f["code"], "class": f["class"], "message": f["message"], "detail": f["detail"]}
         if hits:
             for it in hits:
@@ -330,35 +337,264 @@ def build_registry(view, integrity: dict | None = None) -> dict:
             "change_record": None, "revalidation": {"result": "still_detected", "attempt": None, "report_version": None},
             "status": "unresolved", "status_reason": "detected by the current integrity check; no gate has recorded it",
             "current_integrity": {"code": f["code"], "class": f["class"], "message": f["message"], "detail": f["detail"]}}
+    from . import post_run_correction as prc
+    try:
+        applied = prc.applied_ops(view)
+    except Exception:  # noqa: BLE001 - a view without these keys (test doubles, older runs): no correction recorded
+        applied = []
+    _apply_dispositions(items, applied)
+    if review:
+        _apply_review(items, review, applied)
     for it in items.values():
+        it.setdefault("triage", None)
+        it["field_key"] = (it.get("triage") or {}).get("field_key") or default_field(it)
         it["blocking"] = it["class"] == RED and it["status"] == "unresolved"
         it["status_zh"] = STATUS_ZH[it["status"]]
-        it["class_zh"] = CLASS_ZH[it["class"]]
-        # a cell is marked while the condition exists now: unresolved, or an approved exception whose condition the
+        # a cell is marked while the condition exists now: unresolved, an approved exception whose condition the
         # current integrity check still finds (a partial UR stays yellow after it was accepted; an accepted roof flag
-        # does not)
-        live = it["status"] == "unresolved" or (it["status"] == "approved_exception" and it["current_integrity"])
+        # does not), or (0.9.3) an approved exception a post-run review links to an open researcher decision
+        live = it["status"] == "unresolved" or (it["status"] == "approved_exception"
+                                                and (it["current_integrity"] or it.get("triage")))
         it["marker"] = it["class"] if live else None
         if it["marker"] == RED and it["status"] == "approved_exception":  # cannot happen by construction; guard
             it["status"] = "unresolved"
+            it["status_zh"] = STATUS_ZH["unresolved"]
+            it["blocking"] = True
+        # 0.9.3: the class column says whether the class describes the present or only the history (a closure that
+        # was never verified is no current error, and is not a repair either)
+        it["class_zh"] = CLASS_ZH[it["class"]] if it["marker"] or it["class"] is None else f"歷史分類（目前未標記）：{CLASS_ZH[it['class']]}"
     ordered = sorted(items.values(), key=lambda x: (x["status"] != "unresolved", x["class"] != RED, x["gate"], x["subject"], x["code"]))
     counts = {s: sum(1 for x in ordered if x["status"] == s) for s in STATUSES}
+    triage_counts = {}
+    for x in ordered:
+        if x.get("triage") and (x["status"] == "unresolved" or x["marker"]):
+            k = x["triage"]["triage"]
+            triage_counts[k] = triage_counts.get(k, 0) + 1
     return {"items": ordered, "counts": counts,
             "open_red": sum(1 for x in ordered if x["blocking"]),
             "open_yellow": sum(1 for x in ordered if x["status"] == "unresolved" and x["class"] == YELLOW),
+            "triage_counts": triage_counts, "review_id": (review or {}).get("review_id"),
             "definitions": {"statuses": STATUS_ZH, "classes": {"red": CLASS_ZH[RED], "yellow": CLASS_ZH[YELLOW],
                                                                "none": CLASS_ZH[None]}},
             "note": "closure_unverified is never counted as repaired; informational notes are not issues."}
 
 
-def markers_by_subject(registry: dict) -> dict:
+# ----------------------------------------------------------------- 0.9.3 field-level marking and post-run review
+COVERAGE_CODES = frozenset({"IC_UR_PARTIAL", "IC_UR_UNADDRESSED", "IC_COVERAGE_RECHECK", "IC_COVERAGE_UNCERTAIN",
+                            "COVERAGE_GAP", "COVERAGE_ASPECT_GAP", "COVERAGE_GAP_AFTER_EXCLUSION",
+                            "COVERAGE_RECHECK_REQUIRED", "TRACE_UR_NOT_ADDRESSED", "UR_UNADDRESSED_AFTER_DR_CHANGE"})
+
+
+def default_field(it: dict) -> str:
+    """Which field an issue is about. 'entity' marks the ID and its description cell wherever the ID appears (the
+    pre-0.9.3 behaviour, kept for structural errors and gate findings on a whole UR / DR); every other key marks only
+    the cells of that field."""
+    s = it["subject"]
+    if re.fullmatch(r"DR\d+\|UR\d+", s):
+        return "relation"
+    if re.fullmatch(r"DR\d+:\w+", s):
+        return "soc"
+    if s.startswith("roof:"):
+        return "roof"
+    if it["code"] == "IC_DESIGN_ASSUMPTION_UNCONFIRMED":
+        idx = ((it.get("current_integrity") or {}).get("detail") or {}).get("assumption_index") or 1
+        return f"assumption:{idx}"
+    if it["code"] in COVERAGE_CODES:
+        return "coverage"
+    if it["code"] == "MANDATORY_REVIEW_PENDING":
+        return "mandatory_review"
+    return "entity"
+
+
+def _matches(it: dict, m: dict) -> bool:
+    if m.get("issue_id"):
+        return it["issue_id"] == m["issue_id"]
+    if m.get("code") and it["code"] != m["code"]:
+        return False
+    if m.get("subject") and it["subject"] != m["subject"]:
+        return False
+    if m.get("assumption_index") is not None:
+        idx = ((it.get("current_integrity") or {}).get("detail") or {}).get("assumption_index") or 1
+        return idx == m["assumption_index"]
+    return True
+
+
+def _apply_dispositions(items: dict, applied: list) -> None:
+    """0.9.4: a coverage gap the researcher accepted as a known limitation in a recorded post-run correction decision
+    (verified in the current approved G2 output) is an approved exception of that decision - never a repair."""
+    from . import post_run_correction as prc
+    for op in applied:
+        if op["type"] != "coverage_status" or op.get("disposition") != "accepted_limitation" or not op["verified"]:
+            continue
+        for it in items.values():
+            if it["code"] in COVERAGE_CODES and it["subject"] == op["need_id"] and it["status"] == "unresolved" \
+                    and it["class"] != RED and it.get("current_integrity"):
+                it["status"] = "approved_exception"
+                it["status_reason"] = (f"documented gap accepted as a known limitation by {op['reviewer_role']} "
+                                       f"{op['reviewer_id']} ({op['decision_ref']}; basis: {op['disposition_basis']})")
+                it["human_decisions"] = list(it["human_decisions"]) + [prc.human_decision(op)]
+
+
+def _correction_for(t: dict, applied: list):
+    c = t.get("correction") or {}
+    if not c.get("op_id"):
+        return None
+    hits = [op for op in applied if op["op_id"] == c["op_id"]
+            and (not c.get("correction_id") or op["correction_id"] == c["correction_id"])]
+    return hits[-1] if hits else None
+
+
+def _resolve_by_correction(items: dict, it: dict, t: dict, op: dict, review: dict) -> None:
+    """0.9.4: a recorded and verified researcher correction of the field this triage entry is about."""
+    from . import post_run_correction as prc
+    from . import post_run_review as prr
+    after = (t.get("correction") or {}).get("after")
+    ch = {"before_ref": op["decision_ref"], "after_ref": op.get("recheck_ref"), "before_hash": None, "after_hash": None,
+          "changed": op["changed_value"], "before_excerpt": prc.excerpt(op["expect"]),
+          "after_excerpt": prc.excerpt(op["set"])}
+    reval = {"result": "verified", "attempt": None, "report_version": op.get("recheck_ref")}
+    who = f"{op['reviewer_role']} {op['reviewer_id']} ({op['decision_ref']})"
+    if t["triage"] == "confirmed_error":
+        # the error gets its own item, resolved and verified; the field keeps whatever the current check still finds
+        sid = stable_id(it["gate"], "POST_RUN_CONFIRMED_ERROR", it["subject"], f"{op['correction_id']}:{op['op_id']}")
+        items[sid] = {
+            "issue_id": sid, "gate": it["gate"], "code": "POST_RUN_CONFIRMED_ERROR", "subject": it["subject"],
+            "affected": list(it["affected"]), "origin": "post_run_review",
+            "source": f"post-run review {review['review_id']}（原標於 {it['issue_id']}）", "problem": t.get("finding"),
+            "latest_message": f"已由研究者授權的事後更正修正（{op['decision_ref']}）", "severity": "blocked",
+            "class": RED, "gate_blocking": False, "occurrences": 1, "first_seen": None, "last_seen": None,
+            "engine_issue_ids": [], "human_decisions": [prc.human_decision(op)],
+            "waiver": None, "proposed_correction": t.get("proposed_action"), "change_record": ch, "revalidation": reval,
+            "status": "resolved_verified",
+            "status_reason": f"confirmed error corrected by {who}; the current approved G2 output holds the corrected "
+                             "values and the post-run G2 re-check passed",
+            "current_integrity": None, "triage": {**prr.triage_view(t, review), "field_key": t.get("field_key")
+                                                  or it.get("field_key") or default_field(it)},
+            "corrects_issue_id": it["issue_id"]}
+        it["triage"] = ({**prr.triage_view(after, review), "field_key": after.get("field_key") or t.get("field_key")}
+                        if after else None)
+        it["status_reason"] += f"；確認錯誤已更正並驗證（{sid}），此欄位其餘狀態照目前檢核"
+        it["corrected_by"] = sid
+        return
+    it["human_decisions"] = list(it["human_decisions"]) + [prc.human_decision(op)]
+    it["change_record"], it["revalidation"] = ch, reval
+    if op["changed_value"]:
+        it["status"] = "resolved_verified"
+        it["status_reason"] = f"corrected by {who}; the current approved G2 output holds the corrected values and the " \
+                              "post-run G2 re-check passed"
+    else:
+        it["status"] = "approved_exception"
+        it["status_reason"] = f"the researcher kept the recorded value ({who})"
+    it["triage"] = ({**prr.triage_view(after, review), "field_key": after.get("field_key") or t.get("field_key")}
+                    if after else None)
+
+
+def _apply_review(items: dict, review: dict, applied: list | None = None) -> None:
+    from . import post_run_review as prr
+    unmatched = []
+    done = {r["review_id"]: r for r in review.get("mandatory_reviews") or [] if r.get("status") == "completed"}
+    for t in review.get("issue_triage") or []:
+        hits = [it for it in items.values() if _matches(it, t["match"])]
+        if len(hits) != 1:
+            unmatched.append((t["match"], len(hits)))
+            continue
+        it = hits[0]
+        op = _correction_for(t, applied or [])
+        if op is not None and op["verified"]:
+            _resolve_by_correction(items, it, t, op, review)
+            continue
+        mr = done.get(t.get("resolved_by_review"))
+        if mr is not None and t["triage"] != "confirmed_error" and it["class"] != RED:
+            # 0.9.4: an item handed to a mandatory review is decided by that review's named reviewer
+            it["status"] = "approved_exception" if it["status"] == "unresolved" else it["status"]
+            it["status_reason"] += (f"；由強制覆核 {mr['review_id']} 決定（{mr['reviewer_role']} {mr['reviewer_id']}，"
+                                    f"{mr['outcome']}）")
+            it["human_decisions"] = list(it["human_decisions"]) + [{
+                "request_id": mr["review_id"], "decision": f"mandatory_review:{mr['outcome']}",
+                "reviewer_role": mr["reviewer_role"], "reviewer_id": mr["reviewer_id"], "decided_at": mr["reviewed_at"],
+                "rationale": mr.get("conditions"), "instruction": None}]
+            it["triage"] = None
+            continue
+        it["triage"] = {**prr.triage_view(t, review), "field_key": t.get("field_key")}
+        if op is not None:  # recorded, but the current state does not hold it: never shown as corrected
+            it["status_reason"] += f"；事後更正 {op['decision_ref']} 已記錄，但目前核准的 G2 輸出未見更正後的值"
+        if t["triage"] == "confirmed_error":
+            it["class"] = RED
+            if it["status"] in ("approved_exception", "closure_unverified"):
+                it["status"], it["status_reason"] = "unresolved", "post-run review: confirmed error"
+        elif it["class"] is None:
+            it["class"] = YELLOW
+    if unmatched:
+        raise prr.ReviewFileError(f"post-run review entries match no single registry item: {unmatched}")
+    for t in review.get("added_items") or []:
+        cls = RED if t["triage"] == "confirmed_error" else YELLOW
+        sid = stable_id(t["gate"], t["code"], t["subject"], t["key"])
+        mr = done.get(t.get("resolved_by_review")) if cls != RED else None
+        items[sid] = {
+            "issue_id": sid, "gate": t["gate"], "code": t["code"], "subject": t["subject"],
+            "affected": affected_ids(t["subject"]), "origin": "post_run_review",
+            "source": f"post-run review {review['review_id']}", "problem": t["finding"], "latest_message": t["finding"],
+            "severity": "escalate", "class": cls, "gate_blocking": False, "occurrences": 1, "first_seen": None,
+            "last_seen": None, "engine_issue_ids": [], "human_decisions": [], "waiver": None,
+            "proposed_correction": None, "change_record": None, "revalidation": None, "status": "unresolved",
+            "status_reason": "found by the post-run review; open until a person decides",
+            "current_integrity": None, "triage": {**prr.triage_view(t, review), "field_key": t.get("field_key")},
+            "review_key": t["key"]}
+        if mr is not None:  # 0.9.4: decided by the named reviewer of the mandatory review it was handed to
+            items[sid].update(
+                status="approved_exception", triage=None,
+                status_reason=f"由強制覆核 {mr['review_id']} 決定（{mr['reviewer_role']} {mr['reviewer_id']}，{mr['outcome']}）",
+                human_decisions=[{"request_id": mr["review_id"], "decision": f"mandatory_review:{mr['outcome']}",
+                                  "reviewer_role": mr["reviewer_role"], "reviewer_id": mr["reviewer_id"],
+                                  "decided_at": mr["reviewed_at"], "rationale": mr.get("conditions"),
+                                  "instruction": None}])
+    for r in review.get("mandatory_reviews") or []:
+        sid = stable_id("G4", "MANDATORY_REVIEW_PENDING", r["requirement_id"], r["review_id"])
+        done = r["status"] == "completed"
+        cats = "、".join(prr.MANDATORY_ZH.get(c, c) for c in r.get("categories") or [])
+        items[sid] = {
+            "issue_id": sid, "gate": "G4", "code": "MANDATORY_REVIEW_PENDING", "subject": r["requirement_id"],
+            "affected": [r["requirement_id"]], "origin": "post_run_review",
+            "source": f"post-run review {review['review_id']} / {r['review_id']}",
+            "problem": f"{r['requirement_id']} 的{cats}強制覆核（{r['review_id']}）"
+                       + ("已完成" if done else "尚未完成；紀錄已備妥，未核准"),
+            "latest_message": prr.MR_STATUS_ZH[r["status"]], "severity": "escalate", "class": YELLOW,
+            "gate_blocking": False, "occurrences": 1, "first_seen": None, "last_seen": None, "engine_issue_ids": [],
+            "human_decisions": ([{"request_id": r["review_id"], "decision": f"mandatory_review:{r.get('outcome')}",
+                                  "reviewer_role": r.get("reviewer_role"), "reviewer_id": r.get("reviewer_id"),
+                                  "decided_at": r.get("reviewed_at"), "rationale": r.get("conditions"),
+                                  "instruction": None}] if done else []),
+            "waiver": None, "proposed_correction": None, "change_record": None, "revalidation": None,
+            "status": "approved_exception" if done else "unresolved",
+            "status_reason": (f"mandatory review completed by {r.get('reviewer_role')} {r.get('reviewer_id')}"
+                              if done else "mandatory review not yet done (the G4 acknowledgement only confirmed that it "
+                                           "must be done separately)"),
+            "current_integrity": None, "review_key": r["review_id"],
+            "triage": {"triage": "researcher_decision", "triage_zh": prr.TRIAGE_ZH["researcher_decision"],
+                       "field": f"{r['review_id']} 覆核結果", "finding": None, "evidence": [],
+                       "proposed_action": "完成覆核並記錄覆核者、時間與結果", "decision_id": r.get("decision_id"),
+                       "coverage_impact": "低名次不得刪除強制要求", "field_key": "mandatory_review",
+                       "source": f"post-run review {review['review_id']}"} if not done else None}
+
+
+def _marker_line(it) -> str:
+    tri = it.get("triage") or {}
+    return (f"{it['issue_id']} {it['class_zh']}｜{it['status_zh']}｜{it['code']}"
+            + (f"｜{tri.get('triage_zh')}" if tri else "") + (f"｜{tri['decision_id']}" if tri.get("decision_id") else ""))
+
+
+def markers_by_subject(registry: dict, include_fields: bool = False) -> dict:
     """subject -> {"class": red|yellow, "issues": [ids], "text": [...]}; the strongest class wins. Keys are the exact
     subject (a UR / DR / candidate ID, a relation 'DRxx|URyy', a SOC dimension 'DRxx:dim', a roof pair) and, for a
     confirmed error on a composite subject, also the UR / DR IDs it involves. Resolved and closure-unverified items
-    mark nothing."""
+    mark nothing. 0.9.3: only issues about the whole UR / DR ('entity') or about their own cell (relation, SOC
+    dimension, roof pair) are here; an issue about one field (an assumption, a coverage judgement, a specification
+    item, a mandatory review) marks only that field (field_markers) and never the whole UR / DR. include_fields=True
+    folds them in again, for the diagnostic export whose sheets have no per-field cells."""
     out: dict = {}
     for it in registry["items"]:
-        if not it["marker"]:
+        if not it["marker"] or (not include_fields
+                                and it.get("field_key", "entity") not in ("entity", "relation", "soc", "roof")):
             continue
         targets = {it["subject"]}
         if it["marker"] == RED:
@@ -367,5 +603,20 @@ def markers_by_subject(registry: dict) -> dict:
             cur = out.setdefault(t, {"class": None, "issues": [], "text": []})
             cur["class"] = RED if RED in (cur["class"], it["marker"]) else it["marker"]
             cur["issues"].append(it["issue_id"])
-            cur["text"].append(f"{it['issue_id']} {it['class_zh']}｜{it['status_zh']}｜{it['code']}")
+            cur["text"].append(_marker_line(it))
+    return out
+
+
+def field_markers(registry: dict) -> dict:
+    """subject -> field key -> {"class", "issues", "text"} for issues about one field of a UR / DR. Field keys:
+    'text' (the UR / DR wording), 'assumption:<n>', 'spec:<item>', 'coverage', 'mandatory_review'."""
+    out: dict = {}
+    for it in registry["items"]:
+        fk = it.get("field_key", "entity")
+        if not it["marker"] or fk in ("entity", "relation", "soc", "roof"):
+            continue
+        cur = out.setdefault(it["subject"], {}).setdefault(fk, {"class": None, "issues": [], "text": []})
+        cur["class"] = RED if RED in (cur["class"], it["marker"]) else it["marker"]
+        cur["issues"].append(it["issue_id"])
+        cur["text"].append(_marker_line(it))
     return out

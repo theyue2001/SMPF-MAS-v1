@@ -39,10 +39,70 @@ def _mark(ws, cell, mk, locs) -> None:
         locs.setdefault(iid, []).append((ws.title, cell.coordinate))
 
 
+def _pointer(cell, subject, fm) -> None:
+    """0.9.3: a comment without fill on a UR / DR ID cell, naming its field-level issues (traceability without
+    highlighting the whole item)."""
+    lines = [f"欄位層級議題（{k}）：" + "、".join(x["issues"]) for k, x in fm.items()]
+    old = cell.comment.text + "\n" if cell.comment else ""
+    cell.comment = Comment(old + f"{subject} " + "\n".join(lines) + "\n見「設計假設與規格」「覆蓋重算」「強制覆核紀錄」",
+                           "SMPF-MAS")
+
+
+def _field_cells(wb, model, locs) -> None:
+    """0.9.3: mark only the cells of the field an issue is about."""
+    fms = model.get("field_markers") or {}
+    if not fms:
+        return
+
+    def mark_row(ws, r, cols, mk):
+        for c in cols:
+            _mark(ws, ws.cell(row=r, column=c), mk, locs)
+
+    if "設計假設與規格" in wb.sheetnames:
+        ws = wb["設計假設與規格"]
+        seen = {}
+        for r in range(2, min(ws.max_row, MAX_ROWS) + 1):
+            dr, kind, item = ws.cell(row=r, column=1).value, ws.cell(row=r, column=2).value, ws.cell(row=r, column=3).value
+            fm = fms.get(dr) or {}
+            if kind == "設計假設":
+                seen[dr] = seen.get(dr, 0) + 1
+                mk = fm.get(f"assumption:{seen[dr]}")
+                if mk:
+                    mark_row(ws, r, (3, 6, 8), mk)
+            elif kind == "規格項目":
+                mk = fm.get(f"spec:{item}")
+                if mk:
+                    mark_row(ws, r, (3, 4, 5), mk)
+    for title, cols in (("覆蓋重算", (1, 4, 8)), ("UR覆蓋", (1, 2, 4))):
+        if title in wb.sheetnames:
+            ws = wb[title]
+            for r in range(2, min(ws.max_row, MAX_ROWS) + 1):
+                mk = (fms.get(ws.cell(row=r, column=1).value) or {}).get("coverage")
+                if mk:
+                    mark_row(ws, r, cols, mk)
+    if "強制覆核紀錄" in wb.sheetnames:
+        ws = wb["強制覆核紀錄"]
+        for r in range(2, min(ws.max_row, MAX_ROWS) + 1):
+            mk = (fms.get(ws.cell(row=r, column=2).value) or {}).get("mandatory_review")
+            if mk:
+                mark_row(ws, r, (1, 4), mk)
+    for title, col in (("設計要求DR", 3), ("使用者需求UR", 2)):  # wording issues: the description cell only
+        if title in wb.sheetnames:
+            ws = wb[title]
+            for r in range(2, min(ws.max_row, MAX_ROWS) + 1):
+                sid = ws.cell(row=r, column=1).value
+                fm = fms.get(sid) or {}
+                if fm.get("text"):
+                    _mark(ws, ws.cell(row=r, column=col), fm["text"], locs)
+                if fm:
+                    _pointer(ws.cell(row=r, column=1), sid, fm)
+
+
 def annotate_workbook(wb, model) -> dict:
     """Mark affected cells; returns issue_id -> [(sheet, cell)]."""
     markers = model.get("markers") or {}
     locs: dict = {}
+    _field_cells(wb, model, locs)
     if not markers:
         return locs
     for ws in wb.worksheets:
@@ -93,9 +153,11 @@ def annotate_workbook(wb, model) -> dict:
     return locs
 
 
-def _fmt_decisions(hs) -> str:
+def _fmt_decisions(hs, drafts_submitted: bool = False) -> str:
+    from ..reporting_text import show
     return "\n".join(f"{h.get('decided_at') or ''} {h.get('decision')}｜{h.get('reviewer_role') or ''}｜"
-                     f"{(h.get('rationale') or '')[:80]}" for h in hs[-4:])
+                     + str(show(h.get('rationale') or '', drafts_submitted and h.get("reviewer_role") == "researcher",
+                                h.get("reviewer_id"), h.get("decided_at")))[:120] for h in hs[-4:])
 
 
 def registry_sheet(wb, model, header, row, widths, locs) -> None:
@@ -104,25 +166,37 @@ def registry_sheet(wb, model, header, row, widths, locs) -> None:
     ws["A1"] = ("議題登錄（Excel 與 PDF 共用同一份議題編號、嚴重度與狀態）｜紅字＝確認錯誤；亮黃底＝需要覆核；"
                 "其餘無標記。「不再出現但修正未證實」不算已修正。")
     ws["A1"].font = Font(bold=True)
-    ws["A2"] = "　".join(f"{v} {reg['counts'][k]}" for k, v in reg["definitions"]["statuses"].items()) + \
+    from .decision_pages import registry_counts_text
+    from ..reporting_text import show
+    ds = bool(model.get("drafts_submitted"))
+    ws["A2"] = registry_counts_text(reg) + \
         f"　｜目前阻擋（紅字未解決）{reg['open_red']}｜需覆核未解決 {reg['open_yellow']}"
     cols = ["議題ID", "Gate", "對象", "受影響 UR/DR", "代碼", "類別", "狀態", "目前阻擋", "Gate 當時是否阻擋",
             "來源", "原始問題", "最新訊息", "建議修正（人工指示）", "人工決定", "修正前（節錄）", "修正後（節錄）",
-            "內容是否改變", "重檢結果", "狀態理由", "目前完整性檢核", "標記位置"]
+            "內容是否改變", "重檢結果", "狀態理由", "目前完整性檢核", "標記位置",
+            # 0.9.3 post-run review (Claude-drafted classification; not a human decision)
+            "標記欄位", "事後分類", "事後發現", "建議處置（待研究者決定）", "決策編號", "是否阻擋完整結果"]
     header(ws, 4, cols)
+    from ..post_run_review import blocks_text
     for i, it in enumerate(reg["items"], 5):
         ch, rv = it.get("change_record") or {}, it.get("revalidation") or {}
         loc = locs.get(it["issue_id"]) or []
+        tri = it.get("triage") or {}
         row(ws, i, [it["issue_id"], it["gate"], it["subject"], ", ".join(it["affected"]), it["code"], it["class_zh"],
                     it["status_zh"], "是" if it["blocking"] else "否", "是" if it["gate_blocking"] else "否",
-                    it["source"], it["problem"], it["latest_message"] if it["latest_message"] != it["problem"] else "",
-                    it.get("proposed_correction") or "未記錄", _fmt_decisions(it["human_decisions"]) or "—",
+                    it["source"], show(it["problem"], ds),
+                    show(it["latest_message"], ds) if it["latest_message"] != it["problem"] else "",
+                    show(it.get("proposed_correction"), ds) or "未記錄", _fmt_decisions(it["human_decisions"], ds) or "—",
                     ch.get("before_excerpt") or "—", ch.get("after_excerpt") or "—",
                     {True: "是", False: "否"}.get(ch.get("changed"), "—"),
-                    {"not_detected": f"重檢未再出現（第 {rv.get('attempt')} 次）", "still_detected": "仍偵測到"}
+                    {"not_detected": f"重檢未再出現（第 {rv.get('attempt')} 次）", "still_detected": "仍偵測到",
+                     "verified": f"事後更正已驗證（{rv.get('report_version')}）"}
                     .get(rv.get("result"), "—"), it["status_reason"],
                     (it["current_integrity"] or {}).get("code") or "—",
-                    "、".join(f"{s}!{c}" for s, c in loc[:4]) or "—"])
+                    "、".join(f"{s}!{c}" for s, c in loc[:4]) or "—",
+                    tri.get("field") or it.get("field_key") or "—", tri.get("triage_zh") or "—",
+                    tri.get("finding") or "—", tri.get("proposed_action") or "—", tri.get("decision_id") or "—",
+                    blocks_text([it]) if (it["status"] == "unresolved" or it["marker"]) else "否"])
         idc, clc = ws.cell(row=i, column=1), ws.cell(row=i, column=6)
         if it["marker"] == "red":
             idc.font = clc.font = RED_FONT
@@ -130,7 +204,8 @@ def registry_sheet(wb, model, header, row, widths, locs) -> None:
             idc.fill = clc.fill = YELLOW_FILL
         if loc:
             idc.hyperlink = f"#'{loc[0][0]}'!{loc[0][1]}"
-    widths(ws, [16, 6, 16, 16, 30, 14, 16, 8, 8, 26, 60, 40, 40, 50, 30, 30, 8, 18, 40, 22, 30])
+    widths(ws, [16, 6, 16, 16, 30, 14, 16, 8, 8, 26, 60, 40, 40, 50, 30, 30, 8, 18, 40, 22, 30,
+                24, 18, 50, 50, 12, 22])
     ws.freeze_panes = "B5"
 
 
@@ -139,37 +214,63 @@ def integrity_sheet(wb, model, header, row, widths) -> None:
     ws = wb.create_sheet("目前完整性與Gate歷程", 2)
     ws["A1"] = "歷史 Gate 決定照原紀錄保留；目前完整性以今日規則重新檢核目前狀態。歷史通過不覆蓋目前的確認錯誤。"
     ws["A1"].font = Font(bold=True)
-    rows = [("分析狀態", an["label_zh"]), ("目前完整性", IC_STATUS_ZH[ic["status"]]),
+    from .decision_pages import issue_mark_summary
+    summary, scls = issue_mark_summary(ic, model["registry"])
+    rows = [("分析狀態", an["label_zh"]),
+            ("目前完整性（確定性規則）", f"{IC_STATUS_ZH[ic['status']]}｜紅字 {ic['counts']['red']} 項、黃底 {ic['counts']['yellow']} 項"),
+            ("議題標記（PDF 與 Excel 共用）", summary),
             ("run_id", ids["run_id"]), ("revision_id", ids.get("revision_id")), ("export_id", ids.get("export_id")),
             ("檢核時間", ic["checked_at"]),
             ("封鎖原因", "；".join(an["blocked_reasons"]) or "無"), ("部分結果原因", "；".join(an["partial_reasons"]) or "無")]
     for i, (k, v) in enumerate(rows, 3):
         row(ws, i, [k, v])
+        if k.startswith("議題標記") and scls == "red":  # 0.9.4: the confirmed error is red here too
+            ws.cell(row=i, column=2).font = RED_FONT
+        elif k.startswith("議題標記") and scls == "yellow":
+            ws.cell(row=i, column=2).fill = YELLOW_FILL
     r0 = len(rows) + 5
     header(ws, r0, ["Gate", "檢核次數", "最後一次結果（歷史）", "最後檢核時間", "目前是否通過（歷史核准）", "核准時豁免議題數"])
     for i, h in enumerate(ic["historical_gates"], r0 + 1):
         row(ws, i, [h["gate"], h["attempts"], h["last_decision"] or "—", h["last_checked_at"] or "—",
                     "通過" if h["passed"] else ("已被取代" if h["superseded"] else "未通過"), h["waived_at_pass"]])
     r1 = r0 + len(ic["historical_gates"]) + 3
-    header(ws, r1, ["目前完整性檢核", "類別", "Gate", "對象", "說明"])
+    header(ws, r1, ["目前完整性檢核", "類別（議題登錄）", "Gate", "對象", "說明", "議題ID"])
+    # 0.9.4: the class shown is the shared registry's, so a finding a post-run review confirmed as an error is red here
+    # as in 議題登錄 and the PDF (the deterministic rule alone would show it yellow)
+    by_finding = {}
+    for it in model["registry"]["items"]:
+        ci = it.get("current_integrity")
+        if ci:
+            by_finding.setdefault((ci["code"], it["subject"], ci["message"]), it)
     for i, f in enumerate(ic["findings"], r1 + 1):
-        row(ws, i, [IC_CODES[f["code"]][2], "紅字：確認錯誤" if f["class"] == "red" else "黃底：需要覆核", f["gate"],
-                    f["subject"], f["message"]])
+        it = by_finding.get((f["code"], f["subject"], f["message"])) or {}
+        cls = "red" if it.get("marker") == "red" or f["class"] == "red" else "yellow"
+        row(ws, i, [IC_CODES[f["code"]][2], ("紅字：確認錯誤" if cls == "red" else "黃底：需要覆核")
+                    + ("（事後審查確認）" if cls == "red" and f["class"] != "red" else ""), f["gate"],
+                    f["subject"], f["message"], it.get("issue_id") or "—"])
         c = ws.cell(row=i, column=2)
-        if f["class"] == "red":
+        if cls == "red":
             c.font = RED_FONT
         else:
             c.fill = YELLOW_FILL
-    widths(ws, [30, 30, 22, 30, 26, 90])
+    widths(ws, [30, 30, 22, 30, 26, 90, 16])
     for r in ws.iter_rows(min_row=3):
         for c in r:
             c.alignment = Alignment(wrap_text=True, vertical="top")
 
 
 def analysis_rows(model) -> list:
+    from .decision_pages import issue_mark_summary
     an, ids = model["analysis"], model["ids"]
     return [("分析狀態", an["label_zh"] + ("" if an["analysis_status"] == "complete" else
                                           "（原因見「目前完整性與Gate歷程」）")),
             ("revision_id", ids.get("revision_id")), ("export_id", ids.get("export_id")),
+            *([("事後審查", f"{model['review']['review_id']}（基準 revision {model['review']['base'].get('revision_id')}；"
+                          "Claude 起草的分類與紀錄，不是人工決定）")] if model.get("review") else []),
+            *([("事後更正", "、".join(sorted({c['correction_id'] for c in model['corrections']}))
+                + f"（研究者決定 {len(model['corrections'])} 項操作，已驗證 "
+                  f"{sum(1 for c in model['corrections'] if c['verified'])}；見「事後更正紀錄」）")]
+              if model.get("corrections") else []),
+            ("議題標記（PDF 與 Excel 共用）", issue_mark_summary(model["integrity"], model["registry"])[0]),
             ("標記說明", "紅字＝確認錯誤；亮黃底＝需要覆核（淡黃底仍是可編輯輸入欄）；詳見「議題登錄」。"
                      "分析狀態：" + "／".join(ANALYSIS_ZH.values()))]

@@ -231,6 +231,12 @@ def current_integrity(view, info: dict | None = None) -> dict:
     for a in soc.get("assessments") or []:
         if a.get("requirement_id") in active_drs:
             cited.append(("G3", a["requirement_id"], a.get("evidence_ids") or []))
+    for dd in env2.get("dr_details") or []:  # 0.9.4: counter-evidence recorded by a post-run correction
+        if isinstance(dd, dict) and dd.get("requirement_id") in active_drs:
+            ce = [e for a in dd.get("design_assumptions") or [] if isinstance(a, dict)
+                  for e in a.get("counter_evidence_ids") or []]
+            if ce:
+                cited.append(("G2", dd["requirement_id"], ce))
     for gate, subj, ids in cited:
         missing = sorted(e for e in ids if e not in evidence)
         if missing:
@@ -270,11 +276,18 @@ def current_integrity(view, info: dict | None = None) -> dict:
     for dd in env2.get("dr_details") or []:
         if not isinstance(dd, dict) or dd.get("requirement_id") not in active_drs:
             continue
-        for a in dd.get("design_assumptions") or []:
+        for idx, a in enumerate(dd.get("design_assumptions") or [], 1):
             if isinstance(a, dict) and a.get("status") != "supported":
+                # 0.9.3: the assumption's position in the DR's list keeps several assumptions of one DR apart
+                extra = ""  # 0.9.4: counter-evidence and an unverified mitigation stay visible in the message
+                if a.get("counter_evidence_ids"):
+                    extra += f"; counter-evidence {', '.join(a['counter_evidence_ids'])}"
+                if a.get("mitigation_effectiveness"):
+                    extra += f"; mitigation effectiveness {a['mitigation_effectiveness']}"
                 findings.append(_finding("IC_DESIGN_ASSUMPTION_UNCONFIRMED", dd["requirement_id"],
-                                         f"{dd['requirement_id']}: design assumption [{a.get('status')}] "
-                                         f"{a.get('assumption')}", detail=a, evidence_ids=a.get("evidence_ids") or []))
+                                         f"{dd['requirement_id']}: design assumption #{idx} [{a.get('status')}] "
+                                         f"{a.get('assumption')}{extra}", detail={**a, "assumption_index": idx},
+                                         evidence_ids=a.get("evidence_ids") or []))
     findings += calculation_findings(b)
     red = [f for f in findings if f["class"] == RED]
     yellow = [f for f in findings if f["class"] == YELLOW]
@@ -307,6 +320,10 @@ def analysis_status(view, integrity: dict, registry: dict | None = None) -> dict
     red = [f for f in integrity["findings"] if f["class"] == RED]
     if red:
         reasons.append(f"目前完整性檢核有 {len(red)} 項確認錯誤（紅字）")
+    if registry is not None:  # 0.9.3: a confirmed error in the shared registry (e.g. found by a post-run review)
+        extra = [i for i in registry["items"] if i["blocking"] and not (i.get("current_integrity") or {}).get("class") == RED]
+        if extra:
+            reasons.append(f"議題登錄另有 {len(extra)} 項確認錯誤（紅字）：{', '.join(i['issue_id'] for i in extra)}")
     blocked = bool(reasons)
     partial = []
     codes = {}
@@ -324,7 +341,14 @@ def analysis_status(view, integrity: dict, registry: dict | None = None) -> dict
     if registry is not None:
         unresolved = [i for i in registry["items"] if i["status"] == "unresolved" and i["class"] == YELLOW]
         if unresolved:
-            partial.append(f"{len(unresolved)} 項需覆核議題仍未解決")
+            kinds = {}
+            for i in unresolved:  # 0.9.3: what the open review work is (post-run review classes when present)
+                k = (i.get("triage") or {}).get("triage_zh") or "需覆核"
+                if i["code"] == "MANDATORY_REVIEW_PENDING":
+                    k = "強制覆核待完成"
+                kinds[k] = kinds.get(k, 0) + 1
+            detail = "、".join(f"{k} {n}" for k, n in kinds.items()) if len(kinds) > 1 or "需覆核" not in kinds else ""
+            partial.append(f"{len(unresolved)} 項需覆核議題仍未解決" + (f"（{detail}）" if detail else ""))
     kind = "blocked_diagnostic" if blocked else ("partial" if partial else "complete")
     return {"analysis_status": kind, "label_zh": ANALYSIS_ZH[kind], "short_zh": ANALYSIS_SHORT_ZH[kind],
             "blocked_reasons": reasons, "partial_reasons": partial, "completed": completed, "decided": decided,

@@ -151,9 +151,11 @@ def cmd_integrity(args):
     info = read_json(Path(args.run_dir) / "run.json")
     v = integ.ReadOnlyView(args.run_dir)
     try:
+        from . import csi, post_run_review
+        review = post_run_review.load(args.run_dir) if csi.is_csi(info.get("config")) else None  # 0.9.3
         ic = integ.current_integrity(v, info)
-        reg = issue_registry.build_registry(v, ic)
-        out = {"run_id": info["run_id"], **{k: x for k, x in versioning.revision_info(v, info["run_id"]).items()
+        reg = issue_registry.build_registry(v, ic, review)
+        out = {"run_id": info["run_id"], **{k: x for k, x in versioning.revision_info(v, info["run_id"], review).items()
                                             if k != "run_id"},
                "analysis": integ.analysis_status(v, ic, reg), "integrity": ic,
                "registry": {"counts": reg["counts"], "open_red": reg["open_red"], "open_yellow": reg["open_yellow"],
@@ -167,6 +169,52 @@ def cmd_integrity(args):
             "historical_gates": ic["historical_gates"], "registry_counts": reg["counts"], "open_red": reg["open_red"],
             "red_items": [{"issue_id": i["issue_id"], "subject": i["subject"], "code": i["code"]}
                           for i in reg["items"] if i["blocking"]], **({"written": args.out} if args.out else {})})
+    return 0
+
+
+def cmd_post_run_correction(args):
+    """0.9.4: preview (read-only) or submit (the researcher's decision, applied on a new copy) a post-run correction."""
+    import json
+    from . import post_run_correction as prc
+    approve = [a.strip() for a in (args.approve or "").split(",") if a.strip()]
+    try:
+        if args.mode == "preview":
+            out = prc.preview(args.run_dir, args.proposal, approve, args.relation, args.review_file)
+            if args.out:
+                Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+            _print({k: out[k] for k in ("run_id", "correction_id", "review_id", "applied_op_ids", "keys_written_on_submit",
+                                        "before", "after", "note")}
+                   | {"recheck": {k: out["recheck"][k] for k in ("decision", "integrity_before", "integrity_after",
+                                                                  "new_red_findings", "calculation")}})
+            return 0
+        if not (args.reviewer_id and args.reviewer_role and args.suffix):
+            raise prc.CorrectionError("submit needs --reviewer-id, --reviewer-role and --suffix")
+        _print(prc.submit(args.run_dir, args.proposal, approve, args.relation, args.reviewer_id, args.reviewer_role,
+                          args.suffix, args.review_file))
+        return 0
+    except prc.CorrectionError as exc:
+        sys.stderr.write(f"post-run correction refused: {exc}\n")
+        return 2
+
+
+def cmd_release_criteria(args):
+    """0.9.4: the proposed release criteria next to the current analysis status (read-only)."""
+    from . import csi, integrity as integ, issue_registry, post_run_review, release_criteria
+    from .util import read_json
+    info = read_json(Path(args.run_dir) / "run.json")
+    v = integ.ReadOnlyView(args.run_dir)
+    try:
+        review = post_run_review.load(args.run_dir) if csi.is_csi(info.get("config")) else None
+        ic = integ.current_integrity(v, info)
+        reg = issue_registry.build_registry(v, ic, review)
+        an = integ.analysis_status(v, ic, reg)
+        rc = release_criteria.evaluate(ic, reg, review, an)
+    finally:
+        v.close()
+    _print({"run_id": info["run_id"], "analysis_status_current_rule": an["analysis_status"],
+            "proposed_criteria": rc["version"], "binding": rc["binding"], "would_be_status": rc["would_be_status"],
+            "criteria": [{k: c[k] for k in ("id", "status", "open_count", "text_zh")} for c in rc["criteria"]],
+            "note": rc["note"]})
     return 0
 
 
@@ -584,6 +632,27 @@ def build_parser():
     ig_.add_argument("run_dir")
     ig_.add_argument("--out", help="also write the JSON report to this file")
     ig_.set_defaults(fn=cmd_integrity)
+    pc = sub.add_parser("post-run-correction",
+                        help="0.9.4: the researcher's correction of G2 fields of a completed run, applied by the engine "
+                             "on a NEW copy of the run (preview writes nothing; submit never writes the source run)")
+    pc.add_argument("mode", choices=("preview", "submit"))
+    pc.add_argument("run_dir", help="the source run directory (opened read-only)")
+    pc.add_argument("--proposal", required=True, help="the correction proposal file (smpf-post-run-correction-0.1)")
+    pc.add_argument("--approve", default="", help="comma-separated operation IDs the researcher approves (e.g. C01,C02)")
+    pc.add_argument("--relation", action="append", default=[],
+                    help="a relation value the researcher decides for a listed candidate, e.g. 'DR25|UR25=5' "
+                         "(the current value records that it is kept)")
+    pc.add_argument("--review-file", help="post_run_review.json draft to read the state with (preview) / to place "
+                                          "in the new copy (submit)")
+    pc.add_argument("--reviewer-id", help="submit: the researcher's own reviewer id")
+    pc.add_argument("--reviewer-role", help="submit: e.g. researcher (never claude_*)")
+    pc.add_argument("--suffix", help="submit: name of the new copy, e.g. PRC-20261119-01")
+    pc.add_argument("--out", help="preview: also write the JSON preview to this file")
+    pc.set_defaults(fn=cmd_post_run_correction)
+    rcq = sub.add_parser("release-criteria", help="0.9.4: evaluate the PROPOSED G4 release criteria G4-RC-0.1 on a "
+                                                  "run (read-only; not binding; the analysis status is unchanged)")
+    rcq.add_argument("run_dir")
+    rcq.set_defaults(fn=cmd_release_criteria)
     ui = sub.add_parser("ui", help="start the local review interface (127.0.0.1 only)")
     ui.add_argument("--port", type=int, default=8765)
     ui.add_argument("--runs-dir", default=str(ROOT / "runs"))

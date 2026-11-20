@@ -240,22 +240,36 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     model["csi_report"] = csi_reporting.build(v, info, model, env1_used or {}, env2_used or {}, soc_env, evidence)
     model["layout"] = "decision" if csi.is_csi(info.get("config")) else "legacy"
     model["supp_sensitivity"] = None  # filled by export_run (supp_sensitivity.analyse)
-    add_quality(model, v, info)
+    add_quality(model, v, info, run_dir=run_dir)
     return model
 
 
-def add_quality(model: dict, v, info: dict) -> None:
+def add_quality(model: dict, v, info: dict, run_dir=None) -> None:
     """engine 0.9.0 (RD-QF-20261119): current integrity, the shared issue registry, the analysis status and the
     revision identity. Read-only. The result-status label of both files is the analysis status (complete / partial /
-    blocked-diagnostic), never a bare FINAL."""
+    blocked-diagnostic), never a bare FINAL. 0.9.3: a post-run review next to the run (post_run_review.json) is
+    applied to the registry and becomes part of the revision identity; field-level markers."""
     from .. import integrity as integ
-    from .. import issue_registry, versioning
+    from .. import issue_registry, post_run_review, reporting_text, versioning
+    review = post_run_review.load(run_dir) if run_dir is not None and model.get("layout") == "decision" else None
     ic = integ.current_integrity(v, info)
-    reg = issue_registry.build_registry(v, ic)
+    reg = issue_registry.build_registry(v, ic, review)
     an = integ.analysis_status(v, ic, reg)
     model["integrity"], model["registry"], model["analysis"] = ic, reg, an
     model["markers"] = issue_registry.markers_by_subject(reg)
-    model["ids"].update({k: x for k, x in versioning.revision_info(v, info["run_id"]).items() if k != "run_id"})
+    model["field_markers"] = issue_registry.field_markers(reg)
+    model["review"] = review
+    model["audit"] = post_run_review.historical_audit(reg)
+    model["drafts_submitted"] = reporting_text.drafts_submitted(v)
+    # 0.9.4: recorded post-run corrections, the design-assumption register and the proposed release criteria
+    from .. import post_run_correction, release_criteria
+    from ..views import current_approval
+    model["corrections"] = post_run_correction.applied_ops(v)
+    ap2 = current_approval(v, "G2")
+    details = {r["requirement_id"]: r.get("details") or {} for r in model.get("requirements") or []}
+    model["hypotheses"] = post_run_review.hypothesis_rows(reg, details, (ap2 or {}).get("requirements_ref"))
+    model["release_criteria"] = release_criteria.evaluate(ic, reg, review, an) if review else None
+    model["ids"].update({k: x for k, x in versioning.revision_info(v, info["run_id"], review).items() if k != "run_id"})
     model["ids"].setdefault("export_id", None)
     rs = (model.get("csi_report") or {}).get("result_status")
     if rs is not None:
@@ -276,7 +290,8 @@ def _g1_adjudication_removals(v) -> list[dict]:
         latest = v.latest_version("human/G1/adjudication")
     except Exception:  # noqa: BLE001 - no adjudication in this run
         latest = None
-    out = []
+    from ..reporting_text import show
+    by_subject: dict = {}
     for ver in range(1, (latest or 0) + 1):
         entry = v.get("human/G1/adjudication", ver) or {}
         for e in (entry.get("adjudication") or {}).get("needs") or []:
@@ -288,19 +303,29 @@ def _g1_adjudication_removals(v) -> list[dict]:
                 impact = f"已併入 {e.get('merge_into')}（證據併入，不單獨計算）"
             else:
                 continue
-            out.append({"gate": "G1", "subjects": [e["need_id"]], "rationale": f"【{label}】{e.get('rationale') or ''}",
-                        "reviewer_role": entry.get("reviewer_role"), "decided_at": entry.get("decided_at"),
-                        "request_id": entry.get("request_id"), "kind": e.get("exclusion_kind") or e.get("action"),
-                        **({"impact": impact} if impact else {})})
-    return out
+            rationale = show(e.get("rationale") or "", entry.get("reviewer_role") == "researcher",
+                             entry.get("reviewer_id"), entry.get("decided_at"))
+            rec = {"gate": "G1", "subjects": [e["need_id"]], "rationale": f"【{label}】{rationale}",
+                   "reviewer_role": entry.get("reviewer_role"), "decided_at": entry.get("decided_at"),
+                   "request_id": entry.get("request_id"), "kind": e.get("exclusion_kind") or e.get("action"),
+                   **({"impact": impact} if impact else {})}
+            # 0.9.3: one row per removed UR. A re-submitted adjudication (e.g. after the 0.9.2 recovery) repeats the
+            # same exclusion; the latest record is the one in effect, earlier ones are listed as superseded.
+            prev = by_subject.get(e["need_id"])
+            rec["superseded"] = (prev.get("superseded") or []) + [prev["request_id"]] if prev else []
+            by_subject[e["need_id"]] = rec
+    return list(by_subject.values())
 
 
 def _trace(v, needs, reqs, rel, aux, soc_items, evidence) -> dict:
     excl_ids = set()
     for ids in (v.get("workflow/exclusions") or {}).values():
         excl_ids |= set(ids)
+    from ..reporting_text import show
     exclusions = [{"gate": (re.match(r"REQ-(G\d)-", h.get("request_id") or "") or [None, None])[1],
-                   "subjects": h.get("subjects") or [], "rationale": h.get("rationale"),
+                   "subjects": h.get("subjects") or [],
+                   "rationale": show(h.get("rationale"), h.get("reviewer_role") == "researcher", h.get("reviewer_id"),
+                                     h.get("decided_at")),
                    "reviewer_role": h.get("reviewer_role"), "decided_at": h.get("decided_at"),
                    "request_id": h.get("request_id")}
                   for h in (v.get("human/decisions") or []) if h.get("decision") == "explicitly_not_evaluate"]

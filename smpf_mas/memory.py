@@ -65,6 +65,8 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                                        "human/method_decision", "human/G1/adjudication", "human/G2/revision",
                                        # 0.6.2: researcher's over-limit review (pilot sandbox only)
                                        "human/G1/limit_review",
+                                       # 0.9.4: researcher's post-run correction of G2 fields (applied on a run copy)
+                                       "human/G2/post_run_correction",
                                        # human SOC rating review (P1, 0.4.4)
                                        "human/G3/soc_review"),
               "retrieve": ()},

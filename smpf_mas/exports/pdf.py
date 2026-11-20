@@ -266,12 +266,18 @@ class Painter:
                 cx += w
             return yy - hh
 
+        def lines_of(v, w):
+            # engine 0.9.4: {"segments": [{"v", "mark"}, ...]} marks parts of one cell separately (a confirmed error in
+            # red next to an unconfirmed assumption on yellow, never one colour for both)
+            if isinstance(v, dict) and "segments" in v:
+                return [(ln, seg.get("mark")) for seg in v["segments"] for ln in self.wrap(fmt(seg["v"]), w - 4, size)]
+            return [(ln, None) for ln in self.wrap(fmt(v["v"] if isinstance(v, dict) and "v" in v else v), w - 4, size)]
+
         y = draw_header(y)
         for row in rows:
             # engine 0.9.0: a cell may be {"v": value, "mark": "red" | "yellow"} (shared issue-registry markers)
             marks = [v.get("mark") if isinstance(v, dict) and "v" in v else None for v in row]
-            vals = [v["v"] if isinstance(v, dict) and "v" in v else v for v in row]
-            wrapped = [self.wrap(fmt(v), w - 4, size) for v, w in zip(vals, widths)]
+            wrapped = [lines_of(v, w) for v, w in zip(row, widths)]
             rh = max(len(wl) for wl in wrapped) * lead + 4
             if y - rh < bottom:
                 self.frame(title + "（續）")
@@ -279,11 +285,15 @@ class Painter:
             cx = x
             for wl, w, mk in zip(wrapped, widths, marks):
                 self.box(cx, y - rh, w, rh, fill=MARK_YELLOW if mk == "yellow" else None)
-                for k, line in enumerate(wl):
-                    if mk == "red":
-                        self.text(cx + 2, y - 2 - lead * (k + 1) + 2, line, size=size, bold=True, color=MARK_RED)
+                for k, (line, lm) in enumerate(wl):
+                    ty = y - 2 - lead * (k + 1) + 2
+                    if lm == "yellow":
+                        self.c.setFillColorRGB(*MARK_YELLOW)
+                        self.c.rect(cx + 1, ty - size * 0.3, w - 2, lead, stroke=0, fill=1)
+                    if mk == "red" or lm == "red":
+                        self.text(cx + 2, ty, line, size=size, bold=True, color=MARK_RED)
                     else:
-                        self.text(cx + 2, y - 2 - lead * (k + 1) + 2, line, size=size)
+                        self.text(cx + 2, ty, line, size=size)
                 cx += w
             y -= rh
         return y

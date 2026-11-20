@@ -142,6 +142,8 @@ def check_exports(model: dict, pdf_path, xlsx_path, pdf_info: dict) -> dict:
             kind="consistency")
         need = ["結果狀態", "議題帳", "覆蓋重算", "屋頂狀態", "相依與跨功能", "引文檢核", "證據來源類型"]
         add("XLSX_CSI_SHEETS", all(s in sheets for s in need), f"Excel 含完整紀錄工作表：{[s for s in need if s not in sheets] or '齊全'}")
+        if model.get("registry") is not None:  # 0.9.3 one registry / report wording checks
+            _registry_checks(model, joined, xlsx_path, add)
     # ---------------------------------------------------------------- summary
     fails = [c for c in checks if c["result"] == "fail"]
     warns = [c for c in checks if c["result"] == "warn"]
@@ -159,6 +161,104 @@ def check_exports(model: dict, pdf_path, xlsx_path, pdf_info: dict) -> dict:
                           "content differs between the files and the approved run: a person decides whether the "
                           "analysis must return to its stage gate"),
             "applies_v0107_format": v0107, "checks": checks}
+
+
+def _registry_checks(model, pdf_text: str, xlsx_path, add) -> None:
+    """0.9.3: the two files show one registry; no duplicate exclusion rows; no out-of-date drafting note; no approved
+    exception or unverified closure shown as repaired; the post-run review tables agree and no mandatory review is
+    shown as approved without a reviewer."""
+    from openpyxl import load_workbook
+    from ..issue_registry import STATUS_ZH
+    from ..reporting_text import DRAFT_NOTE
+    from .decision_pages import REVIEW_TITLE, registry_counts_text
+    reg = model["registry"]
+    flat = _norm(pdf_text)
+    counts = registry_counts_text(reg)
+    wb = load_workbook(xlsx_path, read_only=True, data_only=True)
+    try:
+        ws = wb["議題登錄"]
+        a2 = str(next(ws.iter_rows(min_row=2, max_row=2, max_col=1, values_only=True))[0] or "")
+        add("REGISTRY_COUNTS_MATCH", _norm(counts) in flat and a2.startswith(counts),
+            f"PDF 與 Excel 議題登錄的四種狀態數相同（{counts}）", kind="consistency")
+        rows = [r for r in ws.iter_rows(min_row=5, values_only=True) if r and r[0]]
+        status_of = {i["issue_id"]: i["status"] for i in reg["items"]}
+        wrong = [r[0] for r in rows if r[0] in status_of and r[6] != STATUS_ZH[status_of[r[0]]]]
+        repaired = [r[0] for r in rows if status_of.get(r[0]) in ("approved_exception", "closure_unverified")
+                    and r[6] == STATUS_ZH["resolved_verified"]]
+        add("REPAIR_LABELS", not wrong and not repaired and len(rows) == len(reg["items"]),
+            f"議題登錄 {len(rows)} 列的狀態都等於登錄狀態；核准例外 {reg['counts']['approved_exception']} 項與未證實結案 "
+            f"{reg['counts']['closure_unverified']} 項沒有一項標成已修正" if not (wrong or repaired) else
+            f"狀態不一致：{wrong[:5]}；被標成已修正：{repaired[:5]}", kind="consistency")
+        led = list(wb["議題帳"].iter_rows(min_row=1, max_row=7, values_only=True))
+        tot = next((r for r in led if r and r[0] == "合計"), None)
+        add("LEDGER_FROM_REGISTRY", tot is not None and list(tot[3:7]) == [reg["counts"][s] for s in
+                                                                           ("resolved_verified", "approved_exception",
+                                                                            "unresolved", "closure_unverified")],
+            "議題帳的合計＝議題登錄（同一份登錄）", kind="consistency")
+        stale = []
+        for wsx in wb.worksheets:
+            keep = set()
+            for ri, r in enumerate(wsx.iter_rows(values_only=True), 1):
+                for ci, v in enumerate(r or (), 1):
+                    if v == "指示原文":
+                        keep.add(ci)
+                    elif isinstance(v, str) and DRAFT_NOTE in v and ci not in keep:
+                        stale.append(f"{wsx.title}!R{ri}C{ci}")
+        if model.get("drafts_submitted"):
+            add("NO_STALE_DRAFT_NOTE", not stale and _norm(DRAFT_NOTE) not in flat,
+                "已提交的 Claude 起草文字不再標「審閱後才生效」（PDF 與 Excel；指示原文欄保留原文）" if not stale else
+                f"仍有過時註記：{stale[:5]}", kind="consistency")
+        # 0.9.4: one confirmed error is red in both files, with one count; unconfirmed assumptions are all listed
+        from .decision_pages import issue_mark_summary
+        summary, _ = issue_mark_summary(model["integrity"], reg)
+        integ_rows = list(wb["目前完整性與Gate歷程"].iter_rows(min_row=1, values_only=True))
+        x_summary = next((r[1] for r in integ_rows if r and str(r[0] or "").startswith("議題標記")), None)
+        red_ids = [i["issue_id"] for i in reg["items"] if i["blocking"]]
+        reg_rows = {r[0]: r for r in rows}
+        wsr = wb["議題登錄"]
+        red_font = set()
+        if red_ids:
+            from openpyxl import load_workbook as _lw
+            wbf = _lw(xlsx_path)  # fonts need the full workbook (read-only mode has no styles for every cell)
+            try:
+                for r in range(5, wbf["議題登錄"].max_row + 1):
+                    c = wbf["議題登錄"].cell(row=r, column=1)
+                    if c.value in red_ids and c.font and c.font.color is not None and \
+                            str(c.font.color.rgb or "").endswith("C00000"):
+                        red_font.add(c.value)
+            finally:
+                wbf.close()
+        bad = [i for i in red_ids if i not in flat or i not in reg_rows or i not in red_font]
+        add("RED_MARKS_CONSISTENT", x_summary == summary and _norm(summary) in flat and not bad,
+            f"兩份檔案的議題標記一致（{summary}）" if x_summary == summary and not bad else
+            f"不一致：Excel「{x_summary}」／PDF 是否含同句 {_norm(summary) in flat}；紅字議題未在兩檔標紅：{bad}",
+            kind="consistency")
+        hyp = (model.get("hypotheses") or []) if model.get("review") else []
+        if hyp:
+            want = {h["issue_id"] for h in hyp}
+            listed = {r[0] for r in wb["設計假設驗證計畫"].iter_rows(min_row=4, values_only=True) if r and r[0]} \
+                if "設計假設驗證計畫" in wb.sheetnames else set()
+            ic_n = sum(1 for f in model["integrity"]["findings"] if f["code"] == "IC_DESIGN_ASSUMPTION_UNCONFIRMED")
+            add("HYPOTHESES_VISIBLE", listed == want and len(want) == ic_n and all(i in flat for i in want),
+                f"未證實設計假設 {ic_n} 項全部列在 Excel「設計假設驗證計畫」與 PDF 第 9 頁" if listed == want else
+                f"缺漏：{sorted(want - listed)[:5]}", kind="consistency")
+        rv = model.get("review")
+        if rv:
+            dec_ids = [r[0] for r in wb["研究者決策表"].iter_rows(min_row=4, values_only=True) if r and r[0]]
+            want = [d["decision_id"] for d in rv.get("decisions") or []]
+            add("REVIEW_DECISIONS_MATCH", dec_ids == want and all(d in pdf_text for d in want) and REVIEW_TITLE in pdf_text,
+                f"研究者決策表 {len(want)} 列在 PDF 第 9 頁與 Excel 一致", kind="consistency")
+            mr = [r for r in wb["強制覆核紀錄"].iter_rows(min_row=2, values_only=True) if r and str(r[0] or "").startswith("MR-")]
+            approved = [r[0] for r in mr if not str(r[3]).startswith("待覆核") and not (r[9] and r[10] and r[11] and r[12])]
+            add("MANDATORY_REVIEW_NOT_AUTO_APPROVED", not approved and len(mr) == len(rv.get("mandatory_reviews") or []),
+                f"強制覆核紀錄 {len(mr)} 筆：沒有覆核者、角色、時間與結果者一律是「待覆核」" if not approved else
+                f"未填覆核者卻不是待覆核：{approved}", kind="consistency")
+    finally:
+        wb.close()
+    subjects = [s for e in model["trace"]["exclusions"] for s in e["subjects"]]
+    dup = sorted({s for s in subjects if subjects.count(s) > 1})
+    add("EXCLUSIONS_UNIQUE", not dup, "每個被排除或合併的 UR 只列一列" if not dup else f"重複的排除紀錄：{dup}",
+        kind="consistency")
 
 
 def write_check(result: dict, run_dir) -> Path:

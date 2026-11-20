@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.9.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.9.4"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -98,6 +98,18 @@ ENGINE_VERSION = "0.9.2"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # 0.9.2 G1 revision recovery (development trial): the G1 pre-check and the decision validation run the
                           # transfer guard's own check; a blocked / failed / empty stage-1 agent call is an execution failure (no
                           # stage output, no gate, no human request); an adjudication is rebuilt on the last non-empty proposal
+                          # 0.9.3 report layer (development, not ratified): one registry item per design assumption (ID
+                          # collision fix), field-level red / yellow markers, one exclusion row per removed UR, drafting notes
+                          # shown in their effective state, the issue ledger sheet derived from the shared registry, and an
+                          # optional post-run review file (classification, pending mandatory review records, decision table)
+                          # that is part of the revision identity and never changes stage outputs, numbers or gate decisions
+                          # 0.9.4 (development, not ratified): the researcher's post-run correction of G2 fields
+                          # (post_run_correction.py; closed list of operations, applied by the engine on a NEW copy of the
+                          # run, re-checked and recomputed with the pinned formulas, earlier versions kept), counter-evidence
+                          # and unverified mitigation on design assumptions, the design-assumption register with
+                          # verification plans, two-part mandatory reviews (design-risk review now / product validation
+                          # later), one red/yellow summary shared by both files, and the PROPOSED, non-binding G4 release
+                          # criteria G4-RC-0.1 (release_criteria.py; the analysis status rule is unchanged)
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

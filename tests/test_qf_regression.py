@@ -300,10 +300,18 @@ class TCompletedRun(TestDecisionExport):
         self.assertEqual(set(reg_rows), {i["issue_id"] for i in reg["items"]})
         da = next(i for i in reg["items"] if i["code"] == "IC_DESIGN_ASSUMPTION_UNCONFIRMED")
         self.assertEqual(reg_rows[da["issue_id"]][6], "未解決")
+        # 0.9.3: an assumption issue marks the assumption's own cells, not the whole DR; the DR ID cell keeps a
+        # pointer comment without fill
         dr_sheet = wb["設計要求DR"]
         cell = next(c for c in dr_sheet["A"] if c.value == da["subject"])
-        self.assertEqual(cell.fill.fgColor.rgb[-6:], "FFFF00")                  # yellow = requires review
+        self.assertNotEqual(cell.fill.fgColor.rgb[-6:], "FFFF00")
         self.assertIn(da["issue_id"], cell.comment.text)
+        asm = wb["設計假設與規格"]
+        arow = next(r for r in range(2, asm.max_row + 1) if asm.cell(row=r, column=1).value == da["subject"]
+                    and asm.cell(row=r, column=2).value == "設計假設")
+        self.assertEqual(asm.cell(row=arow, column=3).fill.fgColor.rgb[-6:], "FFFF00")  # yellow = requires review
+        self.assertIn(da["issue_id"], asm.cell(row=arow, column=3).comment.text)
+        self.assertNotEqual(asm.cell(row=arow, column=1).fill.fgColor.rgb[-6:], "FFFF00")
         with pymupdf.open(r1["pdf"]) as doc:
             flat = "\n".join(pg.get_text() for pg in doc)
         self.assertIn(r1["revision_id"], flat)

@@ -80,7 +80,19 @@ def export_run(run_dir, out_dir=None, draft: bool = False, include_excerpts: boo
             (run_dir / "export_checks").mkdir(exist_ok=True)
             export_record(run_dir / "export_checks" / f"export_record_{ids['export_id']}.json", {
                 "run_id": ids["run_id"], "revision_id": ids.get("revision_id"), "export_id": ids["export_id"],
-                "kind": "re-export of an existing analysis state (not a new analysis)",
+                "kind": ("post-run correction revision: G2 fields corrected by a recorded researcher decision, applied by "
+                         "the engine on a copy of the run, re-checked and recomputed with the pinned formulas (earlier "
+                         "versions kept; not a new analysis run)" if model.get("corrections") else
+                         "post-run review revision: report-layer classification and records on the same analysis state "
+                         "(no stage output, gate decision, number or formula changed; not a new analysis)"
+                         if model.get("review") else "re-export of an existing analysis state (not a new analysis)"),
+                **({"corrections": sorted({c["decision_ref"] for c in model["corrections"]}),
+                    "corrections_verified": all(c["verified"] for c in model["corrections"])}
+                   if model.get("corrections") else {}),
+                **({"review_id": model["review"]["review_id"], "review_sha256": model["review"]["_sha256"],
+                    "base_revision_id": model["review"]["base"].get("revision_id"),
+                    "base_export_id": model["review"]["base"].get("export_id"),
+                    "triage_counts": reg.get("triage_counts")} if model.get("review") else {}),
                 "analysis_status": an.get("analysis_status"), "integrity_status": result["integrity_status"],
                 "files": result["sha256"], "issue_counts": reg["counts"], "open_red": reg["open_red"],
                 "generated_at": ids["generated_at"], "engine_version": ids["engine_version"]})

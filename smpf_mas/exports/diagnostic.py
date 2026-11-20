@@ -46,7 +46,7 @@ def _model(v, run_dir: Path) -> dict:
                 "decision_id": None, "decision_version": None, "revision_id": rev["revision_id"],
                 "export_id": versioning.new_export_id(), "generated_at": now_iso(), "input_hash": info.get("input_hash")},
         "case": {"title": meta.get("title"), "case_type": meta.get("case_type")},
-        "integrity": ic, "registry": reg, "analysis": an, "markers": issue_registry.markers_by_subject(reg),
+        "integrity": ic, "registry": reg, "analysis": an, "markers": issue_registry.markers_by_subject(reg, include_fields=True),
         "state": {"phase": st.get("phase"), "status": st.get("status"), "gate_attempts": st.get("gate_attempts")},
         "open_requests": open_reqs, "env1": env1, "env1_basis": basis["env1_basis"], "env2": env2,
         "evidence": v.get("input/evidence") or [], "config": info.get("config") or {}}

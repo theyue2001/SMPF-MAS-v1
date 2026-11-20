@@ -102,6 +102,8 @@ def write_xlsx(model: dict, path) -> None:
         rows[1:1] = analysis_rows(model)
     for i, (k, v) in enumerate(rows, 3):
         _row(ws, i, [k, v])
+        if quality and str(k).startswith("議題標記") and model["registry"]["open_red"]:
+            ws.cell(row=i, column=2).font = Font(color="C00000", bold=True)  # 0.9.4: same red as the PDF
     notes = ["綠底「系統值」＝固定 Python 計算模組在本次執行產生的正式值（權威值）。",
              "黃底欄位＝可編輯輸入；「公式重算」欄位以相同公式即時重算，供設計團隊試算。",
              "空白＝未評估，公式回傳「未評估」，不會當成 0；Min–Max 兩端相等時回傳「STOP: max=min」。",
@@ -116,6 +118,17 @@ def write_xlsx(model: dict, path) -> None:
                   "「設計要求DR」分頁：A 欄 DR ID、B 欄核心解方名稱、C 欄詳細說明，其餘欄位順延。",
                   "「候選UR對照」「UR覆蓋」「關係理由」「負向影響」「屋頂初篩」＝ v0.10.7 G1/G2 檢核紀錄"
                   f"（UR≤{model['v0107']['ur_limit']}、DR≤{model['v0107']['dr_limit']}；k 錨點、r 錨點、屋頂初篩規則為候選，須試行校準）。"]
+    if quality:  # 0.9.3
+        notes += ["紅字＝確認錯誤；亮黃底只標在有問題的欄位（設計假設、規格項、覆蓋判定、強制覆核），不把整個 UR／DR 標黃；"
+                  "UR／DR 編號儲存格的註解列出它的欄位層級議題（0.9.3）。"]
+        if model.get("drafts_submitted"):
+            notes.append("原紀錄中 Claude 起草文字所附的「審閱後才生效」註記，研究者提交後已過時；本檔改寫為實際生效狀態，"
+                         "原文保存在 Run 的 Shared Memory（「指示原文」欄不改）（0.9.3）。")
+        if model.get("review"):
+            rv = model["review"]
+            notes.append(f"事後審查 {rv['review_id']}（基準 revision {rv['base'].get('revision_id')}）：分類、強制覆核紀錄、"
+                         "UR 缺口重評與研究者決策表見「研究者決策表」「強制覆核紀錄」「UR缺口重評」「歷史例外稽核」；"
+                         "Claude 起草，不是人工決定，沒有核准或關閉任何議題（0.9.3）。")
     for i, t in enumerate(notes, len(rows) + 4):
         ws.cell(row=i, column=1, value=t)
     _widths(ws, [22, 90])
@@ -365,13 +378,32 @@ def write_xlsx(model: dict, path) -> None:
 
     if quality:  # engine 0.9.0 (RD-QF-20261119 P2): one registry, cell markers (decision layout)
         from .annotate import annotate_workbook, integrity_sheet, registry_sheet
+        from .xlsx_review import review_sheets
+        review_sheets(wb, model, _header, _row, _widths)  # 0.9.3 post-run review sheets (before marking)
+        from .xlsx_review import correction_sheets
+        correction_sheets(wb, model, _header, _row, _widths)  # 0.9.4 corrections, assumption register, criteria
         locs = annotate_workbook(wb, model)
         registry_sheet(wb, model, _header, _row, _widths, locs)
         integrity_sheet(wb, model, _header, _row, _widths)
+        if model.get("drafts_submitted"):
+            _effective_wording(wb)
 
     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
     wb.properties.subject = model["analysis"]["label_zh"] if quality else model["status"]
     wb.save(path)
+
+
+def _effective_wording(wb) -> None:
+    """0.9.3: the drafting note "（Claude 起草，研究者審閱後才生效）" is out of date once the researcher submitted the text;
+    the workbook shows the actual state. Verbatim records whose hash is shown next to them (指示原文) keep the
+    original wording, and the run's Shared Memory is never changed."""
+    from ..reporting_text import DRAFT_NOTE, show
+    for ws in wb.worksheets:
+        cells = [c for row in ws.iter_rows() for c in row if isinstance(c.value, str)]
+        keep = {c.column for c in cells if c.value == "指示原文"}
+        for c in cells:
+            if c.column not in keep and DRAFT_NOTE in c.value:
+                c.value = show(c.value)
 
 
 # ---------------------------------------------------------------- 0.5.2 round-1 review: readability / traceability
@@ -433,7 +465,10 @@ def _trace_sheets(wb, model):
                      REVIEW_STATE_ZH[x["review_state"]], _findings_text(x["findings"])],
              fill=REVIEW if x["review_state"] != "evidence_traced" else None)
     row = 5 + len(model["requirements"])
-    _header(ws, row, ["排除項目", "Gate", "決定時間", "角色", "理由（人工紀錄原文）", "對計算的影響"])
+    _header(ws, row, ["排除項目", "Gate", "決定時間", "角色",
+                      # 0.9.3: a drafting note is shown in its effective state, so the column is no longer verbatim
+                      "理由（人工紀錄；起草註記顯示為生效狀態）" if model.get("drafts_submitted") else "理由（人工紀錄原文）",
+                      "對計算的影響"])
     ex = model["trace"]["exclusions"] or [{"subjects": []}]
     for j, e in enumerate(ex, row + 1):
         _row(ws, j, [", ".join(e["subjects"]) or "（無）", e.get("gate") or "—", e.get("decided_at") or "—",
