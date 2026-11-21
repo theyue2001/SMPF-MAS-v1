@@ -214,6 +214,62 @@ def apply_rule_amendment(sandbox_dir, *, decision_id: str, approved_by: str, hum
     return record
 
 
+SOC_REVIEW_FILE = "sandbox_soc_human_review.json"
+
+
+def enable_soc_human_rating_review(sandbox_dir, *, decision_id: str, approved_by: str, purpose: str,
+                                   approver_role: str = "researcher") -> dict:
+    """Turn the human SOC rating review (P1, RD-P1-20261109) on in a pilot SANDBOX only (engine 0.9.8,
+    RD-SIM-SOC-20261121). On a non-synthetic case P1 needs `soc_human_rating_review_decision_id` in the run config,
+    which is fixed when a run is created; a sandbox gets it here, traced in sandbox_soc_human_review.json and as a
+    `sandbox_soc_human_review_enabled` event on the sandbox's hash chain. Formal runs are refused. Nothing stored is
+    rewritten: the agent's SOC output stays as it was, ratings entered afterwards go through the normal G3
+    `soc_rating_review` validation (integer 1-7, rationale, usable evidence) and are kept as a human-review layer.
+    Applied once; needs the researcher's decision id and a stated purpose."""
+    from .workflow import validate_config
+    sandbox_dir = Path(sandbox_dir).resolve()
+    rec = read(sandbox_dir)
+    if rec is None:
+        raise SandboxError(f"refused: {sandbox_dir} is not a pilot sandbox; P1 on a real case is never switched on "
+                           "in a formal run this way")
+    if approver_role != "researcher":
+        raise SandboxError("refused: switched on only on a researcher's decision (approver_role must be 'researcher')")
+    for name, val in (("decision_id", decision_id), ("approved_by", approved_by), ("purpose", purpose)):
+        if not (val or "").strip():
+            raise SandboxError(f"refused: {name} is required (traceable to a recorded decision)")
+    if (sandbox_dir / ".lock").exists():
+        raise SandboxError("refused: the sandbox is being advanced by another process (.lock present)")
+    info = read_json(sandbox_dir / "run.json")
+    cfg = dict(info.get("config") or {})
+    if (sandbox_dir / SOC_REVIEW_FILE).exists() or cfg.get("soc_human_rating_review_decision_id"):
+        raise SandboxError("refused: the human SOC rating review is already switched on in this sandbox")
+    cfg["soc_human_rating_review_decision_id"] = decision_id.strip()
+    try:
+        validate_config(cfg)
+    except ValueError as exc:
+        raise SandboxError(f"refused: {exc}") from exc
+    core_before = core_hashes(sandbox_dir)
+    info["config"] = cfg
+    write_json(sandbox_dir / "run.json", info)
+    record = {"schema": "smpf-sandbox-soc-human-review/1", "sandbox_dir": str(sandbox_dir),
+              "parent_run_id": rec["parent_run_id"], "decision_id": decision_id.strip(),
+              "approved_by": approved_by.strip(), "approver_role": approver_role, "purpose": purpose.strip(),
+              "applied_at": now_iso(), "engine_version": ENGINE_VERSION,
+              "config_after": {"soc_human_rating_review_decision_id": cfg["soc_human_rating_review_decision_id"]},
+              "run_json_sha256_before": core_before["run.json"], "run_json_sha256_after": _sha256(sandbox_dir / "run.json"),
+              "not_a_g3_approval": True, "not_formal_evaluation": True}
+    write_json(sandbox_dir / SOC_REVIEW_FILE, record)
+    log = ExecutionLog(sandbox_dir / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"])
+    log.event("sandbox_soc_human_review_enabled", reviewer_role=approver_role, status="pilot_only",
+              details={"decision_id": record["decision_id"], "approved_by": record["approved_by"],
+                       "purpose": record["purpose"], "run_json_sha256_after": record["run_json_sha256_after"],
+                       "not_a_g3_approval": True})
+    ok, problems = verify_log(sandbox_dir)
+    if not ok:
+        raise SandboxError(f"aborted check: the sandbox log no longer verifies: {problems[:3]}")
+    return record
+
+
 def isolation_report(sandbox_dir) -> dict:
     """Read-only: does the sandbox's task-packet folder resolve inside the sandbox, and is the parent still intact?"""
     sandbox_dir = Path(sandbox_dir)

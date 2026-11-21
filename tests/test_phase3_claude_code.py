@@ -231,7 +231,11 @@ class TestProjectDefinitions(unittest.TestCase):
             self.assertEqual(fm["name"].strip(), name)
             self.assertIn("python -m smpf_mas", body)
         step = (ROOT / ".claude" / "skills" / "smpf-step" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Never answer a human request", step)
+        # RD-CC-DECIDE-20261121: no human decision without the researcher's authorisation; when authorised, only
+        # through the transcription channel; simulated ratings are labelled and carry no evidence IDs
+        self.assertIn("without the researcher's authorisation above, never answer a human request", step.lower())
+        self.assertIn("--channel claude_code_transcription", step)
+        self.assertIn("SIMULATED", step)
 
     def test_no_api_integration_in_engine(self):
         for p in (ROOT / "smpf_mas").rglob("*.py"):

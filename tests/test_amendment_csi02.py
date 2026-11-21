@@ -283,7 +283,7 @@ class TestConfigPacketPrompt(unittest.TestCase):
         self.assertEqual(t_other, t_other0)
 
     def test_engine_version_is_bumped(self):
-        self.assertEqual(ENGINE_VERSION, "0.9.7")
+        self.assertGreaterEqual(tuple(int(x) for x in ENGINE_VERSION.split(".")), (0, 9, 7))
 
 
 # ----------------------------------------------------------------- integration: amended run and sandbox
@@ -382,6 +382,43 @@ class TestSandboxAmendment(CSIFlow):
             sandbox.apply_rule_amendment(sb, decision_id="", approved_by="x")
         self.assertNotIn("rule_amendment", read_json(sb / "run.json")["config"])
         self.assertIsNone(read_json(parent / "run.json")["config"].get("rule_amendment"))
+
+
+class TestSandboxSocHumanReview(CSIFlow):
+    """0.9.8: P1 human SOC rating review switched on in a sandbox only, traced, once, formal runs untouched."""
+    _fork = TestSandboxAmendment._fork
+
+    def test_switches_on_in_a_sandbox_only_traced_and_once(self):
+        parent, sb = self._fork()
+        tree_parent = sandbox.tree_hashes(parent)
+        db_before = sandbox.core_hashes(sb)["memory.sqlite"]
+        rec = sandbox.enable_soc_human_rating_review(sb, decision_id="RD-TEST-SIM", approved_by="researcher-test",
+                                                     purpose="development test simulation")
+        self.assertEqual(read_json(sb / "run.json")["config"]["soc_human_rating_review_decision_id"], "RD-TEST-SIM")
+        self.assertTrue(rec["not_a_g3_approval"] and rec["not_formal_evaluation"])
+        self.assertEqual(sandbox.core_hashes(sb)["memory.sqlite"], db_before)      # nothing stored is rewritten
+        self.assertEqual(sandbox.tree_hashes(parent), tree_parent)                 # parent byte-identical
+        self.assertEqual(sandbox.verify_log(sb), (True, []))
+        last = [json.loads(x) for x in (sb / "execution_log.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()][-1]
+        self.assertEqual(last["event_type"], "sandbox_soc_human_review_enabled")
+        self.assertEqual(read_json(sb / sandbox.SOC_REVIEW_FILE)["purpose"], "development test simulation")
+        self.assertIsNone(read_json(parent / "run.json")["config"].get("soc_human_rating_review_decision_id"))
+        with self.assertRaises(sandbox.SandboxError):                               # only once
+            sandbox.enable_soc_human_rating_review(sb, decision_id="RD-TEST-SIM", approved_by="x", purpose="again")
+
+    def test_refused_for_a_formal_run_a_non_researcher_and_missing_fields(self):
+        parent, sb = self._fork()
+        with self.assertRaises(sandbox.SandboxError):
+            sandbox.enable_soc_human_rating_review(parent, decision_id="RD-X", approved_by="x", purpose="p")
+        with self.assertRaises(sandbox.SandboxError):
+            sandbox.enable_soc_human_rating_review(sb, decision_id="RD-X", approved_by="x", purpose="p",
+                                                   approver_role="assistant")
+        for kw in ({"decision_id": "", "approved_by": "x", "purpose": "p"},
+                   {"decision_id": "RD-X", "approved_by": "x", "purpose": " "}):
+            with self.assertRaises(sandbox.SandboxError):
+                sandbox.enable_soc_human_rating_review(sb, **kw)
+        self.assertNotIn("soc_human_rating_review_decision_id", read_json(sb / "run.json")["config"])
+        self.assertIsNone(read_json(parent / "run.json")["config"].get("soc_human_rating_review_decision_id"))
 
 
 if __name__ == "__main__":

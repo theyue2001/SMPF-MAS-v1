@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.9.7"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.9.8"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -126,6 +126,10 @@ ENGINE_VERSION = "0.9.7"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # SOC 1-7 anchors; R-C..R-F SOC meaningfulness only from a participant-stated goal / value /
                           # importance / reflective engagement, QFD links of strength < 5 are not user evidence; endpoint and
                           # listed-DR human-review flags; `pilot-amend` applies it to a sandbox copy only
+                          # 0.9.8 (development, RD-CC-DECIDE-20261121 / RD-SIM-SOC-20261121): `pilot-soc-review` turns the
+                          # human SOC rating review (P1) on in a pilot SANDBOX only (sets soc_human_rating_review_decision_id,
+                          # traced in sandbox_soc_human_review.json + a log event; formal runs refused); Windows tasks_dir
+                          # rebinding on macOS/Linux; STHeiti PDF font fallback. Formulas and gate rules unchanged
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

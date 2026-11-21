@@ -385,6 +385,22 @@ def cmd_pilot_fork(args):
     return 0
 
 
+def cmd_pilot_soc_review(args):
+    """Human SOC rating review (P1): switch it on in a pilot sandbox only (engine 0.9.8). Needs the researcher's
+    decision id and purpose; ratings are still entered through `decide ... provide_input` with soc_rating_review."""
+    from . import sandbox
+    try:
+        rec = sandbox.enable_soc_human_rating_review(args.sandbox_dir, decision_id=args.decision_id,
+                                                     approved_by=args.approved_by, purpose=args.purpose,
+                                                     approver_role=args.approver_role)
+    except sandbox.SandboxError as exc:
+        raise SystemExit(f"pilot-soc-review refused: {exc}") from exc
+    _print({"sandbox_dir": rec["sandbox_dir"], "config_after": rec["config_after"], "decision_id": rec["decision_id"],
+            "next": "enter ratings at the open G3 request with provide_input and a {\"soc_rating_review\": [...]} payload; "
+                    "this switch rates nothing and approves nothing"})
+    return 0
+
+
 def cmd_pilot_amend(args):
     """Rule amendment CSI-0.2 (proposed, not ratified): turn it on in a pilot sandbox only. Needs the researcher's
     decision id; the parent run and everything stored in the sandbox stay as they are."""
@@ -710,6 +726,13 @@ def build_parser():
     pa.add_argument("--approver-role", default="researcher")
     pa.add_argument("--human-review-drs", nargs="*", help="DR IDs listed for human review of SOC meaningfulness")
     pa.set_defaults(fn=cmd_pilot_amend)
+    ps = sub.add_parser("pilot-soc-review", help="switch the human SOC rating review (P1) on in a pilot sandbox only")
+    ps.add_argument("sandbox_dir")
+    ps.add_argument("--decision-id", required=True, help="the researcher's recorded decision (e.g. RD-...)")
+    ps.add_argument("--approved-by", required=True)
+    ps.add_argument("--purpose", required=True)
+    ps.add_argument("--approver-role", default="researcher")
+    ps.set_defaults(fn=cmd_pilot_soc_review)
     us = sub.add_parser("ur-sensitivity",
                         help="read-only: rankings with URs removed vs the full set (run must have passed G3)")
     us.add_argument("run_dir")

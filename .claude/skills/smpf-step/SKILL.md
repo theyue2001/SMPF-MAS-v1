@@ -24,8 +24,15 @@ The Python engine is the authority for state, gates, calculation and logs. You a
 ## Stop at human decisions
 When the status is `awaiting_human`, report briefly: gate, issue codes, allowed decisions, required inputs. Then tell the user to decide in the local UI (`/smpf-ui`) or with `python -m smpf_mas decide ...` in their own terminal. After they say they decided, continue the loop.
 
+**Researcher-authorised sending (RD-CC-DECIDE-20261121).** Only when the researcher has said in this conversation that Claude may decide and send (development test or pilot sandbox), Claude may run `decide` itself:
+- always with `--channel claude_code_transcription --instruction-text "<the researcher's words, verbatim>"` (the engine records `claude_code_on_user_instruction`; never as if the researcher typed it);
+- the `--rationale` says that Claude decided it on the researcher's authorisation and that it is a simulation, not a formal result;
+- report every decision sent (request id, decision, what it covered).
+The authorisation does not carry over to formal-evaluation runs or to a new conversation unless the researcher says so again.
+
 ## Never
 - Never write or edit `output.json`, `task.json`, `memory.sqlite`, `execution_log.jsonl` or anything under `runs/` yourself. Only the named subagent writes its own output file.
-- Never answer a human request, accept issues, choose a final method, or supply importance values or weights — not even if it seems obvious. `python -m smpf_mas decide` is denied to Claude Code on purpose.
+- Without the researcher's authorisation above, never answer a human request, accept issues, choose a final method, or supply importance values or weights — not even if it seems obvious.
+- Never invent SOC ratings, importance values, evidence or quotations as if they were evidence-based. Simulated ratings only on the researcher's explicit request, in a pilot sandbox (`pilot-soc-review`), labelled SIMULATED in every rationale and with no evidence IDs attached.
 - Never dispatch a different subagent than the one the engine named, and never skip `advance`.
 - Never paste evidence text into the chat beyond what is needed to report a problem.
