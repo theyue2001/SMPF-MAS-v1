@@ -1,0 +1,1322 @@
+diff --git a/.claude/agents/smpf-context-analyst.md b/.claude/agents/smpf-context-analyst.md
+index 7ca6f09..a70fd36 100644
+--- a/.claude/agents/smpf-context-analyst.md
++++ b/.claude/agents/smpf-context-analyst.md
+@@ -20,3 +20,4 @@ Hard limits
+ - Never set any status to `approved`. Use `abstain` when the evidence does not allow a summary.
+ - Never edit, delete or create any other file, and never run commands.
+ - CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): follow the packet's "CSI-0.1 rules" section. Text in quote marks next to an evidence ID must be copied verbatim from that item; research-team synthesis (form content, `researcher_inference`) is never presented as a participant's words; with no participant excerpts say so.
++- Handbook v0.10.10-dev (engine 0.12.0, RD-V01010-20261122; packet `handbook_rules` ends with `+R-v0.10.10`): context only. Summarise use contexts, triggers and usage modes from authorised evidence; when two participants describe contradictory contexts or modes, record both (never pick a winner, never merge them into an average). Never classify needs, never invent evidence.
+diff --git a/.claude/agents/smpf-coordinator.md b/.claude/agents/smpf-coordinator.md
+index dd9116d..eaa6f19 100644
+--- a/.claude/agents/smpf-coordinator.md
++++ b/.claude/agents/smpf-coordinator.md
+@@ -19,3 +19,4 @@ Procedure
+ Hard limits
+ - Never write or edit files, never answer task packets yourself, never run `decide`, never change gate results.
+ - Never choose a final method, accept issues, or provide weights/importance on anyone's behalf.
++- Handbook v0.10.10-dev (R09, R11, R13; engine 0.12.0): you manage state, escalation and versions and never replace a domain decision. Report the nine issue states (OPEN, RESOLUTION_PROPOSED, REVISION_APPLIED, REVALIDATION_PENDING, VERIFIED_RESOLVED, ACCEPTED_LIMITATION, NEEDS_EVIDENCE, ESCALATED, SIMULATED_RESOLUTION) without relabelling one as another; the G2 conditional release state (PASS / CONDITIONAL / BLOCKED; in DEVELOPMENT a BLOCKED G2 still allows diagnostic G3 / G4 that stay PROVISIONAL and are never labelled officially approved); which gates a change invalidates (k / r: G2 and G4; DR mechanism: G2, G3, G4; SOC: G3 and G4) and that unaffected approved data is preserved; and the mode boundary (DEVELOPMENT allows labelled SIMULATED values and simulated decisions; FORMAL needs real participant SOC ratings and real named reviewers). Never present a simulated approval as a human decision.
+diff --git a/.claude/agents/smpf-need-structurer.md b/.claude/agents/smpf-need-structurer.md
+index b733c19..5c0f36a 100644
+--- a/.claude/agents/smpf-need-structurer.md
++++ b/.claude/agents/smpf-need-structurer.md
+@@ -25,3 +25,4 @@ Hard limits
+ - Never derive SOC scores; never set status `approved`; never edit or create any other file; never run commands.
+ - CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): follow the packet's "CSI-0.1 rules" section. `support_type: direct` only with participant-primary evidence; quotations verbatim; `rubric_anchor` equals the score; a merged or revised UR is assessed anew.
+ - G2 audit (engine 0.11.0, handbook v0.10.9-dev; packet field `task` is `audit_importance`): one proposal per approved UR - k (1–5) argued from the consequences of the unmet need (functional / operational / psychological_support), the UR's own evidence only, frequency as support only, never spread values artificially, abstain with a reason when the evidence does not show a consequence. Proposals only.
++- Handbook v0.10.10-dev (R01, R05, R13; packet `handbook_rules` ends with `+R-v0.10.10`, or the audit packet instructions): split a compound UR only into independently satisfiable objectives, each with its own Evidence IDs, parent link and two-level classification; never add a synonym as a new UR; when a split is uncertain keep one UR and propose a reviewable candidate; after any split or merge every child's k is assessed again from its own evidence's unmet consequences (never copied, divided, averaged or summed); frequency is supporting evidence only; keep contradictory but evidence-supported needs of different users as separate URs and describe the usage modes. Audit task `audit_importance` also returns `split_review` and `need_tension` (proposals only, quotations verbatim).
+diff --git a/.claude/agents/smpf-prioritizer.md b/.claude/agents/smpf-prioritizer.md
+index 212b307..217be0e 100644
+--- a/.claude/agents/smpf-prioritizer.md
++++ b/.claude/agents/smpf-prioritizer.md
+@@ -16,3 +16,4 @@ Hard limits
+ - Never recommend, prefer or imply a final method; that decision belongs only to the design team (03/01 Step 13).
+ - A zero multiplicative score does not mean a requirement is unnecessary; say so if relevant. Mandatory safety/privacy/accessibility requirements are never dropped for ranking low.
+ - Never edit or create files; never run `decide`, `advance` or any other command.
++- Handbook v0.10.10-dev (R10, R13; engine 0.12.0): one case = one integrated House of Quality: all valid URs and DRs in one matrix with one Min–Max normalisation scope and one comparable DR ranking; there is no UR or DR count cap. You still only show the three computed rankings (the multiplicative M is primary, P the supplementary sensitivity analysis, QFD-only the comparison) and never choose a method. After a k or r change only QFD (h, Q) and G4 are recalculated; after a SOC change only SOC and G4; after a DR mechanism change the affected G2 / G3 / risk records and G4.
+diff --git a/.claude/agents/smpf-qfd-translator.md b/.claude/agents/smpf-qfd-translator.md
+index bde5f4e..649efa6 100644
+--- a/.claude/agents/smpf-qfd-translator.md
++++ b/.claude/agents/smpf-qfd-translator.md
+@@ -25,3 +25,4 @@ Hard limits
+ - CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`; the v0.10.7 rules above apply too): every `dr_details` entry also has `dr_type`, `depends_on` (IDs of this output only) and `design_assumptions`; every specification item has `basis`; relation reasons cite the UR's own evidence; quotations verbatim.
+ - Handbook v0.10.8 (packet field `handbook_rules` is `v0.10.8` or starts with `v0.10.8+`; RD-V0108-20261121; the v0.10.7 / CSI-0.1 rules above apply too): Evidence -> UR -> `functional_objective` -> one `principal_requirement` -> observable `verification_criteria`, with `evidence_basis` keeping user evidence, design inference and unverified `technical_assumptions` apart (never present an assumed capability as a user need or as verified); relation values only 0/1/3/5/7/9 (0 = assessed, no positive relation; null = not assessed, never 0; no minimum number of non-zero cells, but review sparse rows and columns); every r > 0 note states `ur_objective`, `dr_mechanism` and `strength_rationale`; a UR no DR fully answers is `partial` / `unaddressed` with its gap.
+ - G2 audit (engine 0.11.0, handbook v0.10.9-dev, RD-V0109-20261122; packet field `task` is `audit_g2`): follow the packet's `instructions` exactly and write the listed keys only. Every item is a proposal: never set or approve a value, never add evidence, quote only verbatim evidence, keep technical assumptions apart from user evidence, never raise a value to make the matrix denser (no non-zero quota), and judge each relation by the actual design mechanism.
++- Handbook v0.10.10-dev (R02, R03, R04, R07, R08, R12; packet `handbook_rules` ends with `+R-v0.10.10`, and audit task `audit_g2`): every DR states objective, trigger context, system behaviour, observable acceptance criteria, URs, Evidence IDs and assumptions; UR coverage is FULL / PARTIAL / UNADDRESSED / UNCERTAIN with requirement coverage, technical feasibility, specification completeness and product effectiveness kept apart (FULL needs no proven feasibility, but a vague DR never makes FULL); r by the anchors 0/1/3/5/7/9 (indirect mechanisms may reach 5/7/9 when justified; r = 9 is design correspondence, not proven effectiveness; no unsupported high value; no quota); assess every valid UR x DR pair (stage A) and look again at uncertain, indirect, conflicting and high-impact pairs (stage B); keep evidence of need, mechanism, feasibility and effectiveness apart (`assumption_concept`); for each DR conflict give cause, scenarios, competing user objectives, alternatives, trigger conditions, priority rules, acceptance criteria and the deciding authority; screen EVERY DR for privacy, safety, accessibility, security and other risks (`risk_screen`) and re-examine personal / location detection (DR10). Proposals only; never approve.
+diff --git a/.claude/agents/smpf-quality-checker.md b/.claude/agents/smpf-quality-checker.md
+index d4502db..ed6772e 100644
+--- a/.claude/agents/smpf-quality-checker.md
++++ b/.claude/agents/smpf-quality-checker.md
+@@ -22,3 +22,4 @@ Hard limits
+ - CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): also report the CSI-0.1 items listed in the packet (direct needs resting on research-team synthesis, bundled or duplicate DRs, design solutions presented as requested features, unsupported design assumptions, SOC mechanisms that do not hold).
+ - Handbook v0.10.8 (packet field `handbook_rules` starts with `v0.10.8`; RD-V0108-20261121): also check, under the existing codes, the evidence audit statuses and the psychological-support items left out of URs, merges of URs whose core purposes differ, the classification reasons, k candidates argued from frequency only, principal requirements that bundle several requirements or are not testable, verification criteria that are not observable, technical capabilities presented as user needs or as verified, strength rationales that do not fit the anchors, and SOC ratings without evidence or with the same evidence treated differently across DRs. Report only; never rewrite, re-rate or fill.
+ - G2 audit re-check (engine 0.11.0, handbook v0.10.9-dev; packet field `task` is `audit_recheck`): give an independent verdict (agree / disagree / uncertain, with reason and evidence IDs) on the other agents' proposals - especially disputed relations, k changes, coverage gap types, conflict handling and the confirmed-vs-hypothetical status of mandatory-review risks. Never rewrite a proposal.
++- Handbook v0.10.10-dev (R08, R09, R11, R12; engine 0.12.0; audit tasks `audit_recheck` and `audit_verify`): you check, flag, block and give verdicts (agree / disagree / uncertain, or verified / not_verified / uncertain); you NEVER edit a domain answer or overwrite a rating. When agents disagree, compare the original evidence and the scoring rules, name the disputed point and return it to the responsible domain agent; escalate unresolved material disputes. Check every risk screen (RISK-DRxx; a keyword-seed hit screened `none` needs a stated reason) and escalate serious risks; check coverage tracks (TRACK-URxx), split candidates (SPLIT-URxx) and contradictory needs. Separate blocking issues (material missing need, incorrect evidence, unresolved significant scoring dispute, unauthorised assumption, unresolved high-risk conflict) from non-blocking ones (documented untested feasibility, approved limitations). A proposal is not a fix; a warning that disappears is not proof of correction; only a verification you actually make (the corrected value is supported by evidence and only authorised fields changed) is `verified`.
+diff --git a/.claude/agents/smpf-single-llm.md b/.claude/agents/smpf-single-llm.md
+index f2ee944..ee6f1c1 100644
+--- a/.claude/agents/smpf-single-llm.md
++++ b/.claude/agents/smpf-single-llm.md
+@@ -26,3 +26,4 @@ Task-specific limits
+ - `translate_qfd`: a relation for EVERY UR on every DR: 0 (confirmed unrelated), 1, 3, 5, 7, 9, or `null` if you cannot judge (never 2/4/6/8 or negative numbers); `linked_need_ids` = URs with strength > 0; every DR cites evidence. Legacy packets (no `handbook_rules`): write `importance_proposals` as the instructions say. Handbook v0.10.7: no `importance_proposals`; negative effects only in `negative_impacts`; `dr_details` with a one-line `core_name`, `relation_notes` for every r > 0, `coverage` for every UR, a `roof_screening` record for every DR pair. Handbook v0.10.8: Evidence -> UR -> `functional_objective` -> one `principal_requirement` -> observable `verification_criteria`, with `evidence_basis` keeping user evidence, design inference and unverified `technical_assumptions` apart; every r > 0 note states `ur_objective`, `dr_mechanism` and `strength_rationale`; a UR no DR fully answers is `partial` / `unaddressed` with its gap.
+ - `evaluate_soc`: integers 1–7 of EXPECTED psychological support of the design requirement (not measured SOC or mental-health outcomes); judge each dimension separately; a dimension that cannot be judged from the evidence is `null` with `status: abstain` (never 1, 4 or 0); the 1–7 anchors are unvalidated drafts. Handbook v0.10.8: every rated dimension cites evidence on the DR's chain; treat the same evidence the same way across DRs for meaningfulness; never write simulated values.
+ - CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): follow the packet's "CSI-0.1 rules" section (e.g. `support_type: direct` only with participant-primary evidence, `rubric_anchor` equals the score, DR `dr_type` / `depends_on` / `design_assumptions`, SOC `dimension_rationales` and `abstain_diagnoses`).
++- Handbook v0.10.10-dev (R01–R14; packet `handbook_rules` ends with `+R-v0.10.10`): the same rules as the MAS agents apply to the task you complete (independent UR split / k reassessment, DR objective-trigger-behaviour-verification, r anchors with no unsupported high value and no quota, four evidence concepts, risk screen, SOC candidates for DEVELOPMENT only). You are the baseline: do not skip a rule because there is no independent checker.
+diff --git a/.claude/agents/smpf-soc-evaluator.md b/.claude/agents/smpf-soc-evaluator.md
+index 7fcbd82..cc0bf3b 100644
+--- a/.claude/agents/smpf-soc-evaluator.md
++++ b/.claude/agents/smpf-soc-evaluator.md
+@@ -22,3 +22,4 @@ Hard limits
+ - Never set status `approved`; never edit or create any other file; never run commands.
+ - CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): follow the packet's "CSI-0.1 rules" section: one `dimension_rationales` record (mechanism, basis, evidence, rationale) per rated dimension and one `abstain_diagnoses` record (missing_evidence / inadequate_reasoning / evaluation_limitation) per null dimension; participants need not use SOC terms; never raise a rating because a DR merely looks supportive; quotations verbatim.
+ - Handbook v0.10.8 (packet field `handbook_rules` starts with `v0.10.8`; RD-V0108-20261121): rate the three dimensions independently; every rated dimension cites evidence on the DR's chain in its `dimension_rationales` record; without evidence the dimension is null with an abstain diagnosis (never a default 4); treat the same evidence the same way across DRs for meaningfulness. Your ratings are candidates a person approves at G3; simulated values are never written by you.
++- Handbook v0.10.10-dev (R14; packet `handbook_rules` ends with `+R-v0.10.10`): your ratings are candidates for DEVELOPMENT testing only. In a FORMAL evaluation SOC ratings come from real participants (arithmetic mean over valid ratings, sample count, missing values and dispersion kept, no imputation); never present your candidate as a participant rating, never fill a missing value, abstain instead of guessing. A DR whose mechanism or text was revised after earlier SOC ratings is rated again on the revised content (never carried over).
+diff --git a/runs/DEV2_AC_INTERVIEW8/B1/RUN-20261121T080323-802c96/memory.sqlite b/runs/DEV2_AC_INTERVIEW8/B1/RUN-20261121T080323-802c96/memory.sqlite
+index e5c27af..bcf9fb0 100644
+Binary files a/runs/DEV2_AC_INTERVIEW8/B1/RUN-20261121T080323-802c96/memory.sqlite and b/runs/DEV2_AC_INTERVIEW8/B1/RUN-20261121T080323-802c96/memory.sqlite differ
+diff --git a/smpf_mas/__init__.py b/smpf_mas/__init__.py
+index 0dceb19..4c516a4 100644
+--- a/smpf_mas/__init__.py
++++ b/smpf_mas/__init__.py
+@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
+ ablation) come from the specification folders 00–08 and are not redefined here.
+ """
+ 
+-ENGINE_VERSION = "0.11.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
++ENGINE_VERSION = "0.12.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+                           # decision provenance, classification-stability check
+                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
+                           # semantic-QC code SOLUTION_AS_NEED
+@@ -175,6 +175,14 @@ ENGINE_VERSION = "0.11.2"  # 0.3.0 acceptance fixes: approval supersession, stru
+                           # evidence_provenance (the researcher's declaration that evidence is simulated / synthetic / per intake;
+                           # labels pilot manifest, fairness flag and exports only) and intended_case_id (a per-case pilot config is
+                           # refused for any other case); `pilot init --dry-run` runs every check and writes nothing.
++                          # 0.12.0 handbook v0.10.10-dev, RD-V01010-20261122 (researcher instruction 2026-11-22, rules R01-R14,
++                          # overlay `rules_overlay: v0.10.10`): rules_v01010.py (nine-state issue lifecycle, G2 conditional release
++                          # with PROVISIONAL downstream, dynamic risk screen, selective invalidation, k-review policy, coverage
++                          # tracks, stage A/B, split lineage, one integrated HoQ without count caps), dependency.LAYOUT (G3 rests on
++                          # DR content, not Q), participant SOC arithmetic mean with dispersion (pinned integer calculator per
++                          # participant), audit_v01010.py (risk_screen, coverage_tracks, split_review, need_tension, audit_verify),
++                          # PRC records split_candidate / risk_record / coverage_track / need_tension, sandbox.apply_rules_overlay,
++                          # export sheets / pages. Formulas, Min-Max, (x-1)/6, the pinned calculator and the three rankings unchanged.
+ SPEC_PACKAGE_VERSION = "v0.10"
+ FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
+ METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
+diff --git a/smpf_mas/agents/backends.py b/smpf_mas/agents/backends.py
+index 39496fa..814ecee 100644
+--- a/smpf_mas/agents/backends.py
++++ b/smpf_mas/agents/backends.py
+@@ -225,6 +225,13 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
+                          "add to and, where they differ, take precedence over every rule above (in particular there is "
+                          "NO limit on the number of URs).\n" + extra)
+             label = f"{label}+r0108"
++    if rules_version and "+R-v0.10.10" in rules_version:  # engine 0.12.0 (RD-V01010-20261122): R01-R14 overlay
++        extra = _rules_section(task, "rules_v01010.md")
++        if extra:
++            parts.append("# Handbook v0.10.10-dev rules R01-R14 (researcher instruction 2026-11-22, RD-V01010-20261122). "
++                         "They add to the rules above; no formula, anchor, weight or threshold changes, and there is no "
++                         "limit on the number of URs or DRs.\n" + extra)
++            label = f"{label}+r01010"
+     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
+         extra = _csi_section(task)
+         if extra:
+diff --git a/smpf_mas/calc.py b/smpf_mas/calc.py
+index 498feb5..dc37f02 100644
+--- a/smpf_mas/calc.py
++++ b/smpf_mas/calc.py
+@@ -84,6 +84,30 @@ def compute_qfd(needs: list, requirements: list, input_importance: list, human_i
+     return out
+ 
+ 
++def _participant_s(ratings: dict, weights: dict, cells: dict):
++    import math
++    s, norm, agg = {}, {d: {} for d in scoring.SOC_DIMS}, {}
++    for rid in ratings:
++        pids = None
++        for d in scoring.SOC_DIMS:
++            by = (cells.get((rid, d)) or {}).get("by_participant") or {}
++            pids = set(by) if pids is None else pids & set(by)
++        pids = sorted(pids or [])
++        if not pids:
++            raise ValueError(f"{rid}: no participant rated all three SOC dimensions")
++        s_vals, n_vals = [], {d: [] for d in scoring.SOC_DIMS}
++        for pid in pids:
++            prof = {d: cells[(rid, d)]["by_participant"][pid] for d in scoring.SOC_DIMS}
++            s_vals.append(scoring.soc_weighted({rid: prof}, weights)[rid])
++            for d in scoring.SOC_DIMS:
++                n_vals[d].append(scoring.soc_weighted({rid: prof}, ONE_HOT[d])[rid])
++        s[rid] = math.fsum(s_vals) / len(s_vals)
++        for d in scoring.SOC_DIMS:
++            norm[d][rid] = math.fsum(n_vals[d]) / len(n_vals[d])
++        agg[rid] = {"procedure": "arithmetic_mean", "n_participants": len(pids), "participants": pids}
++    return s, norm, agg
++
++
+ def compute_soc(assessments: list, active_requirement_ids: list, weights: dict | None,
+                 reviews: dict | None = None, refuse_simulated: bool = False,
+                 participant_cells: dict | None = None) -> dict:
+@@ -130,8 +154,15 @@ def compute_soc(assessments: list, active_requirement_ids: list, weights: dict |
+         out["status"] = "weights_not_approved"
+         return out
+     try:
+-        out["s"] = scoring.soc_weighted(out["ratings"], weights)
+-        out["normalized"] = {d: scoring.soc_weighted(out["ratings"], ONE_HOT[d]) for d in scoring.SOC_DIMS}
++        if participant_cells is not None:
++            # R14: the arithmetic mean over participants, computed with the PINNED integer calculator per participant
++            # (the calculator accepts integer ratings only and is never changed). (x-1)/6 and the weighted sum are
++            # linear, so the mean of per-participant S_j (and of per-participant normalised dimension values) equals
++            # S_j on the mean ratings exactly; every participant rated all three dimensions of the DR (balanced).
++            out["s"], out["normalized"], out["aggregation"] = _participant_s(out["ratings"], weights, participant_cells)
++        else:
++            out["s"] = scoring.soc_weighted(out["ratings"], weights)
++            out["normalized"] = {d: scoring.soc_weighted(out["ratings"], ONE_HOT[d]) for d in scoring.SOC_DIMS}
+     except ValueError as exc:
+         out.update(status="calc_error", error=str(exc))
+     return out
+diff --git a/smpf_mas/conflicts.py b/smpf_mas/conflicts.py
+index d2f22cd..ccd4b61 100644
+--- a/smpf_mas/conflicts.py
++++ b/smpf_mas/conflicts.py
+@@ -139,5 +139,18 @@ def states(view) -> list:
+                     "scenarios": (prop or {}).get("scenarios") or [], "alternatives": (prop or {}).get("alternatives") or [],
+                     "priority_rule": (op or {}).get("set", {}).get("priority_rule") or (prop or {}).get("priority_rule"),
+                     "coexistence": (prop or {}).get("coexistence"), "resolution": (op or {}).get("set", {}).get("resolution"),
+-                    "decision_ref": (op or {}).get("decision_ref"), "open_decision": (prop or {}).get("open_decision")})
++                    "decision_ref": (op or {}).get("decision_ref"), "open_decision": (prop or {}).get("open_decision"),
++                    # R08 (v0.10.10-dev): cause, competing user objectives, triggers, observable acceptance criteria,
++                    # decision authority, and the gate that re-validates after a permitted resolution
++                    "cause": (prop or {}).get("cause"),
++                    "competing_user_objectives": (prop or {}).get("competing_user_objectives") or [],
++                    "trigger_conditions": ((op or {}).get("set") or {}).get("trigger_conditions")
++                    or (prop or {}).get("trigger_conditions") or [],
++                    "acceptance_criteria": ((op or {}).get("set") or {}).get("acceptance_criteria")
++                    or (prop or {}).get("acceptance_criteria") or [],
++                    "decision_authority": (prop or {}).get("decision_authority"),
++                    "revalidation_gate": (prop or {}).get("revalidation_gate") or "G2",
++                    "r08_proposal_complete": bool(prop and all(prop.get(k) for k in (
++                        "cause", "competing_user_objectives", "trigger_conditions", "acceptance_criteria",
++                        "decision_authority", "priority_rule", "alternatives", "scenarios")))})
+     return out
+diff --git a/smpf_mas/csi.py b/smpf_mas/csi.py
+index dc2f66f..1fa73d7 100644
+--- a/smpf_mas/csi.py
++++ b/smpf_mas/csi.py
+@@ -175,7 +175,8 @@ def packet_rules(config: dict | None) -> str:
+     from .rules_v0107 import rules_of
+     base = rules_of(config)
+     label = f"{base}+{CSI_VERSION}" if is_csi(config) else base
+-    return f"{label}+{AMENDMENT_LABEL}" if is_csi(config) and amendment_on(config) else label
++    label = f"{label}+{AMENDMENT_LABEL}" if is_csi(config) and amendment_on(config) else label
++    return f"{label}+R-v0.10.10" if (config or {}).get("rules_overlay") == "v0.10.10" else label  # engine 0.12.0
+ 
+ 
+ def packet_is_csi(rules_version: str | None) -> bool:
+diff --git a/smpf_mas/dependency.py b/smpf_mas/dependency.py
+index c994caa..6f6d2cb 100644
+--- a/smpf_mas/dependency.py
++++ b/smpf_mas/dependency.py
+@@ -23,19 +23,20 @@ from .util import sha256_obj
+ 
+ GATES = ("G1", "G2", "G3", "G4")
+ UPSTREAM = {"G2": "G1", "G3": "G2", "G4": "G3"}
++LAYOUT = "v0.10.10"  # R13 selective layout: G3 rests on the DRs' content, not on Q (k / r changes do not touch SOC)
+ ARTIFACTS = {"G1": ("evidence", "urs", "classification"),
+              "G2": ("upstream_urs", "k", "drs", "relations"),
+-             "G3": ("upstream_drs", "soc_ratings", "soc_weights"),
++             "G3": ("upstream_drs", "dr_basis", "soc_ratings", "soc_weights"),
+              "G4": ("upstream_scores", "alpha_beta", "method_decision")}
+ ARTIFACT_ZH = {"evidence": "證據", "urs": "使用者需求 UR", "classification": "雙層分類", "upstream_urs": "G1 核准的 UR",
+                "k": "UR 重要度 k", "drs": "設計要求 DR", "relations": "QFD 關係值 r", "upstream_drs": "G2 核准的 DR／Q",
+-               "soc_ratings": "SOC 評分", "soc_weights": "SOC 權重", "upstream_scores": "G3 核准的 S",
++               "dr_basis": "G2 核准的 DR 內容（SOC 評估的依據）", "soc_ratings": "SOC 評分", "soc_weights": "SOC 權重", "upstream_scores": "G3 核准的 S",
+                "alpha_beta": "α／β", "method_decision": "設計團隊方法決策"}
+ # the numerical outputs that must be recomputed when an artifact changes
+ RECOMPUTE = {"evidence": ["h", "Q", "S", "M", "P", "ranks"], "urs": ["h", "Q", "M", "P", "ranks"],
+              "classification": [], "upstream_urs": ["h", "Q", "M", "P", "ranks"], "k": ["h", "Q", "M", "P", "ranks"],
+              "drs": ["h", "Q", "S", "M", "P", "ranks"], "relations": ["h", "Q", "M", "P", "ranks"],
+-             "upstream_drs": ["S", "M", "P", "ranks"], "soc_ratings": ["S", "M", "P", "ranks"],
++             "upstream_drs": ["S", "M", "P", "ranks"], "dr_basis": ["S", "M", "P", "ranks"], "soc_ratings": ["S", "M", "P", "ranks"],
+              "soc_weights": ["S", "M", "P", "ranks"], "upstream_scores": ["M", "P", "ranks"],
+              "alpha_beta": ["P", "ranks"], "method_decision": ["final order"]}
+ STATE_ZH = {"current": "目前有效", "stale": "過期（內容已變更，需重新驗證）",
+@@ -195,7 +196,16 @@ def _current_basis(view, gate: str, ap: dict) -> dict:
+         q = None
+         if g2 and not g2.get("superseded"):
+             q = (_get(view, g2["calc_ref"]["key"], g2["calc_ref"]["version"]) or {}).get("q")
+-        out["upstream_drs"] = _fp(sorted((q or {}).items())) if q is not None else "no-current-G2"
++        layout = (ap.get("dependency_fingerprints") or {}).get("_layout")
++        if layout == LAYOUT:  # R13: SOC depends on the DR content it assessed, not on Q
++            envg2 = None
++            if g2 and not g2.get("superseded") and g2.get("requirements_ref"):
++                envg2 = _get(view, g2["requirements_ref"]["key"], g2["requirements_ref"]["version"])
++            c3 = _get(view, ap["calc_ref"]["key"], ap["calc_ref"]["version"]) or {}
++            out["dr_basis"] = _dr_fp(envg2, c3.get("active_requirement_ids")) if envg2 is not None else "no-current-G2"
++            out["_layout"] = LAYOUT
++        else:
++            out["upstream_drs"] = _fp(sorted((q or {}).items())) if q is not None else "no-current-G2"
+         soc_v = _latest(view, "stage3/soc")
+         calc = _get(view, ap["calc_ref"]["key"], ap["calc_ref"]["version"]) or {}
+         ratings = _ratings_from(view, _get(view, "stage3/soc"), soc_v, calc.get("active_requirement_ids"))
+@@ -272,12 +282,36 @@ def earliest_invalid(rows: list) -> str | None:
+     return None
+ 
+ 
+-def approval_fingerprints(view, gate: str, ap: dict) -> dict:
++def approval_fingerprints(view, gate: str, ap: dict, layout: str | None = None) -> dict:
+     """Fingerprints to store with a new approval (same function the current side uses, so a fresh approval is
+-    'current' by construction)."""
++    'current' by construction). layout LAYOUT (v0.10.10, R13) makes a G3 approval rest on the DR content instead of Q."""
++    if layout == LAYOUT and gate == "G3":
++        ap = dict(ap, dependency_fingerprints={"_layout": LAYOUT})
+     return _current_basis(view, gate, ap)
+ 
+ 
++def changed_items(view, gate: str) -> dict:
++    """R13: which URs / DRs an approval's stale content concerns (read-only; empty when nothing is attributable)."""
++    rows = {r["gate"]: r for r in gate_validity(view)}
++    row = rows.get(gate) or {}
++    out = {"gate": gate, "changed": row.get("changed") or [], "drs": [], "urs": []}
++    e = _entry(view, f"approved/{gate}")
++    ap = (e or {}).get("payload") or {}
++    try:
++        if gate == "G3" and ap:
++            g2_then = entry_at(view, "approved/G2", e.get("created_at"))
++            g2_now = _get(view, "approved/G2")
++            if g2_then and g2_now:
++                pt, pn = g2_then["payload"], g2_now
++                et = _get(view, pt["requirements_ref"]["key"], pt["requirements_ref"]["version"])
++                en = _get(view, pn["requirements_ref"]["key"], pn["requirements_ref"]["version"])
++                ids = (_get(view, ap["calc_ref"]["key"], ap["calc_ref"]["version"]) or {}).get("active_requirement_ids") or []
++                out["drs"] = sorted(i for i in ids if _dr_fp(et, [i]) != _dr_fp(en, [i]))
++    except Exception:  # noqa: BLE001 - attribution is advisory
++        pass
++    return out
++
++
+ def final_status(view, integrity: dict | None = None, sandbox: bool = False, simulated: bool = False) -> dict:
+     """FINAL only when every gate is current, the run completed with a design-team decision, there is no confirmed
+     error, no missing required evidence, no pending human decision, no simulated value and no sandbox."""
+diff --git a/smpf_mas/evaluation_mode.py b/smpf_mas/evaluation_mode.py
+index 9c8874f..f7d011c 100644
+--- a/smpf_mas/evaluation_mode.py
++++ b/smpf_mas/evaluation_mode.py
+@@ -172,6 +172,15 @@ def sandbox_fork_time(view) -> str | None:
+         return None
+ 
+ 
++def technical_freeze(config: dict | None) -> dict:
++    """R14: freezing the technical SMPF-MAS version before the four formal cases is a researcher decision, kept apart
++    from establishing the SMPF methodological rules. Frozen only when the config records the decision (id + approver)."""
++    f = (config or {}).get("technical_freeze")
++    ok = isinstance(f, dict) and bool(str(f.get("decision_id") or "").strip()) and bool(str(f.get("approved_by") or "").strip())
++    return {"frozen": ok, "record": f if ok else None,
++            "note_zh": "技術版本凍結與 SMPF 方法規則核定是兩件事：凍結須在兩個試行案例校準後，由研究者核准，並在四個正式案例前完成。"}
++
++
+ def eligibility(view, info: dict | None, integrity: dict | None = None) -> dict:
+     """The four concepts, side by side, computed from the data."""
+     from . import dependency, mandatory_review, participant_ratings, soc_provenance
+@@ -222,10 +231,38 @@ def eligibility(view, info: dict | None, integrity: dict | None = None) -> dict:
+     unsettled = [x for x in mr if x["state"] not in ("reviewed_formal",)]
+     if unsettled:
+         formal.append(f"{len(unsettled)} 項強制設計審查尚未由實際具名覆核者完成")
++    # v0.10.10-dev (R06, R09, R11, R14): derived from the run's data; nothing here is decided by the assistant
++    r1010 = None
++    try:
++        from . import g2_audit
++        r1010 = g2_audit.deterministic(view, info or {}).get("rules_v01010")
++    except Exception:  # noqa: BLE001 - a run without approved G1 / G2 has no such facts
++        r1010 = None
++    freeze = technical_freeze((info or {}).get("config"))
++    provisional = False
++    if r1010:
++        rel = r1010["release"]
++        provisional = rel["provisional"]
++        if rel["state"] == "BLOCKED":
++            formal.append(f"G2 條件放行為 BLOCKED（{rel['n_blocking']} 項阻擋議題）：下游結果為 PROVISIONAL，不得標為正式核准")
++        kr = r1010["k_review"]
++        if kr["researcher_review"] < kr["n"]:
++            formal.append(f"k 值：{kr['researcher_review']}/{kr['n']} 項由研究者實際審查（試行與校準案例須逐項由研究者審查；"
++                          f"模擬審查 {kr['simulated_review']} 項、無人審查 {kr['no_person_review']} 項）")
++        if kr.get("rule_placeholder"):
++            formal.append(f"{kr['rule_placeholder']} 項 k=1 是研究者的佔位規則（代理棄權後的最低錨點處理），不是依證據推出的重要度")
++        lc = r1010.get("lifecycle_counts") or {}
++        openn = sum(lc.get(k, 0) for k in ("OPEN", "RESOLUTION_PROPOSED", "REVISION_APPLIED", "REVALIDATION_PENDING",
++                                           "NEEDS_EVIDENCE", "ESCALATED", "SIMULATED_RESOLUTION"))
++        if openn:
++            formal.append(f"{openn} 項議題尚未達 VERIFIED_RESOLVED 或 ACCEPTED_LIMITATION（提案不是修正；模擬解決不是人工決定）")
++    if not freeze["frozen"]:
++        formal.append("SMPF–MAS 技術版本尚未凍結（須由研究者在兩個試行案例校準後核准；與 SMPF 方法規則的核定分開）")
+     if mode["mode"] == DEVELOPMENT and red == [] and any(
+             f.get("code") == "IC_SOC_SIMULATED" for f in (integrity or {}).get("findings") or []):
+         pass  # the simulated label is not a development defect
+-    return {"mode": mode, "label": label(mode, len(sim_cells), len(sim_dec)),
++    return {"rules_v01010": r1010, "technical_freeze": freeze, "provisional": provisional,
++            "mode": mode, "label": label(mode, len(sim_cells), len(sim_dec)),
+             "historical_approval": historical, "current_validity": current,
+             "development_completion": dev,
+             "formal_eligibility": {"eligible": not formal, "reasons": formal},
+diff --git a/smpf_mas/exports/check.py b/smpf_mas/exports/check.py
+index eab2d2b..c84c504 100644
+--- a/smpf_mas/exports/check.py
++++ b/smpf_mas/exports/check.py
+@@ -149,6 +149,8 @@ def check_exports(model: dict, pdf_path, xlsx_path, pdf_info: dict) -> dict:
+         _v0108_checks(model, pdf_path, xlsx_path, add)
+     if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
+         _v0109_checks(model, pdf_path, xlsx_path, add)
++    if model.get("v01010"):  # engine 0.12.0 (v0.10.10-dev)
++        _v01010_checks(model, pdf_path, xlsx_path, add)
+     # ---------------------------------------------------------------- summary
+     fails = [c for c in checks if c["result"] == "fail"]
+     warns = [c for c in checks if c["result"] == "warn"]
+@@ -411,6 +413,49 @@ def _v0109_checks(model, pdf_path, xlsx_path, add) -> None:
+     add("PDF_MATRIX_CONTINUATION", found == len(blocks), f"矩陣可讀續頁 {found}/{len(blocks)}", kind="consistency")
+ 
+ 
++def _v01010_checks(model, pdf_path, xlsx_path, add) -> None:
++    """0.12.0: the R01-R14 sheets and pages exist; no UR / DR count cap is printed; one integrated house (one
++    normalisation scope) is stated; the G2 release state and the lifecycle counts agree in both files; a PROVISIONAL
++    release is never printed as officially approved."""
++    from openpyxl import load_workbook
++    try:
++        import pymupdf as fitz
++    except ImportError:  # older PyMuPDF
++        import fitz
++    from .. import rules_v01010 as r10
++    x = model["v01010"]
++    f = x.get("facts") or {}
++    rel = f.get("release") or {}
++    need = ["R01-R14規則狀態", "G2放行與議題生命週期", "動態風險篩查", "UR覆蓋四軌與拆分", "衝突紀錄與選擇性失效"]
++    wb = load_workbook(xlsx_path, read_only=True, data_only=True)
++    add("XLSX_V01010_SHEETS", all(sn in wb.sheetnames for sn in need),
++        f"v0.10.10-dev 工作表：{[sn for sn in need if sn not in wb.sheetnames] or '齊全'}")
++    ws = wb["G2放行與議題生命週期"]
++    a1 = str(ws["A1"].value or "")
++    add("XLSX_G2_RELEASE_STATE", str(rel.get("state")) in a1, f"Excel 的 G2 放行狀態 {rel.get('state')}", kind="consistency")
++    counts = {}
++    for r in ws.iter_rows(values_only=True):
++        if r and r[0] and "｜" in str(r[0]) and isinstance(r[1], int) and str(r[0]).split("｜")[0] in r10.LIFECYCLE:
++            counts[str(r[0]).split("｜")[0]] = r[1]
++    want = {k: n for k, n in (x.get("lifecycle_counts") or {}).items()}
++    add("XLSX_LIFECYCLE_COUNTS", counts == want, f"議題生命週期計數 Excel {counts} = 模型", kind="consistency")
++    wb.close()
++    doc = fitz.open(str(pdf_path))
++    texts = [pg.get_text() for pg in doc]
++    doc.close()
++    flat = re.sub(r"\s+", "", "".join(texts))
++    add("PDF_V01010_PAGES", "附頁R1｜" in flat and "附頁R2｜" in flat, "PDF 含 R01–R14 狀態頁（R1、R2）", kind="consistency")
++    capped = [m_.group(0) for m_ in r10.NUMERIC_CAP_RE.finditer("".join(texts)) if "歷史" not in m_.group(0)]
++    add("NO_COUNT_CAP_PRINTED", not capped, "輸出沒有印出 UR／DR 數量上限" if not capped else f"輸出出現數量上限：{capped[:3]}",
++        kind="consistency")
++    add("PDF_ONE_INTEGRATED_HOUSE", "單一Min–Max" in flat and "UR／DR數量上限：無" in flat,
++        "PDF 聲明一案一個整合品質屋、單一正規化範圍、無數量上限", kind="consistency")
++    if rel.get("provisional"):
++        bad = ("正式核准" in flat and "PROVISIONAL" not in flat)
++        add("PDF_PROVISIONAL_LABEL", "PROVISIONAL" in flat and not bad, "G2 阻擋議題未解決時，下游標 PROVISIONAL，未標為正式核准",
++            kind="consistency")
++
++
+ def _v0108_checks(model, pdf_path, xlsx_path, add) -> None:
+     """0.10.0: both files carry the same identifiers and every approved UR / DR; a simulation or a non-final result is
+     labelled as such in both; the current validity is shown next to the historical gate result."""
+diff --git a/smpf_mas/exports/model.py b/smpf_mas/exports/model.py
+index 8aa83f8..0e0f5e3 100644
+--- a/smpf_mas/exports/model.py
++++ b/smpf_mas/exports/model.py
+@@ -275,6 +275,15 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
+         except Exception as exc:  # noqa: BLE001 - an export never fails on the reporting layer; the gap is shown
+             model["v0109_error"] = str(exc)
+     x9 = model.get("v0109")
++    # engine 0.12.0 (v0.10.10-dev): R01-R14 additions, only for runs that declare the overlay
++    model["v01010"] = None
++    from .. import rules_v01010 as _r1010
++    if x9 and _r1010.is_v01010(info.get("config")):
++        try:
++            from . import v01010 as x01010
++            model["v01010"] = x01010.collect(v, info, model, x9)
++        except Exception as exc:  # noqa: BLE001
++            model["v01010_error"] = str(exc)
+     rs = (model.get("csi_report") or {}).get("result_status")
+     if x9 and rs is not None and (x9["mode"]["mode"] == "DEVELOPMENT" or x9["mode"]["declared"]):
+         rs["label_zh"] = x0109.status_label(x9, model["analysis"]["label_zh"])
+diff --git a/smpf_mas/exports/pdf.py b/smpf_mas/exports/pdf.py
+index 0ff1fb8..732d34d 100644
+--- a/smpf_mas/exports/pdf.py
++++ b/smpf_mas/exports/pdf.py
+@@ -797,6 +797,9 @@ def write_pdf(model: dict, path) -> dict:
+     if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
+         from .pdf_v0109 import v0109_pages
+         v0109_pages(p)
++    if model.get("v01010"):  # engine 0.12.0 (v0.10.10-dev)
++        from .pdf_v01010 import v01010_pages
++        v01010_pages(p)
+     p.c.save()
+     names = {landscape(A3): "A3", landscape(A2): "A2", landscape(A1): "A1"}
+     return {"page_size": names.get(size, f"custom {size[0]:.0f}x{size[1]:.0f}pt") + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font,
+diff --git a/smpf_mas/exports/v0109.py b/smpf_mas/exports/v0109.py
+index 65dc33d..e588e64 100644
+--- a/smpf_mas/exports/v0109.py
++++ b/smpf_mas/exports/v0109.py
+@@ -97,7 +97,8 @@ def status_label(x: dict, an_label: str) -> str:
+     if x["mode"]["mode"] == evaluation_mode.DEVELOPMENT:
+         tech = "開發技術流程完成（非實證結果）" if el["development_completion"]["complete"] else "開發技術流程未完成"
+         dec = "方法決策：模擬（非設計團隊決策）" if x["method_decision_simulated"] else "方法決策：見決策紀錄"
+-        return "｜".join([x["label"], tech, dec, an_label, "非正式結果"])
++        prov = ["PROVISIONAL（G2 有阻擋議題，僅診斷用）"] if el.get("provisional") else []
++        return "｜".join([x["label"], tech, dec, an_label, *prov, "非正式結果"])
+     return "｜".join([x["label"], "正式資格：" + ("符合" if el["formal_eligibility"]["eligible"] else "不符合"), an_label])
+ 
+ 
+diff --git a/smpf_mas/exports/xlsx.py b/smpf_mas/exports/xlsx.py
+index 64cc6e6..96d4084 100644
+--- a/smpf_mas/exports/xlsx.py
++++ b/smpf_mas/exports/xlsx.py
+@@ -411,6 +411,9 @@ def write_xlsx(model: dict, path) -> None:
+     if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
+         from .xlsx_v0109 import v0109_sheets
+         v0109_sheets(wb, model, _header, _row, _widths, REVIEW)
++    if model.get("v01010"):  # engine 0.12.0 (v0.10.10-dev)
++        from .xlsx_v01010 import v01010_sheets
++        v01010_sheets(wb, model, _header, _row, _widths, REVIEW)
+ 
+     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
+     wb.properties.subject = model["analysis"]["label_zh"] if quality else model["status"]
+diff --git a/smpf_mas/g2_audit.py b/smpf_mas/g2_audit.py
+index a65efad..8c95fac 100644
+--- a/smpf_mas/g2_audit.py
++++ b/smpf_mas/g2_audit.py
+@@ -1,4 +1,4 @@
+-"""G2 audit: unresolved G2 issues, UR coverage, UR importance k, the QFD relation matrix, DR-DR conflicts and mandatory
++"""G2 audit (v0.10.10-dev: plus R01-R14 sections, see audit_v01010.py): unresolved G2 issues, UR coverage, UR importance k, the QFD relation matrix, DR-DR conflicts and mandatory
+ design reviews (engine 0.11.0, handbook v0.10.9-dev, RD-V0109-20261122).
+ 
+ Three layers, kept apart (domain agents propose, the quality checker independently re-checks, people decide):
+@@ -28,18 +28,20 @@ from __future__ import annotations
+ import json
+ from pathlib import Path
+ 
+-from . import conflicts, csi, dependency, evaluation_mode, importance, mandatory_review, rules_v0107, rules_v0108
++from . import (audit_v01010, conflicts, csi, dependency, evaluation_mode, importance, mandatory_review, rules_v01010,
++               rules_v0107, rules_v0108)
+ from . import integrity as integ
+ from .util import now_iso, read_json, sha256_obj
+ from .views import current_approval, slim_evidence
+ 
+-VERSION = "G2-AUDIT-v0.10.9-dev"
++VERSION = "G2-AUDIT-v0.10.10-dev"
+ KEYS = {"qfd_translator": "audit/g2/qfd_translator", "need_structurer": "audit/g2/need_structurer",
+-        "quality_checker": "audit/g2/quality_checker"}
++        "quality_checker": "audit/g2/quality_checker", "quality_verifier": audit_v01010.VERIFY_KEY}
+ MERGED_KEY = "audit/g2/proposals"
+-TASKS = {"qfd_translator": "audit_g2", "need_structurer": "audit_importance", "quality_checker": "audit_recheck"}
++TASKS = {"qfd_translator": "audit_g2", "need_structurer": "audit_importance", "quality_checker": "audit_recheck",
++         "quality_verifier": audit_v01010.VERIFY_TASK}
+ SUBAGENTS = {"qfd_translator": "smpf-qfd-translator", "need_structurer": "smpf-need-structurer",
+-             "quality_checker": "smpf-quality-checker"}
++             "quality_checker": "smpf-quality-checker", "quality_verifier": "smpf-quality-checker"}
+ CATEGORIES = ("evidence_attribution", "requirement_translation", "incomplete_ur_coverage", "qfd_relationship_strength",
+               "unverified_design_assumption", "conflicting_design_requirements", "missing_human_decision")
+ CATEGORY_ZH = {"evidence_attribution": "證據歸屬", "requirement_translation": "需求轉譯", "incomplete_ur_coverage": "UR 覆蓋不完整",
+@@ -55,6 +57,7 @@ RELATION_BASIS_ZH = {"direct_user_need": "直接表達的使用者需求", "indi
+ RISK_STATUS = ("confirmed", "hypothetical")
+ VERDICTS = ("agree", "disagree", "uncertain")
+ AUTO = ("automatic", "human_review")
++WRITER = {"quality_verifier": "quality_checker"}  # the verification is the Quality Checking agent's own record
+ CODE_CATEGORY = {
+     "IC_DESIGN_ASSUMPTION_UNCONFIRMED": "unverified_design_assumption", "SPEC_VALUE_WITHOUT_BASIS": "unverified_design_assumption",
+     "DR_TECHNICAL_ASSUMPTION_UNVERIFIED": "unverified_design_assumption",
+@@ -69,7 +72,7 @@ CODE_CATEGORY = {
+     "DR_CHAIN_INCOMPLETE": "requirement_translation", "SEMANTIC_QC_VAGUE_REQUIREMENT": "requirement_translation",
+     "IMPORTANCE_AI_ABSTAIN": "missing_human_decision", "MANDATORY_REVIEW_ACK": "missing_human_decision",
+ }
+-SPECIAL_CELLS = (("DR17", "UR26"),)  # researcher instruction 2026-11-22: re-assess, neither keep nor lower by default
++SPECIAL_CELLS = (("DR17", "UR26"), ("DR32", "UR13"))  # researcher instruction 2026-11-22: re-assess, neither keep nor lower by default
+ 
+ 
+ class AuditError(ValueError):
+@@ -208,7 +211,12 @@ def deterministic(view, info: dict) -> dict:
+                  "decision": "RD-V0108-DRLIMIT（研究者 2026-11-21 選「取消 v0.10.8 的 DR 上限並拆開」）",
+                  "status_zh": ("v0.10.8 起不設 DR 數量上限（研究者指示；手冊 v0.10.8 本身仍待研究者核定）。"
+                                "歷史 DR≤25 只適用 v0.10.7 Run，不得為了符合舊上限刪除有效 DR。")}
++    mode_dev = evaluation_mode.for_run(info, view)["mode"] == evaluation_mode.DEVELOPMENT
++    cstates = conflicts.states(view)
++    r1010 = audit_v01010.facts(view, info, env2, calc2, needs, active, reg, cstates, recheck,
++                               _get(view, "human/importance") or [], mode_dev)
+     return {"version": VERSION, "built_at": now_iso(), "run_id": info.get("run_id"),
++            "rules_v01010": r1010,
+             "evaluation_mode": evaluation_mode.for_run(info, view)["mode"],
+             "basis": {"approved_G1": ap1.get("needs_ref"), "approved_G2": ap2.get("requirements_ref"),
+                       "calc": ap2.get("calc_ref")},
+@@ -222,7 +230,7 @@ def deterministic(view, info: dict) -> dict:
+                           "zero_share": (prof["zero"] / prof["cells"]) if prof["cells"] else None,
+                           "note_zh": "0＝已評估且確認無正向關係；null＝未評估；null 永不轉為 0；不設非零配額。"},
+             "negative_impacts": env2.get("negative_impacts") or [],
+-            "conflicts": conflicts.states(view), "mandatory_reviews": mandatory_review.states(view),
++            "conflicts": cstates, "mandatory_reviews": mandatory_review.states(view),
+             "translation_chain": chain, "dr_count_policy": dr_policy,
+             "registry_counts": reg["counts"], "governance_counts": reg.get("governance_counts")}
+ 
+@@ -287,6 +295,12 @@ conflict → "DRa~DRb"（編號小的在前）；mandatory_review → "MR-DRxx"
+ 輸出 JSON 到 output_path：{"verdicts":[{"kind":"relation|importance|coverage|conflict|mandatory_review|issue","ref","verdict","reason","evidence_ids"}],"summary","uncertainties":[...]}。"""
+ 
+ 
++QFD_INSTRUCTIONS = QFD_INSTRUCTIONS + audit_v01010.QFD_ADD
++IMPORTANCE_INSTRUCTIONS = IMPORTANCE_INSTRUCTIONS + audit_v01010.IMPORTANCE_ADD
++RECHECK_INSTRUCTIONS = RECHECK_INSTRUCTIONS + audit_v01010.RECHECK_ADD
++VERIFY_INSTRUCTIONS = audit_v01010.VERIFY_INSTRUCTIONS
++
++
+ def _packet_safe(obj):
+     """Floats rounded to 6 places (a float such as 0.0445075757575 is a digit run the external-transfer guard reads as
+     a possible identifier); evidence text is never altered - the guard still checks it."""
+@@ -356,6 +370,12 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
+                                                  for m in det["mandatory_reviews"]],
+                               negative_impacts=det["negative_impacts"], dr_count_policy=det["dr_count_policy"],
+                               relation_rules=rules, relation_scale=list(rules_v0108.RELATION_VALUES))
++                x = det["rules_v01010"]
++                inputs.update(risk_seed=x["risk_seed"], focus_urs=x["focus_urs"], dr_field_gaps=x["dr_field_gaps"],
++                              stage_b_pairs=x["stage_ab"]["stage_b"]["pairs"], risk_categories=list(rules_v01010.RISK_CATEGORIES),
++                              risk_levels=list(rules_v01010.RISK_LEVELS), coverage_values=list(rules_v01010.COVERAGE),
++                              special_cells=[list(c) for c in SPECIAL_CELLS],
++                              known_open_issue_concept_note="每個 issue 另需 assumption_concept（A–D）")
+                 instr = QFD_INSTRUCTIONS
+             elif agent == "need_structurer":
+                 imp = det["importance"]["by_need"]
+@@ -363,7 +383,20 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
+                               impact_dimensions=list(rules_v0108.IMPACT_DIMENSIONS),
+                               k_distribution=det["importance"]["distribution"])
+                 inputs.pop("drs")
++                inputs.update(split_focus=det["rules_v01010"]["split_focus"],
++                              dr_titles={d["requirement_id"]: d.get("core_name") for d in common["drs"]},
++                              classification_levels={"experience_level": ["本能", "行為", "反思"],
++                                                     "design_category": ["造形", "功能", "使用", "情感"]})
+                 instr = IMPORTANCE_INSTRUCTIONS
++            elif agent == "quality_verifier":
++                from . import post_run_correction as prc
++                ops = [o for o in prc.applied_ops(v) if o.get("verified") and o.get("audit_ref")]
++                if not ops:
++                    raise AuditError("no applied correction carries an audit reference: nothing to verify")
++                inputs = dict(common, applied=[{k: o.get(k) for k in ("audit_ref", "type", "requirement_id", "need_id", "pair",
++                                                                       "expect", "set", "rationale", "evidence_ids",
++                                                                       "consequences")} for o in ops])
++                instr = VERIFY_INSTRUCTIONS
+             else:
+                 props = {a: (_get(v, KEYS[a]) or {}).get("output") for a in ("qfd_translator", "need_structurer")}
+                 if not all(props.values()):
+@@ -373,7 +406,8 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
+                               current_relations={f"{x['requirement_id']}|{x['need_id']}": x["strength"]
+                                                  for x in det["relations"]["recheck_candidates"]},
+                               issues=[{k: i[k] for k in ("issue_id", "requirement_id", "need_ids", "assumption",
+-                                                         "assumption_status", "evidence_ids")} for i in det["issues"]])
++                                                         "assumption_status", "evidence_ids")} for i in det["issues"]],
++                              risk_seed=det["rules_v01010"]["risk_seed"], focus_urs=det["rules_v01010"]["focus_urs"])
+                 instr = RECHECK_INSTRUCTIONS
+             inputs = _packet_safe(inputs)
+             problems = transfer_problems(inputs, source, meta.get("authorization"))
+@@ -399,7 +433,8 @@ def pending(run_dir) -> list:
+     for d in sorted((run_dir / "agent_tasks").glob("audit__*")):
+         pk = read_json(d / "task.json")
+         out.append({"agent": pk["agent_id"], "subagent": pk["subagent"], "packet_path": str(d / "task.json"),
+-                    "output_path": pk["output_path"], "answered": (d / "output.json").exists(), "task_id": d.name})
++                    "output_path": pk["output_path"], "answered": (d / "output.json").exists(), "task_id": d.name,
++                    "audit_version": pk.get("audit_version")})
+     return out
+ 
+ 
+@@ -409,7 +444,7 @@ def _ids_ok(ids, evidence: dict) -> list:
+ 
+ 
+ def validate_output(agent: str, out: dict, evidence: dict, need_ids: set, dr_ids: set, ur_evidence: dict,
+-                    internal=()) -> list:
++                    internal=(), extra_facts: dict | None = None) -> list:
+     """internal: the system's own UR / DR wording (repeating it inside quotation marks is a reference, not a
+     participant quotation). Any other quoted span must occur verbatim in the case evidence."""
+     errs = []
+@@ -481,12 +516,15 @@ def validate_output(agent: str, out: dict, evidence: dict, need_ids: set, dr_ids
+         missing = sorted(need_ids - seen)
+         if missing:
+             errs.append(f"importance: every UR is answered; missing {missing}")
+-    else:
++    elif agent == "quality_checker":
+         for i, x in enumerate(out.get("verdicts") or []):
+             if x.get("verdict") not in VERDICTS:
+                 errs.append(f"verdicts[{i}].verdict must be one of {VERDICTS}")
++            if x.get("kind") not in audit_v01010.VERDICT_KINDS:
++                errs.append(f"verdicts[{i}].kind must be one of {audit_v01010.VERDICT_KINDS}")
+         if not isinstance(out.get("verdicts"), list) or not out.get("verdicts"):
+             errs.append("verdicts must be a non-empty list")
++    errs += audit_v01010.validate_extra(agent, out, evidence, need_ids, dr_ids, ur_evidence, extra_facts)
+     return errs
+ 
+ 
+@@ -522,7 +560,12 @@ def ingest(run_dir) -> dict:
+             internal += [str(x) for x in d.get("verification_criteria") or []]
+             internal += [str(a.get("assumption") or "") for a in d.get("design_assumptions") or []]
+             internal += [str(t.get("assumption") or "") for t in (d.get("evidence_basis") or {}).get("technical_assumptions") or []]
+-        errs = validate_output(p["agent"], out, evidence, need_ids, set(active), ur_ev, internal)
++        r1010 = det.get("rules_v01010") or {}
++        dets = {d["requirement_id"]: d for d in env2.get("dr_details") or [] if isinstance(d, dict)}
++        xf = {"risk_seed": r1010.get("risk_seed"), "focus_urs": r1010.get("focus_urs"),
++              "split_focus": r1010.get("split_focus"), "dr_details": dets,
++              "require_extra": p.get("audit_version") == VERSION}
++        errs = validate_output(p["agent"], out, evidence, need_ids, set(active), ur_ev, internal, xf)
+         if errs:
+             results[p["agent"]] = {"status": "refused", "errors": errs[:20]}
+             continue
+@@ -535,9 +578,10 @@ def ingest(run_dir) -> dict:
+         for agent, rec in stored.items():
+             if (have.get(agent) or {}).get("output_sha256") == rec["output_sha256"]:
+                 continue
+-            mem.put(agent, info["case_id"], KEYS[agent], None, rec)
++            writer = WRITER.get(agent, agent)
++            mem.put(writer, info["case_id"], KEYS[agent], None, rec)
+             have[agent] = rec
+-            log.event("agent_run", agent_id=agent, status="proposal",
++            log.event("agent_run", agent_id=writer, status="proposal",
+                       details={"task": TASKS[agent], "audit_version": VERSION, "task_id": rec["task_id"],
+                                "proposal_only": True})
+         merged = merge(det, have)
+@@ -553,6 +597,10 @@ def merge(det: dict, have: dict) -> dict:
+     q = ((have.get("qfd_translator") or {}).get("output")) or {}
+     n = ((have.get("need_structurer") or {}).get("output")) or {}
+     r = ((have.get("quality_checker") or {}).get("output")) or {}
++    vf = ((have.get("quality_verifier") or {}).get("output")) or {}
++    verifications = {}
++    for x in vf.get("verifications") or []:
++        verifications.setdefault(str(x.get("ref")), []).append({k: x.get(k) for k in ("verdict", "reason", "evidence_ids")})
+     verdicts = {}
+     for x in r.get("verdicts") or []:
+         verdicts.setdefault(str(x.get("ref")), []).append({k: x.get(k) for k in ("kind", "verdict", "reason", "evidence_ids")})
+@@ -562,6 +610,9 @@ def merge(det: dict, have: dict) -> dict:
+             "relation_rechecks": q.get("relation_rechecks") or [], "conflicts": q.get("conflicts") or [],
+             "mandatory_reviews": q.get("mandatory_reviews") or [], "dr_count_review": q.get("dr_count_review"),
+             "importance": n.get("importance") or [], "recheck_verdicts": verdicts,
++            "risk_screen": q.get("risk_screen") or [], "coverage_tracks": q.get("coverage_tracks") or [],
++            "split_review": n.get("split_review") or [], "need_tension": n.get("need_tension") or [],
++            "verifications": verifications, "verification_summary": vf.get("summary"),
+             "recheck_summary": r.get("summary"),
+             "uncertainties": (q.get("uncertainties") or []) + (n.get("uncertainties") or []) + (r.get("uncertainties") or []),
+             "sources": {a: (have.get(a) or {}).get("task_id") for a in KEYS},
+@@ -687,10 +738,68 @@ def prc_proposal(view, info: dict, correction_id: str, selection: str = "qc_agre
+             continue
+         op = {"op_id": nid(), "type": "conflict_state", "decision_id": "RD-V0109-AUDIT", "pair": pid,
+               "set": {"state": "resolved", "resolution": "; ".join(x.get("alternatives") or [])[:600] or x.get("coexistence"),
+-                      "priority_rule": x.get("priority_rule"), "coexistence": x.get("coexistence")},
++                      "priority_rule": x.get("priority_rule"), "coexistence": x.get("coexistence"),
++                      "cause": x.get("cause"), "competing_user_objectives": x.get("competing_user_objectives") or [],
++                      "trigger_conditions": x.get("trigger_conditions") or [],
++                      "acceptance_criteria": x.get("acceptance_criteria") or [],
++                      "decision_authority": x.get("decision_authority"), "revalidation_gate": "G2"},
+               "rationale": x.get("source") or "audit proposal", "audit_ref": ref}
+         ops.append(op)
+         approve.append(op["op_id"])
++    # v0.10.10-dev: records (change no G2 value): risk screen (R12), coverage tracks (R02/R07), split candidates (R01),
++    # contradictory needs (R13). Each carries the independent check's verdicts so a reader sees agreement or doubt.
++    seed = ((merged.get("deterministic") or {}).get("rules_v01010") or {}).get("risk_seed") or {}
++    vd = merged.get("recheck_verdicts") or {}
++
++    def _vs(ref):
++        return [x.get("verdict") for x in vd.get(ref) or []]
++
++    for x in merged.get("risk_screen") or []:
++        rid = x.get("requirement_id")
++        ref = f"RISK-{rid}"
++        if x.get("level") == "none" and not seed.get(rid):
++            continue
++        if selection == "qc_agreed" and not _agreed(merged, ref, "risk"):
++            skipped.append({"ref": ref, "why": "independent re-check did not agree (or did not review)"})
++            continue
++        op = {"op_id": nid(), "type": "risk_record", "decision_id": "RD-V01010-AUDIT", "requirement_id": rid,
++              "set": {k: x.get(k) for k in ("level", "categories", "detail", "risk_status", "mitigations",
++                                            "decision_authority", "seed_reason", "evidence_ids")},
++              "rationale": x.get("detail") or x.get("seed_reason") or "dynamic risk screen", "audit_ref": ref,
++              "qc_verdicts": _vs(ref)}
++        ops.append(op)
++        approve.append(op["op_id"])
++    for x in merged.get("coverage_tracks") or []:
++        ref = f"TRACK-{x.get('need_id')}"
++        if selection == "qc_agreed" and not _agreed(merged, ref, "coverage_track"):
++            skipped.append({"ref": ref, "why": "independent re-check did not agree (or did not review)"})
++            continue
++        op = {"op_id": nid(), "type": "coverage_track", "decision_id": "RD-V01010-AUDIT", "need_id": x.get("need_id"),
++              "set": {k: x.get(k) for k in ("requirement_coverage", "technical_feasibility", "specification_completeness",
++                                            "product_effectiveness", "supporting_requirement_ids", "reason", "evidence_ids")},
++              "rationale": x.get("reason") or "coverage tracks", "audit_ref": ref, "qc_verdicts": _vs(ref)}
++        ops.append(op)
++        approve.append(op["op_id"])
++    for x in merged.get("split_review") or []:
++        if x.get("verdict") == "keep_single":
++            continue
++        ref = f"SPLIT-{x.get('need_id')}"
++        op = {"op_id": nid(), "type": "split_candidate", "decision_id": "RD-V01010-AUDIT", "need_id": x.get("need_id"),
++              "set": {"status": "candidate_pending_review", "agent_verdict": x.get("verdict"),
++                      "independent_objectives": x.get("independent_objectives"), "duplicate_check": x.get("duplicate_check"),
++                      "k_reassessment": x.get("k_reassessment"), "relations_to_reassess": x.get("relations_to_reassess"),
++                      "lineage": x.get("lineage"), "changes_no_ur_k_or_r": True},
++              "rationale": "reviewable split candidate (R01); changes no UR, k or r until a person decides and the "
++                           "G1 / G2 gates re-validate", "audit_ref": ref, "qc_verdicts": _vs(ref)}
++        ops.append(op)
++        approve.append(op["op_id"])
++    for x in merged.get("need_tension") or []:
++        ref = "TENSION-" + "~".join(sorted(x.get("need_ids") or []))
++        op = {"op_id": nid(), "type": "need_tension", "decision_id": "RD-V01010-AUDIT", "pair": "~".join(sorted(x.get("need_ids") or [])),
++              "set": {k: x.get(k) for k in ("need_ids", "nature", "evidence_ids_by_need", "usage_modes", "assessment")},
++              "rationale": x.get("assessment") or "contradictory needs preserved", "audit_ref": ref, "qc_verdicts": _vs(ref)}
++        ops.append(op)
++        approve.append(op["op_id"])
+     doc = {"schema": prc.SCHEMA, "correction_id": correction_id, "prepared_by": "g2_audit.prc_proposal (draft; decides nothing)",
+            "base": {"run_id": info.get("run_id")}, "operations": ops, "relation_candidates": cands,
+            "selection": selection, "skipped": skipped,
+diff --git a/smpf_mas/issue_registry.py b/smpf_mas/issue_registry.py
+index 42fcfc7..f55bc3e 100644
+--- a/smpf_mas/issue_registry.py
++++ b/smpf_mas/issue_registry.py
+@@ -408,15 +408,19 @@ def build_registry(view, integrity: dict | None = None, review: dict | None = No
+     for it in items.values():
+         it["governance_class"] = _governance_class(it, fork_at)
+         it["governance_zh"] = GOVERNANCE_ZH[it["governance_class"]]
++    _attach_lifecycle(view, items)
+     ordered = sorted(items.values(), key=lambda x: (x["status"] != "unresolved", x["class"] != RED, x["gate"], x["subject"], x["code"]))
+     counts = {s: sum(1 for x in ordered if x["status"] == s) for s in STATUSES}
+     governance_counts = {g: sum(1 for x in ordered if x["governance_class"] == g) for g in GOVERNANCE}
++    from . import rules_v01010 as _r10
++    lifecycle_counts = {st: sum(1 for x in ordered if x["lifecycle_state"] == st) for st in _r10.LIFECYCLE}
+     triage_counts = {}
+     for x in ordered:
+         if x.get("triage") and (x["status"] == "unresolved" or x["marker"]):
+             k = x["triage"]["triage"]
+             triage_counts[k] = triage_counts.get(k, 0) + 1
+     return {"items": ordered, "counts": counts, "governance_counts": governance_counts,
++            "lifecycle_counts": lifecycle_counts, "lifecycle_zh": _r10.LIFECYCLE_ZH,
+             "governance_zh": GOVERNANCE_ZH,
+             "open_red": sum(1 for x in ordered if x["blocking"]),
+             "open_yellow": sum(1 for x in ordered if x["status"] == "unresolved" and x["class"] == YELLOW),
+@@ -427,6 +431,30 @@ def build_registry(view, integrity: dict | None = None, review: dict | None = No
+             "note": "closure_unverified is never counted as repaired; informational notes are not issues."}
+ 
+ 
++def _attach_lifecycle(view, items: dict) -> None:
++    """R09 (handbook v0.10.10-dev): the nine-state issue lifecycle next to the governance class. A proposal is not a
++    fix, an accepted limitation is not a verified fix, a disappeared warning is not proof of correction."""
++    from . import dependency, post_run_correction as prc, rules_v01010
++    try:
++        audit = view.get("audit/g2/proposals")
++    except Exception:  # noqa: BLE001
++        audit = None
++    try:
++        ops = prc.applied_ops(view)
++    except Exception:  # noqa: BLE001
++        ops = []
++    try:
++        gates_current = all(g["state"] == "current" for g in dependency.gate_validity(view))
++    except Exception:  # noqa: BLE001
++        gates_current = False
++    ctx = {"audit": audit, "ops": ops, "gates_current": gates_current}
++    for it in items.values():
++        lc = rules_v01010.lifecycle(it, ctx)
++        it["lifecycle"] = lc
++        it["lifecycle_state"] = lc["state"]
++        it["lifecycle_zh"] = lc["state_zh"]
++
++
+ def _simulated_decision(h: dict | None, fork_at: str | None) -> bool:
+     from . import evaluation_mode as em
+     if not h:
+diff --git a/smpf_mas/mandatory_review.py b/smpf_mas/mandatory_review.py
+index 1f37b36..a73ed97 100644
+--- a/smpf_mas/mandatory_review.py
++++ b/smpf_mas/mandatory_review.py
+@@ -20,9 +20,11 @@ from .views import current_approval
+ STATES = ("pending", "acknowledged_only", "analysis_proposed", "reviewed_simulated", "reviewed_formal")
+ STATE_ZH = {"pending": "待審查", "acknowledged_only": "僅確認清單（未審查）", "analysis_proposed": "已有代理風險分析（提案，未審查）",
+             "reviewed_simulated": "模擬審查（開發測試，非實際覆核）", "reviewed_formal": "實際具名覆核已完成"}
+-CATEGORY_ZH = {"privacy": "隱私", "safety": "安全", "accessibility": "無障礙", "regulatory": "法規"}
++CATEGORY_ZH = {"privacy": "隱私", "safety": "安全", "accessibility": "無障礙", "regulatory": "法規",
++               "security": "資訊安全", "other_significant": "其他重大風險"}
+ # who has to decide; the same roles the MR review forms (REV017) already name - a role, never a person picked here
+-AUTHORITY = {"privacy": "隱私／資料保護覆核者（具名）＋設計團隊負責人", "safety": "安全／法規覆核者（具名）＋設計團隊負責人",
++AUTHORITY = {"security": "資訊安全覆核者（具名）＋設計團隊負責人", "other_significant": "具名覆核者＋設計團隊負責人",
++             "privacy": "隱私／資料保護覆核者（具名）＋設計團隊負責人", "safety": "安全／法規覆核者（具名）＋設計團隊負責人",
+              "accessibility": "無障礙覆核者（具名）＋設計團隊負責人", "regulatory": "法規覆核者（具名）＋設計團隊負責人"}
+ CLOSING = ("approved", "approved_with_conditions")
+ 
+@@ -64,7 +66,25 @@ def states(view) -> list:
+         if isinstance(x, dict) and x.get("requirement_id"):
+             proposals[x["requirement_id"]] = x
+     out = []
+-    for t in tags(view):
++    # v0.10.10-dev (R12): the review list is not only the historical tag list - a DR whose dynamic risk screen (a domain
++    # agent's screen of ALL DRs, checked independently) finds a material / serious risk joins it
++    rows = [dict(t, _source="historical_tag") for t in tags(view)]
++    tagged = {t.get("requirement_id") for t in rows}
++    screen = {x.get("requirement_id"): x for x in (audit.get("risk_screen") or []) if isinstance(x, dict)}
++    for rid, x in sorted(screen.items()):
++        if x.get("level") in ("material", "serious") and rid not in tagged:
++            cats = [c for c in x.get("categories") or []]
++            rows.append({"requirement_id": rid, "category": cats[0] if cats else "other_significant",
++                         "note": x.get("detail"), "_source": "dynamic_risk_screen", "_categories": cats})
++    for rid, x in screen.items():
++        if x.get("level") in ("material", "serious"):
++            proposals.setdefault(rid, {"requirement_id": rid, "risk": x.get("detail"), "impact": x.get("detail"),
++                                       "review_criteria": [], "risk_status": x.get("risk_status"),
++                                       "mitigations": x.get("mitigations") or [],
++                                       "decision_authority": x.get("decision_authority"),
++                                       "evidence_ids": x.get("evidence_ids") or []})
++    verdicts = audit.get("recheck_verdicts") or {}
++    for t in rows:
+         rid, cat = t.get("requirement_id"), t.get("category")
+         op = results.get(rid)
+         prop = proposals.get(rid)
+@@ -91,5 +111,10 @@ def states(view) -> list:
+                     "mitigations": (prop or {}).get("mitigations") or [],
+                     "evidence_ids": (prop or {}).get("evidence_ids") or [],
+                     "acknowledged_at_g4": bool(acked),
++                    "source": t["_source"], "categories": t.get("_categories") or ([cat] if cat else []),
++                    "risk_level": (screen.get(rid) or {}).get("level"),
++                    "qc_verdicts": [v_.get("verdict") for v_ in verdicts.get(f"RISK-{rid}") or []],
++                    "escalated": ((screen.get(rid) or {}).get("level") == "serious"
++                                  or any(v_.get("verdict") in ("disagree", "uncertain") for v_ in verdicts.get(f"RISK-{rid}") or [])),
+                     "never_excluded_for_rank": True})
+     return out
+diff --git a/smpf_mas/participant_ratings.py b/smpf_mas/participant_ratings.py
+index 66d77e7..5cf2f16 100644
+--- a/smpf_mas/participant_ratings.py
++++ b/smpf_mas/participant_ratings.py
+@@ -9,10 +9,12 @@ the expected psychological-support value of the relevant DRs on comprehensibilit
+   missing        a missing rating carries a missing_reason; it is NEVER imputed. The only implemented missing-data rule
+                  is `block` (a cell without a usable rating blocks G3); a protocol rule must be approved before any other
+                  handling is used
+-  aggregation    one rating per cell needs no aggregation. Several ratings per cell are aggregated ONLY with a recorded,
+-                 approved procedure (human/G3/soc_aggregation_approval: decision id, procedure, approver). The engine
+-                 implements candidate procedures (median, arithmetic_mean) so that an approved choice can be applied
+-                 deterministically; none of them is approved by default and the engine never picks one
++  aggregation    one rating per cell needs no aggregation. Several valid ratings per cell are aggregated by the ARITHMETIC
++                 MEAN for each DR and SOC dimension (rule R14, researcher instruction 2026-11-22, RD-V01010-20261122;
++                 exact arithmetic). The sample count, the missing raters and the dispersion (range, sample SD) are
++                 kept and reported. Substantial-disagreement flags use only pilot-calibrated criteria supplied by the
++                 researcher (config `soc_disagreement_criteria`); the engine invents no numeric threshold. An explicit
++                 aggregation record (human/G3/soc_aggregation_approval) may still be stored, but only for arithmetic_mean
+   simulated      a simulated value can never be a participant rating (refused at import)
+ """
+ from __future__ import annotations
+@@ -26,8 +28,10 @@ RATINGS_KEY = "human/G3/participant_ratings"
+ AGGREGATION_KEY = "human/G3/soc_aggregation_approval"
+ PARTICIPANT_ID = re.compile(r"^[A-Z]{1,4}\d{1,4}$")
+ SCALE = range(1, 8)
+-# implemented so that an APPROVED choice can be applied; none is approved by default (no default, no fallback)
+-CANDIDATE_PROCEDURES = ("median", "arithmetic_mean")
++# R14 fixes the procedure; median stays implemented for sensitivity comparisons only, never as the rating that enters S
++DEFAULT_PROCEDURE = "arithmetic_mean"
++RULE_DECISION = "RD-V01010-20261122"
++CANDIDATE_PROCEDURES = ("arithmetic_mean",)
+ MISSING_RULES = ("block",)
+ RECORD_KEYS = {"participant_id", "requirement_id", "dimension", "rating", "missing_reason", "note"}
+ 
+@@ -88,7 +92,8 @@ def validate_aggregation(rec: dict) -> dict:
+         if not str((rec or {}).get(k) or "").strip():
+             errs.append(f"{k} is required")
+     if (rec or {}).get("procedure") not in CANDIDATE_PROCEDURES:
+-        errs.append(f"procedure must be one of the implemented procedures {list(CANDIDATE_PROCEDURES)}")
++        errs.append(f"procedure must be {list(CANDIDATE_PROCEDURES)} (rule R14 fixes the arithmetic mean; "
++                    "another procedure is a research-rule change, not a run decision)")
+     if (rec or {}).get("missing_rule") not in MISSING_RULES:
+         errs.append(f"missing_rule must be one of {list(MISSING_RULES)} (no other missing-data rule is approved)")
+     if str((rec or {}).get("approved_by_role") or "").lower().startswith(("claude", "simulated")):
+@@ -120,7 +125,34 @@ def all_records(view) -> list:
+     return out
+ 
+ 
+-def aggregate_cells(records: list, approval: dict | None, active_ids: list) -> dict:
++def dispersion(vals: list) -> dict:
++    """Range and sample standard deviation (exact Fractions, reported as floats); None for fewer than two ratings."""
++    if len(vals) < 2:
++        return {"range": 0 if vals else None, "sd": None}
++    xs = [Fraction(v) for v in vals]
++    m = sum(xs) / len(xs)
++    var = sum((x - m) ** 2 for x in xs) / (len(xs) - 1)
++    return {"range": int(max(vals) - min(vals)), "sd": round(float(var) ** 0.5, 6)}
++
++
++def disagreement(cell: dict, criteria: dict | None) -> dict:
++    """R14: flag substantial disagreement only with researcher-supplied, pilot-calibrated criteria. Without them the
++    dispersion is reported and the state is `criteria_not_calibrated` (no threshold is invented)."""
++    crit = criteria if isinstance(criteria, dict) else None
++    if not crit or not str(crit.get("decision_id") or "").strip() or not (crit.get("max_range") is not None
++                                                                          or crit.get("max_sd") is not None):
++        return {"state": "criteria_not_calibrated", "flag": None}
++    if cell["n"] < 2:
++        return {"state": "single_rater", "flag": False}
++    flag = False
++    if crit.get("max_range") is not None and cell["range"] is not None and cell["range"] > crit["max_range"]:
++        flag = True
++    if crit.get("max_sd") is not None and cell["sd"] is not None and cell["sd"] > crit["max_sd"]:
++        flag = True
++    return {"state": "flagged" if flag else "within_criteria", "flag": flag, "criteria_decision_id": crit["decision_id"]}
++
++
++def aggregate_cells(records: list, approval: dict | None, active_ids: list, criteria: dict | None = None) -> dict:
+     """{(rid, dim): {'state', 'value', 'n', 'ratings', 'missing'}}. A later import's rating for the same participant x
+     cell replaces the earlier one (the earlier stays in the record). state: participant (one rater) | aggregated |
+     missing | incomplete (some raters missing, rule block) | aggregation_not_approved."""
+@@ -136,18 +168,32 @@ def aggregate_cells(records: list, approval: dict | None, active_ids: list) -> d
+             rs = cells.get((rid, dim), [])
+             vals = [r["rating"] for r in rs if r.get("rating") is not None]
+             miss = [r["participant_id"] for r in rs if r.get("rating") is None]
+-            cell = {"n": len(vals), "ratings": sorted(vals), "missing": sorted(miss), "value": None}
++            cell = {"n": len(vals), "ratings": sorted(vals), "missing": sorted(miss), "value": None,
++                    "n_raters_expected": len(vals) + len(miss), **dispersion(vals),
++                    "by_participant": {r["participant_id"]: r["rating"] for r in rs if r.get("rating") is not None}}
++            if vals:  # the valid-rating mean is shown even when the cell is blocked (never used as the cell value then)
++                cell["valid_mean"] = _apply(DEFAULT_PROCEDURE, vals)
+             if not vals:
+                 cell["state"] = "missing"
+             elif miss:
+-                cell["state"] = "incomplete"  # rule block: a cell with a missing rater is not aggregated
++                cell["state"] = "incomplete"  # missing raters: request completion or an approved protocol; never imputed
+             elif len(vals) == 1:
+                 cell.update(state="participant", value=vals[0])
+-            elif approval is None:
+-                cell["state"] = "aggregation_not_approved"
++            elif approval is not None and approval.get("procedure") != DEFAULT_PROCEDURE:
++                cell["state"] = "aggregation_not_approved"  # R14 fixes the arithmetic mean
+             else:
+-                cell.update(state="aggregated", value=_apply(approval["procedure"], vals))
++                cell.update(state="aggregated", value=_apply(DEFAULT_PROCEDURE, vals))
++            cell["disagreement"] = disagreement(cell, criteria)
+             out[(rid, dim)] = cell
++    # balanced design: the aggregation is computed per participant with the pinned integer calculator (calc._participant_s),
++    # so every rater of a DR must have rated all three dimensions; an unbalanced DR blocks (request completion)
++    for rid in active_ids:
++        sets = [set(out[(rid, d)]["by_participant"]) for d in scoring.SOC_DIMS]
++        if all(out[(rid, d)]["state"] in ("participant", "aggregated") for d in scoring.SOC_DIMS) and len({frozenset(x) for x in sets}) > 1:
++            for d in scoring.SOC_DIMS:
++                c = out[(rid, d)]
++                c.update(state="incomplete", value=None,
++                         missing=sorted(set().union(*sets) - set(c["by_participant"])), unbalanced=True)
+     return out
+ 
+ 
+@@ -163,8 +209,8 @@ def _apply(procedure: str, vals: list):
+     raise ParticipantRatingError(f"procedure {procedure!r} is not implemented")
+ 
+ 
+-def cells_for_view(view, active_ids: list) -> dict:
+-    return aggregate_cells(all_records(view), _get(view, AGGREGATION_KEY), active_ids)
++def cells_for_view(view, active_ids: list, criteria: dict | None = None) -> dict:
++    return aggregate_cells(all_records(view), _get(view, AGGREGATION_KEY), active_ids, criteria)
+ 
+ 
+ def g3_findings(view, active_ids: list) -> list:
+@@ -176,11 +222,12 @@ def g3_findings(view, active_ids: list) -> list:
+             out.append(("SOC_PARTICIPANT_RATING_MISSING", "blocked", f"{rid}:{dim}",
+                         f"{rid}.{dim}: no usable participant rating ({c['state']}; raters {c['n']}, missing "
+                         f"{c['missing'] or '-'}). FORMAL mode: ratings come from study participants; a missing rating is "
+-                        "never imputed (approved missing-data rule: block)", False))
++                        "never imputed (request completion from the participants, or the researcher approves a missing-data "
++                        "protocol; until then the cell blocks)", False))
+         elif c["state"] == "aggregation_not_approved":
+             out.append(("SOC_AGGREGATION_NOT_APPROVED", "blocked", f"{rid}:{dim}",
+-                        f"{rid}.{dim}: {c['n']} participant ratings but no approved aggregation procedure "
+-                        f"(human/G3/soc_aggregation_approval); the engine never picks one", False))
++                        f"{rid}.{dim}: {c['n']} participant ratings; the recorded aggregation approval names a procedure other "
++                        f"than the arithmetic mean fixed by rule R14", False))
+     return out
+ 
+ 
+diff --git a/smpf_mas/post_run_correction.py b/smpf_mas/post_run_correction.py
+index aef1afb..9cd9776 100644
+--- a/smpf_mas/post_run_correction.py
++++ b/smpf_mas/post_run_correction.py
+@@ -68,6 +68,7 @@ from pathlib import Path
+ 
+ from . import handoff, scoring
+ from . import integrity as integ
++from . import rules_v01010
+ from .util import canonical_json, now_iso, read_json, sha256_obj
+ from .views import current_approval
+ 
+@@ -77,9 +78,14 @@ RECHECK_KEY = "gate/G2/post_run_recheck"
+ OP_TYPES = ("assumption_evidence", "coverage_status", "relation_strength", "spec_item_source", "decision_record",
+             "mandatory_review_result",
+             # engine 0.11.0 (v0.10.9-dev)
+-            "importance_k", "dr_detail", "conflict_state")
+-RECORD_TYPES = ("decision_record", "mandatory_review_result", "conflict_state")  # recorded decisions; no G2 field
+-DR_DETAIL_FIELDS = ("functional_objective", "observable_result", "verification_criteria", "open_points")
++            "importance_k", "dr_detail", "conflict_state",
++            # engine 0.12.0 (v0.10.10-dev, R01 / R02 / R08 / R12 / R13): records that change no G2 value
++            "split_candidate", "risk_record", "coverage_track", "need_tension")
++RECORD_TYPES = ("decision_record", "mandatory_review_result", "conflict_state",
++                "split_candidate", "risk_record", "coverage_track", "need_tension")  # recorded decisions; no G2 field
++NEW_RECORD_TYPES = ("split_candidate", "risk_record", "coverage_track", "need_tension")
++DR_DETAIL_FIELDS = ("functional_objective", "observable_result", "verification_criteria", "open_points",
++                    "trigger_context", "system_behavior", "design_objective")
+ CONFLICT_STATES = ("confirmed", "resolved")
+ NOTE_FIELDS = ("ur_objective", "dr_mechanism", "strength_rationale", "evidence_ids")
+ DECISION_ID = re.compile(r"^PRR-D\d{2}$")
+@@ -133,7 +139,7 @@ def validate_proposal(doc: dict) -> list[str]:
+         if not op.get("op_id") or op["op_id"] in seen:
+             errs.append(f"{where}.op_id missing or repeated")
+         seen.add(op.get("op_id"))
+-        need = ("decision_id", "rationale", "set") if op.get("type") == "conflict_state" else \
++        need = ("decision_id", "rationale", "set") if op.get("type") in ("conflict_state",) + NEW_RECORD_TYPES else \
+             ("decision_id", "rationale") if op.get("type") in RECORD_TYPES else ("decision_id", "rationale", "expect", "set")
+         for k in need:
+             if op.get(k) in (None, "", {}):
+@@ -423,6 +429,7 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
+         key = ((t, op.get("decision_id"), op.get("option")) if t == "decision_record" else
+                (t, op.get("review_id")) if t == "mandatory_review_result" else
+                (t, op.get("pair")) if t == "conflict_state" else
++               (t, op.get("requirement_id") or op.get("need_id") or op.get("pair")) if t in NEW_RECORD_TYPES else
+                (t, op.get("requirement_id"), op.get("need_id"), op.get("assumption_index"), op.get("aspect_id"),
+                 op.get("item")))
+         if key in keys:
+@@ -437,6 +444,9 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
+         if t == "conflict_state":  # 0.11.0
+             errs += _check_conflict_state(env2, op)
+             continue
++        if t in NEW_RECORD_TYPES:  # 0.12.0
++            errs += _check_new_record(env2, op)
++            continue
+         cur = current_value(env2, op)
+         if cur is None:
+             errs.append(f"{oid}: the field does not exist in the approved G2 output")
+@@ -529,6 +539,42 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
+     return errs
+ 
+ 
++def _check_new_record(env2: dict, op: dict) -> list[str]:
++    """v0.10.10 records. They change no G2 value; they must name existing URs / DRs and carry their content."""
++    oid, t, errs, st = op["op_id"], op["type"], [], op.get("set") or {}
++    drs = {r.get("requirement_id") for r in env2.get("requirements") or []}
++    needs = {c.get("need_id") for c in env2.get("coverage") or []}
++    for rid in [op.get("requirement_id")] if op.get("requirement_id") else []:
++        if rid not in drs:
++            errs.append(f"{oid}: {rid} is not a DR of the approved G2 output")
++    for nid in [op.get("need_id")] if op.get("need_id") else []:
++        if nid not in needs:
++            errs.append(f"{oid}: {nid} is not a UR of the approved G2 output")
++    if t == "split_candidate":
++        if not op.get("need_id"):
++            errs.append(f"{oid}: split_candidate needs need_id (the parent UR)")
++        if st.get("status") != "candidate_pending_review":
++            errs.append(f"{oid}: a split is only recorded as a reviewable candidate (status candidate_pending_review); "
++                        "it changes no UR, k or r")
++        if not st.get("independent_objectives"):
++            errs.append(f"{oid}: independent_objectives missing")
++    elif t == "risk_record":
++        if not op.get("requirement_id"):
++            errs.append(f"{oid}: risk_record needs requirement_id")
++        if st.get("level") not in ("none", "low", "material", "serious"):
++            errs.append(f"{oid}: level must be none / low / material / serious")
++    elif t == "coverage_track":
++        if not op.get("need_id"):
++            errs.append(f"{oid}: coverage_track needs need_id")
++        for k in ("requirement_coverage", "technical_feasibility", "specification_completeness", "product_effectiveness"):
++            if not st.get(k):
++                errs.append(f"{oid}: {k} missing (the four tracks are kept apart)")
++    elif t == "need_tension":
++        if len(st.get("need_ids") or []) < 2:
++            errs.append(f"{oid}: need_tension names at least two URs")
++    return errs
++
++
+ def _check_conflict_state(env2: dict, op: dict) -> list[str]:
+     oid, errs, s = op["op_id"], [], op.get("set") or {}
+     a, _, b = str(op.get("pair") or "").partition("~")
+@@ -542,6 +588,9 @@ def _check_conflict_state(env2: dict, op: dict) -> list[str]:
+         for k in ("resolution", "priority_rule"):
+             if not str(s.get(k) or "").strip():
+                 errs.append(f"{oid}: a resolved conflict needs {k} (confirming it exists is not resolving it)")
++        for k in ("trigger_conditions", "acceptance_criteria"):  # R08: triggers and observable acceptance criteria
++            if not s.get(k):
++                errs.append(f"{oid}: a resolved conflict states {k} (R08)")
+     return errs
+ 
+ 
+@@ -576,6 +625,11 @@ def _describe(op) -> str:
+         return f"{op['requirement_id']} 轉譯鏈欄位 {'、'.join(sorted(s))} 修訂"
+     if op["type"] == "importance_k":
+         return f"{op['need_id']} 重要度 k {op['expect'].get('score')} → {s.get('score')}"
++    if op["type"] in NEW_RECORD_TYPES:
++        who = op.get("requirement_id") or op.get("need_id") or "、".join(s.get("need_ids") or [])
++        zh = {"split_candidate": "拆分候選（待審，不改 UR／k／r）", "risk_record": "風險篩查紀錄",
++              "coverage_track": "覆蓋四軌紀錄", "need_tension": "需求矛盾紀錄"}[op["type"]]
++        return f"{who} {zh}"
+     if op["type"] == "conflict_state":
+         return f"衝突 {op['pair']} 狀態 → {s.get('state')}" + (f"（{s.get('priority_rule')}）" if s.get("priority_rule") else "")
+     return f"{op['requirement_id']}×{op['need_id']} 強度 {op['expect'].get('strength')} → {s['strength']}"
+@@ -950,6 +1004,9 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
+                "integrity_before": before["counts"], "integrity_after": after["counts"],
+                "new_red_findings": [list(x) for x in new_red], "calc_findings_after": [f["code"] for f in calc_bad],
+                "downstream_stale_to_revalidate": [x[1].split(":")[1] for x in downstream],
++               # R13 (v0.10.10-dev): only what the changed items affect is invalidated; the rest is preserved
++               "r13_expected_invalidation": rules_v01010.invalidation(rules_v01010.op_change_kinds(ops)),
++               "r13_gates_after": {g["gate"]: g["state"] for g in dependency.gate_validity(ov)},
+                "decision": "pass" if not new_red and not calc_bad else "blocked",
+                "note": "Historical gate reports are not rewritten; this re-check covers the corrected G2 output."}
+     if recheck["decision"] != "pass":
+diff --git a/smpf_mas/revalidation.py b/smpf_mas/revalidation.py
+index 292c9b3..312c52f 100644
+--- a/smpf_mas/revalidation.py
++++ b/smpf_mas/revalidation.py
+@@ -231,7 +231,7 @@ def submit(run_dir, gate: str, *, reviewer_id: str, reviewer_role: str, rational
+             ap["simulated_decision"] = True
+         ap.pop("superseded", None)
+         view = mem.view("dependency_tracker")
+-        ap["dependency_fingerprints"] = dependency.approval_fingerprints(view, gate, ap)
++        ap["dependency_fingerprints"] = dependency.approval_fingerprints(view, gate, ap, layout=dependency.LAYOUT)
+         av = mem.put("coordinator", info["case_id"], f"approved/{gate}", None, ap)
+         log.event("gate_revalidated", gate_id=gate, agent_id="coordinator", reviewer_role=reviewer_role,
+                   status=p["decision"], decision="approve_revalidated",
+diff --git a/smpf_mas/sandbox.py b/smpf_mas/sandbox.py
+index 227b724..a1f5d02 100644
+--- a/smpf_mas/sandbox.py
++++ b/smpf_mas/sandbox.py
+@@ -214,6 +214,56 @@ def apply_rule_amendment(sandbox_dir, *, decision_id: str, approved_by: str, hum
+     return record
+ 
+ 
++OVERLAY_FILE = "sandbox_rules_overlay.json"
++
++
++def apply_rules_overlay(sandbox_dir, *, decision_id: str, approved_by: str, approver_role: str = "researcher") -> dict:
++    """Turn the v0.10.10 rule overlay (R01-R14) on in a pilot SANDBOX (never in a formal run): the sandbox's run.json
++    config gets `rules_overlay`; traced in sandbox_rules_overlay.json and a `sandbox_rules_overlay_applied` event on the
++    sandbox's hash chain. Applied once, before the gates the overlay concerns (G3 approval layout). Nothing already
++    stored is rewritten; the parent is untouched."""
++    from . import rules_v01010
++    from .workflow import validate_config
++    sandbox_dir = Path(sandbox_dir).resolve()
++    rec = read(sandbox_dir)
++    if rec is None:
++        raise SandboxError(f"refused: {sandbox_dir} is not a pilot sandbox; the overlay is never applied to a formal run here")
++    if approver_role != "researcher":
++        raise SandboxError("refused: applied on a researcher's decision (approver_role must be 'researcher')")
++    for name, val in (("decision_id", decision_id), ("approved_by", approved_by)):
++        if not (val or "").strip():
++            raise SandboxError(f"refused: {name} is required (traceable to a recorded decision)")
++    if (sandbox_dir / ".lock").exists():
++        raise SandboxError("refused: the sandbox is being advanced by another process (.lock present)")
++    if (sandbox_dir / OVERLAY_FILE).exists():
++        raise SandboxError("refused: the overlay was already applied to this sandbox")
++    info = read_json(sandbox_dir / "run.json")
++    cfg = dict(info.get("config") or {})
++    cfg["rules_overlay"] = rules_v01010.RULES_VERSION
++    try:
++        validate_config(cfg)
++    except ValueError as exc:
++        raise SandboxError(f"refused: {exc}") from exc
++    before = core_hashes(sandbox_dir)["run.json"]
++    info["config"] = cfg
++    write_json(sandbox_dir / "run.json", info)
++    record = {"schema": "smpf-sandbox-rules-overlay/1", "overlay": rules_v01010.RULES_VERSION,
++              "rules_decision_id": rules_v01010.DECISION_ID, "status": rules_v01010.STATUS,
++              "sandbox_dir": str(sandbox_dir), "parent_run_id": rec["parent_run_id"], "decision_id": decision_id.strip(),
++              "approved_by": approved_by.strip(), "approver_role": approver_role, "applied_at": now_iso(),
++              "engine_version": ENGINE_VERSION, "run_json_sha256_before": before,
++              "run_json_sha256_after": _sha256(sandbox_dir / "run.json"), "not_formal_evaluation": True}
++    write_json(sandbox_dir / OVERLAY_FILE, record)
++    log = ExecutionLog(sandbox_dir / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"])
++    log.event("sandbox_rules_overlay_applied", reviewer_role=approver_role, status="pilot_only",
++              details={"overlay": rules_v01010.RULES_VERSION, "decision_id": record["decision_id"],
++                       "approved_by": record["approved_by"], "run_json_sha256_after": record["run_json_sha256_after"]})
++    ok, problems = verify_log(sandbox_dir)
++    if not ok:
++        raise SandboxError(f"aborted check: the sandbox log no longer verifies: {problems[:3]}")
++    return record
++
++
+ SOC_REVIEW_FILE = "sandbox_soc_human_review.json"
+ 
+ 
+diff --git a/smpf_mas/workflow.py b/smpf_mas/workflow.py
+index a548395..2b4dc9e 100644
+--- a/smpf_mas/workflow.py
++++ b/smpf_mas/workflow.py
+@@ -13,7 +13,7 @@ from pathlib import Path
+ from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
+                limit_policy, limit_review, sandbox, scoring, soc_review)
+ from . import evidence as ev
+-from . import evaluation_mode, ranking_policy, rules_v0107, rules_v0108, runguard
++from . import evaluation_mode, ranking_policy, rules_v01010, rules_v0107, rules_v0108, runguard
+ from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
+ from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
+                             RunContext, SOCEvaluator)
+@@ -416,7 +416,8 @@ class Coordinator(Agent):
+         if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: the content this approval stands on (dependency.py)
+             from . import dependency
+             payload["dependency_fingerprints"] = dependency.approval_fingerprints(
+-                self.ctx.memory.view("dependency_tracker"), gate, payload)
++                self.ctx.memory.view("dependency_tracker"), gate, payload,
++                layout=dependency.LAYOUT if rules_v01010.is_v01010(self.ctx.config) else None)
+         pilot = None
+         if self.ctx.sandbox is not None:  # 0.6.2: a sandbox pass is a pilot record, never the formal run's approval
+             pilot = {"pilot_sandbox": True, "parent_run_id": self.ctx.sandbox["parent_run_id"],
+diff --git a/tests/test_v0109.py b/tests/test_v0109.py
+index 42b5a25..743ed03 100644
+--- a/tests/test_v0109.py
++++ b/tests/test_v0109.py
+@@ -162,28 +162,44 @@ class TestParticipantRatings(unittest.TestCase):
+         self.assertEqual(res["status"], "ratings_incomplete")
+         self.assertEqual(res["missing"], ["DR01"])
+ 
+-    def test_aggregation_only_with_approved_procedure(self):
++    def test_aggregation_is_arithmetic_mean_by_rule(self):
++        # R14 (RD-V01010-20261122): valid ratings are aggregated by the arithmetic mean; the earlier "approved
++        # procedure needed" step no longer exists, and median is no longer an accepted procedure
+         recs = [{"participant_id": f"P0{i}", "requirement_id": "DR01", "dimension": d, "rating": v}
+                 for i, v in ((1, 2), (2, 5), (3, 6)) for d in scoring.SOC_DIMS]
+         cells = pr.aggregate_cells(recs, None, ["DR01"])
+-        self.assertEqual({c["state"] for c in cells.values()}, {"aggregation_not_approved"})
++        c = cells[("DR01", "comprehensibility")]
++        self.assertEqual(c["state"], "aggregated")
++        self.assertAlmostEqual(c["value"], 13 / 3)
++        self.assertEqual((c["n"], c["range"]), (3, 4))  # sample count and dispersion preserved
++        self.assertAlmostEqual(c["sd"], 2.081666, places=5)
+         with self.assertRaises(pr.ParticipantRatingError):
+-            pr.validate_aggregation({"decision_id": "D", "procedure": "trimmed_mean", "missing_rule": "block",
++            pr.validate_aggregation({"decision_id": "D", "procedure": "median", "missing_rule": "block",
+                                      "approved_by": "x", "approved_by_role": "researcher", "approved_at": "t"})
+         with self.assertRaises(pr.ParticipantRatingError):
+-            pr.validate_aggregation({"decision_id": "D", "procedure": "median", "missing_rule": "block",
++            pr.validate_aggregation({"decision_id": "D", "procedure": "arithmetic_mean", "missing_rule": "block",
+                                      "approved_by": "x", "approved_by_role": "simulated_development_reviewer",
+                                      "approved_at": "t"})
+-        ap = pr.validate_aggregation({"decision_id": "D", "procedure": "median", "missing_rule": "block",
+-                                      "approved_by": "x", "approved_by_role": "researcher", "approved_at": "t"})
+-        cells = pr.aggregate_cells(recs, ap, ["DR01"])
+-        self.assertEqual(cells[("DR01", "comprehensibility")]["value"], 5.0)
+-        mean = pr.aggregate_cells(recs, dict(ap, procedure="arithmetic_mean"), ["DR01"])
+-        self.assertAlmostEqual(mean[("DR01", "comprehensibility")]["value"], 13 / 3)
+         res = calc.compute_soc([], ["DR01"], {"comprehensibility": 1 / 3, "manageability": 1 / 3, "meaningfulness": 1 / 3},
+                                participant_cells=cells)
+         self.assertEqual(res["status"], "ok")
+-        self.assertAlmostEqual(res["s"]["DR01"], (5 - 1) / 6)  # the approved (x-1)/6 on the aggregated value
++        self.assertAlmostEqual(res["s"]["DR01"], (13 / 3 - 1) / 6)  # (x-1)/6 on the mean, formula unchanged
++
++    def test_disagreement_needs_calibrated_criteria(self):
++        recs = [{"participant_id": f"P0{i}", "requirement_id": "DR01", "dimension": "comprehensibility", "rating": v}
++                for i, v in ((1, 1), (2, 7))]
++        c = pr.aggregate_cells(recs, None, ["DR01"])[("DR01", "comprehensibility")]
++        self.assertEqual(c["disagreement"], {"state": "criteria_not_calibrated", "flag": None})  # no invented threshold
++        c2 = pr.aggregate_cells(recs, None, ["DR01"], {"decision_id": "PILOT-CAL-1", "max_range": 3})[
++            ("DR01", "comprehensibility")]
++        self.assertTrue(c2["disagreement"]["flag"])
++
++    def test_partial_sample_is_blocked_not_imputed(self):
++        recs = [{"participant_id": "P01", "requirement_id": "DR01", "dimension": "comprehensibility", "rating": 4},
++                {"participant_id": "P02", "requirement_id": "DR01", "dimension": "comprehensibility", "rating": None,
++                 "missing_reason": "left blank"}]
++        c = pr.aggregate_cells(recs, None, ["DR01"])[("DR01", "comprehensibility")]
++        self.assertEqual((c["state"], c["value"], c["missing"]), ("incomplete", None, ["P02"]))
+ 
+     def test_findings_never_waivable(self):
+         v = FakeView({pr.RATINGS_KEY: [self.doc([{"participant_id": "P01", "requirement_id": "DR01",
+@@ -231,6 +247,8 @@ class TestConflicts(unittest.TestCase):
+         op = {"op_id": "A1", "type": "conflict_state", "pair": "DR01~DR02", "set": {"state": "resolved"}}
+         self.assertTrue(any("priority_rule" in e for e in prc._check_conflict_state(roof_env(), op)))
+         op["set"].update(resolution="mode switch", priority_rule="manual overrides automatic")
++        self.assertTrue(any("trigger_conditions" in e for e in prc._check_conflict_state(roof_env(), op)))  # R08
++        op["set"].update(trigger_conditions=["user selects simple mode"], acceptance_criteria=["automatic features stay off"])
+         self.assertEqual(prc._check_conflict_state(roof_env(), op), [])
+         op["pair"] = "DR01~DR03"  # a positive pair is not a conflict
+         self.assertTrue(prc._check_conflict_state(roof_env(), op))
