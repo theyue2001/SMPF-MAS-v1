@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.11.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.11.3"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -175,6 +175,10 @@ ENGINE_VERSION = "0.11.2"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # evidence_provenance (the researcher's declaration that evidence is simulated / synthetic / per intake;
                           # labels pilot manifest, fairness flag and exports only) and intended_case_id (a per-case pilot config is
                           # refused for any other case); `pilot init --dry-run` runs every check and writes nothing.
+                          # 0.11.3 workflow correction (no methodology change): a targeted G1 adjudication request no longer
+                          # demands a human answer to SEMANTIC_QC_NOT_PERFORMED when the retry limit was reached before any
+                          # semantic review was spent (0.4.9 P2a). The issue stays open and non-waivable; the revised output
+                          # is reviewed by a full semantic QC and G1 passes only on that completed review.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
