@@ -172,6 +172,15 @@ def sandbox_fork_time(view) -> str | None:
         return None
 
 
+def technical_freeze(config: dict | None) -> dict:
+    """R14: freezing the technical SMPF-MAS version before the four formal cases is a researcher decision, kept apart
+    from establishing the SMPF methodological rules. Frozen only when the config records the decision (id + approver)."""
+    f = (config or {}).get("technical_freeze")
+    ok = isinstance(f, dict) and bool(str(f.get("decision_id") or "").strip()) and bool(str(f.get("approved_by") or "").strip())
+    return {"frozen": ok, "record": f if ok else None,
+            "note_zh": "技術版本凍結與 SMPF 方法規則核定是兩件事：凍結須在兩個試行案例校準後，由研究者核准，並在四個正式案例前完成。"}
+
+
 def eligibility(view, info: dict | None, integrity: dict | None = None) -> dict:
     """The four concepts, side by side, computed from the data."""
     from . import dependency, mandatory_review, participant_ratings, soc_provenance
@@ -222,10 +231,38 @@ def eligibility(view, info: dict | None, integrity: dict | None = None) -> dict:
     unsettled = [x for x in mr if x["state"] not in ("reviewed_formal",)]
     if unsettled:
         formal.append(f"{len(unsettled)} 項強制設計審查尚未由實際具名覆核者完成")
+    # v0.10.10-dev (R06, R09, R11, R14): derived from the run's data; nothing here is decided by the assistant
+    r1010 = None
+    try:
+        from . import g2_audit
+        r1010 = g2_audit.deterministic(view, info or {}).get("rules_v01010")
+    except Exception:  # noqa: BLE001 - a run without approved G1 / G2 has no such facts
+        r1010 = None
+    freeze = technical_freeze((info or {}).get("config"))
+    provisional = False
+    if r1010:
+        rel = r1010["release"]
+        provisional = rel["provisional"]
+        if rel["state"] == "BLOCKED":
+            formal.append(f"G2 條件放行為 BLOCKED（{rel['n_blocking']} 項阻擋議題）：下游結果為 PROVISIONAL，不得標為正式核准")
+        kr = r1010["k_review"]
+        if kr["researcher_review"] < kr["n"]:
+            formal.append(f"k 值：{kr['researcher_review']}/{kr['n']} 項是研究者審查的證據導出值（試行與校準案例須逐項由研究者審查；"
+                          f"研究者佔位規則 {kr.get('rule_placeholder', 0)} 項、模擬審查 {kr['simulated_review']} 項、無人審查 {kr['no_person_review']} 項）")
+        if kr.get("rule_placeholder"):
+            formal.append(f"{kr['rule_placeholder']} 項 k=1 是研究者的佔位規則（代理棄權後的最低錨點處理），不是依證據推出的重要度")
+        lc = r1010.get("lifecycle_counts") or {}
+        openn = sum(lc.get(k, 0) for k in ("OPEN", "RESOLUTION_PROPOSED", "REVISION_APPLIED", "REVALIDATION_PENDING",
+                                           "NEEDS_EVIDENCE", "ESCALATED", "SIMULATED_RESOLUTION"))
+        if openn:
+            formal.append(f"{openn} 項議題尚未達 VERIFIED_RESOLVED 或 ACCEPTED_LIMITATION（提案不是修正；模擬解決不是人工決定）")
+    if not freeze["frozen"]:
+        formal.append("SMPF–MAS 技術版本尚未凍結（須由研究者在兩個試行案例校準後核准；與 SMPF 方法規則的核定分開）")
     if mode["mode"] == DEVELOPMENT and red == [] and any(
             f.get("code") == "IC_SOC_SIMULATED" for f in (integrity or {}).get("findings") or []):
         pass  # the simulated label is not a development defect
-    return {"mode": mode, "label": label(mode, len(sim_cells), len(sim_dec)),
+    return {"rules_v01010": r1010, "technical_freeze": freeze, "provisional": provisional,
+            "mode": mode, "label": label(mode, len(sim_cells), len(sim_dec)),
             "historical_approval": historical, "current_validity": current,
             "development_completion": dev,
             "formal_eligibility": {"eligible": not formal, "reasons": formal},

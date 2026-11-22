@@ -23,19 +23,20 @@ from .util import sha256_obj
 
 GATES = ("G1", "G2", "G3", "G4")
 UPSTREAM = {"G2": "G1", "G3": "G2", "G4": "G3"}
+LAYOUT = "v0.10.10"  # R13 selective layout: G3 rests on the DRs' content, not on Q (k / r changes do not touch SOC)
 ARTIFACTS = {"G1": ("evidence", "urs", "classification"),
              "G2": ("upstream_urs", "k", "drs", "relations"),
-             "G3": ("upstream_drs", "soc_ratings", "soc_weights"),
+             "G3": ("upstream_drs", "dr_basis", "soc_ratings", "soc_weights"),
              "G4": ("upstream_scores", "alpha_beta", "method_decision")}
 ARTIFACT_ZH = {"evidence": "證據", "urs": "使用者需求 UR", "classification": "雙層分類", "upstream_urs": "G1 核准的 UR",
                "k": "UR 重要度 k", "drs": "設計要求 DR", "relations": "QFD 關係值 r", "upstream_drs": "G2 核准的 DR／Q",
-               "soc_ratings": "SOC 評分", "soc_weights": "SOC 權重", "upstream_scores": "G3 核准的 S",
+               "dr_basis": "G2 核准的 DR 內容（SOC 評估的依據）", "soc_ratings": "SOC 評分", "soc_weights": "SOC 權重", "upstream_scores": "G3 核准的 S",
                "alpha_beta": "α／β", "method_decision": "設計團隊方法決策"}
 # the numerical outputs that must be recomputed when an artifact changes
 RECOMPUTE = {"evidence": ["h", "Q", "S", "M", "P", "ranks"], "urs": ["h", "Q", "M", "P", "ranks"],
              "classification": [], "upstream_urs": ["h", "Q", "M", "P", "ranks"], "k": ["h", "Q", "M", "P", "ranks"],
              "drs": ["h", "Q", "S", "M", "P", "ranks"], "relations": ["h", "Q", "M", "P", "ranks"],
-             "upstream_drs": ["S", "M", "P", "ranks"], "soc_ratings": ["S", "M", "P", "ranks"],
+             "upstream_drs": ["S", "M", "P", "ranks"], "dr_basis": ["S", "M", "P", "ranks"], "soc_ratings": ["S", "M", "P", "ranks"],
              "soc_weights": ["S", "M", "P", "ranks"], "upstream_scores": ["M", "P", "ranks"],
              "alpha_beta": ["P", "ranks"], "method_decision": ["final order"]}
 STATE_ZH = {"current": "目前有效", "stale": "過期（內容已變更，需重新驗證）",
@@ -195,7 +196,16 @@ def _current_basis(view, gate: str, ap: dict) -> dict:
         q = None
         if g2 and not g2.get("superseded"):
             q = (_get(view, g2["calc_ref"]["key"], g2["calc_ref"]["version"]) or {}).get("q")
-        out["upstream_drs"] = _fp(sorted((q or {}).items())) if q is not None else "no-current-G2"
+        layout = (ap.get("dependency_fingerprints") or {}).get("_layout")
+        if layout == LAYOUT:  # R13: SOC depends on the DR content it assessed, not on Q
+            envg2 = None
+            if g2 and not g2.get("superseded") and g2.get("requirements_ref"):
+                envg2 = _get(view, g2["requirements_ref"]["key"], g2["requirements_ref"]["version"])
+            c3 = _get(view, ap["calc_ref"]["key"], ap["calc_ref"]["version"]) or {}
+            out["dr_basis"] = _dr_fp(envg2, c3.get("active_requirement_ids")) if envg2 is not None else "no-current-G2"
+            out["_layout"] = LAYOUT
+        else:
+            out["upstream_drs"] = _fp(sorted((q or {}).items())) if q is not None else "no-current-G2"
         soc_v = _latest(view, "stage3/soc")
         calc = _get(view, ap["calc_ref"]["key"], ap["calc_ref"]["version"]) or {}
         ratings = _ratings_from(view, _get(view, "stage3/soc"), soc_v, calc.get("active_requirement_ids"))
@@ -272,10 +282,34 @@ def earliest_invalid(rows: list) -> str | None:
     return None
 
 
-def approval_fingerprints(view, gate: str, ap: dict) -> dict:
+def approval_fingerprints(view, gate: str, ap: dict, layout: str | None = None) -> dict:
     """Fingerprints to store with a new approval (same function the current side uses, so a fresh approval is
-    'current' by construction)."""
+    'current' by construction). layout LAYOUT (v0.10.10, R13) makes a G3 approval rest on the DR content instead of Q."""
+    if layout == LAYOUT and gate == "G3":
+        ap = dict(ap, dependency_fingerprints={"_layout": LAYOUT})
     return _current_basis(view, gate, ap)
+
+
+def changed_items(view, gate: str) -> dict:
+    """R13: which URs / DRs an approval's stale content concerns (read-only; empty when nothing is attributable)."""
+    rows = {r["gate"]: r for r in gate_validity(view)}
+    row = rows.get(gate) or {}
+    out = {"gate": gate, "changed": row.get("changed") or [], "drs": [], "urs": []}
+    e = _entry(view, f"approved/{gate}")
+    ap = (e or {}).get("payload") or {}
+    try:
+        if gate == "G3" and ap:
+            g2_then = entry_at(view, "approved/G2", e.get("created_at"))
+            g2_now = _get(view, "approved/G2")
+            if g2_then and g2_now:
+                pt, pn = g2_then["payload"], g2_now
+                et = _get(view, pt["requirements_ref"]["key"], pt["requirements_ref"]["version"])
+                en = _get(view, pn["requirements_ref"]["key"], pn["requirements_ref"]["version"])
+                ids = (_get(view, ap["calc_ref"]["key"], ap["calc_ref"]["version"]) or {}).get("active_requirement_ids") or []
+                out["drs"] = sorted(i for i in ids if _dr_fp(et, [i]) != _dr_fp(en, [i]))
+    except Exception:  # noqa: BLE001 - attribution is advisory
+        pass
+    return out
 
 
 def final_status(view, integrity: dict | None = None, sandbox: bool = False, simulated: bool = False) -> dict:

@@ -34,6 +34,7 @@ GOVERNANCE = ("verified_resolved", "accepted_limitation", "simulated_development
 GOVERNANCE_ZH = {"verified_resolved": "已驗證解決", "accepted_limitation": "已接受的限制（實際人工決定）",
                  "simulated_development_decision": "模擬開發決定（非實際人工決定）", "pending_decision": "待決定（未解決）",
                  "unverified_disappearance": "不再出現但未驗證（不算解決）"}
+LEGACY_VERIFIED_ZH = "已修訂且不再被偵測（舊稱「已驗證解決」；依 R09 尚未達 VERIFIED_RESOLVED）"
 STATUS_ZH = {"resolved_verified": "已修正並驗證", "approved_exception": "核准的非阻擋例外", "unresolved": "未解決",
              "closure_unverified": "不再出現但修正未證實"}
 CLASS_ZH = {RED: "紅字：確認錯誤", YELLOW: "黃底：需要覆核", None: "無"}
@@ -408,16 +409,21 @@ def build_registry(view, integrity: dict | None = None, review: dict | None = No
     for it in items.values():
         it["governance_class"] = _governance_class(it, fork_at)
         it["governance_zh"] = GOVERNANCE_ZH[it["governance_class"]]
+    _attach_lifecycle(view, items)
+    governance_zh = relabel_unverified(items)
     ordered = sorted(items.values(), key=lambda x: (x["status"] != "unresolved", x["class"] != RED, x["gate"], x["subject"], x["code"]))
     counts = {s: sum(1 for x in ordered if x["status"] == s) for s in STATUSES}
     governance_counts = {g: sum(1 for x in ordered if x["governance_class"] == g) for g in GOVERNANCE}
+    from . import rules_v01010 as _r10
+    lifecycle_counts = {st: sum(1 for x in ordered if x["lifecycle_state"] == st) for st in _r10.LIFECYCLE}
     triage_counts = {}
     for x in ordered:
         if x.get("triage") and (x["status"] == "unresolved" or x["marker"]):
             k = x["triage"]["triage"]
             triage_counts[k] = triage_counts.get(k, 0) + 1
     return {"items": ordered, "counts": counts, "governance_counts": governance_counts,
-            "governance_zh": GOVERNANCE_ZH,
+            "lifecycle_counts": lifecycle_counts, "lifecycle_zh": _r10.LIFECYCLE_ZH,
+            "governance_zh": governance_zh,
             "open_red": sum(1 for x in ordered if x["blocking"]),
             "open_yellow": sum(1 for x in ordered if x["status"] == "unresolved" and x["class"] == YELLOW),
             "triage_counts": triage_counts, "categories": open_categories(ordered),
@@ -425,6 +431,44 @@ def build_registry(view, integrity: dict | None = None, review: dict | None = No
             "definitions": {"statuses": STATUS_ZH, "classes": {"red": CLASS_ZH[RED], "yellow": CLASS_ZH[YELLOW],
                                                                "none": CLASS_ZH[None]}},
             "note": "closure_unverified is never counted as repaired; informational notes are not issues."}
+
+
+def relabel_unverified(items: dict) -> dict:
+    """R09 (Round 6 audit): the legacy class "verified_resolved" means "revised and no longer detected"; under the strict
+    lifecycle that is REVISION_APPLIED unless an affirmative QC verification exists. The label must not claim more.
+    Returns the governance label map (the class keys never change)."""
+    governance_zh = dict(GOVERNANCE_ZH)
+    overclaimed = [x for x in items.values() if x.get("governance_class") == "verified_resolved"
+                   and x.get("lifecycle_state") != "VERIFIED_RESOLVED"]
+    if overclaimed:
+        governance_zh["verified_resolved"] = LEGACY_VERIFIED_ZH
+        for x in overclaimed:
+            x["governance_zh"] = LEGACY_VERIFIED_ZH
+    return governance_zh
+
+
+def _attach_lifecycle(view, items: dict) -> None:
+    """R09 (handbook v0.10.10-dev): the nine-state issue lifecycle next to the governance class. A proposal is not a
+    fix, an accepted limitation is not a verified fix, a disappeared warning is not proof of correction."""
+    from . import dependency, post_run_correction as prc, rules_v01010
+    try:
+        audit = view.get("audit/g2/proposals")
+    except Exception:  # noqa: BLE001
+        audit = None
+    try:
+        ops = prc.applied_ops(view)
+    except Exception:  # noqa: BLE001
+        ops = []
+    try:
+        gates_current = all(g["state"] == "current" for g in dependency.gate_validity(view))
+    except Exception:  # noqa: BLE001
+        gates_current = False
+    ctx = {"audit": audit, "ops": ops, "gates_current": gates_current}
+    for it in items.values():
+        lc = rules_v01010.lifecycle(it, ctx)
+        it["lifecycle"] = lc
+        it["lifecycle_state"] = lc["state"]
+        it["lifecycle_zh"] = lc["state_zh"]
 
 
 def _simulated_decision(h: dict | None, fork_at: str | None) -> bool:

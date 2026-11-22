@@ -231,7 +231,7 @@ def submit(run_dir, gate: str, *, reviewer_id: str, reviewer_role: str, rational
             ap["simulated_decision"] = True
         ap.pop("superseded", None)
         view = mem.view("dependency_tracker")
-        ap["dependency_fingerprints"] = dependency.approval_fingerprints(view, gate, ap)
+        ap["dependency_fingerprints"] = dependency.approval_fingerprints(view, gate, ap, layout=dependency.LAYOUT)
         av = mem.put("coordinator", info["case_id"], f"approved/{gate}", None, ap)
         log.event("gate_revalidated", gate_id=gate, agent_id="coordinator", reviewer_role=reviewer_role,
                   status=p["decision"], decision="approve_revalidated",

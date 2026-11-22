@@ -139,5 +139,18 @@ def states(view) -> list:
                     "scenarios": (prop or {}).get("scenarios") or [], "alternatives": (prop or {}).get("alternatives") or [],
                     "priority_rule": (op or {}).get("set", {}).get("priority_rule") or (prop or {}).get("priority_rule"),
                     "coexistence": (prop or {}).get("coexistence"), "resolution": (op or {}).get("set", {}).get("resolution"),
-                    "decision_ref": (op or {}).get("decision_ref"), "open_decision": (prop or {}).get("open_decision")})
+                    "decision_ref": (op or {}).get("decision_ref"), "open_decision": (prop or {}).get("open_decision"),
+                    # R08 (v0.10.10-dev): cause, competing user objectives, triggers, observable acceptance criteria,
+                    # decision authority, and the gate that re-validates after a permitted resolution
+                    "cause": (prop or {}).get("cause"),
+                    "competing_user_objectives": (prop or {}).get("competing_user_objectives") or [],
+                    "trigger_conditions": ((op or {}).get("set") or {}).get("trigger_conditions")
+                    or (prop or {}).get("trigger_conditions") or [],
+                    "acceptance_criteria": ((op or {}).get("set") or {}).get("acceptance_criteria")
+                    or (prop or {}).get("acceptance_criteria") or [],
+                    "decision_authority": (prop or {}).get("decision_authority"),
+                    "revalidation_gate": (prop or {}).get("revalidation_gate") or "G2",
+                    "r08_proposal_complete": bool(prop and all(prop.get(k) for k in (
+                        "cause", "competing_user_objectives", "trigger_conditions", "acceptance_criteria",
+                        "decision_authority", "priority_rule", "alternatives", "scenarios")))})
     return out

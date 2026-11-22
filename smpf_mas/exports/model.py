@@ -41,6 +41,38 @@ def human_reviewed_dims(prov: dict | None, rid: str) -> list[str]:
     return [ab for d, ab in SOC_ABBR if (p.get(d) or {}).get("source") == "human_review"]
 
 
+def manual_label(config: dict | None) -> str:
+    """Round 6: which manual the output follows. A run created under handbook_rules v0.10.8 that carries the v0.10.10
+    overlay is governed by manual v0.10.10-dev (a superset of v0.10.8); the creation rule set is named, not hidden."""
+    from .. import rules_v01010
+    cfg = config or {}
+    base = cfg.get("handbook_rules") or "v0.10"
+    if rules_v01010.is_v01010(cfg):
+        return f"{rules_v01010.HANDBOOK_VERSION}（規則集 {base} ＋ R01–R14 覆蓋層）"
+    return base
+
+
+def mark_simulated_provenance(prov: dict | None, reviews: dict | None) -> dict | None:
+    """Round 6 (AUDIT 12 / 25): the P1 provenance says `human_review` for every cell that came through the human SOC review
+    record, including cells a SIMULATED development decision filled. Re-label those cells `simulated` (copy; the stored
+    calculation output is not touched) so no export shows a simulated value as a researcher's rating."""
+    if prov is None:
+        return None
+    from .. import rules_v0108
+    out = {rid: {d: dict(x) if isinstance(x, dict) else x for d, x in (cells or {}).items()} for rid, cells in prov.items()}
+    for (rid, dim), (rec, _v) in (reviews or {}).items():
+        x = (out.get(rid) or {}).get(dim)
+        if isinstance(x, dict) and x.get("source") == "human_review" and rules_v0108.is_simulated_record(rec):
+            x["source"] = "simulated"
+    return out
+
+
+def simulated_dims(prov: dict | None, rid: str) -> list[str]:
+    """Abbreviations of the dimensions of this DR whose value is SIMULATED (never a person's rating)."""
+    p = (prov or {}).get(rid) or {}
+    return [ab for d, ab in SOC_ABBR if (p.get(d) or {}).get("source") == "simulated"]
+
+
 def rating_source_text(prov: dict | None, rid: str) -> str:
     """Per-dimension rating source of one DR (P1, RD-P1-20261109), for the results workbook."""
     if prov is None:
@@ -52,6 +84,8 @@ def rating_source_text(prov: dict | None, rid: str) -> str:
         if x.get("source") == "human_review":
             ref = x.get("review_ref") or {}
             parts.append(f"{ab} 人工審查（{ref.get('key')} v{ref.get('version')}）")
+        elif x.get("source") == "simulated":  # Round 6: a SIMULATED value is never labelled a researcher review
+            parts.append(f"{ab} 模擬 SIMULATED（非研究結果）")
         elif x.get("source") == "candidate":
             parts.append(f"{ab} 代理候選")
         else:
@@ -74,6 +108,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     v.run_dir = run_dir.resolve()
     meta = v.get("input/case_meta")
     cond = info["condition_id"]
+    _soc_reviews = {}  # Round 6: set below for runs with an approved G3 (condition A has none)
     ap1 = None
     if cond == "A":
         st = read_json(run_dir / "baseline_state.json")
@@ -98,6 +133,9 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
         reqs, calc2 = approved_requirements(v)
         aux = approved_stage2_aux(v)
         soc_items, calc3 = approved_soc(v)
+        from .. import soc_review as _soc_review_mod
+        _ap3 = current_approval(v, "G3")
+        _soc_reviews = _soc_review_mod.reviews_for(v, _ap3["soc_ref"]) if _ap3 and _ap3.get("soc_ref") else {}
         gate_history = _gate_history(v)
         state_status = st["status"]
         ap1 = current_approval(v, "G1")
@@ -171,7 +209,10 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
                 "scoring_sha256": scoring.PINNED_SHA256, "engine_version": ENGINE_VERSION,
                 "input_hash": info["input_hash"], "decision_id": decision["decision_id"] if decision else None,
                 "decision_version": decision["decision_version"] if decision else None,
-                "generated_at": now_iso(), "run_status": state_status},
+                "generated_at": now_iso(), "run_status": state_status,
+                # Round 6 (AUDIT 25): the manual that governs THIS output (not only the rule set the run was created with)
+                # and an execution label, because sandbox copies of one run share its run_id
+                "manual_label": manual_label(info.get("config")), "execution_label": Path(run_dir).resolve().name},
         "case": {"title": meta["title"], "case_type": meta["case_type"]},
         "evidence_summary": {
             "by_evidence_type": dict(Counter(evidence[e]["evidence_type"] for e in cited if e in evidence)),
@@ -219,7 +260,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
                 "s": calc3["s"], "assessments": {a["requirement_id"]: a for a in soc_items},
                 # 0.4.4 P1: per DR × dimension {"source": "human_review"|"candidate", "review_ref"}; None in
                 # condition A and in runs computed before 0.4.4 (source not recorded)
-                "rating_provenance": calc3.get("rating_provenance")},
+                "rating_provenance": mark_simulated_provenance(calc3.get("rating_provenance"), _soc_reviews)},
         "integration_weights": pri["integration_weights"],
         "rankings": [rows[r] for r in dr_ids],
         "final": {"method": final["method"], "ordered": final_order, "position": final_pos,
@@ -275,6 +316,15 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
         except Exception as exc:  # noqa: BLE001 - an export never fails on the reporting layer; the gap is shown
             model["v0109_error"] = str(exc)
     x9 = model.get("v0109")
+    # engine 0.12.0 (v0.10.10-dev): R01-R14 additions, only for runs that declare the overlay
+    model["v01010"] = None
+    from .. import rules_v01010 as _r1010
+    if x9 and _r1010.is_v01010(info.get("config")):
+        try:
+            from . import v01010 as x01010
+            model["v01010"] = x01010.collect(v, info, model, x9)
+        except Exception as exc:  # noqa: BLE001
+            model["v01010_error"] = str(exc)
     rs = (model.get("csi_report") or {}).get("result_status")
     if x9 and rs is not None and (x9["mode"]["mode"] == "DEVELOPMENT" or x9["mode"]["declared"]):
         rs["label_zh"] = x0109.status_label(x9, model["analysis"]["label_zh"])

@@ -43,6 +43,23 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def entries_fingerprint(run_dir) -> str | None:
+    """Content identity of a run's shared memory: SHA-256 over the immutable `entries` rows only. The whole-file hash of
+    memory.sqlite is NOT a stable identity (every audited read appends to its `access` table), so isolation evidence
+    that must survive later read-only commands (status, verify-log, export) uses this instead (Round 6, finding D4)."""
+    import json
+    import sqlite3
+    db = Path(run_dir) / "memory.sqlite"
+    if not db.exists():
+        return None
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        rows = con.execute("SELECT key, version, payload_hash, writer, created_at FROM entries ORDER BY key, version").fetchall()
+    finally:
+        con.close()
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+
+
 def core_hashes(run_dir) -> dict:
     """SHA-256 of run.json, execution_log.jsonl, memory.sqlite (None for a file that does not exist)."""
     run_dir = Path(run_dir)
@@ -208,6 +225,56 @@ def apply_rule_amendment(sandbox_dir, *, decision_id: str, approved_by: str, hum
               details={"amendment_id": csi.AMENDMENT_ID, "decision_id": record["decision_id"],
                        "approved_by": record["approved_by"], "human_review_drs": drs,
                        "run_json_sha256_after": record["run_json_sha256_after"], "not_a_g3_approval": True})
+    ok, problems = verify_log(sandbox_dir)
+    if not ok:
+        raise SandboxError(f"aborted check: the sandbox log no longer verifies: {problems[:3]}")
+    return record
+
+
+OVERLAY_FILE = "sandbox_rules_overlay.json"
+
+
+def apply_rules_overlay(sandbox_dir, *, decision_id: str, approved_by: str, approver_role: str = "researcher") -> dict:
+    """Turn the v0.10.10 rule overlay (R01-R14) on in a pilot SANDBOX (never in a formal run): the sandbox's run.json
+    config gets `rules_overlay`; traced in sandbox_rules_overlay.json and a `sandbox_rules_overlay_applied` event on the
+    sandbox's hash chain. Applied once, before the gates the overlay concerns (G3 approval layout). Nothing already
+    stored is rewritten; the parent is untouched."""
+    from . import rules_v01010
+    from .workflow import validate_config
+    sandbox_dir = Path(sandbox_dir).resolve()
+    rec = read(sandbox_dir)
+    if rec is None:
+        raise SandboxError(f"refused: {sandbox_dir} is not a pilot sandbox; the overlay is never applied to a formal run here")
+    if approver_role != "researcher":
+        raise SandboxError("refused: applied on a researcher's decision (approver_role must be 'researcher')")
+    for name, val in (("decision_id", decision_id), ("approved_by", approved_by)):
+        if not (val or "").strip():
+            raise SandboxError(f"refused: {name} is required (traceable to a recorded decision)")
+    if (sandbox_dir / ".lock").exists():
+        raise SandboxError("refused: the sandbox is being advanced by another process (.lock present)")
+    if (sandbox_dir / OVERLAY_FILE).exists():
+        raise SandboxError("refused: the overlay was already applied to this sandbox")
+    info = read_json(sandbox_dir / "run.json")
+    cfg = dict(info.get("config") or {})
+    cfg["rules_overlay"] = rules_v01010.RULES_VERSION
+    try:
+        validate_config(cfg)
+    except ValueError as exc:
+        raise SandboxError(f"refused: {exc}") from exc
+    before = core_hashes(sandbox_dir)["run.json"]
+    info["config"] = cfg
+    write_json(sandbox_dir / "run.json", info)
+    record = {"schema": "smpf-sandbox-rules-overlay/1", "overlay": rules_v01010.RULES_VERSION,
+              "rules_decision_id": rules_v01010.DECISION_ID, "status": rules_v01010.STATUS,
+              "sandbox_dir": str(sandbox_dir), "parent_run_id": rec["parent_run_id"], "decision_id": decision_id.strip(),
+              "approved_by": approved_by.strip(), "approver_role": approver_role, "applied_at": now_iso(),
+              "engine_version": ENGINE_VERSION, "run_json_sha256_before": before,
+              "run_json_sha256_after": _sha256(sandbox_dir / "run.json"), "not_formal_evaluation": True}
+    write_json(sandbox_dir / OVERLAY_FILE, record)
+    log = ExecutionLog(sandbox_dir / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"])
+    log.event("sandbox_rules_overlay_applied", reviewer_role=approver_role, status="pilot_only",
+              details={"overlay": rules_v01010.RULES_VERSION, "decision_id": record["decision_id"],
+                       "approved_by": record["approved_by"], "run_json_sha256_after": record["run_json_sha256_after"]})
     ok, problems = verify_log(sandbox_dir)
     if not ok:
         raise SandboxError(f"aborted check: the sandbox log no longer verifies: {problems[:3]}")

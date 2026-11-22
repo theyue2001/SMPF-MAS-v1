@@ -149,6 +149,8 @@ def check_exports(model: dict, pdf_path, xlsx_path, pdf_info: dict) -> dict:
         _v0108_checks(model, pdf_path, xlsx_path, add)
     if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
         _v0109_checks(model, pdf_path, xlsx_path, add)
+    if model.get("v01010"):  # engine 0.12.0 (v0.10.10-dev)
+        _v01010_checks(model, pdf_path, xlsx_path, add)
     # ---------------------------------------------------------------- summary
     fails = [c for c in checks if c["result"] == "fail"]
     warns = [c for c in checks if c["result"] == "warn"]
@@ -409,6 +411,49 @@ def _v0109_checks(model, pdf_path, xlsx_path, add) -> None:
     blocks = x["matrix_blocks"]
     found = sum(1 for b in range(1, len(blocks) + 1) if f"附頁Y{b}｜" in flat)
     add("PDF_MATRIX_CONTINUATION", found == len(blocks), f"矩陣可讀續頁 {found}/{len(blocks)}", kind="consistency")
+
+
+def _v01010_checks(model, pdf_path, xlsx_path, add) -> None:
+    """0.12.0: the R01-R14 sheets and pages exist; no UR / DR count cap is printed; one integrated house (one
+    normalisation scope) is stated; the G2 release state and the lifecycle counts agree in both files; a PROVISIONAL
+    release is never printed as officially approved."""
+    from openpyxl import load_workbook
+    try:
+        import pymupdf as fitz
+    except ImportError:  # older PyMuPDF
+        import fitz
+    from .. import rules_v01010 as r10
+    x = model["v01010"]
+    f = x.get("facts") or {}
+    rel = f.get("release") or {}
+    need = ["R01-R14規則狀態", "G2放行與議題生命週期", "動態風險篩查", "UR覆蓋四軌與拆分", "衝突紀錄與選擇性失效"]
+    wb = load_workbook(xlsx_path, read_only=True, data_only=True)
+    add("XLSX_V01010_SHEETS", all(sn in wb.sheetnames for sn in need),
+        f"v0.10.10-dev 工作表：{[sn for sn in need if sn not in wb.sheetnames] or '齊全'}")
+    ws = wb["G2放行與議題生命週期"]
+    a1 = str(ws["A1"].value or "")
+    add("XLSX_G2_RELEASE_STATE", str(rel.get("state")) in a1, f"Excel 的 G2 放行狀態 {rel.get('state')}", kind="consistency")
+    counts = {}
+    for r in ws.iter_rows(values_only=True):
+        if r and r[0] and "｜" in str(r[0]) and isinstance(r[1], int) and str(r[0]).split("｜")[0] in r10.LIFECYCLE:
+            counts[str(r[0]).split("｜")[0]] = r[1]
+    want = {k: n for k, n in (x.get("lifecycle_counts") or {}).items()}
+    add("XLSX_LIFECYCLE_COUNTS", counts == want, f"議題生命週期計數 Excel {counts} = 模型", kind="consistency")
+    wb.close()
+    doc = fitz.open(str(pdf_path))
+    texts = [pg.get_text() for pg in doc]
+    doc.close()
+    flat = re.sub(r"\s+", "", "".join(texts))
+    add("PDF_V01010_PAGES", "附頁R1｜" in flat and "附頁R2｜" in flat, "PDF 含 R01–R14 狀態頁（R1、R2）", kind="consistency")
+    capped = [m_.group(0) for m_ in r10.NUMERIC_CAP_RE.finditer("".join(texts)) if "歷史" not in m_.group(0)]
+    add("NO_COUNT_CAP_PRINTED", not capped, "輸出沒有印出 UR／DR 數量上限" if not capped else f"輸出出現數量上限：{capped[:3]}",
+        kind="consistency")
+    add("PDF_ONE_INTEGRATED_HOUSE", "單一Min–Max" in flat and "UR／DR數量上限：無" in flat,
+        "PDF 聲明一案一個整合品質屋、單一正規化範圍、無數量上限", kind="consistency")
+    if rel.get("provisional"):
+        bad = ("正式核准" in flat and "PROVISIONAL" not in flat)
+        add("PDF_PROVISIONAL_LABEL", "PROVISIONAL" in flat and not bad, "G2 阻擋議題未解決時，下游標 PROVISIONAL，未標為正式核准",
+            kind="consistency")
 
 
 def _v0108_checks(model, pdf_path, xlsx_path, add) -> None:

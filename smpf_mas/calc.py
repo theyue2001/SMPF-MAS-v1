@@ -84,6 +84,30 @@ def compute_qfd(needs: list, requirements: list, input_importance: list, human_i
     return out
 
 
+def _participant_s(ratings: dict, weights: dict, cells: dict):
+    import math
+    s, norm, agg = {}, {d: {} for d in scoring.SOC_DIMS}, {}
+    for rid in ratings:
+        pids = None
+        for d in scoring.SOC_DIMS:
+            by = (cells.get((rid, d)) or {}).get("by_participant") or {}
+            pids = set(by) if pids is None else pids & set(by)
+        pids = sorted(pids or [])
+        if not pids:
+            raise ValueError(f"{rid}: no participant rated all three SOC dimensions")
+        s_vals, n_vals = [], {d: [] for d in scoring.SOC_DIMS}
+        for pid in pids:
+            prof = {d: cells[(rid, d)]["by_participant"][pid] for d in scoring.SOC_DIMS}
+            s_vals.append(scoring.soc_weighted({rid: prof}, weights)[rid])
+            for d in scoring.SOC_DIMS:
+                n_vals[d].append(scoring.soc_weighted({rid: prof}, ONE_HOT[d])[rid])
+        s[rid] = math.fsum(s_vals) / len(s_vals)
+        for d in scoring.SOC_DIMS:
+            norm[d][rid] = math.fsum(n_vals[d]) / len(n_vals[d])
+        agg[rid] = {"procedure": "arithmetic_mean", "n_participants": len(pids), "participants": pids}
+    return s, norm, agg
+
+
 def compute_soc(assessments: list, active_requirement_ids: list, weights: dict | None,
                 reviews: dict | None = None, refuse_simulated: bool = False,
                 participant_cells: dict | None = None) -> dict:
@@ -130,8 +154,15 @@ def compute_soc(assessments: list, active_requirement_ids: list, weights: dict |
         out["status"] = "weights_not_approved"
         return out
     try:
-        out["s"] = scoring.soc_weighted(out["ratings"], weights)
-        out["normalized"] = {d: scoring.soc_weighted(out["ratings"], ONE_HOT[d]) for d in scoring.SOC_DIMS}
+        if participant_cells is not None:
+            # R14: the arithmetic mean over participants, computed with the PINNED integer calculator per participant
+            # (the calculator accepts integer ratings only and is never changed). (x-1)/6 and the weighted sum are
+            # linear, so the mean of per-participant S_j (and of per-participant normalised dimension values) equals
+            # S_j on the mean ratings exactly; every participant rated all three dimensions of the DR (balanced).
+            out["s"], out["normalized"], out["aggregation"] = _participant_s(out["ratings"], weights, participant_cells)
+        else:
+            out["s"] = scoring.soc_weighted(out["ratings"], weights)
+            out["normalized"] = {d: scoring.soc_weighted(out["ratings"], ONE_HOT[d]) for d in scoring.SOC_DIMS}
     except ValueError as exc:
         out.update(status="calc_error", error=str(exc))
     return out

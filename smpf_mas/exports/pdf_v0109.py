@@ -36,6 +36,11 @@ def v0109_pages(p) -> None:
              {"v": cur[h["gate"]]["state_zh"], "mark": "red"} if cur[h["gate"]]["state"] in ("stale", "invalid_dependency")
              else cur[h["gate"]]["state_zh"], "、".join(cur[h["gate"]]["changed"]) or "—"]
             for h in el["historical_approval"]]
+    rel = (el.get("rules_v01010") or {}).get("release")
+    if rel:  # Round 6: historical approval and current validity do not say the gate has no blocking issue
+        rows.append(["G2 放行", {"v": rel["state"], "mark": "red" if rel["state"] == "BLOCKED" else None},
+                     f"阻擋 {rel['n_blocking']}／不阻擋 {rel['n_nonblocking']}", {"v": rel["downstream_label"], "mark": "red" if rel["provisional"] else None},
+                     "歷史通過與目前有效只說明核准紀錄與內容指紋；放行狀態另看阻擋議題"])
     y = p.table(24, y - 12, [50, 90, 140, 260, p.W - 48 - 540], ["Gate", "1 歷史核准", "核准紀錄", "2 目前有效性",
                                                                    "變更的內容"], rows, title)
     sc = x["soc_source_counts"]

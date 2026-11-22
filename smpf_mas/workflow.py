@@ -13,7 +13,7 @@ from pathlib import Path
 from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
                limit_policy, limit_review, sandbox, scoring, soc_review)
 from . import evidence as ev
-from . import evaluation_mode, ranking_policy, rules_v0107, rules_v0108, runguard
+from . import evaluation_mode, ranking_policy, rules_v01010, rules_v0107, rules_v0108, runguard
 from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
                             RunContext, SOCEvaluator)
@@ -416,7 +416,8 @@ class Coordinator(Agent):
         if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: the content this approval stands on (dependency.py)
             from . import dependency
             payload["dependency_fingerprints"] = dependency.approval_fingerprints(
-                self.ctx.memory.view("dependency_tracker"), gate, payload)
+                self.ctx.memory.view("dependency_tracker"), gate, payload,
+                layout=dependency.LAYOUT if rules_v01010.is_v01010(self.ctx.config) else None)
         pilot = None
         if self.ctx.sandbox is not None:  # 0.6.2: a sandbox pass is a pilot record, never the formal run's approval
             pilot = {"pilot_sandbox": True, "parent_run_id": self.ctx.sandbox["parent_run_id"],
@@ -424,11 +425,37 @@ class Coordinator(Agent):
                      "pilot_exception_issue_ids": [i["issue_id"] for i in report["issues"]
                                                    if i["code"] == "UR_LIMIT_PILOT_EXCEPTION"]}
             payload.update(pilot)
+        if self._gate_decided_by_simulation(gate, payload.get("waived_issue_ids") or []):
+            # Round 6 (AUDIT 20): a gate passed on a SIMULATED development decision is labelled so in the approval itself
+            payload["simulated_decision"] = True
+            payload["simulated_note"] = ("SIMULATED development decision (DEVELOPMENT mode): the gate passed on a decision with a "
+                                         "simulated_* role (or waivers it granted); never a person's approval")
         v = self.mem.put(f"approved/{gate}", payload)
         self.ctx.log.event("gate_pass", gate_id=gate, agent_id=self.AGENT_ID, status="pass",
                            details={"approved_ref": f"approved/{gate}@v{v}", "attempt": report["attempt"],
                                     **({"pilot_sandbox": True} if pilot else {})})
         return v
+
+    def _gate_decided_by_simulation(self, gate: str, waived_ids) -> bool:
+        """True when a decision with a simulated_* role (or a waiver it granted) stands behind this gate pass."""
+        waivers = self.mem.get("workflow/waivers") or {}
+        if any((waivers.get(i) or {}).get("simulated") for i in waived_ids):
+            return True
+        reqs = self.mem.get("human/requests") or {}
+        since = None
+        n = self.mem.latest_version(f"approved/{gate}") or 0
+        if n:
+            e = self.mem.get_entry(f"approved/{gate}", n) if hasattr(self.mem, "get_entry") else None
+            since = (e or {}).get("created_at")
+        for d in self.mem.get("human/decisions") or []:
+            req = reqs.get(d.get("request_id")) or {}
+            if req.get("gate_id", req.get("gate")) != gate:
+                continue
+            if since and str(d.get("decided_at") or "") <= str(since):
+                continue
+            if evaluation_mode.is_simulated_decision(d):
+                return True
+        return False
 
     def supersede_approvals(self, from_gate: str, reason: str, request_id: str | None = None) -> list[str]:
         """Append a 'superseded' marker as a new version of approved/<gate> for

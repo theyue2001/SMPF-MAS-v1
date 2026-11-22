@@ -276,7 +276,7 @@ def write_xlsx(model: dict, path) -> None:
     _header(s, 5, hdr)
     prov = model["soc"].get("rating_provenance")
     s["E1"] = ("評分來源：「人工審查」＝研究者以 P1（RD-P1-20261109）逐項給的 1–7 分，附審查紀錄版本；"
-               "「代理候選」＝SOC 評估代理的候選值。缺分保持空白，不補分。" if prov is not None else
+               "「模擬 SIMULATED」＝開發測試的模擬值，不是研究者或受測者評分；「代理候選」＝SOC 評估代理的候選值。缺分保持空白，不補分。" if prov is not None else
                "評分來源：此執行未記錄（引擎 0.4.4 前計算，或單一 LLM 條件 A）。")
     for i, rid in enumerate(drs, 6):
         rt = model["soc"]["ratings"][rid]
@@ -411,6 +411,9 @@ def write_xlsx(model: dict, path) -> None:
     if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
         from .xlsx_v0109 import v0109_sheets
         v0109_sheets(wb, model, _header, _row, _widths, REVIEW)
+    if model.get("v01010"):  # engine 0.12.0 (v0.10.10-dev)
+        from .xlsx_v01010 import v01010_sheets
+        v01010_sheets(wb, model, _header, _row, _widths, REVIEW)
 
     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
     wb.properties.subject = model["analysis"]["label_zh"] if quality else model["status"]

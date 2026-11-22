@@ -20,9 +20,11 @@ from .views import current_approval
 STATES = ("pending", "acknowledged_only", "analysis_proposed", "reviewed_simulated", "reviewed_formal")
 STATE_ZH = {"pending": "待審查", "acknowledged_only": "僅確認清單（未審查）", "analysis_proposed": "已有代理風險分析（提案，未審查）",
             "reviewed_simulated": "模擬審查（開發測試，非實際覆核）", "reviewed_formal": "實際具名覆核已完成"}
-CATEGORY_ZH = {"privacy": "隱私", "safety": "安全", "accessibility": "無障礙", "regulatory": "法規"}
+CATEGORY_ZH = {"privacy": "隱私", "safety": "安全", "accessibility": "無障礙", "regulatory": "法規",
+               "security": "資訊安全", "other_significant": "其他重大風險"}
 # who has to decide; the same roles the MR review forms (REV017) already name - a role, never a person picked here
-AUTHORITY = {"privacy": "隱私／資料保護覆核者（具名）＋設計團隊負責人", "safety": "安全／法規覆核者（具名）＋設計團隊負責人",
+AUTHORITY = {"security": "資訊安全覆核者（具名）＋設計團隊負責人", "other_significant": "具名覆核者＋設計團隊負責人",
+             "privacy": "隱私／資料保護覆核者（具名）＋設計團隊負責人", "safety": "安全／法規覆核者（具名）＋設計團隊負責人",
              "accessibility": "無障礙覆核者（具名）＋設計團隊負責人", "regulatory": "法規覆核者（具名）＋設計團隊負責人"}
 CLOSING = ("approved", "approved_with_conditions")
 
@@ -64,7 +66,25 @@ def states(view) -> list:
         if isinstance(x, dict) and x.get("requirement_id"):
             proposals[x["requirement_id"]] = x
     out = []
-    for t in tags(view):
+    # v0.10.10-dev (R12): the review list is not only the historical tag list - a DR whose dynamic risk screen (a domain
+    # agent's screen of ALL DRs, checked independently) finds a material / serious risk joins it
+    rows = [dict(t, _source="historical_tag") for t in tags(view)]
+    tagged = {t.get("requirement_id") for t in rows}
+    screen = {x.get("requirement_id"): x for x in (audit.get("risk_screen") or []) if isinstance(x, dict)}
+    for rid, x in sorted(screen.items()):
+        if x.get("level") in ("material", "serious") and rid not in tagged:
+            cats = [c for c in x.get("categories") or []]
+            rows.append({"requirement_id": rid, "category": cats[0] if cats else "other_significant",
+                         "note": x.get("detail"), "_source": "dynamic_risk_screen", "_categories": cats})
+    for rid, x in screen.items():
+        if x.get("level") in ("material", "serious"):
+            proposals.setdefault(rid, {"requirement_id": rid, "risk": x.get("detail"), "impact": x.get("detail"),
+                                       "review_criteria": [], "risk_status": x.get("risk_status"),
+                                       "mitigations": x.get("mitigations") or [],
+                                       "decision_authority": x.get("decision_authority"),
+                                       "evidence_ids": x.get("evidence_ids") or []})
+    verdicts = audit.get("recheck_verdicts") or {}
+    for t in rows:
         rid, cat = t.get("requirement_id"), t.get("category")
         op = results.get(rid)
         prop = proposals.get(rid)
@@ -91,5 +111,10 @@ def states(view) -> list:
                     "mitigations": (prop or {}).get("mitigations") or [],
                     "evidence_ids": (prop or {}).get("evidence_ids") or [],
                     "acknowledged_at_g4": bool(acked),
+                    "source": t["_source"], "categories": t.get("_categories") or ([cat] if cat else []),
+                    "risk_level": (screen.get(rid) or {}).get("level"),
+                    "qc_verdicts": [v_.get("verdict") for v_ in verdicts.get(f"RISK-{rid}") or []],
+                    "escalated": ((screen.get(rid) or {}).get("level") == "serious"
+                                  or any(v_.get("verdict") in ("disagree", "uncertain") for v_ in verdicts.get(f"RISK-{rid}") or [])),
                     "never_excluded_for_rank": True})
     return out

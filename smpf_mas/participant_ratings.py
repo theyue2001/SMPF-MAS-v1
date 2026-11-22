@@ -9,10 +9,12 @@ the expected psychological-support value of the relevant DRs on comprehensibilit
   missing        a missing rating carries a missing_reason; it is NEVER imputed. The only implemented missing-data rule
                  is `block` (a cell without a usable rating blocks G3); a protocol rule must be approved before any other
                  handling is used
-  aggregation    one rating per cell needs no aggregation. Several ratings per cell are aggregated ONLY with a recorded,
-                 approved procedure (human/G3/soc_aggregation_approval: decision id, procedure, approver). The engine
-                 implements candidate procedures (median, arithmetic_mean) so that an approved choice can be applied
-                 deterministically; none of them is approved by default and the engine never picks one
+  aggregation    one rating per cell needs no aggregation. Several valid ratings per cell are aggregated by the ARITHMETIC
+                 MEAN for each DR and SOC dimension (rule R14, researcher instruction 2026-11-22, RD-V01010-20261122;
+                 exact arithmetic). The sample count, the missing raters and the dispersion (range, sample SD) are
+                 kept and reported. Substantial-disagreement flags use only pilot-calibrated criteria supplied by the
+                 researcher (config `soc_disagreement_criteria`); the engine invents no numeric threshold. An explicit
+                 aggregation record (human/G3/soc_aggregation_approval) may still be stored, but only for arithmetic_mean
   simulated      a simulated value can never be a participant rating (refused at import)
 """
 from __future__ import annotations
@@ -26,8 +28,10 @@ RATINGS_KEY = "human/G3/participant_ratings"
 AGGREGATION_KEY = "human/G3/soc_aggregation_approval"
 PARTICIPANT_ID = re.compile(r"^[A-Z]{1,4}\d{1,4}$")
 SCALE = range(1, 8)
-# implemented so that an APPROVED choice can be applied; none is approved by default (no default, no fallback)
-CANDIDATE_PROCEDURES = ("median", "arithmetic_mean")
+# R14 fixes the procedure; median stays implemented for sensitivity comparisons only, never as the rating that enters S
+DEFAULT_PROCEDURE = "arithmetic_mean"
+RULE_DECISION = "RD-V01010-20261122"
+CANDIDATE_PROCEDURES = ("arithmetic_mean",)
 MISSING_RULES = ("block",)
 RECORD_KEYS = {"participant_id", "requirement_id", "dimension", "rating", "missing_reason", "note"}
 
@@ -88,7 +92,8 @@ def validate_aggregation(rec: dict) -> dict:
         if not str((rec or {}).get(k) or "").strip():
             errs.append(f"{k} is required")
     if (rec or {}).get("procedure") not in CANDIDATE_PROCEDURES:
-        errs.append(f"procedure must be one of the implemented procedures {list(CANDIDATE_PROCEDURES)}")
+        errs.append(f"procedure must be {list(CANDIDATE_PROCEDURES)} (rule R14 fixes the arithmetic mean; "
+                    "another procedure is a research-rule change, not a run decision)")
     if (rec or {}).get("missing_rule") not in MISSING_RULES:
         errs.append(f"missing_rule must be one of {list(MISSING_RULES)} (no other missing-data rule is approved)")
     if str((rec or {}).get("approved_by_role") or "").lower().startswith(("claude", "simulated")):
@@ -120,7 +125,34 @@ def all_records(view) -> list:
     return out
 
 
-def aggregate_cells(records: list, approval: dict | None, active_ids: list) -> dict:
+def dispersion(vals: list) -> dict:
+    """Range and sample standard deviation (exact Fractions, reported as floats); None for fewer than two ratings."""
+    if len(vals) < 2:
+        return {"range": 0 if vals else None, "sd": None}
+    xs = [Fraction(v) for v in vals]
+    m = sum(xs) / len(xs)
+    var = sum((x - m) ** 2 for x in xs) / (len(xs) - 1)
+    return {"range": int(max(vals) - min(vals)), "sd": round(float(var) ** 0.5, 6)}
+
+
+def disagreement(cell: dict, criteria: dict | None) -> dict:
+    """R14: flag substantial disagreement only with researcher-supplied, pilot-calibrated criteria. Without them the
+    dispersion is reported and the state is `criteria_not_calibrated` (no threshold is invented)."""
+    crit = criteria if isinstance(criteria, dict) else None
+    if not crit or not str(crit.get("decision_id") or "").strip() or not (crit.get("max_range") is not None
+                                                                          or crit.get("max_sd") is not None):
+        return {"state": "criteria_not_calibrated", "flag": None}
+    if cell["n"] < 2:
+        return {"state": "single_rater", "flag": False}
+    flag = False
+    if crit.get("max_range") is not None and cell["range"] is not None and cell["range"] > crit["max_range"]:
+        flag = True
+    if crit.get("max_sd") is not None and cell["sd"] is not None and cell["sd"] > crit["max_sd"]:
+        flag = True
+    return {"state": "flagged" if flag else "within_criteria", "flag": flag, "criteria_decision_id": crit["decision_id"]}
+
+
+def aggregate_cells(records: list, approval: dict | None, active_ids: list, criteria: dict | None = None) -> dict:
     """{(rid, dim): {'state', 'value', 'n', 'ratings', 'missing'}}. A later import's rating for the same participant x
     cell replaces the earlier one (the earlier stays in the record). state: participant (one rater) | aggregated |
     missing | incomplete (some raters missing, rule block) | aggregation_not_approved."""
@@ -136,18 +168,32 @@ def aggregate_cells(records: list, approval: dict | None, active_ids: list) -> d
             rs = cells.get((rid, dim), [])
             vals = [r["rating"] for r in rs if r.get("rating") is not None]
             miss = [r["participant_id"] for r in rs if r.get("rating") is None]
-            cell = {"n": len(vals), "ratings": sorted(vals), "missing": sorted(miss), "value": None}
+            cell = {"n": len(vals), "ratings": sorted(vals), "missing": sorted(miss), "value": None,
+                    "n_raters_expected": len(vals) + len(miss), **dispersion(vals),
+                    "by_participant": {r["participant_id"]: r["rating"] for r in rs if r.get("rating") is not None}}
+            if vals:  # the valid-rating mean is shown even when the cell is blocked (never used as the cell value then)
+                cell["valid_mean"] = _apply(DEFAULT_PROCEDURE, vals)
             if not vals:
                 cell["state"] = "missing"
             elif miss:
-                cell["state"] = "incomplete"  # rule block: a cell with a missing rater is not aggregated
+                cell["state"] = "incomplete"  # missing raters: request completion or an approved protocol; never imputed
             elif len(vals) == 1:
                 cell.update(state="participant", value=vals[0])
-            elif approval is None:
-                cell["state"] = "aggregation_not_approved"
+            elif approval is not None and approval.get("procedure") != DEFAULT_PROCEDURE:
+                cell["state"] = "aggregation_not_approved"  # R14 fixes the arithmetic mean
             else:
-                cell.update(state="aggregated", value=_apply(approval["procedure"], vals))
+                cell.update(state="aggregated", value=_apply(DEFAULT_PROCEDURE, vals))
+            cell["disagreement"] = disagreement(cell, criteria)
             out[(rid, dim)] = cell
+    # balanced design: the aggregation is computed per participant with the pinned integer calculator (calc._participant_s),
+    # so every rater of a DR must have rated all three dimensions; an unbalanced DR blocks (request completion)
+    for rid in active_ids:
+        sets = [set(out[(rid, d)]["by_participant"]) for d in scoring.SOC_DIMS]
+        if all(out[(rid, d)]["state"] in ("participant", "aggregated") for d in scoring.SOC_DIMS) and len({frozenset(x) for x in sets}) > 1:
+            for d in scoring.SOC_DIMS:
+                c = out[(rid, d)]
+                c.update(state="incomplete", value=None,
+                         missing=sorted(set().union(*sets) - set(c["by_participant"])), unbalanced=True)
     return out
 
 
@@ -163,8 +209,8 @@ def _apply(procedure: str, vals: list):
     raise ParticipantRatingError(f"procedure {procedure!r} is not implemented")
 
 
-def cells_for_view(view, active_ids: list) -> dict:
-    return aggregate_cells(all_records(view), _get(view, AGGREGATION_KEY), active_ids)
+def cells_for_view(view, active_ids: list, criteria: dict | None = None) -> dict:
+    return aggregate_cells(all_records(view), _get(view, AGGREGATION_KEY), active_ids, criteria)
 
 
 def g3_findings(view, active_ids: list) -> list:
@@ -176,11 +222,12 @@ def g3_findings(view, active_ids: list) -> list:
             out.append(("SOC_PARTICIPANT_RATING_MISSING", "blocked", f"{rid}:{dim}",
                         f"{rid}.{dim}: no usable participant rating ({c['state']}; raters {c['n']}, missing "
                         f"{c['missing'] or '-'}). FORMAL mode: ratings come from study participants; a missing rating is "
-                        "never imputed (approved missing-data rule: block)", False))
+                        "never imputed (request completion from the participants, or the researcher approves a missing-data "
+                        "protocol; until then the cell blocks)", False))
         elif c["state"] == "aggregation_not_approved":
             out.append(("SOC_AGGREGATION_NOT_APPROVED", "blocked", f"{rid}:{dim}",
-                        f"{rid}.{dim}: {c['n']} participant ratings but no approved aggregation procedure "
-                        f"(human/G3/soc_aggregation_approval); the engine never picks one", False))
+                        f"{rid}.{dim}: {c['n']} participant ratings; the recorded aggregation approval names a procedure other "
+                        f"than the arithmetic mean fixed by rule R14", False))
     return out
 
 

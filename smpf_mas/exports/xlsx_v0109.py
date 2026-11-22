@@ -51,6 +51,12 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
                     h.get("approved_at") or "—", c.get("state_zh"), "、".join(c.get("changed") or []) or "—",
                     ", ".join(c.get("recompute") or []) or "—"], fill=review_fill if bad else None)
         i += 1
+    rel = (el.get("rules_v01010") or {}).get("release")
+    if rel:  # Round 6: a gate can be historically passed AND currently valid AND still carry blocking issues (R11)
+        row(ws, i, ["G2 條件放行（R11）", rel["state"], f"阻擋 {rel['n_blocking']}／不阻擋 {rel['n_nonblocking']}", "—", rel["downstream_label"],
+                    "歷史通過與目前有效只說明核准紀錄與內容指紋；放行狀態另看阻擋議題", "—"],
+            fill=review_fill if rel["state"] == "BLOCKED" else None)
+        i += 1
     dev, fo = el["development_completion"], el["formal_eligibility"]
     i += 1
     row(ws, i, ["3 開發技術流程完成", "適用" if dev["applicable"] else "不適用（非開發模式）",

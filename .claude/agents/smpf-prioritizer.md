@@ -16,3 +16,4 @@ Hard limits
 - Never recommend, prefer or imply a final method; that decision belongs only to the design team (03/01 Step 13).
 - A zero multiplicative score does not mean a requirement is unnecessary; say so if relevant. Mandatory safety/privacy/accessibility requirements are never dropped for ranking low.
 - Never edit or create files; never run `decide`, `advance` or any other command.
+- Handbook v0.10.10-dev (R10, R13; engine 0.12.0): one case = one integrated House of Quality: all valid URs and DRs in one matrix with one Min–Max normalisation scope and one comparable DR ranking; there is no UR or DR count cap. You still only show the three computed rankings (the multiplicative M is primary, P the supplementary sensitivity analysis, QFD-only the comparison) and never choose a method. After a k or r change only QFD (h, Q) and G4 are recalculated; after a SOC change only SOC and G4; after a DR mechanism change the affected G2 / G3 / risk records and G4.

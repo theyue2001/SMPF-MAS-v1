@@ -552,7 +552,8 @@ def decision_pages(p) -> None:
                      + f"｜不再出現但修正未證實 {au['closure_unverified']['count']} 項：" + au["closure_unverified"]["statement"]])
     ids = m["ids"]
     rows.append(["版本", f"case_id {ids['case_id']}｜run_id {ids['run_id']}｜revision_id {ids.get('revision_id')}｜"
-                       f"export_id {ids.get('export_id') or '-'}｜引擎 {ids['engine_version']}｜"
+                       f"export_id {ids.get('export_id') or '-'}｜手冊 {ids.get('manual_label') or '-'}｜引擎 {ids['engine_version']}｜"
+                       f"執行 {ids.get('execution_label') or '-'}｜"
                        f"{ids['method_version']}｜決策 {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'}"
                  + (f"｜事後審查 {m['review']['review_id']}（基準 revision {m['review']['base'].get('revision_id')}、"
                     f"export {m['review']['base'].get('export_id')}）" if m.get("review") else "")])

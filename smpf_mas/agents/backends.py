@@ -225,6 +225,13 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "add to and, where they differ, take precedence over every rule above (in particular there is "
                          "NO limit on the number of URs).\n" + extra)
             label = f"{label}+r0108"
+    if rules_version and "+R-v0.10.10" in rules_version:  # engine 0.12.0 (RD-V01010-20261122): R01-R14 overlay
+        extra = _rules_section(task, "rules_v01010.md")
+        if extra:
+            parts.append("# Handbook v0.10.10-dev rules R01-R14 (researcher instruction 2026-11-22, RD-V01010-20261122). "
+                         "They add to the rules above; no formula, anchor, weight or threshold changes, and there is no "
+                         "limit on the number of URs or DRs.\n" + extra)
+            label = f"{label}+r01010"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:

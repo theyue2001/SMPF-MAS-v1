@@ -23,7 +23,7 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, ROOF_SYMBOL, human_reviewed_dims
+from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, ROOF_SYMBOL, human_reviewed_dims, simulated_dims
 from .review import (REVIEW_STATE_ZH, STATEMENT_SENS, dr_trace_rows, findings_text, ranking_rows, roof_summary,
                      top_k_overlap, ur_trace_rows)
 
@@ -236,7 +236,7 @@ class Painter:
         if self.m.get("sandbox"):  # 0.6.2 (RD-ULC-20261118): every page of a pilot sandbox export says so
             self.text(W / 2, H - 62, self.m["sandbox"]["banner"], size=8, bold=True, align="center",
                       color=(0.75, 0.1, 0.1))
-            self.text(18, 20, f"PILOT SANDBOX of {self.m['sandbox']['parent_run_id']} ｜ 決議 {self.m['sandbox']['decision_id']}",
+            self.text(18, 20, f"PILOT SANDBOX of {self.m['sandbox']['parent_run_id']} ｜ 決議 {self.m['sandbox']['decision_id']} ｜ 執行 {self.m['ids'].get('execution_label')}",
                       size=6.5, color=(0.75, 0.1, 0.1))
             self.c.saveState()
             self.c.setFillColorRGB(0.8, 0.1, 0.1, alpha=0.08)
@@ -514,9 +514,10 @@ def _main_page(p: Painter, dr_ids: list, part: str):
              ("11", "Weighted SOC Support Value (SOC_j)", {r: fmt(m["soc"]["s"][r]) for r in dr_ids})]
     prov = m["soc"].get("rating_provenance")
     if prov is not None:  # 0.4.4 P1: which ratings a person gave (H) — the rest are agent candidates
-        rows2.insert(3, ("", "Rating source（H＝人工審查 P1；—＝代理候選）",
-                         {r: ("H: " + "/".join(human_reviewed_dims(prov, r))) if human_reviewed_dims(prov, r) else "—"
-                          for r in dr_ids}))
+        def _src(r):
+            h, sm = human_reviewed_dims(prov, r), simulated_dims(prov, r)
+            return "；".join(x for x in (("H: " + "/".join(h)) if h else "", ("S: " + "/".join(sm)) if sm else "") if x) or "—"
+        rows2.insert(3, ("", "Rating source（H＝人工審查 P1；S＝SIMULATED 模擬值；—＝代理候選）", {r: _src(r) for r in dr_ids}))
     y2 = _section_table(p, g, dr_ids, y, "Requirement-Level SOC Appraisal", "Aligned to Design Requirements (HOWs)",
                         rows2, 15 * f)
     w = m["soc"]["weights"]
@@ -797,6 +798,9 @@ def write_pdf(model: dict, path) -> dict:
     if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
         from .pdf_v0109 import v0109_pages
         v0109_pages(p)
+    if model.get("v01010"):  # engine 0.12.0 (v0.10.10-dev)
+        from .pdf_v01010 import v01010_pages
+        v01010_pages(p)
     p.c.save()
     names = {landscape(A3): "A3", landscape(A2): "A2", landscape(A1): "A1"}
     return {"page_size": names.get(size, f"custom {size[0]:.0f}x{size[1]:.0f}pt") + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font,

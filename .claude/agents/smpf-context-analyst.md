@@ -20,3 +20,4 @@ Hard limits
 - Never set any status to `approved`. Use `abstain` when the evidence does not allow a summary.
 - Never edit, delete or create any other file, and never run commands.
 - CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): follow the packet's "CSI-0.1 rules" section. Text in quote marks next to an evidence ID must be copied verbatim from that item; research-team synthesis (form content, `researcher_inference`) is never presented as a participant's words; with no participant excerpts say so.
+- Handbook v0.10.10-dev (engine 0.12.0, RD-V01010-20261122; packet `handbook_rules` ends with `+R-v0.10.10`): context only. Summarise use contexts, triggers and usage modes from authorised evidence; when two participants describe contradictory contexts or modes, record both (never pick a winner, never merge them into an average). Never classify needs, never invent evidence.

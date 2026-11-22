@@ -68,6 +68,7 @@ from pathlib import Path
 
 from . import handoff, scoring
 from . import integrity as integ
+from . import rules_v01010
 from .util import canonical_json, now_iso, read_json, sha256_obj
 from .views import current_approval
 
@@ -77,9 +78,14 @@ RECHECK_KEY = "gate/G2/post_run_recheck"
 OP_TYPES = ("assumption_evidence", "coverage_status", "relation_strength", "spec_item_source", "decision_record",
             "mandatory_review_result",
             # engine 0.11.0 (v0.10.9-dev)
-            "importance_k", "dr_detail", "conflict_state")
-RECORD_TYPES = ("decision_record", "mandatory_review_result", "conflict_state")  # recorded decisions; no G2 field
-DR_DETAIL_FIELDS = ("functional_objective", "observable_result", "verification_criteria", "open_points")
+            "importance_k", "dr_detail", "conflict_state",
+            # engine 0.12.0 (v0.10.10-dev, R01 / R02 / R08 / R12 / R13): records that change no G2 value
+            "split_candidate", "risk_record", "coverage_track", "need_tension")
+RECORD_TYPES = ("decision_record", "mandatory_review_result", "conflict_state",
+                "split_candidate", "risk_record", "coverage_track", "need_tension")  # recorded decisions; no G2 field
+NEW_RECORD_TYPES = ("split_candidate", "risk_record", "coverage_track", "need_tension")
+DR_DETAIL_FIELDS = ("functional_objective", "observable_result", "verification_criteria", "open_points",
+                    "trigger_context", "system_behavior", "design_objective")
 CONFLICT_STATES = ("confirmed", "resolved")
 NOTE_FIELDS = ("ur_objective", "dr_mechanism", "strength_rationale", "evidence_ids")
 DECISION_ID = re.compile(r"^PRR-D\d{2}$")
@@ -133,7 +139,7 @@ def validate_proposal(doc: dict) -> list[str]:
         if not op.get("op_id") or op["op_id"] in seen:
             errs.append(f"{where}.op_id missing or repeated")
         seen.add(op.get("op_id"))
-        need = ("decision_id", "rationale", "set") if op.get("type") == "conflict_state" else \
+        need = ("decision_id", "rationale", "set") if op.get("type") in ("conflict_state",) + NEW_RECORD_TYPES else \
             ("decision_id", "rationale") if op.get("type") in RECORD_TYPES else ("decision_id", "rationale", "expect", "set")
         for k in need:
             if op.get(k) in (None, "", {}):
@@ -423,6 +429,7 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
         key = ((t, op.get("decision_id"), op.get("option")) if t == "decision_record" else
                (t, op.get("review_id")) if t == "mandatory_review_result" else
                (t, op.get("pair")) if t == "conflict_state" else
+               (t, op.get("requirement_id") or op.get("need_id") or op.get("pair")) if t in NEW_RECORD_TYPES else
                (t, op.get("requirement_id"), op.get("need_id"), op.get("assumption_index"), op.get("aspect_id"),
                 op.get("item")))
         if key in keys:
@@ -436,6 +443,9 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
             continue
         if t == "conflict_state":  # 0.11.0
             errs += _check_conflict_state(env2, op)
+            continue
+        if t in NEW_RECORD_TYPES:  # 0.12.0
+            errs += _check_new_record(env2, op)
             continue
         cur = current_value(env2, op)
         if cur is None:
@@ -529,6 +539,42 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
     return errs
 
 
+def _check_new_record(env2: dict, op: dict) -> list[str]:
+    """v0.10.10 records. They change no G2 value; they must name existing URs / DRs and carry their content."""
+    oid, t, errs, st = op["op_id"], op["type"], [], op.get("set") or {}
+    drs = {r.get("requirement_id") for r in env2.get("requirements") or []}
+    needs = {c.get("need_id") for c in env2.get("coverage") or []}
+    for rid in [op.get("requirement_id")] if op.get("requirement_id") else []:
+        if rid not in drs:
+            errs.append(f"{oid}: {rid} is not a DR of the approved G2 output")
+    for nid in [op.get("need_id")] if op.get("need_id") else []:
+        if nid not in needs:
+            errs.append(f"{oid}: {nid} is not a UR of the approved G2 output")
+    if t == "split_candidate":
+        if not op.get("need_id"):
+            errs.append(f"{oid}: split_candidate needs need_id (the parent UR)")
+        if st.get("status") != "candidate_pending_review":
+            errs.append(f"{oid}: a split is only recorded as a reviewable candidate (status candidate_pending_review); "
+                        "it changes no UR, k or r")
+        if not st.get("independent_objectives"):
+            errs.append(f"{oid}: independent_objectives missing")
+    elif t == "risk_record":
+        if not op.get("requirement_id"):
+            errs.append(f"{oid}: risk_record needs requirement_id")
+        if st.get("level") not in ("none", "low", "material", "serious"):
+            errs.append(f"{oid}: level must be none / low / material / serious")
+    elif t == "coverage_track":
+        if not op.get("need_id"):
+            errs.append(f"{oid}: coverage_track needs need_id")
+        for k in ("requirement_coverage", "technical_feasibility", "specification_completeness", "product_effectiveness"):
+            if not st.get(k):
+                errs.append(f"{oid}: {k} missing (the four tracks are kept apart)")
+    elif t == "need_tension":
+        if len(st.get("need_ids") or []) < 2:
+            errs.append(f"{oid}: need_tension names at least two URs")
+    return errs
+
+
 def _check_conflict_state(env2: dict, op: dict) -> list[str]:
     oid, errs, s = op["op_id"], [], op.get("set") or {}
     a, _, b = str(op.get("pair") or "").partition("~")
@@ -542,6 +588,9 @@ def _check_conflict_state(env2: dict, op: dict) -> list[str]:
         for k in ("resolution", "priority_rule"):
             if not str(s.get(k) or "").strip():
                 errs.append(f"{oid}: a resolved conflict needs {k} (confirming it exists is not resolving it)")
+        for k in ("trigger_conditions", "acceptance_criteria"):  # R08: triggers and observable acceptance criteria
+            if not s.get(k):
+                errs.append(f"{oid}: a resolved conflict states {k} (R08)")
     return errs
 
 
@@ -576,6 +625,11 @@ def _describe(op) -> str:
         return f"{op['requirement_id']} 轉譯鏈欄位 {'、'.join(sorted(s))} 修訂"
     if op["type"] == "importance_k":
         return f"{op['need_id']} 重要度 k {op['expect'].get('score')} → {s.get('score')}"
+    if op["type"] in NEW_RECORD_TYPES:
+        who = op.get("requirement_id") or op.get("need_id") or "、".join(s.get("need_ids") or [])
+        zh = {"split_candidate": "拆分候選（待審，不改 UR／k／r）", "risk_record": "風險篩查紀錄",
+              "coverage_track": "覆蓋四軌紀錄", "need_tension": "需求矛盾紀錄"}[op["type"]]
+        return f"{who} {zh}"
     if op["type"] == "conflict_state":
         return f"衝突 {op['pair']} 狀態 → {s.get('state')}" + (f"（{s.get('priority_rule')}）" if s.get("priority_rule") else "")
     return f"{op['requirement_id']}×{op['need_id']} 強度 {op['expect'].get('strength')} → {s['strength']}"
@@ -950,6 +1004,9 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
                "integrity_before": before["counts"], "integrity_after": after["counts"],
                "new_red_findings": [list(x) for x in new_red], "calc_findings_after": [f["code"] for f in calc_bad],
                "downstream_stale_to_revalidate": [x[1].split(":")[1] for x in downstream],
+               # R13 (v0.10.10-dev): only what the changed items affect is invalidated; the rest is preserved
+               "r13_expected_invalidation": rules_v01010.invalidation(rules_v01010.op_change_kinds(ops)),
+               "r13_gates_after": {g["gate"]: g["state"] for g in dependency.gate_validity(ov)},
                "decision": "pass" if not new_red and not calc_bad else "blocked",
                "note": "Historical gate reports are not rewritten; this re-check covers the corrected G2 output."}
     if recheck["decision"] != "pass":

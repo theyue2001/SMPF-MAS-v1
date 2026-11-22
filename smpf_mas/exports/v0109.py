@@ -97,7 +97,8 @@ def status_label(x: dict, an_label: str) -> str:
     if x["mode"]["mode"] == evaluation_mode.DEVELOPMENT:
         tech = "開發技術流程完成（非實證結果）" if el["development_completion"]["complete"] else "開發技術流程未完成"
         dec = "方法決策：模擬（非設計團隊決策）" if x["method_decision_simulated"] else "方法決策：見決策紀錄"
-        return "｜".join([x["label"], tech, dec, an_label, "非正式結果"])
+        prov = ["PROVISIONAL（G2 有阻擋議題，僅診斷用）"] if el.get("provisional") else []
+        return "｜".join([x["label"], tech, dec, an_label, *prov, "非正式結果"])
     return "｜".join([x["label"], "正式資格：" + ("符合" if el["formal_eligibility"]["eligible"] else "不符合"), an_label])
 
 

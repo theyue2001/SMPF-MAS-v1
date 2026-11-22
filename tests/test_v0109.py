@@ -162,28 +162,44 @@ class TestParticipantRatings(unittest.TestCase):
         self.assertEqual(res["status"], "ratings_incomplete")
         self.assertEqual(res["missing"], ["DR01"])
 
-    def test_aggregation_only_with_approved_procedure(self):
+    def test_aggregation_is_arithmetic_mean_by_rule(self):
+        # R14 (RD-V01010-20261122): valid ratings are aggregated by the arithmetic mean; the earlier "approved
+        # procedure needed" step no longer exists, and median is no longer an accepted procedure
         recs = [{"participant_id": f"P0{i}", "requirement_id": "DR01", "dimension": d, "rating": v}
                 for i, v in ((1, 2), (2, 5), (3, 6)) for d in scoring.SOC_DIMS]
         cells = pr.aggregate_cells(recs, None, ["DR01"])
-        self.assertEqual({c["state"] for c in cells.values()}, {"aggregation_not_approved"})
-        with self.assertRaises(pr.ParticipantRatingError):
-            pr.validate_aggregation({"decision_id": "D", "procedure": "trimmed_mean", "missing_rule": "block",
-                                     "approved_by": "x", "approved_by_role": "researcher", "approved_at": "t"})
+        c = cells[("DR01", "comprehensibility")]
+        self.assertEqual(c["state"], "aggregated")
+        self.assertAlmostEqual(c["value"], 13 / 3)
+        self.assertEqual((c["n"], c["range"]), (3, 4))  # sample count and dispersion preserved
+        self.assertAlmostEqual(c["sd"], 2.081666, places=5)
         with self.assertRaises(pr.ParticipantRatingError):
             pr.validate_aggregation({"decision_id": "D", "procedure": "median", "missing_rule": "block",
+                                     "approved_by": "x", "approved_by_role": "researcher", "approved_at": "t"})
+        with self.assertRaises(pr.ParticipantRatingError):
+            pr.validate_aggregation({"decision_id": "D", "procedure": "arithmetic_mean", "missing_rule": "block",
                                      "approved_by": "x", "approved_by_role": "simulated_development_reviewer",
                                      "approved_at": "t"})
-        ap = pr.validate_aggregation({"decision_id": "D", "procedure": "median", "missing_rule": "block",
-                                      "approved_by": "x", "approved_by_role": "researcher", "approved_at": "t"})
-        cells = pr.aggregate_cells(recs, ap, ["DR01"])
-        self.assertEqual(cells[("DR01", "comprehensibility")]["value"], 5.0)
-        mean = pr.aggregate_cells(recs, dict(ap, procedure="arithmetic_mean"), ["DR01"])
-        self.assertAlmostEqual(mean[("DR01", "comprehensibility")]["value"], 13 / 3)
         res = calc.compute_soc([], ["DR01"], {"comprehensibility": 1 / 3, "manageability": 1 / 3, "meaningfulness": 1 / 3},
                                participant_cells=cells)
         self.assertEqual(res["status"], "ok")
-        self.assertAlmostEqual(res["s"]["DR01"], (5 - 1) / 6)  # the approved (x-1)/6 on the aggregated value
+        self.assertAlmostEqual(res["s"]["DR01"], (13 / 3 - 1) / 6)  # (x-1)/6 on the mean, formula unchanged
+
+    def test_disagreement_needs_calibrated_criteria(self):
+        recs = [{"participant_id": f"P0{i}", "requirement_id": "DR01", "dimension": "comprehensibility", "rating": v}
+                for i, v in ((1, 1), (2, 7))]
+        c = pr.aggregate_cells(recs, None, ["DR01"])[("DR01", "comprehensibility")]
+        self.assertEqual(c["disagreement"], {"state": "criteria_not_calibrated", "flag": None})  # no invented threshold
+        c2 = pr.aggregate_cells(recs, None, ["DR01"], {"decision_id": "PILOT-CAL-1", "max_range": 3})[
+            ("DR01", "comprehensibility")]
+        self.assertTrue(c2["disagreement"]["flag"])
+
+    def test_partial_sample_is_blocked_not_imputed(self):
+        recs = [{"participant_id": "P01", "requirement_id": "DR01", "dimension": "comprehensibility", "rating": 4},
+                {"participant_id": "P02", "requirement_id": "DR01", "dimension": "comprehensibility", "rating": None,
+                 "missing_reason": "left blank"}]
+        c = pr.aggregate_cells(recs, None, ["DR01"])[("DR01", "comprehensibility")]
+        self.assertEqual((c["state"], c["value"], c["missing"]), ("incomplete", None, ["P02"]))
 
     def test_findings_never_waivable(self):
         v = FakeView({pr.RATINGS_KEY: [self.doc([{"participant_id": "P01", "requirement_id": "DR01",
@@ -231,6 +247,8 @@ class TestConflicts(unittest.TestCase):
         op = {"op_id": "A1", "type": "conflict_state", "pair": "DR01~DR02", "set": {"state": "resolved"}}
         self.assertTrue(any("priority_rule" in e for e in prc._check_conflict_state(roof_env(), op)))
         op["set"].update(resolution="mode switch", priority_rule="manual overrides automatic")
+        self.assertTrue(any("trigger_conditions" in e for e in prc._check_conflict_state(roof_env(), op)))  # R08
+        op["set"].update(trigger_conditions=["user selects simple mode"], acceptance_criteria=["automatic features stay off"])
         self.assertEqual(prc._check_conflict_state(roof_env(), op), [])
         op["pair"] = "DR01~DR03"  # a positive pair is not a conflict
         self.assertTrue(prc._check_conflict_state(roof_env(), op))

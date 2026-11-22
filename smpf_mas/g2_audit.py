@@ -1,4 +1,4 @@
-"""G2 audit: unresolved G2 issues, UR coverage, UR importance k, the QFD relation matrix, DR-DR conflicts and mandatory
+"""G2 audit (v0.10.10-dev: plus R01-R14 sections, see audit_v01010.py): unresolved G2 issues, UR coverage, UR importance k, the QFD relation matrix, DR-DR conflicts and mandatory
 design reviews (engine 0.11.0, handbook v0.10.9-dev, RD-V0109-20261122).
 
 Three layers, kept apart (domain agents propose, the quality checker independently re-checks, people decide):
@@ -28,18 +28,20 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import conflicts, csi, dependency, evaluation_mode, importance, mandatory_review, rules_v0107, rules_v0108
+from . import (audit_v01010, conflicts, csi, dependency, evaluation_mode, importance, mandatory_review, rules_v01010,
+               rules_v0107, rules_v0108)
 from . import integrity as integ
 from .util import now_iso, read_json, sha256_obj
 from .views import current_approval, slim_evidence
 
-VERSION = "G2-AUDIT-v0.10.9-dev"
+VERSION = "G2-AUDIT-v0.10.10-dev"
 KEYS = {"qfd_translator": "audit/g2/qfd_translator", "need_structurer": "audit/g2/need_structurer",
-        "quality_checker": "audit/g2/quality_checker"}
+        "quality_checker": "audit/g2/quality_checker", "quality_verifier": audit_v01010.VERIFY_KEY}
 MERGED_KEY = "audit/g2/proposals"
-TASKS = {"qfd_translator": "audit_g2", "need_structurer": "audit_importance", "quality_checker": "audit_recheck"}
+TASKS = {"qfd_translator": "audit_g2", "need_structurer": "audit_importance", "quality_checker": "audit_recheck",
+         "quality_verifier": audit_v01010.VERIFY_TASK}
 SUBAGENTS = {"qfd_translator": "smpf-qfd-translator", "need_structurer": "smpf-need-structurer",
-             "quality_checker": "smpf-quality-checker"}
+             "quality_checker": "smpf-quality-checker", "quality_verifier": "smpf-quality-checker"}
 CATEGORIES = ("evidence_attribution", "requirement_translation", "incomplete_ur_coverage", "qfd_relationship_strength",
               "unverified_design_assumption", "conflicting_design_requirements", "missing_human_decision")
 CATEGORY_ZH = {"evidence_attribution": "證據歸屬", "requirement_translation": "需求轉譯", "incomplete_ur_coverage": "UR 覆蓋不完整",
@@ -55,6 +57,7 @@ RELATION_BASIS_ZH = {"direct_user_need": "直接表達的使用者需求", "indi
 RISK_STATUS = ("confirmed", "hypothetical")
 VERDICTS = ("agree", "disagree", "uncertain")
 AUTO = ("automatic", "human_review")
+WRITER = {"quality_verifier": "quality_checker"}  # the verification is the Quality Checking agent's own record
 CODE_CATEGORY = {
     "IC_DESIGN_ASSUMPTION_UNCONFIRMED": "unverified_design_assumption", "SPEC_VALUE_WITHOUT_BASIS": "unverified_design_assumption",
     "DR_TECHNICAL_ASSUMPTION_UNVERIFIED": "unverified_design_assumption",
@@ -69,7 +72,7 @@ CODE_CATEGORY = {
     "DR_CHAIN_INCOMPLETE": "requirement_translation", "SEMANTIC_QC_VAGUE_REQUIREMENT": "requirement_translation",
     "IMPORTANCE_AI_ABSTAIN": "missing_human_decision", "MANDATORY_REVIEW_ACK": "missing_human_decision",
 }
-SPECIAL_CELLS = (("DR17", "UR26"),)  # researcher instruction 2026-11-22: re-assess, neither keep nor lower by default
+SPECIAL_CELLS = (("DR17", "UR26"), ("DR32", "UR13"))  # researcher instruction 2026-11-22: re-assess, neither keep nor lower by default
 
 
 class AuditError(ValueError):
@@ -208,7 +211,12 @@ def deterministic(view, info: dict) -> dict:
                  "decision": "RD-V0108-DRLIMIT（研究者 2026-11-21 選「取消 v0.10.8 的 DR 上限並拆開」）",
                  "status_zh": ("v0.10.8 起不設 DR 數量上限（研究者指示；手冊 v0.10.8 本身仍待研究者核定）。"
                                "歷史 DR≤25 只適用 v0.10.7 Run，不得為了符合舊上限刪除有效 DR。")}
+    mode_dev = evaluation_mode.for_run(info, view)["mode"] == evaluation_mode.DEVELOPMENT
+    cstates = conflicts.states(view)
+    r1010 = audit_v01010.facts(view, info, env2, calc2, needs, active, reg, cstates, recheck,
+                               _get(view, "human/importance") or [], mode_dev)
     return {"version": VERSION, "built_at": now_iso(), "run_id": info.get("run_id"),
+            "rules_v01010": r1010,
             "evaluation_mode": evaluation_mode.for_run(info, view)["mode"],
             "basis": {"approved_G1": ap1.get("needs_ref"), "approved_G2": ap2.get("requirements_ref"),
                       "calc": ap2.get("calc_ref")},
@@ -222,7 +230,7 @@ def deterministic(view, info: dict) -> dict:
                           "zero_share": (prof["zero"] / prof["cells"]) if prof["cells"] else None,
                           "note_zh": "0＝已評估且確認無正向關係；null＝未評估；null 永不轉為 0；不設非零配額。"},
             "negative_impacts": env2.get("negative_impacts") or [],
-            "conflicts": conflicts.states(view), "mandatory_reviews": mandatory_review.states(view),
+            "conflicts": cstates, "mandatory_reviews": mandatory_review.states(view),
             "translation_chain": chain, "dr_count_policy": dr_policy,
             "registry_counts": reg["counts"], "governance_counts": reg.get("governance_counts")}
 
@@ -285,6 +293,12 @@ DR17×UR26，以及所有現值為正的格；proposals.need_structurer 中提�
 ref 的寫法（必須完全一致）：issue → 議題ID（如 QI-G2-6155C8E6）；relation → "DRxx|URyy"；importance → "URxx"；coverage → "URxx"；
 conflict → "DRa~DRb"（編號小的在前）；mandatory_review → "MR-DRxx"。
 輸出 JSON 到 output_path：{"verdicts":[{"kind":"relation|importance|coverage|conflict|mandatory_review|issue","ref","verdict","reason","evidence_ids"}],"summary","uncertainties":[...]}。"""
+
+
+QFD_INSTRUCTIONS = QFD_INSTRUCTIONS + audit_v01010.QFD_ADD
+IMPORTANCE_INSTRUCTIONS = IMPORTANCE_INSTRUCTIONS + audit_v01010.IMPORTANCE_ADD
+RECHECK_INSTRUCTIONS = RECHECK_INSTRUCTIONS + audit_v01010.RECHECK_ADD
+VERIFY_INSTRUCTIONS = audit_v01010.VERIFY_INSTRUCTIONS
 
 
 def _packet_safe(obj):
@@ -356,6 +370,12 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
                                                  for m in det["mandatory_reviews"]],
                               negative_impacts=det["negative_impacts"], dr_count_policy=det["dr_count_policy"],
                               relation_rules=rules, relation_scale=list(rules_v0108.RELATION_VALUES))
+                x = det["rules_v01010"]
+                inputs.update(risk_seed=x["risk_seed"], focus_urs=x["focus_urs"], dr_field_gaps=x["dr_field_gaps"],
+                              stage_b_pairs=x["stage_ab"]["stage_b"]["pairs"], risk_categories=list(rules_v01010.RISK_CATEGORIES),
+                              risk_levels=list(rules_v01010.RISK_LEVELS), coverage_values=list(rules_v01010.COVERAGE),
+                              special_cells=[list(c) for c in SPECIAL_CELLS],
+                              known_open_issue_concept_note="每個 issue 另需 assumption_concept（A–D）")
                 instr = QFD_INSTRUCTIONS
             elif agent == "need_structurer":
                 imp = det["importance"]["by_need"]
@@ -363,7 +383,20 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
                               impact_dimensions=list(rules_v0108.IMPACT_DIMENSIONS),
                               k_distribution=det["importance"]["distribution"])
                 inputs.pop("drs")
+                inputs.update(split_focus=det["rules_v01010"]["split_focus"],
+                              dr_titles={d["requirement_id"]: d.get("core_name") for d in common["drs"]},
+                              classification_levels={"experience_level": ["本能", "行為", "反思"],
+                                                     "design_category": ["造形", "功能", "使用", "情感"]})
                 instr = IMPORTANCE_INSTRUCTIONS
+            elif agent == "quality_verifier":
+                from . import post_run_correction as prc
+                ops = [o for o in prc.applied_ops(v) if o.get("verified") and o.get("audit_ref")]
+                if not ops:
+                    raise AuditError("no applied correction carries an audit reference: nothing to verify")
+                inputs = dict(common, applied=[{k: o.get(k) for k in ("audit_ref", "type", "requirement_id", "need_id", "pair",
+                                                                       "expect", "set", "rationale", "evidence_ids",
+                                                                       "consequences")} for o in ops])
+                instr = VERIFY_INSTRUCTIONS
             else:
                 props = {a: (_get(v, KEYS[a]) or {}).get("output") for a in ("qfd_translator", "need_structurer")}
                 if not all(props.values()):
@@ -373,7 +406,8 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
                               current_relations={f"{x['requirement_id']}|{x['need_id']}": x["strength"]
                                                  for x in det["relations"]["recheck_candidates"]},
                               issues=[{k: i[k] for k in ("issue_id", "requirement_id", "need_ids", "assumption",
-                                                         "assumption_status", "evidence_ids")} for i in det["issues"]])
+                                                         "assumption_status", "evidence_ids")} for i in det["issues"]],
+                              risk_seed=det["rules_v01010"]["risk_seed"], focus_urs=det["rules_v01010"]["focus_urs"])
                 instr = RECHECK_INSTRUCTIONS
             inputs = _packet_safe(inputs)
             problems = transfer_problems(inputs, source, meta.get("authorization"))
@@ -399,7 +433,8 @@ def pending(run_dir) -> list:
     for d in sorted((run_dir / "agent_tasks").glob("audit__*")):
         pk = read_json(d / "task.json")
         out.append({"agent": pk["agent_id"], "subagent": pk["subagent"], "packet_path": str(d / "task.json"),
-                    "output_path": pk["output_path"], "answered": (d / "output.json").exists(), "task_id": d.name})
+                    "output_path": pk["output_path"], "answered": (d / "output.json").exists(), "task_id": d.name,
+                    "audit_version": pk.get("audit_version")})
     return out
 
 
@@ -409,7 +444,7 @@ def _ids_ok(ids, evidence: dict) -> list:
 
 
 def validate_output(agent: str, out: dict, evidence: dict, need_ids: set, dr_ids: set, ur_evidence: dict,
-                    internal=()) -> list:
+                    internal=(), extra_facts: dict | None = None) -> list:
     """internal: the system's own UR / DR wording (repeating it inside quotation marks is a reference, not a
     participant quotation). Any other quoted span must occur verbatim in the case evidence."""
     errs = []
@@ -481,12 +516,15 @@ def validate_output(agent: str, out: dict, evidence: dict, need_ids: set, dr_ids
         missing = sorted(need_ids - seen)
         if missing:
             errs.append(f"importance: every UR is answered; missing {missing}")
-    else:
+    elif agent == "quality_checker":
         for i, x in enumerate(out.get("verdicts") or []):
             if x.get("verdict") not in VERDICTS:
                 errs.append(f"verdicts[{i}].verdict must be one of {VERDICTS}")
+            if x.get("kind") not in audit_v01010.VERDICT_KINDS:
+                errs.append(f"verdicts[{i}].kind must be one of {audit_v01010.VERDICT_KINDS}")
         if not isinstance(out.get("verdicts"), list) or not out.get("verdicts"):
             errs.append("verdicts must be a non-empty list")
+    errs += audit_v01010.validate_extra(agent, out, evidence, need_ids, dr_ids, ur_evidence, extra_facts)
     return errs
 
 
@@ -522,7 +560,12 @@ def ingest(run_dir) -> dict:
             internal += [str(x) for x in d.get("verification_criteria") or []]
             internal += [str(a.get("assumption") or "") for a in d.get("design_assumptions") or []]
             internal += [str(t.get("assumption") or "") for t in (d.get("evidence_basis") or {}).get("technical_assumptions") or []]
-        errs = validate_output(p["agent"], out, evidence, need_ids, set(active), ur_ev, internal)
+        r1010 = det.get("rules_v01010") or {}
+        dets = {d["requirement_id"]: d for d in env2.get("dr_details") or [] if isinstance(d, dict)}
+        xf = {"risk_seed": r1010.get("risk_seed"), "focus_urs": r1010.get("focus_urs"),
+              "split_focus": r1010.get("split_focus"), "dr_details": dets,
+              "require_extra": p.get("audit_version") == VERSION}
+        errs = validate_output(p["agent"], out, evidence, need_ids, set(active), ur_ev, internal, xf)
         if errs:
             results[p["agent"]] = {"status": "refused", "errors": errs[:20]}
             continue
@@ -535,9 +578,10 @@ def ingest(run_dir) -> dict:
         for agent, rec in stored.items():
             if (have.get(agent) or {}).get("output_sha256") == rec["output_sha256"]:
                 continue
-            mem.put(agent, info["case_id"], KEYS[agent], None, rec)
+            writer = WRITER.get(agent, agent)
+            mem.put(writer, info["case_id"], KEYS[agent], None, rec)
             have[agent] = rec
-            log.event("agent_run", agent_id=agent, status="proposal",
+            log.event("agent_run", agent_id=writer, status="proposal",
                       details={"task": TASKS[agent], "audit_version": VERSION, "task_id": rec["task_id"],
                                "proposal_only": True})
         merged = merge(det, have)
@@ -553,6 +597,10 @@ def merge(det: dict, have: dict) -> dict:
     q = ((have.get("qfd_translator") or {}).get("output")) or {}
     n = ((have.get("need_structurer") or {}).get("output")) or {}
     r = ((have.get("quality_checker") or {}).get("output")) or {}
+    vf = ((have.get("quality_verifier") or {}).get("output")) or {}
+    verifications = {}
+    for x in vf.get("verifications") or []:
+        verifications.setdefault(str(x.get("ref")), []).append({k: x.get(k) for k in ("verdict", "reason", "evidence_ids")})
     verdicts = {}
     for x in r.get("verdicts") or []:
         verdicts.setdefault(str(x.get("ref")), []).append({k: x.get(k) for k in ("kind", "verdict", "reason", "evidence_ids")})
@@ -562,6 +610,9 @@ def merge(det: dict, have: dict) -> dict:
             "relation_rechecks": q.get("relation_rechecks") or [], "conflicts": q.get("conflicts") or [],
             "mandatory_reviews": q.get("mandatory_reviews") or [], "dr_count_review": q.get("dr_count_review"),
             "importance": n.get("importance") or [], "recheck_verdicts": verdicts,
+            "risk_screen": q.get("risk_screen") or [], "coverage_tracks": q.get("coverage_tracks") or [],
+            "split_review": n.get("split_review") or [], "need_tension": n.get("need_tension") or [],
+            "verifications": verifications, "verification_summary": vf.get("summary"),
             "recheck_summary": r.get("summary"),
             "uncertainties": (q.get("uncertainties") or []) + (n.get("uncertainties") or []) + (r.get("uncertainties") or []),
             "sources": {a: (have.get(a) or {}).get("task_id") for a in KEYS},
@@ -687,8 +738,66 @@ def prc_proposal(view, info: dict, correction_id: str, selection: str = "qc_agre
             continue
         op = {"op_id": nid(), "type": "conflict_state", "decision_id": "RD-V0109-AUDIT", "pair": pid,
               "set": {"state": "resolved", "resolution": "; ".join(x.get("alternatives") or [])[:600] or x.get("coexistence"),
-                      "priority_rule": x.get("priority_rule"), "coexistence": x.get("coexistence")},
+                      "priority_rule": x.get("priority_rule"), "coexistence": x.get("coexistence"),
+                      "cause": x.get("cause"), "competing_user_objectives": x.get("competing_user_objectives") or [],
+                      "trigger_conditions": x.get("trigger_conditions") or [],
+                      "acceptance_criteria": x.get("acceptance_criteria") or [],
+                      "decision_authority": x.get("decision_authority"), "revalidation_gate": "G2"},
               "rationale": x.get("source") or "audit proposal", "audit_ref": ref}
+        ops.append(op)
+        approve.append(op["op_id"])
+    # v0.10.10-dev: records (change no G2 value): risk screen (R12), coverage tracks (R02/R07), split candidates (R01),
+    # contradictory needs (R13). Each carries the independent check's verdicts so a reader sees agreement or doubt.
+    seed = ((merged.get("deterministic") or {}).get("rules_v01010") or {}).get("risk_seed") or {}
+    vd = merged.get("recheck_verdicts") or {}
+
+    def _vs(ref):
+        return [x.get("verdict") for x in vd.get(ref) or []]
+
+    for x in merged.get("risk_screen") or []:
+        rid = x.get("requirement_id")
+        ref = f"RISK-{rid}"
+        if x.get("level") == "none" and not seed.get(rid):
+            continue
+        if selection == "qc_agreed" and not _agreed(merged, ref, "risk"):
+            skipped.append({"ref": ref, "why": "independent re-check did not agree (or did not review)"})
+            continue
+        op = {"op_id": nid(), "type": "risk_record", "decision_id": "RD-V01010-AUDIT", "requirement_id": rid,
+              "set": {k: x.get(k) for k in ("level", "categories", "detail", "risk_status", "mitigations",
+                                            "decision_authority", "seed_reason", "evidence_ids")},
+              "rationale": x.get("detail") or x.get("seed_reason") or "dynamic risk screen", "audit_ref": ref,
+              "qc_verdicts": _vs(ref)}
+        ops.append(op)
+        approve.append(op["op_id"])
+    for x in merged.get("coverage_tracks") or []:
+        ref = f"TRACK-{x.get('need_id')}"
+        if selection == "qc_agreed" and not _agreed(merged, ref, "coverage_track"):
+            skipped.append({"ref": ref, "why": "independent re-check did not agree (or did not review)"})
+            continue
+        op = {"op_id": nid(), "type": "coverage_track", "decision_id": "RD-V01010-AUDIT", "need_id": x.get("need_id"),
+              "set": {k: x.get(k) for k in ("requirement_coverage", "technical_feasibility", "specification_completeness",
+                                            "product_effectiveness", "supporting_requirement_ids", "reason", "evidence_ids")},
+              "rationale": x.get("reason") or "coverage tracks", "audit_ref": ref, "qc_verdicts": _vs(ref)}
+        ops.append(op)
+        approve.append(op["op_id"])
+    for x in merged.get("split_review") or []:
+        if x.get("verdict") == "keep_single":
+            continue
+        ref = f"SPLIT-{x.get('need_id')}"
+        op = {"op_id": nid(), "type": "split_candidate", "decision_id": "RD-V01010-AUDIT", "need_id": x.get("need_id"),
+              "set": {"status": "candidate_pending_review", "agent_verdict": x.get("verdict"),
+                      "independent_objectives": x.get("independent_objectives"), "duplicate_check": x.get("duplicate_check"),
+                      "k_reassessment": x.get("k_reassessment"), "relations_to_reassess": x.get("relations_to_reassess"),
+                      "lineage": x.get("lineage"), "changes_no_ur_k_or_r": True},
+              "rationale": "reviewable split candidate (R01); changes no UR, k or r until a person decides and the "
+                           "G1 / G2 gates re-validate", "audit_ref": ref, "qc_verdicts": _vs(ref)}
+        ops.append(op)
+        approve.append(op["op_id"])
+    for x in merged.get("need_tension") or []:
+        ref = "TENSION-" + "~".join(sorted(x.get("need_ids") or []))
+        op = {"op_id": nid(), "type": "need_tension", "decision_id": "RD-V01010-AUDIT", "pair": "~".join(sorted(x.get("need_ids") or [])),
+              "set": {k: x.get(k) for k in ("need_ids", "nature", "evidence_ids_by_need", "usage_modes", "assessment")},
+              "rationale": x.get("assessment") or "contradictory needs preserved", "audit_ref": ref, "qc_verdicts": _vs(ref)}
         ops.append(op)
         approve.append(op["op_id"])
     doc = {"schema": prc.SCHEMA, "correction_id": correction_id, "prepared_by": "g2_audit.prc_proposal (draft; decides nothing)",

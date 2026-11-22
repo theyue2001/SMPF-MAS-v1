@@ -260,6 +260,17 @@ def integrity_sheet(wb, model, header, row, widths) -> None:
             c.alignment = Alignment(wrap_text=True, vertical="top")
 
 
+def corrections_text(corrections: list) -> str:
+    """Round 6: who decided the recorded correction operations (a SIMULATED decision is never "the researcher decided"),
+    and that 'verified' here is operation-level (applied + re-checked), not an issue's VERIFIED_RESOLVED."""
+    n = len(corrections)
+    sim = sum(1 for c in corrections if c.get("simulated_decision"))
+    ver = sum(1 for c in corrections if c.get("verified"))
+    ids = "、".join(sorted({c["correction_id"] for c in corrections}))
+    return (f"{ids}（共 {n} 項操作：{n - sim} 項研究者決定、{sim} 項模擬覆核者決定（SIMULATED，不是研究者授權）；"
+            f"操作已套用並通過重驗 {ver}（這是操作層驗證，不等於議題 VERIFIED_RESOLVED）；見「事後更正紀錄」）")
+
+
 def analysis_rows(model) -> list:
     from .decision_pages import issue_mark_summary
     an, ids = model["analysis"], model["ids"]
@@ -268,9 +279,7 @@ def analysis_rows(model) -> list:
             ("revision_id", ids.get("revision_id")), ("export_id", ids.get("export_id")),
             *([("事後審查", f"{model['review']['review_id']}（基準 revision {model['review']['base'].get('revision_id')}；"
                           "Claude 起草的分類與紀錄，不是人工決定）")] if model.get("review") else []),
-            *([("事後更正", "、".join(sorted({c['correction_id'] for c in model['corrections']}))
-                + f"（研究者決定 {len(model['corrections'])} 項操作，已驗證 "
-                  f"{sum(1 for c in model['corrections'] if c['verified'])}；見「事後更正紀錄」）")]
+            *([("事後更正", corrections_text(model["corrections"]))]
               if model.get("corrections") else []),
             ("議題標記（PDF 與 Excel 共用）", issue_mark_summary(model["integrity"], model["registry"])[0]),
             ("標記說明", "紅字＝確認錯誤；亮黃底＝需要覆核（淡黃底仍是可編輯輸入欄）；詳見「議題登錄」。"
