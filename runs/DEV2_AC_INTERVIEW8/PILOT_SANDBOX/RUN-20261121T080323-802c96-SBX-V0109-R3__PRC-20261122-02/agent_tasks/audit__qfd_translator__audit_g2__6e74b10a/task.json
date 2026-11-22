@@ -1,0 +1,4972 @@
+{
+ "task_id": "audit__qfd_translator__audit_g2__6e74b10a",
+ "subagent": "smpf-qfd-translator",
+ "agent_id": "qfd_translator",
+ "task": "audit_g2",
+ "case_id": "DEV2_AC_INTERVIEW8",
+ "audit_version": "G2-AUDIT-v0.10.9-dev",
+ "created_at": "2026-11-22T03:15:59.487+00:00",
+ "instructions": "你是 SMPF–MAS 的 QFD 需求轉譯代理（smpf-qfd-translator），本任務是 G2 稽核（audit_g2），只提出**提案**，不決定、不核准、不改任何已核准值。\n只依封包內的授權證據（evidence）；每個判斷都要附 Evidence ID；引號內只放證據原文逐字；技術假設與使用者證據必須分開寫。\n不得捏造證據、技術規格、受訪者評分或人工核准。輸出寫成 JSON 到 output_path。任何文字欄位不得出現連續 8 位以上數字。\n\n任務：\n1. issues：對封包 issues 的每一項（目前未解決的 G2 議題），找出對應的 UR、DR、Evidence ID 與分析階段，判斷類別\n   （evidence_attribution / requirement_translation / incomplete_ur_coverage / qfd_relationship_strength /\n   unverified_design_assumption / conflicting_design_requirements / missing_human_decision），回到原始證據檢查，\n   提出有證據的修正提案，並標明 handling：automatic（只有不改研究內容的機械性修正，例如狀態與其本身證據不一致）\n   或 human_review（任何研究判斷）。設計假設若證據只部分支持，提案不得把它升為 supported；可提出要補的驗證或證據。\n2. coverage：對每個 partial UR 說明完整意涵、已回應的部分、缺少的元件、缺口類型\n   （new_dr / revise_dr / additional_verification_criteria / additional_evidence / design_scope_exception / no_gap），\n   保留使用者需求之間的正當差異，不得把無關需求硬塞進同一個 DR。若提新 DR 或修訂，要依\n   Evidence → 結構化需求 → 功能目標 → 具體設計要求 → 驗收條件 的鏈，寫出一個主要目標與可觀察的驗收條件。\n3. relation_rechecks：對 recheck_candidates 每格，依實際設計機制與 r 錨點（0/1/3/5/7/9）重新評估，給 proposed_strength\n   （與現值相同代表維持）與 basis（direct_user_need / indirect_reasonable_design_relationship / unsupported_assumption）。\n   0＝已評估確認無正向關係；不要因為想讓矩陣變密而加分；不設任何非零配額；負面影響另列，不進正向矩陣。\n   特別審查 DR17×UR26（目前 r=5）：UR26 是緩解躁動、愉快心情；DR17 是回家前預冷。區分直接表達的需求、間接但合理的設計關係、\n   以及對情緒結果未獲支持的假設；不得預設維持或預設降低。\n4. conflicts：對封包 conflicts 每一組（特別是 DR05~DR17、DR11~DR16、DR16~DR26、DR06~DR08、DR02~DR23），說明衝突的實際來源、\n   哪些是證據上的衝突、哪些是技術推論、相關使用情境、可行的實作替代方案、運作上的優先規則、能否以模式或條件共存，\n   以及仍待決的決定；高影響者標 high_impact true。確認衝突存在不等於解決。\n5. mandatory_reviews：對每個強制審查（隱私／安全／無障礙）寫出設計風險、可能影響、適用的審查準則、\n   risk_status（confirmed＝證據已顯示；hypothetical＝推論）、合理的緩解措施、需要的決定權責。不得替覆核者做結論。\n6. dr_count_review：依最新手冊檢查 32 項 DR 是否都有一個清楚的主要目標與可觀察驗收條件，指出需拆分或合併者；\n   歷史 DR≤25 上限不得作為刪除有效 DR 的理由。\n\n輸出 JSON：{\"issues\":[{\"issue_id\",\"category\",\"need_ids\",\"requirement_id\",\"evidence_ids\",\"evidence_check\",\"proposal\",\n\"proposed_change\":{\"type\":\"assumption_status|dr_detail|relation|coverage|evidence|none\",\"detail\":{...}},\"handling\":\"automatic|human_review\",\"rationale\"}],\n（proposed_change.detail 的結構：assumption_status → {\"assumption_index\":整數,\"status\":\"supported|partly_supported|needs_evidence\",\"evidence_ids\":[只能刪減，不能新增支持證據],\"counter_evidence_ids\":[...]}；\n dr_detail → {\"requirement_id\":\"DRxx\", 只含要改的欄位：\"functional_objective\"|\"observable_result\"|\"verification_criteria\":[...]|\"open_points\"}；\n coverage → {\"need_id\":\"URxx\",\"status\":\"partial|unaddressed|uncertain\",\"gap\":text}；其他類型寫文字說明即可。）\n\"coverage\":[{\"need_id\",\"intended_meaning\",\"addressed\",\"missing_components\",\"gap_type\",\"proposal\",\"proposed_dr\":null|{\"functional_objective\",\"principal_requirement\",\"verification_criteria\":[...],\"technical_assumptions\":[...]},\"evidence_ids\",\"preserve_differences\"}],\n\"relation_rechecks\":[{\"requirement_id\",\"need_id\",\"current_strength\",\"proposed_strength\",\"basis\",\"dr_mechanism\",\"ur_objective\",\"rationale\",\"evidence_ids\",\"negative_effect\":null|text}],\n\"conflicts\":[{\"pair\":\"DRa~DRb\",\"source\",\"evidence_vs_inference\",\"scenarios\":[...],\"alternatives\":[...],\"priority_rule\",\"coexistence\",\"open_decision\",\"high_impact\",\"evidence_ids\"}],\n\"mandatory_reviews\":[{\"requirement_id\",\"category\",\"risk\",\"impact\",\"review_criteria\":[...],\"risk_status\",\"mitigations\":[...],\"decision_authority\",\"evidence_ids\"}],\n\"dr_count_review\":{\"each_dr_one_principal_objective\":true|false,\"split_or_merge_candidates\":[...],\"note\"},\n\"uncertainties\":[...]}",
+ "inputs": {
+  "urs": [
+   {
+    "need_id": "UR01",
+    "text": "冷氣能讓室內與身體感到涼爽舒適，且冷房速度快",
+    "evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0038",
+     "E-SRC-INT01-0046",
+     "E-SRC-INT01-0063"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR02",
+    "text": "冷氣的除濕能力可讓使用者在室內晾曬衣物",
+    "evidence_ids": [
+     "E-SRC-INT01-0012"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR03",
+    "text": "冷氣運轉時聲音不大",
+    "evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR04",
+    "text": "能降低冷氣的電費負擔、更省電",
+    "evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0049"
+    ],
+    "experience_level": "reflective",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR05",
+    "text": "房間沒有人時，冷氣不需使用者操作就不持續運轉",
+    "evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR06",
+    "text": "降溫能針對有人的區域做小範圍降溫，並優先降低高溫處",
+    "evidence_ids": [
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0027"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR07",
+    "text": "涼爽不受限於單一封閉空間",
+    "evidence_ids": [
+     "E-SRC-INT01-0035"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR08",
+    "text": "房間各位置的冷熱均勻，沒有送風死角",
+    "evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR09",
+    "text": "多人共處時，每個人都能得到各自合適的溫度",
+    "evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR10",
+    "text": "使用冷氣時，特別是睡眠時，溫度不要變得過冷或過熱",
+    "evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0031",
+     "E-SRC-INT01-0064"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR11",
+    "text": "溫度調節的幅度夠細，一度的調整不會造成太大差異",
+    "evidence_ids": [
+     "E-SRC-INT01-0055"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR12",
+    "text": "冷氣能依天氣、時間與室內溫差調整溫度與濕度",
+    "evidence_ids": [
+     "E-SRC-INT01-0060",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR13",
+    "text": "冷氣能學習我的使用習慣並自動調整，也能依人體舒適的溫度調節",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0068"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR14",
+    "text": "回到家時冷氣已先開好、室內已經涼爽",
+    "evidence_ids": [
+     "E-SRC-INT01-0006",
+     "E-SRC-INT01-0014",
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0037",
+     "E-SRC-INT01-0040",
+     "E-SRC-INT01-0041",
+     "E-SRC-INT01-0057"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR15",
+    "text": "能隨時用語音控制冷氣開啟",
+    "evidence_ids": [
+     "E-SRC-INT01-0043"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR16",
+    "text": "遙控器的功能容易理解與操作，不被過多按鍵困擾",
+    "evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR17",
+    "text": "夜間未開燈時也能正確操作遙控器調整溫度，不會按錯",
+    "evidence_ids": [
+     "E-SRC-INT01-0022"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR18",
+    "text": "能清楚確認冷氣是否已成功關閉或開啟",
+    "evidence_ids": [
+     "E-SRC-INT01-0047"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR19",
+    "text": "更換遙控器電池時能輕鬆取出電池",
+    "evidence_ids": [
+     "E-SRC-INT01-0039"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR20",
+    "text": "清潔冷氣濾網（及葉片）不必費力，最好不需自己清洗",
+    "evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0018",
+     "E-SRC-INT01-0025"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR21",
+    "text": "能知道什麼時候該清潔或更換濾網，避免忘記而造成問題",
+    "evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0058",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR22",
+    "text": "冷氣出現故障時能被察覺或通知",
+    "evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR23",
+    "text": "吹冷氣時皮膚不會越吹越乾",
+    "evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR24",
+    "text": "冷氣提供乾淨、清新的空氣",
+    "evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR25",
+    "text": "感受不到直接的風感，卻仍能感受到透氣與合適的溫度",
+    "evidence_ids": [
+     "E-SRC-INT01-0069"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR26",
+    "text": "冷氣能緩解躁動情緒，帶來愉快的心情",
+    "evidence_ids": [
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0030",
+     "E-SRC-INT01-0041"
+    ],
+    "experience_level": "visceral",
+    "design_category": "emotion"
+   },
+   {
+    "need_id": "UR27",
+    "text": "對冷氣收集資料的在意程度，取決於資料是否外傳與對品牌的信賴程度",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0017"
+    ],
+    "experience_level": "reflective",
+    "design_category": "emotion"
+   },
+   {
+    "need_id": "UR28",
+    "text": "使用依習慣調整的功能時，不會感到害怕或覺得被監視，而是安心不危險",
+    "evidence_ids": [
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "experience_level": "reflective",
+    "design_category": "emotion"
+   },
+   {
+    "need_id": "UR29",
+    "text": "不一定需要習慣設定的功能，會自己變更冷氣的風量、方向與溫度",
+    "evidence_ids": [
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR30",
+    "text": "冷氣功能單純，不需要額外的智慧功能",
+    "evidence_ids": [
+     "E-SRC-INT01-0033"
+    ],
+    "experience_level": "reflective",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR31",
+    "text": "能理解智慧功能實際帶來的效用",
+    "evidence_ids": [
+     "E-SRC-INT01-0065",
+     "E-SRC-INT01-0066"
+    ],
+    "experience_level": "reflective",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR32",
+    "text": "冷氣機身輕量化",
+    "evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "experience_level": "visceral",
+    "design_category": "form"
+   },
+   {
+    "need_id": "UR33",
+    "text": "冷氣安裝容易方便",
+    "evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   }
+  ],
+  "drs": [
+   {
+    "requirement_id": "DR01",
+    "requirement_text": "冷氣開機後以快速降溫為目標運轉，使室內與身體感到涼爽；降溫達標時間由設計團隊核定。",
+    "linked_need_ids": [
+     "UR01",
+     "UR26"
+    ],
+    "positive_relations": {
+     "UR01": 9,
+     "UR26": 3
+    },
+    "core_name": "快速冷房運轉",
+    "functional_objective": "使室內與身體快速感到涼爽",
+    "principal_requirement": "冷氣開機後須在設計團隊核定的時間內把室溫降到接近設定溫度。",
+    "verification_criteria": [
+     "量測開機到接近設定溫度的時間",
+     "受測者回報身體感到涼爽"
+    ],
+    "observable_result": "室溫在核定時間內接近設定溫度，受測者回報涼爽",
+    "design_assumptions": [
+     {
+      "assumption": "使用者期待維持現有冷房速度，而非要求更快",
+      "evidence_ids": [
+       "E-SRC-INT01-0003",
+       "E-SRC-INT01-0012"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "高輸出初期降溫的做法為設計推論，受訪者只陳述現有冷房快的優點",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0003",
+      "E-SRC-INT01-0012",
+      "E-SRC-INT01-0021",
+      "E-SRC-INT01-0038",
+      "E-SRC-INT01-0046",
+      "E-SRC-INT01-0063",
+      "E-SRC-INT01-0030",
+      "E-SRC-INT01-0041"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0003"
+      ],
+      "item": "降溫達標時間",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "目標時間與測試房間條件待設計團隊核定",
+    "primary_need_ids": [
+     "UR01"
+    ],
+    "secondary_need_ids": [
+     "UR26"
+    ],
+    "trigger_context": "使用者開啟冷氣並設定降溫時",
+    "system_behavior": "開機初期以高輸出降溫，接近設定溫度後轉入維持運轉"
+   },
+   {
+    "requirement_id": "DR02",
+    "requirement_text": "冷氣提供可單獨選用的除濕運轉模式，使室內濕度下降到足以在室內晾曬衣物；乾燥程度目標由設計團隊核定。",
+    "linked_need_ids": [
+     "UR02",
+     "UR12"
+    ],
+    "positive_relations": {
+     "UR02": 9,
+     "UR12": 3
+    },
+    "core_name": "除濕運轉模式",
+    "functional_objective": "使除濕能力足以在室內晾曬衣物",
+    "principal_requirement": "冷氣須提供可單獨選用的除濕模式，使濕度降到核定目標。",
+    "verification_criteria": [
+     "除濕模式下量測濕度降至核定目標",
+     "標準濕衣物在核定時間內達到晾乾判準"
+    ],
+    "observable_result": "在核定時間內衣物晾乾程度達到核定判準",
+    "design_assumptions": [
+     {
+      "assumption": "使用者持續需要用冷氣除濕晾衣，而非只是現有優點",
+      "evidence_ids": [
+       "E-SRC-INT01-0012"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "獨立除濕模式為設計推論",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0012",
+      "E-SRC-INT01-0060",
+      "E-SRC-INT01-0064",
+      "E-SRC-INT01-0067"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0012"
+      ],
+      "item": "濕度目標與晾乾判準",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "濕度目標與晾乾時限待核定；僅 P02 一人提及",
+    "primary_need_ids": [
+     "UR02"
+    ],
+    "secondary_need_ids": [
+     "UR12"
+    ],
+    "trigger_context": "使用者選擇除濕模式時",
+    "system_behavior": "以除濕為主要目的運轉，降低室內濕度"
+   },
+   {
+    "requirement_id": "DR03",
+    "requirement_text": "冷氣在各運轉狀態下的運轉噪音不超過設計團隊核定的上限，使用者不覺得吵。",
+    "linked_need_ids": [
+     "UR03"
+    ],
+    "positive_relations": {
+     "UR03": 9
+    },
+    "core_name": "低噪音運轉",
+    "functional_objective": "運轉時聲音不大",
+    "principal_requirement": "冷氣在所有運轉狀態的噪音須不超過設計團隊核定的上限。",
+    "verification_criteria": [
+     "各運轉狀態量測噪音不超過上限",
+     "受測者回報不覺得吵"
+    ],
+    "observable_result": "量測噪音未超過上限",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0003"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0003"
+      ],
+      "item": "運轉噪音上限",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "上限值與量測條件待核定；僅 P01 一人提及",
+    "primary_need_ids": [
+     "UR03"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "冷氣於任一運轉狀態時",
+    "system_behavior": "運轉噪音維持在核定上限以下"
+   },
+   {
+    "requirement_id": "DR04",
+    "requirement_text": "冷氣在不犧牲使用者設定的涼爽目標下，自動調整運轉（可含電價時段、智慧調整溫度）以降低用電量與電費；省電幅度與電價資料來源由設計團隊核定。",
+    "linked_need_ids": [
+     "UR04"
+    ],
+    "positive_relations": {
+     "UR04": 7
+    },
+    "core_name": "節能運轉調整",
+    "functional_objective": "降低電費負擔、更省電",
+    "principal_requirement": "冷氣須自動調整運轉以使相同情境下的用電量低於核定基準。",
+    "verification_criteria": [
+     "相同情境下用電量比較",
+     "調整後室溫仍達設定溫度"
+    ],
+    "observable_result": "相同使用情境下用電量或電費低於未啟用時",
+    "design_assumptions": [
+     {
+      "assumption": "使用者接受由系統調整運轉以換取省電",
+      "evidence_ids": [
+       "E-SRC-INT01-0009",
+       "E-SRC-INT01-0049"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "依電價調整與智慧調溫為受訪者想法（E-SRC-INT01-0009、E-SRC-INT01-0049），具體機制為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "可取得即時或時段電價資料",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0003",
+      "E-SRC-INT01-0004",
+      "E-SRC-INT01-0009",
+      "E-SRC-INT01-0013",
+      "E-SRC-INT01-0049"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0049"
+      ],
+      "item": "用電降幅目標",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "降幅目標、電價資料來源待核定",
+    "primary_need_ids": [
+     "UR04"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "冷氣運轉期間",
+    "system_behavior": "依電價高低與智慧調整溫度等方式自動調整運轉，在使用者涼爽目標內減少用電"
+   },
+   {
+    "requirement_id": "DR05",
+    "requirement_text": "偵測到房間沒有人時，冷氣不需使用者操作即自動關閉或停止持續運轉；無人判定的等待時間與感測方式由設計團隊核定。",
+    "linked_need_ids": [
+     "UR04",
+     "UR05"
+    ],
+    "positive_relations": {
+     "UR04": 3,
+     "UR05": 9
+    },
+    "core_name": "無人自動關機",
+    "functional_objective": "沒人時冷氣不持續運轉",
+    "principal_requirement": "冷氣須在偵測到房間無人達核定時間後自動停止持續運轉。",
+    "verification_criteria": [
+     "無人達核定時間後冷氣已停止",
+     "有人在房時不誤關機"
+    ],
+    "observable_result": "無人達核定時間後冷氣已關閉",
+    "design_assumptions": [
+     {
+      "assumption": "使用者接受由感測決定關機",
+      "evidence_ids": [
+       "E-SRC-INT01-0007"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "UR05 與省電的關聯為設計推論，原句未說明為省電",
+     "technical_assumptions": [
+      {
+       "assumption": "可可靠偵測房間有無人",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0007",
+      "E-SRC-INT01-0003",
+      "E-SRC-INT01-0004",
+      "E-SRC-INT01-0009",
+      "E-SRC-INT01-0013",
+      "E-SRC-INT01-0049"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0007"
+      ],
+      "item": "無人判定等待時間",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "感測方式與誤判容許度待核定",
+    "primary_need_ids": [
+     "UR05"
+    ],
+    "secondary_need_ids": [
+     "UR04"
+    ],
+    "trigger_context": "偵測到房間沒有人達核定時間",
+    "system_behavior": "自動關閉或停止持續運轉"
+   },
+   {
+    "requirement_id": "DR06",
+    "requirement_text": "冷氣可只針對有人的區域做定點小範圍降溫，不要求整體空間降溫；有人區域的判定方式與範圍大小由設計團隊核定。",
+    "linked_need_ids": [
+     "UR06"
+    ],
+    "positive_relations": {
+     "UR06": 7
+    },
+    "core_name": "有人區域定點降溫",
+    "functional_objective": "只針對有人區域做小範圍降溫",
+    "principal_requirement": "冷氣須可將降溫集中於有人區域而不要求整體空間降溫。",
+    "verification_criteria": [
+     "有人區域量測達設定溫度",
+     "非人區域未被刻意降溫"
+    ],
+    "observable_result": "有人區域達到設定溫度，其他區域未被刻意降溫",
+    "design_assumptions": [
+     {
+      "assumption": "使用者願意只在有人區域降溫而接受其他區域較熱",
+      "evidence_ids": [
+       "E-SRC-INT01-0027"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "集中降溫的實作方式為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "可辨識有人區域並定向降溫",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0025",
+      "E-SRC-INT01-0027"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0027"
+      ],
+      "item": "有人區域範圍大小",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P03 一人提及；與 UR07 方向相反",
+    "primary_need_ids": [
+     "UR06"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "使用者選擇定點降溫模式",
+    "system_behavior": "辨識有人區域並將降溫集中於該區"
+   },
+   {
+    "requirement_id": "DR07",
+    "requirement_text": "冷氣偵測室內高溫處並優先對其降溫；高溫判定門檻與偵測方式由設計團隊核定。",
+    "linked_need_ids": [
+     "UR06",
+     "UR08"
+    ],
+    "positive_relations": {
+     "UR06": 7,
+     "UR08": 3
+    },
+    "core_name": "高溫處優先降溫",
+    "functional_objective": "優先降低高溫處",
+    "principal_requirement": "冷氣須偵測高溫位置並優先對其降溫。",
+    "verification_criteria": [
+     "高溫處在核定時間內降至接近周圍",
+     "降溫優先於其他區域"
+    ],
+    "observable_result": "高溫處的溫度在核定時間內降至接近周圍",
+    "design_assumptions": [
+     {
+      "assumption": "高溫處優先降溫對使用者有感",
+      "evidence_ids": [
+       "E-SRC-INT01-0025"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "高溫判定與優先降溫的做法為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "可偵測室內各處溫度分布",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0025",
+      "E-SRC-INT01-0027",
+      "E-SRC-INT01-0013"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0025"
+      ],
+      "item": "高溫判定門檻",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "雷射掃射為受訪者想法，不是規格",
+    "primary_need_ids": [
+     "UR06"
+    ],
+    "secondary_need_ids": [
+     "UR08"
+    ],
+    "trigger_context": "偵測到室內有高溫處時",
+    "system_behavior": "偵測高溫位置並優先對其降溫"
+   },
+   {
+    "requirement_id": "DR08",
+    "requirement_text": "冷氣可選擇讓降溫涵蓋較大的區域而非單一封閉空間；區域範圍與適用情境由設計團隊與研究者釐清後核定。",
+    "linked_need_ids": [
+     "UR07"
+    ],
+    "positive_relations": {
+     "UR07": 7
+    },
+    "core_name": "整區域降溫",
+    "functional_objective": "涼爽不受限於單一封閉空間",
+    "principal_requirement": "冷氣須可使降溫涵蓋核定範圍內的較大區域。",
+    "verification_criteria": [
+     "核定區域內各點量測溫度達設定",
+     "範圍外溫度未被要求"
+    ],
+    "observable_result": "區域範圍內的溫度達設定值",
+    "design_assumptions": [
+     {
+      "assumption": "使用者需要居家以外的開放區域降溫",
+      "evidence_ids": [
+       "E-SRC-INT01-0035"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "整區降溫的實作為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "可在非封閉空間達成降溫",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0035"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0035"
+      ],
+      "item": "區域範圍",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "證據語意不連貫，區域範圍無從判定",
+    "primary_need_ids": [
+     "UR07"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "使用者選擇較大範圍降溫",
+    "system_behavior": "使降溫涵蓋較大的區域而非單一封閉空間"
+   },
+   {
+    "requirement_id": "DR09",
+    "requirement_text": "冷氣送風使房間各位置的冷熱均勻，無送風死角；溫差容許值由設計團隊核定。",
+    "linked_need_ids": [
+     "UR08"
+    ],
+    "positive_relations": {
+     "UR08": 9
+    },
+    "core_name": "均勻送風",
+    "functional_objective": "房間各位置冷熱均勻",
+    "principal_requirement": "冷氣送風須使房間各測點溫差不超過核定值。",
+    "verification_criteria": [
+     "各測點溫差量測",
+     "無送風死角"
+    ],
+    "observable_result": "房間各測點溫差不超過核定值",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0013"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0013"
+      ],
+      "item": "各位置溫差容許值",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P02 一人提及",
+    "primary_need_ids": [
+     "UR08"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "冷氣運轉時",
+    "system_behavior": "調整送風方向與風量使各位置溫差縮小"
+   },
+   {
+    "requirement_id": "DR10",
+    "requirement_text": "多人共處時，冷氣可依各使用者的體溫喜好分別送出合適溫度的風；可同時支援的人數與辨識方式由設計團隊核定。",
+    "linked_need_ids": [
+     "UR09",
+     "UR13"
+    ],
+    "positive_relations": {
+     "UR09": 9,
+     "UR13": 5
+    },
+    "core_name": "多人個別溫度送風",
+    "functional_objective": "每個人得到各自合適的溫度",
+    "principal_requirement": "冷氣須可對多人分別送出符合其設定溫度的風。",
+    "verification_criteria": [
+     "各使用者位置溫度與設定偏差不超過核定值"
+    ],
+    "observable_result": "各使用者位置溫度符合其設定",
+    "design_assumptions": [
+     {
+      "assumption": "使用者能表達或被辨識各自的溫度喜好",
+      "evidence_ids": [
+       "E-SRC-INT01-0018"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "以個別送風實現為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "可分別對不同位置的人送出不同溫度的風",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0018",
+      "E-SRC-INT01-0008",
+      "E-SRC-INT01-0009",
+      "E-SRC-INT01-0068"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0018"
+      ],
+      "item": "同時支援人數",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P02 一人提及",
+    "primary_need_ids": [
+     "UR09"
+    ],
+    "secondary_need_ids": [
+     "UR13"
+    ],
+    "trigger_context": "多人同在室內",
+    "system_behavior": "依各使用者體溫喜好分別送出合適溫度的風"
+   },
+   {
+    "requirement_id": "DR11",
+    "requirement_text": "使用者可隨時手動直接設定風量、風向與溫度，且該手動設定優先於任何自動調整，自動功能不得在未經使用者同意下覆蓋；手動優先的持續時間由設計團隊核定。",
+    "linked_need_ids": [
+     "UR29"
+    ],
+    "positive_relations": {
+     "UR29": 9
+    },
+    "core_name": "手動設定優先",
+    "functional_objective": "使用者可自己變更風量、風向與溫度並保有控制",
+    "principal_requirement": "冷氣須使使用者手動設定的風量、風向與溫度優先於自動調整。",
+    "verification_criteria": [
+     "手動設定後自動功能於核定期間不覆蓋",
+     "使用者可隨時再次手動變更"
+    ],
+    "observable_result": "手動設定在核定期間內維持不變",
+    "design_assumptions": [
+     {
+      "assumption": "使用者希望自己的手動設定不被自動功能改動",
+      "evidence_ids": [
+       "E-SRC-INT01-0034",
+       "E-SRC-INT01-0059"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "手動優先的規則為設計推論，受訪者未說想要保留手動控制",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0034",
+      "E-SRC-INT01-0059"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0059"
+      ],
+      "item": "手動優先持續時間",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "UR29 為推論；持續時間待核定",
+    "primary_need_ids": [
+     "UR29"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "使用者手動變更風量、風向或溫度時",
+    "system_behavior": "手動設定優先於任何自動調整，未經使用者同意不被覆蓋"
+   },
+   {
+    "requirement_id": "DR12",
+    "requirement_text": "睡眠時冷氣維持穩定的設定溫度，不隨時間越吹越冷或使人熱到流汗；睡眠模式的啟動方式與溫度範圍由設計團隊核定。",
+    "linked_need_ids": [
+     "UR10"
+    ],
+    "positive_relations": {
+     "UR10": 9
+    },
+    "core_name": "睡眠恆溫",
+    "functional_objective": "睡眠時溫度穩定、不過冷過熱",
+    "principal_requirement": "冷氣須在睡眠期間使室溫維持在核定範圍內。",
+    "verification_criteria": [
+     "整夜室溫變動不超過核定範圍"
+    ],
+    "observable_result": "睡眠期間室溫變動在核定範圍內",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0016",
+      "E-SRC-INT01-0031",
+      "E-SRC-INT01-0064"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0016"
+      ],
+      "item": "溫度變動範圍",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "睡眠模式啟動方式待核定",
+    "primary_need_ids": [
+     "UR10"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "使用者進入睡眠使用情境",
+    "system_behavior": "維持穩定設定溫度，不隨時間越吹越冷"
+   },
+   {
+    "requirement_id": "DR13",
+    "requirement_text": "溫度調節的最小步距足夠細，使調整一度造成的實際溫度變化不大；步距與可接受的實際溫差由設計團隊核定。",
+    "linked_need_ids": [
+     "UR11"
+    ],
+    "positive_relations": {
+     "UR11": 9
+    },
+    "core_name": "溫度精細調節",
+    "functional_objective": "溫度調節幅度夠細",
+    "principal_requirement": "冷氣的溫度調節步距須使每次調整的實際變化不超過核定值。",
+    "verification_criteria": [
+     "單一步距的實際溫度變化量測"
+    ],
+    "observable_result": "每次調整的實際溫度變化不超過核定值",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0055"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0055"
+      ],
+      "item": "調節步距與可接受溫差",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P07 一人提及",
+    "primary_need_ids": [
+     "UR11"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "使用者調整溫度時",
+    "system_behavior": "以較細步距調節並使實際溫度變化平順"
+   },
+   {
+    "requirement_id": "DR14",
+    "requirement_text": "遙控器的常用功能以有限、標示清楚的按鍵呈現，使用者不需熟悉全部按鍵就能完成常用操作；常用功能清單與按鍵數量由設計團隊核定。",
+    "linked_need_ids": [
+     "UR16",
+     "UR17"
+    ],
+    "positive_relations": {
+     "UR16": 9,
+     "UR17": 3
+    },
+    "core_name": "遙控器按鍵精簡易懂",
+    "functional_objective": "遙控器容易理解與操作",
+    "principal_requirement": "遙控器須以有限且標示清楚的按鍵讓使用者完成常用操作。",
+    "verification_criteria": [
+     "首次使用者完成常用操作清單",
+     "成功率達核定值"
+    ],
+    "observable_result": "使用者不需熟悉全部按鍵即可完成常用操作",
+    "design_assumptions": [
+     {
+      "assumption": "使用者實際只用到少數功能",
+      "evidence_ids": [
+       "E-SRC-INT01-0004"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0004",
+      "E-SRC-INT01-0013",
+      "E-SRC-INT01-0022"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0004"
+      ],
+      "item": "常用功能清單與按鍵數量",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "常用功能清單待以使用資料確認",
+    "primary_need_ids": [
+     "UR16"
+    ],
+    "secondary_need_ids": [
+     "UR17"
+    ],
+    "trigger_context": "使用者使用遙控器操作常用功能",
+    "system_behavior": "常用功能以有限、標示清楚的按鍵呈現"
+   },
+   {
+    "requirement_id": "DR15",
+    "requirement_text": "冷氣可依天氣、時段與室內溫差自動調整溫度與濕度設定；可用的天氣資料來源與調整幅度由設計團隊核定。",
+    "linked_need_ids": [
+     "UR10",
+     "UR12"
+    ],
+    "positive_relations": {
+     "UR10": 3,
+     "UR12": 9
+    },
+    "core_name": "依環境自動調整溫濕度",
+    "functional_objective": "依天氣、時間與室內溫差調整溫度與濕度",
+    "principal_requirement": "冷氣須依天氣、時段與室內溫差自動調整溫度與濕度設定。",
+    "verification_criteria": [
+     "環境改變時設定自動調整",
+     "調整幅度不超過核定值"
+    ],
+    "observable_result": "環境改變後設定在核定幅度內自動調整",
+    "design_assumptions": [
+     {
+      "assumption": "使用者接受由系統依環境調整設定",
+      "evidence_ids": [
+       "E-SRC-INT01-0060",
+       "E-SRC-INT01-0067"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "調整規則為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "可取得天氣與室內溫差資料",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0016",
+      "E-SRC-INT01-0031",
+      "E-SRC-INT01-0064",
+      "E-SRC-INT01-0060",
+      "E-SRC-INT01-0067"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0067"
+      ],
+      "item": "調整幅度與規則",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "天氣資料來源待核定",
+    "primary_need_ids": [
+     "UR12"
+    ],
+    "secondary_need_ids": [
+     "UR10"
+    ],
+    "trigger_context": "天氣、時段或室內溫差變化時",
+    "system_behavior": "自動調整溫度與濕度設定"
+   },
+   {
+    "requirement_id": "DR16",
+    "requirement_text": "冷氣可學習使用者的使用習慣（例如回家時間、喜歡的溫度）並據以自動調整，使用者可查看與清除已學到的習慣；學習所需的資料量由設計團隊核定。",
+    "linked_need_ids": [
+     "UR13",
+     "UR14"
+    ],
+    "positive_relations": {
+     "UR13": 7,
+     "UR14": 3
+    },
+    "core_name": "使用習慣學習自動調整",
+    "functional_objective": "學習習慣並自動調整",
+    "principal_requirement": "冷氣須學習使用者的使用習慣並據以自動調整設定。",
+    "verification_criteria": [
+     "自動設定與使用者慣用設定一致率達核定值",
+     "使用者可查看與清除學到的習慣"
+    ],
+    "observable_result": "自動調整結果與使用者習慣一致",
+    "design_assumptions": [
+     {
+      "assumption": "使用者接受由系統學習並自動調整",
+      "counter_evidence_ids": [
+       "E-SRC-INT01-0033",
+       "E-SRC-INT01-0034",
+       "E-SRC-INT01-0059",
+       "E-SRC-INT01-0042",
+       "E-SRC-INT01-0050"
+      ],
+      "evidence_ids": [
+       "E-SRC-INT01-0008",
+       "E-SRC-INT01-0009"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "可查看與清除習慣為設計推論，用於回應被監視的疑慮",
+     "technical_assumptions": [
+      {
+       "assumption": "可由使用資料學習回家時間與偏好溫度",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0008",
+      "E-SRC-INT01-0009",
+      "E-SRC-INT01-0068",
+      "E-SRC-INT01-0006",
+      "E-SRC-INT01-0014",
+      "E-SRC-INT01-0025",
+      "E-SRC-INT01-0037",
+      "E-SRC-INT01-0040",
+      "E-SRC-INT01-0041",
+      "E-SRC-INT01-0057"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0009"
+      ],
+      "item": "學習所需資料量",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "UR13-B 人體舒適溫度未專門處理；偏好相反的受訪者見 conflicts",
+    "primary_need_ids": [
+     "UR13"
+    ],
+    "secondary_need_ids": [
+     "UR14"
+    ],
+    "trigger_context": "累積足夠使用資料後",
+    "system_behavior": "學習回家時間與喜歡的溫度並自動調整，使用者可查看與清除"
+   },
+   {
+    "requirement_id": "DR17",
+    "requirement_text": "使用者到家前，冷氣可預先啟動降溫，使到家時室內已接近設定溫度；啟動方式（排程或遠端）與預冷提前時間由設計團隊核定。",
+    "linked_need_ids": [
+     "UR14",
+     "UR26"
+    ],
+    "positive_relations": {
+     "UR14": 9,
+     "UR26": 5
+    },
+    "core_name": "回家前預冷",
+    "functional_objective": "到家時冷氣已先開好、室內已涼",
+    "principal_requirement": "冷氣須在使用者到家前預先降溫，使到家時室溫接近設定溫度。",
+    "verification_criteria": [
+     "到家時量測室溫接近設定溫度",
+     "預冷由排程或遠端觸發"
+    ],
+    "observable_result": "到家時室溫已接近設定溫度",
+    "design_assumptions": [
+     {
+      "assumption": "使用者回家前能預先啟動冷氣",
+      "evidence_ids": [
+       "E-SRC-INT01-0037",
+       "E-SRC-INT01-0040"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "排程觸發為設計推論；P05 已用手機遠端開啟",
+     "technical_assumptions": [
+      {
+       "assumption": "手機遠端開啟冷氣",
+       "evidence_ids": [
+        "E-SRC-INT01-0037",
+        "E-SRC-INT01-0040"
+       ],
+       "status": "evidence_supported"
+      },
+      {
+       "assumption": "可預測使用者到家時間",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0006",
+      "E-SRC-INT01-0014",
+      "E-SRC-INT01-0025",
+      "E-SRC-INT01-0037",
+      "E-SRC-INT01-0040",
+      "E-SRC-INT01-0041",
+      "E-SRC-INT01-0057",
+      "E-SRC-INT01-0021",
+      "E-SRC-INT01-0030"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0037"
+      ],
+      "item": "預冷提前時間",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "UR14-B 進門自動開機未由本 DR 回應",
+    "primary_need_ids": [
+     "UR14"
+    ],
+    "secondary_need_ids": [
+     "UR26"
+    ],
+    "trigger_context": "使用者即將回家（排程或遠端）",
+    "system_behavior": "到家前預先啟動冷氣降溫"
+   },
+   {
+    "requirement_id": "DR18",
+    "requirement_text": "濾網累積到需要清潔或更換時，冷氣主動提醒使用者，使其不致因忘記而造成問題（例如滴水）；提醒條件與間隔由設計團隊核定。",
+    "linked_need_ids": [
+     "UR20",
+     "UR21"
+    ],
+    "positive_relations": {
+     "UR20": 1,
+     "UR21": 9
+    },
+    "core_name": "濾網清潔更換提醒",
+    "functional_objective": "知道何時該清潔或更換濾網",
+    "principal_requirement": "冷氣須在濾網達核定條件時主動提醒使用者清潔或更換。",
+    "verification_criteria": [
+     "達條件時使用者收到提醒",
+     "未達條件時不提醒"
+    ],
+    "observable_result": "使用者在核定條件下收到提醒",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0004",
+      "E-SRC-INT01-0013",
+      "E-SRC-INT01-0016",
+      "E-SRC-INT01-0018",
+      "E-SRC-INT01-0025",
+      "E-SRC-INT01-0007",
+      "E-SRC-INT01-0058",
+      "E-SRC-INT01-0064",
+      "E-SRC-INT01-0067"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0064"
+      ],
+      "item": "提醒條件與間隔",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "提醒條件待核定",
+    "primary_need_ids": [
+     "UR21"
+    ],
+    "secondary_need_ids": [
+     "UR20"
+    ],
+    "trigger_context": "濾網達到需清潔或更換的條件",
+    "system_behavior": "主動提醒使用者"
+   },
+   {
+    "requirement_id": "DR19",
+    "requirement_text": "使用者可隨時以語音指令開啟冷氣；指令的辨識距離與誤觸發容許度由設計團隊核定。",
+    "linked_need_ids": [
+     "UR15"
+    ],
+    "positive_relations": {
+     "UR15": 9
+    },
+    "core_name": "語音開啟冷氣",
+    "functional_objective": "隨時方便地以語音控制開機",
+    "principal_requirement": "冷氣須可由語音指令隨時開啟。",
+    "verification_criteria": [
+     "語音開啟成功率達核定值"
+    ],
+    "observable_result": "冷氣在核定時間內開啟",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [
+      {
+       "assumption": "可穩定辨識語音指令",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0043"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0043"
+      ],
+      "item": "辨識距離與成功率",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P05 一人提及",
+    "primary_need_ids": [
+     "UR15"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "使用者說出開機指令",
+    "system_behavior": "辨識語音並開啟冷氣"
+   },
+   {
+    "requirement_id": "DR20",
+    "requirement_text": "使用者執行開機或關機後，冷氣以明確、可區分的方式回報該次操作是否成功，在兩台冷氣共用一個遙控器時亦可判讀；回報形式由設計團隊核定。",
+    "linked_need_ids": [
+     "UR18"
+    ],
+    "positive_relations": {
+     "UR18": 9
+    },
+    "core_name": "開關狀態明確回報",
+    "functional_objective": "能清楚確認冷氣是否已開或關",
+    "principal_requirement": "冷氣須在每次開關操作後以明確可區分的方式回報是否成功。",
+    "verification_criteria": [
+     "受測者判讀開關狀態正確率達核定值"
+    ],
+    "observable_result": "兩台冷氣共用遙控器時仍能判讀",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0047"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0047"
+      ],
+      "item": "回報形式與正確率",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P06 一人提及",
+    "primary_need_ids": [
+     "UR18"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "使用者開機或關機後",
+    "system_behavior": "以明確可區分方式回報操作結果"
+   },
+   {
+    "requirement_id": "DR21",
+    "requirement_text": "遙控器電池槽的設計使使用者能輕鬆取出電池；所需施力與操作步驟的上限由設計團隊核定。",
+    "linked_need_ids": [
+     "UR19"
+    ],
+    "positive_relations": {
+     "UR19": 9
+    },
+    "core_name": "電池易取設計",
+    "functional_objective": "電池能輕鬆取出",
+    "principal_requirement": "遙控器電池槽須使電池取出的施力與步驟不超過核定值。",
+    "verification_criteria": [
+     "取出施力與步驟量測"
+    ],
+    "observable_result": "取出所需施力與步驟不超過核定值",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0039"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0039"
+      ],
+      "item": "取出施力與步驟",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P05 一人提及",
+    "primary_need_ids": [
+     "UR19"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "使用者更換遙控器電池",
+    "system_behavior": "電池槽設計使電池容易取出"
+   },
+   {
+    "requirement_id": "DR22",
+    "requirement_text": "冷氣的濾網與葉片可自動清潔，使用者不必自行拆洗；自動清潔的頻率與清潔效果判準由設計團隊核定。",
+    "linked_need_ids": [
+     "UR20",
+     "UR21"
+    ],
+    "positive_relations": {
+     "UR20": 9,
+     "UR21": 3
+    },
+    "core_name": "濾網葉片自動清潔",
+    "functional_objective": "清潔濾網與葉片不必費力",
+    "principal_requirement": "冷氣須自動清潔濾網與葉片而不需使用者拆洗。",
+    "verification_criteria": [
+     "核定時間後潔淨度達判準",
+     "使用者無需拆洗"
+    ],
+    "observable_result": "清潔後濾網與葉片達核定潔淨判準",
+    "design_assumptions": [
+     {
+      "assumption": "使用者偏好自動清潔而非自己清洗",
+      "evidence_ids": [
+       "E-SRC-INT01-0016",
+       "E-SRC-INT01-0018",
+       "E-SRC-INT01-0025"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [
+      {
+       "assumption": "可在機內自動清潔濾網與葉片",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0004",
+      "E-SRC-INT01-0013",
+      "E-SRC-INT01-0016",
+      "E-SRC-INT01-0018",
+      "E-SRC-INT01-0025",
+      "E-SRC-INT01-0007",
+      "E-SRC-INT01-0058",
+      "E-SRC-INT01-0064",
+      "E-SRC-INT01-0067"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0016"
+      ],
+      "item": "清潔頻率與潔淨判準",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "清潔手段待核定",
+    "primary_need_ids": [
+     "UR20"
+    ],
+    "secondary_need_ids": [
+     "UR21"
+    ],
+    "trigger_context": "依核定頻率或條件",
+    "system_behavior": "自動清潔濾網與葉片"
+   },
+   {
+    "requirement_id": "DR23",
+    "requirement_text": "冷氣運轉時具備保濕機制，使使用者的皮膚不致越吹越乾；保濕手段（例如負離子）與效果判準由設計團隊核定。",
+    "linked_need_ids": [
+     "UR23"
+    ],
+    "positive_relations": {
+     "UR23": 9
+    },
+    "core_name": "吹風保濕",
+    "functional_objective": "皮膚不會越吹越乾",
+    "principal_requirement": "冷氣須提供使吹風時皮膚乾燥不適減輕的保濕機制。",
+    "verification_criteria": [
+     "乾燥不適評分優於未啟用保濕"
+    ],
+    "observable_result": "使用者皮膚乾燥不適減輕",
+    "design_assumptions": [
+     {
+      "assumption": "負離子可有效保濕",
+      "evidence_ids": [
+       "E-SRC-INT01-0016"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "保濕機制為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "負離子或其他機制可減輕皮膚乾燥",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0016"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0016"
+      ],
+      "item": "保濕手段與效果判準",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P02 一人提及；負離子為受訪者想法",
+    "primary_need_ids": [
+     "UR23"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "冷氣運轉吹風時",
+    "system_behavior": "提供保濕機制（例如負離子）"
+   },
+   {
+    "requirement_id": "DR24",
+    "requirement_text": "冷氣提供使使用者感到乾淨、清新的空氣；清新感的達成手段與判準由設計團隊核定，不預設空氣品質偵測。",
+    "linked_need_ids": [
+     "UR24"
+    ],
+    "positive_relations": {
+     "UR24": 9
+    },
+    "core_name": "清新空氣感",
+    "functional_objective": "提供乾淨、清新的空氣",
+    "principal_requirement": "冷氣須使使用者在核定情境下回報空氣乾淨清新。",
+    "verification_criteria": [
+     "清新感評分達核定值"
+    ],
+    "observable_result": "使用者回報空氣乾淨清新",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": "達成手段為設計推論",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0018"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0018"
+      ],
+      "item": "清新感判準",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P02 一人提及；不預設空氣品質偵測",
+    "primary_need_ids": [
+     "UR24"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "冷氣運轉時",
+    "system_behavior": "提供使人感到乾淨清新的空氣"
+   },
+   {
+    "requirement_id": "DR25",
+    "requirement_text": "冷氣機身重量不超過設計團隊核定的上限，使其輕量化、便於搬運與搬動。",
+    "linked_need_ids": [
+     "UR32",
+     "UR33"
+    ],
+    "positive_relations": {
+     "UR32": 9,
+     "UR33": 3
+    },
+    "core_name": "機身輕量化",
+    "functional_objective": "冷氣機身輕量化",
+    "principal_requirement": "冷氣機身重量須不超過設計團隊核定的上限。",
+    "verification_criteria": [
+     "實測機身重量不超過上限"
+    ],
+    "observable_result": "實測重量不超過上限",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0060"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0060"
+      ],
+      "item": "機身重量上限",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P07 一人提及",
+    "primary_need_ids": [
+     "UR32"
+    ],
+    "secondary_need_ids": [
+     "UR33"
+    ],
+    "trigger_context": "搬運或安裝時",
+    "system_behavior": "機身重量低於核定上限"
+   },
+   {
+    "requirement_id": "DR26",
+    "requirement_text": "冷氣提供可由使用者啟用的單純模式，在此模式下所有額外智慧功能皆關閉，只保留基本冷氣操作；各智慧功能是否可個別關閉由設計團隊核定。",
+    "linked_need_ids": [
+     "UR29",
+     "UR30"
+    ],
+    "positive_relations": {
+     "UR29": 5,
+     "UR30": 7
+    },
+    "core_name": "單純功能模式",
+    "functional_objective": "功能單純，不需要額外智慧功能",
+    "principal_requirement": "冷氣須提供可啟用的單純模式，使所有額外智慧功能皆不自動作用。",
+    "verification_criteria": [
+     "單純模式下智慧功能清單無自動調整",
+     "基本操作仍可正常使用"
+    ],
+    "observable_result": "單純模式下無任何智慧功能自動作用",
+    "design_assumptions": [
+     {
+      "assumption": "偏好單純功能的使用者願意以模式切換取代單純產品",
+      "evidence_ids": [
+       "E-SRC-INT01-0033"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "以模式切換實現單純為設計推論，P04 說的是偏好單一化功能",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0034",
+      "E-SRC-INT01-0059",
+      "E-SRC-INT01-0033"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0033"
+      ],
+      "item": "可個別關閉的智慧功能清單",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "單純模式或獨立單純產品由設計團隊決定；與習慣學習衝突見 conflicts",
+    "primary_need_ids": [
+     "UR30"
+    ],
+    "secondary_need_ids": [
+     "UR29"
+    ],
+    "trigger_context": "使用者啟用單純模式",
+    "system_behavior": "關閉所有額外智慧功能，只保留基本冷氣操作"
+   },
+   {
+    "requirement_id": "DR27",
+    "requirement_text": "夜間未開燈時，使用者可憑觸覺或自發光標示辨識遙控器的方向與調溫鍵，不致拿錯邊或按錯按鈕；辨識手段與亮度由設計團隊核定。",
+    "linked_need_ids": [
+     "UR17"
+    ],
+    "positive_relations": {
+     "UR17": 9
+    },
+    "core_name": "夜間遙控器辨識",
+    "functional_objective": "夜間不會按錯遙控器",
+    "principal_requirement": "遙控器須使使用者在無照明下可辨識方向與調溫鍵。",
+    "verification_criteria": [
+     "無照明下操作錯誤率不超過核定值"
+    ],
+    "observable_result": "受測者不拿錯邊、不按錯鍵",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": "觸覺或發光標示為設計推論",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0022"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0022"
+      ],
+      "item": "辨識手段與亮度",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P03 一人提及",
+    "primary_need_ids": [
+     "UR17"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "夜間未開燈使用遙控器",
+    "system_behavior": "以觸覺或自發光標示辨識遙控器方向與調溫鍵"
+   },
+   {
+    "requirement_id": "DR28",
+    "requirement_text": "冷氣出現故障時能自動檢測，並以使用者可察覺的方式通知使用者；可檢測的故障種類與通知管道由設計團隊核定。",
+    "linked_need_ids": [
+     "UR22"
+    ],
+    "positive_relations": {
+     "UR22": 9
+    },
+    "core_name": "故障偵測通知",
+    "functional_objective": "故障時能被察覺或通知",
+    "principal_requirement": "冷氣須在偵測到故障時於核定時間內通知使用者。",
+    "verification_criteria": [
+     "模擬故障後使用者收到通知"
+    ],
+    "observable_result": "使用者在核定時間內收到通知",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [
+      {
+       "assumption": "可自動檢測核定的故障種類",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0007"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0007"
+      ],
+      "item": "故障種類與通知時限",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P01 一人提及，未說明具體不便經驗",
+    "primary_need_ids": [
+     "UR22"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "冷氣出現故障時",
+    "system_behavior": "自動檢測故障並通知使用者"
+   },
+   {
+    "requirement_id": "DR29",
+    "requirement_text": "冷氣的安裝步驟與所需時間不超過設計團隊核定的上限，使安裝容易方便。",
+    "linked_need_ids": [
+     "UR33"
+    ],
+    "positive_relations": {
+     "UR33": 9
+    },
+    "core_name": "安裝容易方便",
+    "functional_objective": "冷氣安裝容易方便",
+    "principal_requirement": "冷氣的安裝步驟與時間須不超過設計團隊核定的上限。",
+    "verification_criteria": [
+     "實測安裝步驟與時間"
+    ],
+    "observable_result": "實測安裝步驟與時間符合上限",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": null,
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0060"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0060"
+      ],
+      "item": "安裝步驟與時間上限",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P07 一人提及",
+    "primary_need_ids": [
+     "UR33"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "安裝冷氣時",
+    "system_behavior": "安裝步驟與時間不超過核定上限"
+   },
+   {
+    "requirement_id": "DR30",
+    "requirement_text": "冷氣運轉時使人感受不到直接的風感，但仍能感受到透氣與合適的溫度；風感與透氣的判準由設計團隊核定。",
+    "linked_need_ids": [
+     "UR25"
+    ],
+    "positive_relations": {
+     "UR25": 9
+    },
+    "core_name": "無風感透氣送風",
+    "functional_objective": "無直接風感但透氣且溫度合適",
+    "principal_requirement": "冷氣須使使用者感受不到直接風感，同時仍感到透氣與合適溫度。",
+    "verification_criteria": [
+     "風感與透氣評分達核定值"
+    ],
+    "observable_result": "使用者回報無直接風感且透氣",
+    "design_assumptions": [],
+    "evidence_basis": {
+     "design_inference": "間接送風為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "可在降低風感下維持透氣與溫度",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0069"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0069"
+      ],
+      "item": "風感與透氣判準",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "僅 P08 一人提及",
+    "primary_need_ids": [
+     "UR25"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "冷氣運轉時",
+    "system_behavior": "以間接送風方式降低直接風感，維持透氣與合適溫度"
+   },
+   {
+    "requirement_id": "DR31",
+    "requirement_text": "冷氣讓使用者清楚知道收集了哪些資料、資料是否傳出裝置，並可控制是否外傳與是否啟用感測；揭露與控制介面的形式由設計團隊核定。",
+    "linked_need_ids": [
+     "UR27",
+     "UR28"
+    ],
+    "positive_relations": {
+     "UR27": 7,
+     "UR28": 5
+    },
+    "core_name": "資料使用透明與控制",
+    "functional_objective": "使用者掌握資料是否外傳",
+    "principal_requirement": "冷氣須讓使用者知道資料是否外傳並可控制外傳與感測。",
+    "verification_criteria": [
+     "受測者正確說明資料是否外傳",
+     "關閉外傳後無資料傳出"
+    ],
+    "observable_result": "使用者能說明資料是否外傳並可關閉",
+    "design_assumptions": [
+     {
+      "assumption": "資料不外傳時使用者較不在意",
+      "evidence_ids": [
+       "E-SRC-INT01-0008"
+      ],
+      "status": "supported"
+     },
+     {
+      "assumption": "品牌信賴影響在意程度",
+      "evidence_ids": [
+       "E-SRC-INT01-0017"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "外傳開關與揭露為設計推論",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0008",
+      "E-SRC-INT01-0017",
+      "E-SRC-INT01-0026",
+      "E-SRC-INT01-0042",
+      "E-SRC-INT01-0050"
+     ]
+    },
+    "specification_items": [],
+    "open_points": "品牌信賴無法由此 DR 保證；立場不一致見 conflicts",
+    "primary_need_ids": [
+     "UR27"
+    ],
+    "secondary_need_ids": [
+     "UR28"
+    ],
+    "trigger_context": "冷氣收集或使用資料時",
+    "system_behavior": "顯示收集了哪些資料、是否傳出裝置，並提供外傳與感測的開關"
+   },
+   {
+    "requirement_id": "DR32",
+    "requirement_text": "冷氣在智慧功能運作後，以使用者看得懂的方式說明該功能實際做了什麼調整與帶來的效果；效果指標（例如省電量、溫度變化）由設計團隊核定。",
+    "linked_need_ids": [
+     "UR13",
+     "UR31"
+    ],
+    "positive_relations": {
+     "UR13": 3,
+     "UR31": 7
+    },
+    "core_name": "智慧功能效用說明",
+    "functional_objective": "理解智慧功能實際帶來的效用",
+    "principal_requirement": "冷氣須以使用者看得懂的方式說明智慧功能的調整與效果。",
+    "verification_criteria": [
+     "受測者說明正確率達核定值"
+    ],
+    "observable_result": "使用者能說明功能做了什麼",
+    "design_assumptions": [
+     {
+      "assumption": "使用者想知道智慧功能的實際效用",
+      "evidence_ids": [
+       "E-SRC-INT01-0065",
+       "E-SRC-INT01-0066"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "說明介面為設計推論",
+     "technical_assumptions": [
+      {
+       "assumption": "可量測並呈現智慧功能的實際效果",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0008",
+      "E-SRC-INT01-0009",
+      "E-SRC-INT01-0068",
+      "E-SRC-INT01-0065",
+      "E-SRC-INT01-0066"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0066"
+      ],
+      "item": "效果指標與正確率",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "UR31 為推論，僅 P08 一人",
+    "primary_need_ids": [
+     "UR31"
+    ],
+    "secondary_need_ids": [
+     "UR13"
+    ],
+    "trigger_context": "智慧功能運作後",
+    "system_behavior": "說明調整內容與效果"
+   }
+  ],
+  "evidence": [
+   {
+    "evidence_id": "E-SRC-INT01-0003",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：冷房速度快，比較省電，聲音也不大。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0004",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器按鍵太多很複雜，常常只用到幾個功能、電費還是偏高、濾網清潔很麻煩。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0006",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：覺得應該很方便，像是下班回家前就可以先開好冷氣。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0007",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：希望能自動偵測房間有沒有人，沒人在就關掉；還有自動提醒清濾網或檢測故障。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0008",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：不會太在意，只要不外傳就好。AI 幫忙自動調整我覺得是便利的。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0009",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以學習我的習慣，像是我回家的時間、喜歡的溫度，自動幫我調整；也能根據電價高低幫我省錢。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0012",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼，除溼功能可以在室內曬衣服"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0013",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：1. 清潔濾網麻煩，冷氣位置很高，不好拆\n2. 冷氣送風有死角，各位置冷熱不均\n3. 電費好貴\n4. 對遙控器上的按鍵功能不熟悉"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0014",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：自己沒用過，但聽過自動調整溫度、進門自動開機"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0016",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：皮膚會越吹越乾，希望有負離子保濕\n睡覺時會越吹越冷，希望可以在睡眠時恆溫\n冷氣葉片冬天沒吹會長灰塵，希望冷氣濾網葉片可以自動清潔"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0017",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對品牌的信賴度會影響在意程度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0018",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：提供乾淨的空氣(像森林芬多精一般的感覺)\n當家中有多人時，可以依據不同用戶體溫喜好送適合溫度的風\n不想清洗冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0021",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽，緩解悶熱感和躁動情緒"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0022",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：晚上沒開燈拿遙控器調溫度時，會因為遙控器拿錯邊而按錯按鈕"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0025",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：進入室內前預冷\n雷射掃射偵測高溫優先降溫\n冷氣濾網自動清潔"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0026",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：便利而不會覺得危險的"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0027",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：希望能有不用讓整體空間降溫的冷氣，只針對有人的區域做定點小範圍的降溫"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0030",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：心情愉快～"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0031",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時候會太冷"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0033",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：我覺得不需要誒，比較喜歡單一化功能"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0034",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得不需要，我睡不睡得好我自己知道"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0035",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：攜帶式冷氣。\n或是直接讓這一整排的溫度，因為杜拜都是沙漠，所以他變成是整個區域，全部都是降溫的，所以他不是單一在一個封閉的空間，是它整個區域都是整個區域都很涼爽"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0037",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回家前會先通過手機操控開啟冷氣，回到家就會很涼"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0038",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼啊"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0039",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器電池會很難拔出來"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0040",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有，手機遙控開啟冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0041",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：就是先讓家裡涼,因為之前舊的沒有，換了新的之後，每次回家就會覺得很涼很爽，心情很好,"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0042",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得會，還是會怕怕的"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0043",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：想到鋼鐵人助理那種：語音隨時控制開冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0046",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：主要是會讓身體搞到舒服"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0047",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：搞不清楚有沒有成功關掉冷氣,因為兩台冷氣我都會一個遙控器，所以我搞不清楚，到底那個燈號是有關還是沒關。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0049",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：比如說，可以節能一點，就像智慧化調整溫度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0050",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我應該會覺得蠻怕的，好像冷氣會有攝影機在照我"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0055",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：溫度(一度)調節差異太大"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0057",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：飯店使用過進屋自行開啟的冷氣，個人覺得蠻方便"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0058",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：濾網清洗提醒"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0059",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對我來說未必需要使用習慣設定的功能，可能出自個人使用的經驗，常常會自己變更風量、方向、溫度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0060",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：輕量化、安裝方便、依照室內溫差調整溫度濕度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0063",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽 空氣循環"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0064",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時睡起來會很冷 有時會熱到流汗 突然下雨會很冷 常常不知道什麼時候要清濾網就容易滴水"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0065",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有 自動調整風向"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0066",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：有感覺 但不知道實際效用"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0067",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：可以根據時間跟天氣調節 可以提醒換濾網"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0068",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得是會比較方便的可以更根據人體舒適的溫度調節"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0069",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以不感受到風感但可以完全感受到透氣以及適合的溫度"
+   }
+  ],
+  "issues": [
+   {
+    "issue_id": "QI-G2-6155C8E6",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR02",
+    "requirement_id": "DR02",
+    "need_ids": [
+     "UR02",
+     "UR12"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR02: design assumption #1 [partly_supported] 使用者持續需要用冷氣除濕晾衣，而非只是現有優點",
+    "assumption_index": 1,
+    "assumption": "使用者持續需要用冷氣除濕晾衣，而非只是現有優點",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0012"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0060",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-F52D77E4",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR04",
+    "requirement_id": "DR04",
+    "need_ids": [
+     "UR04"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR04: design assumption #1 [partly_supported] 使用者接受由系統調整運轉以換取省電",
+    "assumption_index": 1,
+    "assumption": "使用者接受由系統調整運轉以換取省電",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0049"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0049"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-C6FB4470",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR05",
+    "requirement_id": "DR05",
+    "need_ids": [
+     "UR04",
+     "UR05"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR05: design assumption #1 [partly_supported] 使用者接受由感測決定關機",
+    "assumption_index": 1,
+    "assumption": "使用者接受由感測決定關機",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0049"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-145A0CDC",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR06",
+    "requirement_id": "DR06",
+    "need_ids": [
+     "UR06"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR06: design assumption #1 [partly_supported] 使用者願意只在有人區域降溫而接受其他區域較熱",
+    "assumption_index": 1,
+    "assumption": "使用者願意只在有人區域降溫而接受其他區域較熱",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0027"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0027"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-ECFDD90F",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR07",
+    "requirement_id": "DR07",
+    "need_ids": [
+     "UR06",
+     "UR08"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR07: design assumption #1 [partly_supported] 高溫處優先降溫對使用者有感",
+    "assumption_index": 1,
+    "assumption": "高溫處優先降溫對使用者有感",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0027",
+     "E-SRC-INT01-0013"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-EE1795D0",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR08",
+    "requirement_id": "DR08",
+    "need_ids": [
+     "UR07"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR08: design assumption #1 [needs_evidence] 使用者需要居家以外的開放區域降溫",
+    "assumption_index": 1,
+    "assumption": "使用者需要居家以外的開放區域降溫",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0035"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0035"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-A97EA509",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR10",
+    "requirement_id": "DR10",
+    "need_ids": [
+     "UR09",
+     "UR13"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR10: design assumption #1 [partly_supported] 使用者能表達或被辨識各自的溫度喜好",
+    "assumption_index": 1,
+    "assumption": "使用者能表達或被辨識各自的溫度喜好",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0018",
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0068"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-6241F9FE",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR11",
+    "requirement_id": "DR11",
+    "need_ids": [
+     "UR29"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR11: design assumption #1 [partly_supported] 使用者希望自己的手動設定不被自動功能改動",
+    "assumption_index": 1,
+    "assumption": "使用者希望自己的手動設定不被自動功能改動",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-1137DEB6",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR14",
+    "requirement_id": "DR14",
+    "need_ids": [
+     "UR16",
+     "UR17"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR14: design assumption #1 [partly_supported] 使用者實際只用到少數功能",
+    "assumption_index": 1,
+    "assumption": "使用者實際只用到少數功能",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0004"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0022"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-EE37005E",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR15",
+    "requirement_id": "DR15",
+    "need_ids": [
+     "UR10",
+     "UR12"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR15: design assumption #1 [partly_supported] 使用者接受由系統依環境調整設定",
+    "assumption_index": 1,
+    "assumption": "使用者接受由系統依環境調整設定",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0060",
+     "E-SRC-INT01-0067"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0031",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0060",
+     "E-SRC-INT01-0067"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-31F3B0C3",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR16",
+    "requirement_id": "DR16",
+    "need_ids": [
+     "UR13",
+     "UR14"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR16: design assumption #1 [partly_supported] 使用者接受由系統學習並自動調整; counter-evidence E-SRC-INT01-0033, E-SRC-INT01-0034, E-SRC-INT01-0059, E-SRC-INT01-0042, E-SRC-INT01-0050",
+    "assumption_index": 1,
+    "assumption": "使用者接受由系統學習並自動調整",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050",
+     "E-SRC-INT01-0059"
+    ],
+    "counter_evidence_ids": [
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059",
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0068",
+     "E-SRC-INT01-0006",
+     "E-SRC-INT01-0014",
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0037",
+     "E-SRC-INT01-0040",
+     "E-SRC-INT01-0041",
+     "E-SRC-INT01-0057"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-53CAA7E4",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR23",
+    "requirement_id": "DR23",
+    "need_ids": [
+     "UR23"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR23: design assumption #1 [needs_evidence] 負離子可有效保濕",
+    "assumption_index": 1,
+    "assumption": "負離子可有效保濕",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-A1D29C10",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR26",
+    "requirement_id": "DR26",
+    "need_ids": [
+     "UR29",
+     "UR30"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR26: design assumption #1 [needs_evidence] 偏好單純功能的使用者願意以模式切換取代單純產品",
+    "assumption_index": 1,
+    "assumption": "偏好單純功能的使用者願意以模式切換取代單純產品",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0033"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059",
+     "E-SRC-INT01-0033"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-C69D39D7",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR31",
+    "requirement_id": "DR31",
+    "need_ids": [
+     "UR27",
+     "UR28"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR31: design assumption #2 [partly_supported] 品牌信賴影響在意程度",
+    "assumption_index": 2,
+    "assumption": "品牌信賴影響在意程度",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0017"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0017",
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-A84CBC55",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR32",
+    "requirement_id": "DR32",
+    "need_ids": [
+     "UR13",
+     "UR31"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR32: design assumption #1 [needs_evidence] 使用者想知道智慧功能的實際效用",
+    "assumption_index": 1,
+    "assumption": "使用者想知道智慧功能的實際效用",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0065",
+     "E-SRC-INT01-0066"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0068",
+     "E-SRC-INT01-0065",
+     "E-SRC-INT01-0066"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   }
+  ],
+  "coverage": [
+   {
+    "need_id": "UR07",
+    "text": "涼爽不受限於單一封閉空間",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0035"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR08",
+      "strength": 7,
+      "core_name": "整區域降溫"
+     }
+    ],
+    "gap": "證據語意不連貫，何謂整個區域與適用情境無法判定，DR08 僅為候選。",
+    "disposition_proposal": "研究者釐清 UR07 是否為居家冷氣需求後，再決定保留、強化或列為範圍例外。"
+   },
+   {
+    "need_id": "UR13",
+    "text": "冷氣能學習我的使用習慣並自動調整，也能依人體舒適的溫度調節",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0068"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR16",
+      "strength": 7,
+      "core_name": "使用習慣學習自動調整"
+     },
+     {
+      "requirement_id": "DR10",
+      "strength": 5,
+      "core_name": "多人個別溫度送風"
+     },
+     {
+      "requirement_id": "DR32",
+      "strength": 3,
+      "core_name": "智慧功能效用說明"
+     }
+    ],
+    "gap": "UR13-B 依人體舒適溫度調節只有 DR10 在多人情境部分回應，單人一般人體舒適溫度沒有專屬 DR。",
+    "disposition_proposal": "研究者決定是否新增依人體舒適溫度調節的 DR，或接受 DR10 的部分回應。"
+   },
+   {
+    "need_id": "UR14",
+    "text": "回到家時冷氣已先開好、室內已經涼爽",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0006",
+     "E-SRC-INT01-0014",
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0037",
+     "E-SRC-INT01-0040",
+     "E-SRC-INT01-0041",
+     "E-SRC-INT01-0057"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR17",
+      "strength": 9,
+      "core_name": "回家前預冷"
+     },
+     {
+      "requirement_id": "DR16",
+      "strength": 3,
+      "core_name": "使用習慣學習自動調整"
+     }
+    ],
+    "gap": "UR14-B 進門自動開機沒有專屬 DR，且其證據為推論（聽說、飯店經驗）。",
+    "disposition_proposal": "研究者決定是否新增進門自動開機 DR，或列為範圍例外。"
+   },
+   {
+    "need_id": "UR26",
+    "text": "冷氣能緩解躁動情緒，帶來愉快的心情",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0030",
+     "E-SRC-INT01-0041"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR17",
+      "strength": 5,
+      "core_name": "回家前預冷"
+     },
+     {
+      "requirement_id": "DR01",
+      "strength": 3,
+      "core_name": "快速冷房運轉"
+     }
+    ],
+    "gap": "心情是結果而非可獨立驗收的設計行為，沒有 DR 專門處理緩解躁動或愉快心情，只有涼爽與到家預冷的間接支持。",
+    "disposition_proposal": "研究者決定將心情作為使用者測試的結果指標，或列為範圍例外，不另增 DR。"
+   },
+   {
+    "need_id": "UR27",
+    "text": "對冷氣收集資料的在意程度，取決於資料是否外傳與對品牌的信賴程度",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0017"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR31",
+      "strength": 7,
+      "core_name": "資料使用透明與控制"
+     }
+    ],
+    "gap": "UR27-B 品牌信賴不是設計行為，DR31 只提供判斷依據。",
+    "disposition_proposal": "研究者決定品牌信賴是否列為範圍例外。"
+   },
+   {
+    "need_id": "UR28",
+    "text": "使用依習慣調整的功能時，不會感到害怕或覺得被監視，而是安心不危險",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR31",
+      "strength": 5,
+      "core_name": "資料使用透明與控制"
+     }
+    ],
+    "gap": "DR31 只提供透明與可關閉感測，無法保證使用者不再害怕；感測類 DR 可能加重疑慮。",
+    "disposition_proposal": "研究者核定感測方式並決定是否另增降低被監視感的 DR。"
+   },
+   {
+    "need_id": "UR30",
+    "text": "冷氣功能單純，不需要額外的智慧功能",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0033"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR26",
+      "strength": 7,
+      "core_name": "單純功能模式"
+     }
+    ],
+    "gap": "DR26 為可切換的單純模式，不等於產品本身功能單純。",
+    "disposition_proposal": "設計團隊決定以模式切換或單純款產品回應。"
+   },
+   {
+    "need_id": "UR31",
+    "text": "能理解智慧功能實際帶來的效用",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0065",
+     "E-SRC-INT01-0066"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR32",
+      "strength": 7,
+      "core_name": "智慧功能效用說明"
+     }
+    ],
+    "gap": "效果量測與呈現的技術能力未驗證，UR 為推論。",
+    "disposition_proposal": "研究者確認 UR31 後再核定效果指標。"
+   }
+  ],
+  "recheck_candidates": [
+   {
+    "requirement_id": "DR01",
+    "need_id": "UR02",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0012"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR01",
+    "need_id": "UR03",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR01",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR01",
+    "need_id": "UR14",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0041"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR01",
+    "need_id": "UR26",
+    "strength": 3,
+    "reasons": [
+     "positive_argued_as_indirect"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0030",
+     "E-SRC-INT01-0041"
+    ],
+    "note": {
+     "dr_mechanism": "快速降溫緩解悶熱",
+     "evidence_ids": [
+      "E-SRC-INT01-0021"
+     ],
+     "need_id": "UR26",
+     "reason": "快速降溫緩解悶熱，間接影響心情。",
+     "requirement_id": "DR01",
+     "strength_rationale": "僅間接，心情不是 DR 驗收項，不到 5，故為 3",
+     "ur_objective": "緩解躁動情緒、帶來愉快心情"
+    }
+   },
+   {
+    "requirement_id": "DR02",
+    "need_id": "UR01",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0012"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR02",
+    "need_id": "UR10",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR02",
+    "need_id": "UR21",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR02",
+    "need_id": "UR32",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR02",
+    "need_id": "UR33",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR03",
+    "need_id": "UR01",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR03",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR04",
+    "need_id": "UR01",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR04",
+    "need_id": "UR03",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR04",
+    "need_id": "UR08",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR04",
+    "need_id": "UR13",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0009"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR04",
+    "need_id": "UR16",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR04",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR01",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR03",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR04",
+    "strength": 3,
+    "reasons": [
+     "positive_argued_as_indirect"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0049"
+    ],
+    "note": {
+     "dr_mechanism": "無人時停止運轉",
+     "evidence_ids": [
+      "E-SRC-INT01-0004"
+     ],
+     "need_id": "UR04",
+     "reason": "無人時不運轉可減少耗電。",
+     "requirement_id": "DR05",
+     "strength_rationale": "間接且原句未說明為省電，故為 3",
+     "ur_objective": "降低電費負擔"
+    }
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR08",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR13",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0009"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR16",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR21",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR22",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR06",
+    "need_id": "UR14",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR06",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR07",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR07",
+    "need_id": "UR08",
+    "strength": 3,
+    "reasons": [
+     "positive_argued_as_indirect"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": {
+     "dr_mechanism": "優先降低高溫處",
+     "evidence_ids": [
+      "E-SRC-INT01-0013"
+     ],
+     "need_id": "UR08",
+     "reason": "優先處理高溫處有助減少冷熱不均。",
+     "requirement_id": "DR07",
+     "strength_rationale": "部分間接，死角成因不同，故為 3",
+     "ur_objective": "各位置冷熱均勻無死角"
+    }
+   },
+   {
+    "requirement_id": "DR07",
+    "need_id": "UR14",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR07",
+    "need_id": "UR16",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR07",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR09",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR09",
+    "need_id": "UR16",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR09",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR10",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0009"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR10",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR10",
+    "need_id": "UR24",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR10",
+    "need_id": "UR27",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0008"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR12",
+    "need_id": "UR12",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR12",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR12",
+    "need_id": "UR21",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR12",
+    "need_id": "UR23",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR14",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR14",
+    "need_id": "UR08",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR14",
+    "need_id": "UR17",
+    "strength": 3,
+    "reasons": [
+     "positive_argued_as_indirect"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0022"
+    ],
+    "note": {
+     "dr_mechanism": "減少按鍵數量",
+     "evidence_ids": [
+      "E-SRC-INT01-0022"
+     ],
+     "need_id": "UR17",
+     "reason": "按鍵精簡有助夜間辨識但不解決方向。",
+     "requirement_id": "DR14",
+     "strength_rationale": "間接，未處理拿錯邊，故為 3",
+     "ur_objective": "夜間不會按錯"
+    }
+   },
+   {
+    "requirement_id": "DR14",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR15",
+    "need_id": "UR10",
+    "strength": 3,
+    "reasons": [
+     "positive_argued_as_indirect"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0031",
+     "E-SRC-INT01-0064"
+    ],
+    "note": {
+     "dr_mechanism": "天氣或時段改變時調整溫度",
+     "evidence_ids": [
+      "E-SRC-INT01-0064"
+     ],
+     "need_id": "UR10",
+     "reason": "依環境調整可減少突然變冷等情形。",
+     "requirement_id": "DR15",
+     "strength_rationale": "部分間接，不針對睡眠，故為 3",
+     "ur_objective": "溫度不過冷或過熱"
+    }
+   },
+   {
+    "requirement_id": "DR15",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR15",
+    "need_id": "UR21",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR15",
+    "need_id": "UR23",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR15",
+    "need_id": "UR32",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR15",
+    "need_id": "UR33",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR16",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0009"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR16",
+    "need_id": "UR06",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR16",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR16",
+    "need_id": "UR26",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0041"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR16",
+    "need_id": "UR27",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0008"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR01",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0021"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR06",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR26",
+    "strength": 5,
+    "reasons": [
+     "special_review"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0030",
+     "E-SRC-INT01-0041"
+    ],
+    "note": {
+     "dr_mechanism": "到家時已涼爽",
+     "evidence_ids": [
+      "E-SRC-INT01-0041"
+     ],
+     "need_id": "UR26",
+     "reason": "到家時涼爽使心情愉快。",
+     "requirement_id": "DR17",
+     "strength_rationale": "證據明確連結涼爽與心情，但心情非主要驗收項，故為 5",
+     "ur_objective": "帶來愉快的心情"
+    }
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR05",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR06",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR08",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR09",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR10",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0064"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR12",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR14",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR16",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR22",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR23",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR24",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR05",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR06",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR08",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR09",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR10",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0064"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR12",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR14",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR16",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR21",
+    "strength": 3,
+    "reasons": [
+     "positive_argued_as_indirect"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0058",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "note": {
+     "dr_mechanism": "自動清潔降低未清潔風險",
+     "evidence_ids": [
+      "E-SRC-INT01-0064"
+     ],
+     "need_id": "UR21",
+     "reason": "自動清潔減少忘記清潔造成的問題。",
+     "requirement_id": "DR22",
+     "strength_rationale": "部分間接，不提供更換資訊，故為 3",
+     "ur_objective": "知道何時清潔更換，避免忘記造成問題"
+    }
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR22",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR23",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR22",
+    "need_id": "UR24",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR23",
+    "need_id": "UR10",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR23",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR24",
+    "need_id": "UR09",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR24",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR25",
+    "need_id": "UR12",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR25",
+    "need_id": "UR33",
+    "strength": 3,
+    "reasons": [
+     "positive_argued_as_indirect"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": {
+     "dr_mechanism": "降低機身重量",
+     "evidence_ids": [
+      "E-SRC-INT01-0060"
+     ],
+     "need_id": "UR33",
+     "reason": "輕量有助安裝搬動。",
+     "requirement_id": "DR25",
+     "strength_rationale": "間接，未處理安裝步驟，故為 3",
+     "ur_objective": "安裝容易方便"
+    }
+   },
+   {
+    "requirement_id": "DR28",
+    "need_id": "UR05",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR28",
+    "need_id": "UR21",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR29",
+    "need_id": "UR12",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR29",
+    "need_id": "UR32",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR31",
+    "need_id": "UR13",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0008"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR32",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0009"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR32",
+    "need_id": "UR13",
+    "strength": 3,
+    "reasons": [
+     "positive_argued_as_indirect"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0068"
+    ],
+    "note": {
+     "dr_mechanism": "說明自動調整的內容與效果",
+     "evidence_ids": [
+      "E-SRC-INT01-0008"
+     ],
+     "need_id": "UR13",
+     "reason": "說明自動調整做了什麼，輔助使用者接受自動調整。",
+     "requirement_id": "DR32",
+     "strength_rationale": "間接輔助，不負責調整本身，故為 3",
+     "ur_objective": "學習習慣並自動調整"
+    }
+   },
+   {
+    "requirement_id": "DR32",
+    "need_id": "UR27",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0008"
+    ],
+    "note": null
+   }
+  ],
+  "matrix_profile": {
+   "cells": 1056,
+   "assessed": 1056,
+   "not_assessed_null": 0,
+   "zero": 1009,
+   "positive": 47,
+   "density_positive": 0.044508,
+   "values": {
+    "0": 1009,
+    "1": 1,
+    "3": 10,
+    "5": 4,
+    "7": 8,
+    "9": 24
+   },
+   "drs_with_one_link": [
+    "DR03",
+    "DR04",
+    "DR06",
+    "DR08",
+    "DR09",
+    "DR11",
+    "DR12",
+    "DR13",
+    "DR19",
+    "DR20",
+    "DR21",
+    "DR23",
+    "DR24",
+    "DR27",
+    "DR28",
+    "DR29",
+    "DR30"
+   ],
+   "drs_without_link": [],
+   "urs_without_link": [],
+   "note": "0 = assessed, no positive relation; null = not assessed (never 0). Descriptive; no minimum quota"
+  },
+  "conflicts": [
+   {
+    "pair": "DR01~DR03",
+    "requirement_ids": [
+     "DR01",
+     "DR03"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "weak_negative",
+      "status": "needs_review",
+      "rationale": "快速降溫初期常需高輸出，可能與低噪音目標相互牽制；證據只各自陳述優點，未說明兩者衝突，屬設計推論。"
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR03",
+      "risk": "高輸出快速降溫可能使運轉噪音升高。",
+      "handling_proposal": "設計團隊同時核定降溫時間與噪音上限的取捨。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0003"
+    ]
+   },
+   {
+    "pair": "DR01~DR04",
+    "requirement_ids": [
+     "DR01",
+     "DR04"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "weak_negative",
+      "status": "needs_review",
+      "rationale": "高輸出快速降溫與降低用電可能牽制；P01 同時肯定冷房快與比較省電（E-SRC-INT01-0003），取捨由設計團隊決定。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0004"
+    ]
+   },
+   {
+    "pair": "DR02~DR23",
+    "requirement_ids": [
+     "DR02",
+     "DR23"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "weak_negative",
+      "status": "needs_review",
+      "rationale": "除濕使空氣更乾，可能加重皮膚越吹越乾的不適；兩者目標需一併設計。"
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR23",
+      "risk": "除濕使空氣更乾，可能加重皮膚乾燥。",
+      "handling_proposal": "除濕模式與保濕機制一併驗證。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0016"
+    ]
+   },
+   {
+    "pair": "DR04~DR17",
+    "requirement_ids": [
+     "DR04",
+     "DR17"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "weak_negative",
+      "status": "needs_review",
+      "rationale": "到家前預先運轉會在無人時耗電，與降低電費目標牽制；取捨待設計團隊決定。"
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR04",
+      "risk": "到家前預先運轉在無人時耗電。",
+      "handling_proposal": "預冷提前時間由設計團隊核定並與節能取捨。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0037"
+    ]
+   },
+   {
+    "pair": "DR05~DR17",
+    "requirement_ids": [
+     "DR05",
+     "DR17"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "strong_negative",
+      "status": "needs_review",
+      "rationale": "無人即關機與到家前預冷的方向相反：到家前房間必然無人，若不設例外，預冷會被關機取消。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0037"
+    ]
+   },
+   {
+    "pair": "DR06~DR08",
+    "requirement_ids": [
+     "DR06",
+     "DR08"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "strong_negative",
+      "status": "needs_review",
+      "rationale": "定點小範圍降溫與整個區域降溫範圍方向相反，同一台冷氣不易同時最佳化，需研究者決定適用情境。"
+     },
+     {
+      "kind": "agent_conflict",
+      "text": "[interpretation_dispute] UR06+UR07+DR06+DR08 | E-SRC-INT01-0027,E-SRC-INT01-0035 | UR06 要求只降有人區域的小範圍降溫，UR07 要求整個區域都涼爽、不限單一封閉空間，兩者方向相反（DR06 與 DR08），證據不足以判定何者適用於哪種情境。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0027",
+     "E-SRC-INT01-0035"
+    ]
+   },
+   {
+    "pair": "DR06~DR09",
+    "requirement_ids": [
+     "DR06",
+     "DR09"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "weak_negative",
+      "status": "needs_review",
+      "rationale": "只降有人區域會造成空間內溫度不均，與各位置冷熱均勻的目標牽制。"
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR08",
+      "risk": "只降有人區域造成空間內溫度不均。",
+      "handling_proposal": "定點降溫設為可選模式，不為預設。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0027"
+    ]
+   },
+   {
+    "pair": "DR11~DR16",
+    "requirement_ids": [
+     "DR11",
+     "DR16"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "strong_negative",
+      "status": "needs_review",
+      "rationale": "手動設定優先與習慣學習自動調整在設定控制權上直接牽制，P01、P08 與 P04、P07 的偏好相反。"
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR29",
+      "risk": "偏好手動或單一功能的使用者不希望被自動調整。",
+      "handling_proposal": "預設與切換方式由設計團隊決定，配合 DR11、DR26。"
+     },
+     {
+      "kind": "agent_conflict",
+      "text": "[evidence_contradiction] UR13+UR29+UR30+DR11+DR16+DR26 | E-SRC-INT01-0008,E-SRC-INT01-0009,E-SRC-INT01-0068,E-SRC-INT01-0033,E-SRC-INT01-0034,E-SRC-INT01-0059 | P01、P08 認為 AI 依習慣自動調整便利（UR13），P04、P07 則不需要習慣設定、偏好單一功能或自己手動變更（UR29、UR30）。兩種偏好同時存在，DR16 與 DR11、DR26 在設計上相互牽制，需設計團隊決定預設與切換方式。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059"
+    ]
+   },
+   {
+    "pair": "DR16~DR26",
+    "requirement_ids": [
+     "DR16",
+     "DR26"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "strong_negative",
+      "status": "needs_review",
+      "rationale": "單純模式要求關閉所有額外智慧功能，與習慣學習直接衝突，需決定預設與切換方式。"
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR29",
+      "risk": "偏好手動或單一功能的使用者不希望被自動調整。",
+      "handling_proposal": "預設與切換方式由設計團隊決定，配合 DR11、DR26。"
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR30",
+      "risk": "偏好手動或單一功能的使用者不希望被自動調整。",
+      "handling_proposal": "預設與切換方式由設計團隊決定，配合 DR11、DR26。"
+     },
+     {
+      "kind": "agent_conflict",
+      "text": "[evidence_contradiction] UR13+UR29+UR30+DR11+DR16+DR26 | E-SRC-INT01-0008,E-SRC-INT01-0009,E-SRC-INT01-0068,E-SRC-INT01-0033,E-SRC-INT01-0034,E-SRC-INT01-0059 | P01、P08 認為 AI 依習慣自動調整便利（UR13），P04、P07 則不需要習慣設定、偏好單一功能或自己手動變更（UR29、UR30）。兩種偏好同時存在，DR16 與 DR11、DR26 在設計上相互牽制，需設計團隊決定預設與切換方式。"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059"
+    ]
+   }
+  ],
+  "mandatory_reviews": [
+   {
+    "requirement_id": "DR05",
+    "category": "privacy",
+    "tag_note": "無人偵測的感測方式未定，需確認不涉及影像或個人資料（E-SRC-INT01-0050 有被攝影機照的疑慮）。"
+   },
+   {
+    "requirement_id": "DR06",
+    "category": "privacy",
+    "tag_note": "判定有人區域可能涉及個人位置或影像資料，感測方式待核定。"
+   },
+   {
+    "requirement_id": "DR07",
+    "category": "safety",
+    "tag_note": "P03 想法為雷射掃射偵測高溫；若採用雷射類元件，需設計團隊檢視安全與法規要求，本代理不自行認定規範。"
+   },
+   {
+    "requirement_id": "DR16",
+    "category": "privacy",
+    "tag_note": "習慣學習需收集使用資料，需確認資料用途與是否外傳。"
+   },
+   {
+    "requirement_id": "DR19",
+    "category": "privacy",
+    "tag_note": "語音控制涉及麥克風收音與語音資料處理，需確認是否外傳。"
+   },
+   {
+    "requirement_id": "DR23",
+    "category": "safety",
+    "tag_note": "負離子保濕為受訪者想法，若採用發生裝置需設計團隊確認安全規範（本代理未驗證）。"
+   },
+   {
+    "requirement_id": "DR27",
+    "category": "accessibility",
+    "tag_note": "夜間低光操作，涉及辨識方式與視覺條件。"
+   },
+   {
+    "requirement_id": "DR31",
+    "category": "privacy",
+    "tag_note": "資料收集、外傳與使用者控制為核心，立場不一致的受訪者回答需人工確認。"
+   }
+  ],
+  "negative_impacts": [
+   {
+    "affected": "UR03",
+    "evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "handling_proposal": "設計團隊同時核定降溫時間與噪音上限的取捨。",
+    "requirement_id": "DR01",
+    "risk": "高輸出快速降溫可能使運轉噪音升高。"
+   },
+   {
+    "affected": "UR23",
+    "evidence_ids": [
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0016"
+    ],
+    "handling_proposal": "除濕模式與保濕機制一併驗證。",
+    "requirement_id": "DR02",
+    "risk": "除濕使空氣更乾，可能加重皮膚乾燥。"
+   },
+   {
+    "affected": "UR28",
+    "evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0050"
+    ],
+    "handling_proposal": "核定非影像式感測，並以 DR31 揭露。",
+    "requirement_id": "DR05",
+    "risk": "無人偵測的感測方式可能被感受為監視。"
+   },
+   {
+    "affected": "UR08",
+    "evidence_ids": [
+     "E-SRC-INT01-0027",
+     "E-SRC-INT01-0013"
+    ],
+    "handling_proposal": "定點降溫設為可選模式，不為預設。",
+    "requirement_id": "DR06",
+    "risk": "只降有人區域造成空間內溫度不均。"
+   },
+   {
+    "affected": "UR28",
+    "evidence_ids": [
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0050"
+    ],
+    "handling_proposal": "核定偵測方式並做安全檢視。",
+    "requirement_id": "DR07",
+    "risk": "雷射掃射偵測可能引發被監視或安全疑慮。"
+   },
+   {
+    "affected": "UR28",
+    "evidence_ids": [
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "handling_proposal": "依 DR31 提供資料透明與關閉選項。",
+    "requirement_id": "DR16",
+    "risk": "習慣學習需收集資料，使害怕的使用者更不安。"
+   },
+   {
+    "affected": "UR29、UR30 的使用者群",
+    "evidence_ids": [
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059"
+    ],
+    "handling_proposal": "預設與切換方式由設計團隊決定，配合 DR11、DR26。",
+    "requirement_id": "DR16",
+    "risk": "偏好手動或單一功能的使用者不希望被自動調整。"
+   },
+   {
+    "affected": "UR04",
+    "evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0037"
+    ],
+    "handling_proposal": "預冷提前時間由設計團隊核定並與節能取捨。",
+    "requirement_id": "DR17",
+    "risk": "到家前預先運轉在無人時耗電。"
+   }
+  ],
+  "dr_count_policy": {
+   "active_drs": 32,
+   "rule_set": "v0.10.8",
+   "dr_limit": null,
+   "decision": "RD-V0108-DRLIMIT（研究者 2026-11-21 選「取消 v0.10.8 的 DR 上限並拆開」）",
+   "status_zh": "v0.10.8 起不設 DR 數量上限（研究者指示；手冊 v0.10.8 本身仍待研究者核定）。歷史 DR≤25 只適用 v0.10.7 Run，不得為了符合舊上限刪除有效 DR。"
+  },
+  "relation_rules": {
+   "directional_relationships": "positive score 1,3,5,7,9; separately review negative conflicts; do not add negative values into numeric QFD sum",
+   "historical_intermediate_2_4_6_8": "preserve historical values; NOT allowed in new MAS generation",
+   "importance_formula": "h_j=sum_i(k_i*r_ij)",
+   "missing_not_zero": true,
+   "normalization_denominator_zero": "STOP and human/quality review; do not silently assign 0 or 1",
+   "qfd_normalization": "(h_j - min(h_valid))/(max(h_valid) - min(h_valid))",
+   "qfd_normalization_reference": "only evaluated, active design requirements of same case",
+   "qfd_raw": "h_j=sum_i(k_i*r_ij)",
+   "rel_strength_nonnegative": true,
+   "relationship_scale": [
+    1,
+    3,
+    5,
+    7,
+    9
+   ],
+   "roof_excluded_from_h": true,
+   "unrelated_is_explicit_zero": true,
+   "user_need_importance_rating": {
+    "per_user_need": true,
+    "scale": "1–5"
+   }
+  },
+  "relation_scale": [
+   0,
+   1,
+   3,
+   5,
+   7,
+   9
+  ]
+ },
+ "inputs_hash": "6e74b10aea62fee685e81b00afbc93a7236d1e54c8185cd94d2f318074999202",
+ "output_path": "/Users/adat/SMPF-MAS-v1/runs/DEV2_AC_INTERVIEW8/PILOT_SANDBOX/RUN-20261121T080323-802c96-SBX-V0109-R3/agent_tasks/audit__qfd_translator__audit_g2__6e74b10a/output.json",
+ "proposal_only": true
+}
