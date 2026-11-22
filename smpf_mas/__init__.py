@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.12.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.12.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -183,6 +183,9 @@ ENGINE_VERSION = "0.12.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # participant), audit_v01010.py (risk_screen, coverage_tracks, split_review, need_tension, audit_verify),
                           # PRC records split_candidate / risk_record / coverage_track / need_tension, sandbox.apply_rules_overlay,
                           # export sheets / pages. Formulas, Min-Max, (x-1)/6, the pinned calculator and the three rankings unchanged.
+                          # 0.12.1 version marker only (D-20, researcher's choice 2026-11-22): runs made after the Round 6 labelling
+                          # fixes (SIMULATED provenance, k placeholders, legacy 'verified_resolved' wording, entries_fingerprint) are
+                          # distinguishable from earlier 0.12.0 runs. No methodology, formula or calculation change.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
