@@ -104,7 +104,7 @@ def check_case(case_id: str, orch_model: str | None, archives: dict) -> dict:
         "OD-9 is still open: whether the ethics review covers Claude Code processing of de-identified data and the "
         "subscription's data-training setting. The flags above are the researcher's recorded authorization; the wider "
         "confirmation is not on record.", "researcher confirms OD-9 in writing")
-    dry = core.init_pilot(f"READINESS-{case_id}", case, cfg_path, ["A", "B1", "B2"],
+    dry = core.init_pilot(f"READINESS-{case_id}", bundle, cfg_path, ["A", "B1", "B2"],
                           root=ROOT / "pilot_testing", orchestrator_model=orch_model, dry_run=True)
     add("pilot_init_dry_run", "PASS", f"all `pilot init` checks passed (nothing written); flags: "
         f"{[f['code'] for f in dry['flags']]}")
