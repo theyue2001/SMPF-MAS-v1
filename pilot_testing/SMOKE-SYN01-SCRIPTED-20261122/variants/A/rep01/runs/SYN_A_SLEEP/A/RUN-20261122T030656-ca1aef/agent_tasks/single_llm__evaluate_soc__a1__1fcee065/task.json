@@ -1,0 +1,409 @@
+{
+  "task_id": "single_llm__evaluate_soc__a1__1fcee065",
+  "subagent": "smpf-single-llm",
+  "agent_id": "single_llm",
+  "task": "evaluate_soc",
+  "case_id": "SYN_A_SLEEP",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-22T03:06:57.362+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "single_llm/evaluate_soc@v3+r0108+922f15387f",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: evaluate_soc\nFor each approved DR, propose expected psychological-support ratings 1–7 for comprehensibility, manageability and meaningfulness, judged separately with evidence IDs and a `system_level_rationale`. These are candidate ratings of expected support, not measured user SOC or mental-health outcomes. Do not derive meaningfulness from the emotion category. Detailed anchors are unvalidated drafts: if a dimension cannot be judged, set it to `null` and `status: abstain`. Do not modify URs or DRs.\nRound-1 rules (prompt v6, engine 0.5.2 candidate; shared by every condition). (a) Rate what the DR offers the user in its use context (SOP 03); do not base comprehensibility or manageability on the DR's verification clause, test procedure or back-office quality checks, which users do not experience. (b) The amount of evidence is not a rating: thin or concentrated evidence does not lower a score. When the evidence cannot support a judgement, set that dimension to `null` with `status: abstain` (or use `needs_review`) and say what is missing. Do not encode uncertainty or an unresolved upstream question as a middle value such as 4. (c) Preference conflicts between participants go into `conflicts`, not into the number. (d) Meaningfulness follows the SOP definition: a link to goals, values, importance or reflective engagement the user stated. (e) Consistency: the same reason gives the same rating for the same dimension across DRs. (f) Cite only evidence on the DR's chain: the DR's own evidence or its linked URs' evidence. The rules on the draft endpoints 1 and 7 are unchanged.\n\n# Method SOP (02_SMPF_Method_Rules)\n# 03｜SOC 三構面心理支持價值評估 SOP（G3）\n\n## 評估單位與理論邊界\n對象為 G2 通過的個別設計要求 DR，評估其在該使用情境下**預期能提供的心理支持**。不可將 DR 得分稱為使用者實際 SOC、心理健康或介入成效。\n\n## 三構面操作定義\n- 可理解性（comprehensibility）：DR 是否讓 AI 狀態、建議理由、互動與回饋可理解、較可預期。例如明確的狀態提示與推薦說明。\n- 可管理性（manageability）：DR 是否提供選擇、可用資源、調整、自主控制、拒絕或復原機制。\n- 意義感（meaningfulness）：DR 是否連結使用者明確表述的目標、價值、重要性及反思參與。\n\n## 1–7 量尺（已確認）\n1 表示很低的預期支持，7 表示很高的預期支持；2–6 為中間序位。每個構面都必須有有效整數 1…7，缺值不得當作 1 或 0。\n\n## 詳細錨點（候選草案；不宣稱已驗證）\n| 原始分數 | 暫定判讀詞 | 研究上的狀態 |\n|1|極低|需要案例證據檢視|\n|2|低|候選標籤|\n|3|偏低|候選標籤|\n|4|中等|候選標籤|\n|5|偏高|候選標籤|\n|6|高|候選標籤|\n|7|極高|需要案例證據檢視|\n這只是共通強度詞，不代表三構面已完成逐分、可重複操作的情境錨點。詳細範例仍應於試行階段審核核定。\n\n## 評估程序\n1. 讀取同一筆 DR、其關聯 UR、來源 Evidence 及情境。\n2. 各構面分別判斷，不從「情感分類」直接推定意義感分數。\n3. Claude 可提出候選 1–7 分數及「系統層級」證據與理由，但尚待人工核准政策確立。\n4. 不足以評估時合法 abstain，保留問題供人工補充，不得任意推估。\n5. 每構面 n=(x−1)/6，以專案核准的非負權重（總和1）求 S_j。\n6. 保留不同領域評分分歧與後續人工處理紀錄，不直接改寫上游 UR 或 DR。\n\n## G3 必要輸出\n每 DR 的三構面原始分數、正規化值、SOC 權重、加權值、Evidence ID、狀態、需人工介入的衝突／證據不足；系統層級理由另存。\n\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nHandbook v0.10.8 for SOC (scale 1-7 per dimension, (x-1)/6 and the approved weights are applied by the engine, unchanged). Rate comprehensibility, manageability and meaningfulness of each DR independently. Every rated dimension has a `dimension_rationales` record that cites at least one evidence ID on the DR's chain and explains, from the approved rubric, why this level. When the evidence cannot support a dimension, leave it null with an abstain diagnosis: a rating without evidence is not allowed, and a default or middle value (such as 4) is never a substitute for missing evidence. Treat the same evidence the same way across DRs: if a participant statement supports meaningfulness for one DR, check every other DR it reaches through the same kind of link and either rate or abstain consistently. Your ratings are candidates; a person approves them at G3.",
+  "revision_notes": [],
+  "inputs": {
+    "approved_requirements": [
+      {
+        "case_id": "SYN_A_SLEEP",
+        "evidence_ids": [
+          "E001",
+          "E002"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 7
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR01",
+        "requirement_text": "提供可調整的提醒頻率設定",
+        "status": "proposed"
+      },
+      {
+        "case_id": "SYN_A_SLEEP",
+        "evidence_ids": [
+          "E001",
+          "E002",
+          "E003"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR02",
+          "UR03"
+        ],
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 1
+          }
+        ],
+        "requirement_id": "DR02",
+        "requirement_text": "顯示建議依據與系統狀態",
+        "status": "proposed"
+      },
+      {
+        "case_id": "SYN_A_SLEEP",
+        "evidence_ids": [
+          "E002",
+          "E003"
+        ],
+        "linked_need_ids": [
+          "UR02",
+          "UR03"
+        ],
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 1
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 9
+          }
+        ],
+        "requirement_id": "DR03",
+        "requirement_text": "提供個人目標回顧頁面",
+        "status": "proposed"
+      }
+    ],
+    "linked_needs": [
+      {
+        "case_id": "SYN_A_SLEEP",
+        "design_category": "use",
+        "evidence_ids": [
+          "E001"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR01",
+        "status": "proposed",
+        "text": "可調整睡前提醒頻率"
+      },
+      {
+        "case_id": "SYN_A_SLEEP",
+        "design_category": "function",
+        "evidence_ids": [
+          "E002"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR02",
+        "status": "proposed",
+        "text": "清楚理解 AI 建議理由"
+      },
+      {
+        "case_id": "SYN_A_SLEEP",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E003"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR03",
+        "status": "proposed",
+        "text": "可回顧個人目標進度"
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E001",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望睡前提醒次數可自行調整。"
+      },
+      {
+        "evidence_id": "E002",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望知道系統為何提出某項建議。"
+      },
+      {
+        "evidence_id": "E003",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望每週回顧目標進度。"
+      }
+    ],
+    "soc_rules": {
+      "candidate_anchors": true,
+      "dimensions": [
+        "comprehensibility",
+        "manageability",
+        "meaningfulness"
+      ],
+      "human_approval_policy": "D3 pending",
+      "missing_ratings_block": true,
+      "raw_rating_integer_range": [
+        1,
+        7
+      ],
+      "soc_norm": "(x_jd - 1)/6",
+      "soc_weighted": "w_C*C_j + w_M*M_j + w_Me*Me_j",
+      "weights_context_specific": true,
+      "weights_sum": 1
+    },
+    "approved_soc_weights_readonly": {
+      "comprehensibility": 0.3,
+      "manageability": 0.3,
+      "meaningfulness": 0.4
+    },
+    "supplementary_context": [
+      {
+        "key": "stage1/context_analysis",
+        "version": 1,
+        "payload": {
+          "case_id": "SYN_A_SLEEP",
+          "conflicts": [],
+          "context_summaries": [
+            {
+              "context_id": "UNSPECIFIED",
+              "evidence_ids": [
+                "E001",
+                "E002",
+                "E003"
+              ],
+              "participant_ids": [],
+              "summary": "synthetic test summary"
+            }
+          ],
+          "data_gaps": [
+            "3 usable evidence item(s) carry no context_id"
+          ],
+          "excluded_evidence": [],
+          "risks": [],
+          "status": "proposed",
+          "uncertainties": []
+        }
+      },
+      {
+        "key": "input/contexts",
+        "version": 1,
+        "payload": []
+      },
+      {
+        "key": "input/need_clues",
+        "version": 1,
+        "payload": []
+      }
+    ]
+  },
+  "inputs_hash": "1fcee065dfc6b4c4ee7a3df8429d40265e660d0a650c951b53b6bc7948d96d9c",
+  "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/SMOKE-SYN01-SCRIPTED-20261122/variants/A/rep01/runs/SYN_A_SLEEP/A/RUN-20261122T030656-ca1aef/agent_tasks/single_llm__evaluate_soc__a1__1fcee065/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "assessments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "requirement_id",
+            "ratings",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "requirement_id": {
+              "type": "string"
+            },
+            "ratings": {
+              "type": "object",
+              "required": [
+                "comprehensibility",
+                "manageability",
+                "meaningfulness"
+              ],
+              "properties": {
+                "comprehensibility": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "manageability": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "meaningfulness": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "system_level_rationale": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "assessments"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8"
+}

@@ -1,0 +1,182 @@
+{
+  "task_id": "single_llm__context_analysis__a1__40b14b06",
+  "subagent": "smpf-single-llm",
+  "agent_id": "single_llm",
+  "task": "context_analysis",
+  "case_id": "SYN_A_SLEEP",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-22T03:07:10.054+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "single_llm/context_analysis@v3+f4caf59c2e",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: context_analysis\nSummarise each group in `inputs.context_groups` (one summary per `context_id`; `UNSPECIFIED` = usable evidence that carries no context_id — summarise it as such without inventing a setting) from the supplied evidence only: situation, activity, what the evidence shows. Report source relationships, data gaps and risks (sensitive content, contradictory sources). Do not classify needs and do not infer participants' psychology. Output `context_summaries[{context_id, evidence_ids, summary}]`, `risks`, `uncertainties`, `conflicts`, `status`.",
+  "revision_notes": [],
+  "inputs": {
+    "case_title": "合成示例：睡前 AI 提醒與使用者控制",
+    "contexts": [],
+    "context_groups": [
+      {
+        "context_id": "UNSPECIFIED",
+        "evidence_ids": [
+          "E001",
+          "E002",
+          "E003"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E001",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望睡前提醒次數可自行調整。"
+      },
+      {
+        "evidence_id": "E002",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望知道系統為何提出某項建議。"
+      },
+      {
+        "evidence_id": "E003",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望每週回顧目標進度。"
+      }
+    ]
+  },
+  "inputs_hash": "40b14b0677c6053019e904913d0910decc5ff8495dde2e89163bb65699162061",
+  "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/SMOKE-SYN01-LIVE-A-20261122/variants/A/rep01/runs/SYN_A_SLEEP/A/RUN-20261122T030710-5ea06c/agent_tasks/single_llm__context_analysis__a1__40b14b06/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "context_summaries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "context_id",
+            "evidence_ids",
+            "summary"
+          ],
+          "properties": {
+            "context_id": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "participant_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "summary": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "risks": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "context_summaries",
+      "risks"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8"
+}

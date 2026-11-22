@@ -1,0 +1,882 @@
+{
+  "task_id": "single_llm__translate_qfd__a1__56fedd97",
+  "subagent": "smpf-single-llm",
+  "agent_id": "single_llm",
+  "task": "translate_qfd",
+  "case_id": "SYN_A_SLEEP",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-22T03:11:58.910+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "single_llm/translate_qfd@v3+r0107+r0108+b989dba84d",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: translate_qfd\nFor the approved URs, propose implementable, verifiable design requirements (DR01, DR02, ...). Avoid adjective-only requirements such as \"friendly\" or \"trustworthy\". For EVERY approved UR give a relation: strength 0 (confirmed unrelated), 1, 3, 5, 7 or 9, or `null` if you cannot evaluate it. Direction: `positive` for 1–9, `none` for 0, `undetermined` for null. Record negative effects only in `conflicts` or as roof correlations, never as negative numbers. `linked_need_ids` = URs with strength > 0. Optionally propose roof correlations between DRs (`strong_positive`, `weak_positive`, `strong_negative`, `weak_negative`, `none`, or `null` = not evaluated) and `mandatory_review_tags` (safety, privacy, accessibility, regulatory). Do not change importance values that were supplied to you.\n\nUR importance (engine supplement RD-G2IMP-20261113; this paragraph takes precedence over any older wording in the role specification or SOP that says importance is only supplied by the research team). `inputs.user_importance_ratings` are ratings the research team already gave: keep them, never re-score or comment on them, and write no proposal for those URs. For EVERY UR in `inputs.importance_needed_for` write exactly one entry in `importance_proposals` using `inputs.importance_rubric` (a CANDIDATE, unratified, rubric; do not call it an official rule): `need_id`; `candidate_score` = integer 1–5, or `null` when you abstain (never 0); `evidence_ids` = evidence ids from `inputs.evidence` that support the score, at least one of them cited by that UR itself; `rationale` = why the evidence implies that importance, from user-side evidence only (state what users said or did, and how often or in how many contexts); `score_source` = `ai_estimate` always (it is never a user's own rating); `status` = `proposed` when the evidence clearly supports one score, `needs_review` when a score is possible but the evidence is thin, conflicting or only researcher inference, `abstain` when the evidence does not show how much the need matters; `uncertainty_note` = what is uncertain (or null); `rubric_anchor` = the anchor level you applied (or null). Do not infer importance from the UR's category or level, do not invent evidence, and do not copy one score to all URs because they sit in the same category. If no UR needs importance, return `importance_proposals: []`.\nRound-1 rules (prompt v6, engine 0.5.2 candidate; shared by every condition). (a) Evidence chain: a DR's `evidence_ids` come from the evidence of the URs it links (strength > 0). If you use another excerpt (for example counter-evidence for a default), state that use in the DR text as a design decision or in `uncertainties`; never cite it silently. (b) Numbers and defaults: every numeric value (tolerance, count, limit, duration) and every default state in a DR or its verification clause is taken from cited evidence or marked as a design-team decision (由設計團隊核定); never invent a fixed value. (c) References: a DR may name another DR only as a dependency on a DR proposed in this same output; never name any other ID. (d) Scope: one DR = one separately verifiable function. If a DR joins functions that respond to different URs and could be built separately, propose separate DRs. A property several DRs share (for example non-blaming wording, or labelling the basis of AI output) is stated once in one DR and referenced as a dependency elsewhere. Do not merge or split DRs only to change their number. (e) Verification: the verification clause tests the property the DR is rated to deliver for the URs it serves most strongly (7 or 9), not only that an output exists or has a format. (f) Relation consistency: 7 = mainly responds to this UR, 9 = directly and highly related (SOP 02). If no DR reaches 7 for an approved UR, say so for that UR in `uncertainties` (no primary design response) instead of spreading weak values; give the same strength to the same kind of link within one UR column.\n\n# Method SOP (02_SMPF_Method_Rules)\n# 02｜QFD 需求轉譯 SOP（G2）\n\n## UR 與 DR\nUR（WHATs）是結構化的使用者需求；DR（HOWs）是可實作的人機互動或系統設計要求。每項 DR 必須說明預期系統行為／可驗證特性，並可回溯至少一項已核定 UR 及其 Evidence ID。\n\n## 操作順序\n1. 僅讀取 G1 通過的 UR 與證據，確認語義不重複。\n2. 依研究者核准的重要度評分 1–5，保留評分者與評分日期；不由模型無根據地自行宣稱客觀權重。\n3. 將每項 UR 轉譯為可實作 DR；避免只有「友善、值得信賴、善解人意」等無可操作性的形容詞。\n4. 建立每筆 UR–DR 關係；0 = 明確認定無關，1/3/5/7/9 = 五級正向關聯。空白/未評估 = null，不能當 0。\n5. 若存在負向關係、設計要求間衝突與品質屋屋頂相關，另記質性衝突；不得輸入負數替代 QFD 主矩陣的非負關聯強度。\n6. 計算原始 QFD h_j，依同一案例內有效 DR 進行 Min–Max 正規化。\n7. 保留 QFD-only 排序，留給最後與含 SOC 的排序比較。\n\n## 五級參考刻度（正式新案例用）\n| 數值 | 關聯強度 | 解釋 |\n|0|已確認無關|由評估者確認此 UR 不由該 DR 回應|\n|1|極弱|僅非常有限的關聯|\n|3|弱|部分或間接回應|\n|5|中等|明確但非主要回應|\n|7|強|主要回應此 UR|\n|9|極強|直接且高度相關|\n\n## 歷史處理\n一些課程工作表使用 2/4/6/8，僅作為歷史資料保留，不能在新 MAS 自動重新評為 1/3/5/7/9 而改寫原始研究。第一組已知 SOC 儲存格引用錯誤，不影響歷史資料保留，但不可作為公式樣板。\n\n## G2 必要輸出\nDR ID、可驗證描述、關聯 UR ID、Evidence ID、每一配對的確認狀態與強度、關係矩陣、QFD 原始值、有效 DR 清單、Min–Max 值、QFD-only 排序、待人工覆核事項。\n\n\n# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they differ from the role specification or SOP above, these rules take precedence.\nThis run follows the researcher's handbook v0.10.7 as amended by v0.10.8. Formulas, the four stages, the four gates, the seven agents and the three rankings are unchanged. Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no minimum (never pad). Never merge, drop or split anything only to meet a limit, never drop a need because of low frequency or an unapproved importance, and never imagine missing evidence. When a limit cannot be met by reasonable integration, keep everything, say so, and leave the decision to the researcher (the engine escalates it). Anchors marked candidate are not validated: do not call them official rules.\n\nG2 under the handbook v0.10.7 (G2-02 DR quality, G2-03 coverage and evidence, G2-04 relations, roof and calculation). These rules take precedence over older wording about negative effects, roof correlations and importance.\n- One DR = one core solution: one main verifiable design behaviour. Related settings (for example frequency or quiet hours) belong in that DR's detail; purposes that can be built or accepted separately, or that answer different URs, become separate DRs. Merge DRs only when behaviour and acceptance result are the same. There is no DR count limit (handbook v0.10.8): never merge independent purposes to reach any number.\n- Derive from the need: first the UR to answer, then trigger context -> system behaviour -> observable result. Never present a design derivation as a participant's words.\n- `requirement_text` is the detailed description (Excel column C).\n- `dr_details`: one entry per DR. `core_name`: one short line naming the single core solution (Excel column B and the quality-house axis label, e.g. \"睡前提醒頻率設定\"); no IDs, no semicolons, no list of functions. `design_objective`; `trigger_context` (applicable condition / trigger); `system_behavior`; `observable_result` (or null); `verification`: the acceptance test of the property the DR is rated to deliver for its strongest URs (7 or 9), not only that an output exists. `primary_need_ids` (URs the DR mainly responds to) and `secondary_need_ids`: together exactly the URs with r > 0, judged from content, not mechanically from the number. `specification_items`: every concrete value or setting in the DR (number, tolerance, default, count, duration) with `item`, `value` (or null when not set), `source` = `user_statement` (cite the excerpt in `evidence_ids`), `design_derivation`, `design_team_decision` (to be set by the design team) or `external_standard`, and `status: candidate` always (only the design team approves a value). A value without basis is never a formal hard specification. `open_points` (未定之處) or null.\n- `relation_notes`: one entry for EVERY DR×UR cell with r > 0: `requirement_id`, `need_id`, `reason` = the UR's purpose, the DR's mechanism and why this strength, `evidence_ids` from that UR's or that DR's own evidence. Candidate r anchors: 0 assessed and gives no positive support; 1 very weak, marginal or slight indirect support; 3 weak, partial or indirect, does not solve the main difficulty; 5 moderate, a clear mechanism but not the main solution; 7 strong, the DR's main function effectively answers the UR; 9 very strong, directly and highly corresponds to the core of the UR.\n- `coverage`: one entry for EVERY approved UR. `status`: `full` (its core purpose has an adequate DR response), `partial` (some aspects are unmet; describe them in `gap`), `unaddressed` (no adequate DR), `uncertain` (the evidence is too thin to judge). A UR that has r > 0 but whose core purpose is still unmet is partial or unaddressed, not full. `supporting_requirement_ids`: the DRs with r > 0 that carry the response (non-empty for full and partial). `gap` (null for full). `disposition_proposal`: what you propose for a gap (add or strengthen a DR, defer, or a scope exception; the person decides), or null. When an approved UR has `sub_aspects` (engine 0.9.1), its coverage entry also gets `aspect_coverage`: one entry per sub-aspect with `aspect_id`, `status` (full / partial / unaddressed / uncertain, judged against that sub-aspect's own text and evidence), `supporting_requirement_ids` (DRs with r > 0 to the UR that answer this sub-aspect) and `gap` (null when full). The UR is `full` only when every sub-aspect is full: one covered sub-aspect never makes the UR full. A sub-aspect's `support_type` stays as given; never present an inferred sub-aspect as a participant request.\n- Negative effects never go into the main matrix: never use `direction: negative`; every cell gets its non-negative assessed strength (0 when the DR gives no positive support) with direction `positive` / `none` / `undetermined`. Record each negative side effect in `negative_impacts`: `requirement_id`, `affected` (a UR id, a DR id or a user group), `risk`, `evidence_ids`, `handling_proposal`.\n- Roof: `roof_screening` holds one record for EVERY unordered pair of your DRs (n(n−1)/2 records, `pair` = \"DRaa~DRbb\" with the lower id first): `screen` = `no_flag`, `synergy`, `conflict`, `dependency`, `uncertain` or `high_risk`, and a short `note` (null allowed for no_flag). no_flag means this light screening found no sign, not that the pair is proven unrelated. Every pair not screened no_flag also gets a deep-review item in `roof` (correlation, rationale, evidence_ids, status; needs_review when unresolved). A person decides every high_risk pair.\n- Do not output `importance_proposals`: in this run the need structurer proposes k.\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nG2 translation under handbook v0.10.8: Evidence -> structured UR -> functional objective -> one specific DR -> verification criteria. For every DR `dr_details` additionally has:\n- `functional_objective`: the function the DR must achieve for the user, derived from the UR(s) it addresses.\n- `principal_requirement`: ONE principal, testable design requirement (one sentence). Related settings stay in the detail; independent purposes become separate DRs.\n- `verification_criteria`: a list of observable, checkable criteria (what a tester sees or measures) for the property the DR is rated to deliver to its strongest URs.\n- `evidence_basis` = {`user_evidence_ids`: the participants' evidence the DR rests on (only evidence of the URs it addresses with r > 0), `design_inference`: what is the designer's inference rather than a user statement (or null), `technical_assumptions`: every technical capability the DR presumes (sensing, recognition, prediction accuracy, connectivity, energy saving ...) as {`assumption`, `status`: `unverified` or `evidence_supported`, `evidence_ids`}}. Never present a technical capability as available or as a user request when it is an assumption; do not generate capabilities the evidence and the URs do not need.\nRelation matrix: only 0, 1, 3, 5, 7, 9 or null. 0 = you assessed the cell and the DR gives no positive support (keep legitimate zeros); null = not assessed (avoid: assess every cell). There is no minimum number of non-zero cells. Before finishing, review sparse rows and columns for overlooked direct or indirect relationships, in particular where the DR and the UR rest on the same evidence. Every r > 0 gets a `relation_notes` entry with `ur_objective` (what the UR needs), `dr_mechanism` (how the DR serves it), `strength_rationale` (why this anchor and not the neighbouring one), the general `reason` and `evidence_ids`. Negative effects stay in `negative_impacts` and DR-DR conflicts in the roof, never in the main matrix. A UR no DR fully answers is `partial` or `unaddressed` in `coverage`, with the gap described.",
+  "revision_notes": [],
+  "inputs": {
+    "approved_needs": [
+      {
+        "ambiguity_note": "證據未說明使用者希望增加或減少提醒次數、期望的次數範圍，或在何種情境下認為現有提醒次數不合適；這些細節不在此推定，留待研究者或後續證據釐清。",
+        "case_id": "SYN_A_SLEEP",
+        "design_category": "use",
+        "evidence_ids": [
+          "E001"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR01",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "proposed",
+        "text": "可自行調整睡前提醒的次數"
+      },
+      {
+        "ambiguity_note": "證據未說明是哪一類建議、建議出現在何種情境，或使用者希望理解到何種程度；證據亦未陳述信任或安心等情感狀態，故不推定此需求出於情感動機。",
+        "case_id": "SYN_A_SLEEP",
+        "design_category": "function",
+        "evidence_ids": [
+          "E002"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR02",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "needs_review",
+        "text": "能理解系統為何提出某項建議"
+      },
+      {
+        "ambiguity_note": "「每週」是證據所述的回顧週期，保留於 UR 中以免遺失資訊，並非固定的設計參數；證據未說明回顧的方式、由使用者自行發起或由系統提供，也未說明目標的種類（例如是否與睡眠相關）。",
+        "case_id": "SYN_A_SLEEP",
+        "design_category": "function",
+        "evidence_ids": [
+          "E003"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR03",
+        "secondary_categories": [],
+        "secondary_levels": [],
+        "status": "needs_review",
+        "text": "能每週回顧自己的目標進度"
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E001",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望睡前提醒次數可自行調整。"
+      },
+      {
+        "evidence_id": "E002",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望知道系統為何提出某項建議。"
+      },
+      {
+        "evidence_id": "E003",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望每週回顧目標進度。"
+      }
+    ],
+    "relation_scale": [
+      0,
+      1,
+      3,
+      5,
+      7,
+      9
+    ],
+    "qfd_rules": {
+      "directional_relationships": "positive score 1,3,5,7,9; separately review negative conflicts; do not add negative values into numeric QFD sum",
+      "historical_intermediate_2_4_6_8": "preserve historical values; NOT allowed in new MAS generation",
+      "importance_formula": "h_j=sum_i(k_i*r_ij)",
+      "missing_not_zero": true,
+      "normalization_denominator_zero": "STOP and human/quality review; do not silently assign 0 or 1",
+      "qfd_normalization": "(h_j - min(h_valid))/(max(h_valid) - min(h_valid))",
+      "qfd_normalization_reference": "only evaluated, active design requirements of same case",
+      "qfd_raw": "h_j=sum_i(k_i*r_ij)",
+      "rel_strength_nonnegative": true,
+      "relationship_scale": [
+        1,
+        3,
+        5,
+        7,
+        9
+      ],
+      "roof_excluded_from_h": true,
+      "unrelated_is_explicit_zero": true,
+      "user_need_importance_rating": {
+        "per_user_need": true,
+        "scale": "1–5"
+      }
+    },
+    "handbook_v0107": {
+      "dr_limit": null,
+      "coverage_statuses": [
+        "full",
+        "partial",
+        "unaddressed",
+        "uncertain"
+      ],
+      "roof_screen_values": [
+        "no_flag",
+        "synergy",
+        "conflict",
+        "dependency",
+        "uncertain",
+        "high_risk"
+      ],
+      "specification_sources": [
+        "user_statement",
+        "design_derivation",
+        "design_team_decision",
+        "external_standard"
+      ]
+    },
+    "supplementary_context": [
+      {
+        "key": "stage1/context_analysis",
+        "version": 1,
+        "payload": {
+          "case_id": "SYN_A_SLEEP",
+          "conflicts": [],
+          "context_summaries": [
+            {
+              "context_id": "UNSPECIFIED",
+              "evidence_ids": [
+                "E001",
+                "E002",
+                "E003"
+              ],
+              "participant_ids": [],
+              "summary": "此群組為未標示 context_id 的可用證據，共 3 筆（E001、E002、E003）。三筆皆無 participant_id，evidence_type 為 unspecified，source_type 為 other。證據未描述具體情境設定（地點、時間點、使用流程或裝置），因此不另行推定情境。就文字內容而言：E001 記載使用者希望睡前提醒次數可自行調整（唯一明確提及「睡前」與「提醒」者）；E002 記載使用者希望知道系統為何提出某項建議（未說明建議發生的時間或情境）；E003 記載使用者希望每週回顧目標進度（未說明回顧的方式或情境）。三筆皆為第三人稱、概括性的單句陳述，並非逐字引述，無法判定是使用者原話、研究者轉述或研究者推論。來源關係：三筆之間沒有可辨識的相互引用、重複或同一受訪者關係；是否出自同一來源或同一受訪者無法判定。"
+            }
+          ],
+          "data_gaps": [
+            "3 usable evidence item(s) carry no context_id"
+          ],
+          "excluded_evidence": [],
+          "risks": [
+            "來源性質不明：三筆 evidence_type 皆為 unspecified、source_type 皆為 other，下游階段可能將研究者轉述或推論誤當成使用者原話；在確認來源類型前，應避免視為直接使用者證據。",
+            "情境缺口：所有證據都沒有 context_id，若下游把 UNSPECIFIED 當成單一實際使用情境（例如全部視為睡前情境），會產生證據沒有支持的推論；只有 E001 明確提到睡前。",
+            "案例標題（睡前 AI 提醒與使用者控制）只是輸入的描述，不是證據；不得以標題補足 E002、E003 的情境。",
+            "敏感性：主題涉及睡眠與個人目標進度，可能與健康或生活習慣有關；目前證據文字不含可識別個人的資訊，但若後續補入原始訪談，需確認去識別化與授權。",
+            "證據量少（3 筆單句陳述）且沒有受訪者分布，無法判斷這些陳述在使用者之間的普遍程度或一致性。"
+          ],
+          "status": "needs_review",
+          "uncertainties": [
+            "E001–E003 是使用者原話、研究者摘要還是研究者推論無法判定（evidence_type = unspecified）。",
+            "source_type = other，未說明實際來源（訪談、問卷、觀察或文件）。",
+            "無 participant_id：無法判斷三筆來自同一位或不同受訪者，也無法判斷來源是否重複。",
+            "E002 所稱「某項建議」的內容、出現時機與情境未說明。",
+            "E003 的「目標」指的是什麼（例如是否與睡眠有關）、回顧以什麼形式進行，證據都沒有說明。",
+            "所有證據都缺 context_id，無法分出不同使用情境；本摘要只呈現 UNSPECIFIED 群組。"
+          ]
+        }
+      },
+      {
+        "key": "input/contexts",
+        "version": 1,
+        "payload": []
+      },
+      {
+        "key": "input/need_clues",
+        "version": 1,
+        "payload": []
+      }
+    ]
+  },
+  "inputs_hash": "56fedd97b1946114c4ec2ea6ff8918632d9209f0ff8e63d085f5eac903aec8e5",
+  "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/SMOKE-SYN01-LIVE-A-20261122/variants/A/rep01/runs/SYN_A_SLEEP/A/RUN-20261122T030710-5ea06c/agent_tasks/single_llm__translate_qfd__a1__56fedd97/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "requirement_id",
+            "requirement_text",
+            "linked_need_ids",
+            "evidence_ids",
+            "relations",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "requirement_id": {
+              "type": "string"
+            },
+            "requirement_text": {
+              "type": "string"
+            },
+            "linked_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "relations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "need_id",
+                  "strength"
+                ],
+                "properties": {
+                  "need_id": {
+                    "type": "string"
+                  },
+                  "strength": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          1,
+                          3,
+                          5,
+                          7,
+                          9
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "positive",
+                      "negative",
+                      "none",
+                      "undetermined"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "qfd_raw": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "roof": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_a",
+            "requirement_b",
+            "correlation",
+            "status"
+          ],
+          "properties": {
+            "requirement_a": {
+              "type": "string"
+            },
+            "requirement_b": {
+              "type": "string"
+            },
+            "correlation": {
+              "enum": [
+                "strong_positive",
+                "weak_positive",
+                "strong_negative",
+                "weak_negative",
+                "none",
+                null
+              ]
+            },
+            "rationale": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "status": {
+              "enum": [
+                "proposed",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "mandatory_review_tags": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "category"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "category": {
+              "enum": [
+                "safety",
+                "privacy",
+                "accessibility",
+                "regulatory"
+              ]
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "dr_details": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "core_name",
+            "design_objective",
+            "trigger_context",
+            "system_behavior",
+            "observable_result",
+            "verification",
+            "primary_need_ids",
+            "secondary_need_ids",
+            "specification_items",
+            "open_points",
+            "functional_objective",
+            "principal_requirement",
+            "verification_criteria",
+            "evidence_basis"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "core_name": {
+              "type": "string"
+            },
+            "design_objective": {
+              "type": "string"
+            },
+            "trigger_context": {
+              "type": "string"
+            },
+            "system_behavior": {
+              "type": "string"
+            },
+            "observable_result": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "type": "string"
+            },
+            "primary_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "secondary_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "specification_items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item",
+                  "value",
+                  "source",
+                  "status",
+                  "evidence_ids"
+                ],
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "enum": [
+                      "user_statement",
+                      "design_derivation",
+                      "design_team_decision",
+                      "external_standard"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "candidate",
+                      "approved"
+                    ]
+                  },
+                  "evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "open_points": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "functional_objective": {
+              "type": "string"
+            },
+            "principal_requirement": {
+              "type": "string"
+            },
+            "verification_criteria": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence_basis": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "user_evidence_ids",
+                "design_inference",
+                "technical_assumptions"
+              ],
+              "properties": {
+                "user_evidence_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "design_inference": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "technical_assumptions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "assumption",
+                      "status",
+                      "evidence_ids"
+                    ],
+                    "properties": {
+                      "assumption": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "unverified",
+                          "evidence_supported"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "relation_notes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "need_id",
+            "reason",
+            "evidence_ids",
+            "ur_objective",
+            "dr_mechanism",
+            "strength_rationale"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "need_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ur_objective": {
+              "type": "string"
+            },
+            "dr_mechanism": {
+              "type": "string"
+            },
+            "strength_rationale": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "coverage": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "need_id",
+            "status",
+            "supporting_requirement_ids",
+            "gap",
+            "disposition_proposal"
+          ],
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "full",
+                "partial",
+                "unaddressed",
+                "uncertain"
+              ]
+            },
+            "supporting_requirement_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "gap": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "disposition_proposal": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "aspect_coverage": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "aspect_id",
+                  "status",
+                  "supporting_requirement_ids",
+                  "gap"
+                ],
+                "properties": {
+                  "aspect_id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "full",
+                      "partial",
+                      "unaddressed",
+                      "uncertain"
+                    ]
+                  },
+                  "supporting_requirement_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "gap": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "negative_impacts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "affected",
+            "risk",
+            "evidence_ids",
+            "handling_proposal"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "affected": {
+              "type": "string"
+            },
+            "risk": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "handling_proposal": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "roof_screening": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pair",
+            "screen",
+            "note"
+          ],
+          "properties": {
+            "pair": {
+              "type": "string"
+            },
+            "screen": {
+              "enum": [
+                "no_flag",
+                "synergy",
+                "conflict",
+                "dependency",
+                "uncertain",
+                "high_risk"
+              ]
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "requirements",
+      "roof",
+      "mandatory_review_tags",
+      "dr_details",
+      "relation_notes",
+      "coverage",
+      "negative_impacts",
+      "roof_screening"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8"
+}

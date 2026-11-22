@@ -1,0 +1,641 @@
+{
+  "task_id": "need_structurer__structure_needs__a1__105a93d9",
+  "subagent": "smpf-need-structurer",
+  "agent_id": "need_structurer",
+  "task": "structure_needs",
+  "case_id": "SYN_A_SLEEP",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-22T03:06:57.104+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "need_structurer/structure_needs@v3+r0107+r0108+68922b4dab",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: structure_needs\nForm atomic user-need (UR) candidates from the evidence and context summary. A UR states a USER NEED (the WHAT): the outcome, control, understanding or feeling the evidence shows the user needs, written from the user's side and at the level the evidence supports (SOP example: evidence \"do not want frequent reminders at night\" -> UR \"can control bedtime reminder frequency\"). Do not write a UR as a design requirement (the HOW): no specific UI element, mechanism, parameter value or implementation (for example a button, a fixed cap, a preview screen). Design requirements are produced only in Stage 2 through QFD (SOP 02: URs are WHATs, DRs are HOWs). When a participant proposes a concrete solution, state the need it expresses as the UR and keep the proposed solution in `ambiguity_note` as \"solution idea for Stage 2: ...\"; do not broaden it into a deeper need the evidence does not state. Context-dependent preferences: when evidence from different contexts points in different directions, do not merge the opposite preferences into one UR and do not drop either side; keep the context in each UR's text and evidence and report the tension in `conflicts`. Each UR: `need_id` (UR01, UR02, ...), short `text`, one primary `experience_level` (visceral / behavioral / reflective) and one primary `design_category` (form / function / use / emotion), optional secondary tags (never repeating the primary), `evidence_ids` (at least one), `importance: null` (importance is supplied by researchers, never by you), `ambiguity_note`, `status`. Do not assume visceral=form, behavioral=function/use or reflective=emotion. Review duplicates, compound and conflicting needs and record every merge or split in `dedup_review` (`performed: true`). Classification stability: if the evidence leaves another PRIMARY `experience_level` or `design_category` plausible for a UR, list that UR in `classification_review` with each alternative and the reason; the engine then routes the UR to human review (`needs_review`). Do not hide a plausible alternative only in `ambiguity_note`. If no UR has a plausible alternative primary classification, return `classification_review: []`.\nRound-1 rules (prompt v6, engine 0.5.2 candidate; shared by every condition). (a) Psychological-support content: when an excerpt states a psychological or affective state (stress, worry, low mood, self-doubt, loss of motivation, feeling alone, wanting reassurance), do not cite it only as support for a functional UR; express the need it states at the level the excerpt supports (its own UR, or explicitly in the text of the UR that cites it). Never infer a state the excerpt does not state. (b) Opposite preferences of different participants (one wants X, another the opposite, e.g. pressure versus no pressure) go into `conflicts` with both evidence IDs, also within one context. (c) Atomic URs: if one UR text joins two requests supported by different excerpts that could be met separately, split it and record the split in `dedup_review`, or report why not in `uncertainties`. Never merge or split only to change the number of URs. (d) Classification: decide each primary level and category from the SOP definitions applied to the cited evidence, not from the usual pairing; a UR that describes the user's own behaviour or wellbeing outcome (rather than something the product does or how it is used) must be checked against the SOP definition of `function` and listed in `classification_review` when another primary category is plausible.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# 需求結構化代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\n需求結構化代理，受約束處方型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\n情境摘要、G1 授權 Evidence、雙層分類規則。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n含雙層主類別及 Evidence ID 的候選 UR、合併／拆分紀錄。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n沒有 Evidence 就新增需求；從情感主題直接推出 SOC 分數。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n原句混合多訴求或分類邊界不清時提出 needs_review。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Method SOP (02_SMPF_Method_Rules)\n# 01｜雙層使用者需求分類 SOP（G1）\n\n## 第一層：使用者經驗層次\n- 本能層（visceral）：直接感官刺激、初步感受與立即性的感知需求，如燈光刺眼、聲音擾人。\n- 行為層（behavioral）：操作流程、行動、效率、控制與執行任務的需求，如睡前容易操作、可停止提醒。\n- 反思層（reflective）：認知評價、自我認同、價值、心理安定與意義相關需求，如希望理解 AI 建議對自身目標的意義。\n\n## 第二層：設計關注面向\n- 造形（form）：外觀、視覺呈現、色彩、材質、形體、感官形式及直接感知的設計表現。\n- 功能（function）：系統或產品需提供的功能／處理能力；關注產品「能做什麼」。\n- 使用（use）：介面流程、操作方式、可近性、控制、例外處理與互動情境；關注「如何使用」。\n- 情感（emotion）：安心感、陪伴互動、個人價值、動機、支持體驗；關注「怎樣的心理感受」。\n\n## 判斷順序\n1. 對每份可使用的 Evidence 建立 ID、來源與情境；未授權或可識別的原始資料先阻擋。\n2. 僅摘錄原始使用者表述，不把推測當使用者說法。\n3. 提出一筆原子化的 UR 候選（可被單獨評估，不在同一筆混合多個互不相干的訴求）。\n4. 依使用者「經驗內容」指定第一層主類別；依「轉譯成設計時的關注內容」指定第二層主類別。\n5. 主分類各一；必要時另外留次分類，但同一需求不因多標籤自動重複加權。\n6. 跨類或證據不足時標記 needs_review 或 abstain，不自動發明新證據。\n7. 比對語義重複、複合與衝突需求，保留原證據對照，再進入 UR 重要度評分。\n\n## 類別間最常見的判斷邊界\n- 行為層 vs 情感面向：前者是第一層「經驗種類」，後者是第二層「設計關注」，可交叉；不存在固定一對一配對。\n- 功能 vs 使用：有無提供特定能力屬功能；流程、操作、可拒絕及恢復路徑屬使用。\n- 造形 vs 情感：對色彩與材質的直接感知屬造形；長期的安心、價值與認同偏向情感。\n- 不得預設「本能=造形、行為=功能／使用、反思=情感」為唯一組合；需依證據主軸判斷。\n\n## 示意（非六組歷史案例的原始事實）\n原始證據「晚上不想被頻繁的提醒打斷」→ 候選 UR「可控制睡前提醒頻率」→ 第一層：行為、第二層：使用。若無此類實際 Evidence，系統不得把示例自行加入真實案例。\n\n## G1 必要輸出\nUR ID、精簡描述、雙層主分類、可選的次分類、原 Evidence ID、來源定位、缺漏／衝突狀態、人工覆核標記。\n\n\n# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they differ from the role specification or SOP above, these rules take precedence.\nThis run follows the researcher's handbook v0.10.7 as amended by v0.10.8. Formulas, the four stages, the four gates, the seven agents and the three rankings are unchanged. Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no minimum (never pad). Never merge, drop or split anything only to meet a limit, never drop a need because of low frequency or an unapproved importance, and never imagine missing evidence. When a limit cannot be met by reasonable integration, keep everything, say so, and leave the decision to the researcher (the engine escalates it). Anchors marked candidate are not validated: do not call them official rules.\n\nProcedure for G1 (G1-01 evidence and completeness, G1-02 integration, G1-03 two-layer classification, G1-04 quantity and exceptions):\n1. Candidates first. Extract every candidate user need from the evidence into `candidate_needs` (`candidate_id` C01, C02, ...; short `text`; its own `evidence_ids`). One candidate per distinct need an excerpt expresses; also keep low-frequency needs with a high impact.\n2. Integrate a candidate with others into one formal UR only when they share the same core purpose, the same use context and the same expected result, and the formal UR keeps every candidate's information (its differences, evidence, two-layer classification and how it would translate into design). Semantic similarity alone is not enough; if integration would lose important information, do not integrate. Never integrate to reach any number.\n3. For every candidate set `disposition` and `formal_need_ids`: `kept` (became one formal UR on its own), `merged` (joined with other candidates in one formal UR), `split` (its content went into two or more formal URs), `not_carried` (in no formal UR; `formal_need_ids: []`). Use `not_carried` only when the candidate is not a user need (for example a pure solution idea whose need another UR already states) or lies outside the stated research scope, and give the `reason`; never for low frequency, importance or the limit. `reason` explains every merged, split or not_carried disposition (null for kept). A person reviews every not_carried candidate.\n4. A formal UR cites the evidence of every candidate it was formed from. For a split candidate every evidence item lands in at least one part.\n5. `ur_details`: one entry per formal UR. `support_type`: `direct` (a user states the need), `inferred` (a reasonable inference from what users said or did; say why in `support_note`), `insufficient` (the evidence is too thin: keep the UR, mark it, never fill the gap; a person decides). `integration_note`: whenever a UR joins two or more candidates, state the shared core purpose, context and expected result; otherwise null. `sub_aspects` (optional, engine 0.9.1): when one UR keeps two or more parts that must be checked separately downstream (for example a directly stated part and an inferred part), list each part with `aspect_id` (`<UR id>-A`, `-B`, ...), a short `text`, its own `support_type` and its own `evidence_ids` (a subset of the UR's evidence). The UR's `support_type` is the strongest of its parts; a direct UR never stands for a part that is only inferred. Leave `sub_aspects` out for a single-aspect UR.\n6. Decide the primary two-layer classification of every formal UR again from all its evidence after integration.\n7. Limit: handbook v0.10.8 has no UR count limit; set `limit_note: null`. Never use an unapproved importance to decide what to keep (importance is assessed only after G1).\n8. Keep `dedup_review` consistent with `candidate_needs`: record each merge and split there too (`from` = candidate ids, `into` = formal UR ids).\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nG1 under handbook v0.10.8:\n1. Evidence audit (`evidence_audit`): one entry for EVERY evidence ID in `inputs.handbook_v0108.audit_every_evidence_id` (every authorised item, also the research team's form clues): `evidence_id`; `status` = `generates_new_ur` (the item is the origin of a UR), `supports_existing_ur` (it adds support to a UR another item originated), `context_only` (situation, background, use context: no user need), `out_of_scope` (outside the stated research scope), `needs_human_review` (you cannot decide whether it states a user need); `need_ids` = the URs it generates or supports ([] otherwise); `reason` = why (REQUIRED for context_only, out_of_scope and needs_human_review: say why this item produced no UR; may be null otherwise); `psychological_support_signal` = true when the excerpt states a psychological or affective state or need (stress, worry, fear, frustration, low mood, wanting reassurance, feeling of control, trust), else false. Every UR has at least one `generates_new_ur` item, and a UR's `evidence_ids` and the audit agree both ways.\n2. Low-frequency needs: a need stated by one participant is kept when it matters, in particular a psychological-support need. Never mark an item with a psychological-support signal `context_only` or `out_of_scope` just because nobody else said it; if you are unsure, use `needs_human_review`.\n3. Merge candidates into one UR only when their core purposes and meanings genuinely overlap (same core purpose, same use context, same expected result) and nothing is lost; semantic closeness alone is not enough. With no count limit there is never a reason to merge for size.\n4. For every formal UR, `ur_details` additionally has: `classification_rationale` = {`experience_level`: why visceral / behavioral / reflective follows from the cited evidence under the SOP definition, `design_category`: why form / function / use / emotion follows}; `justification` = the evidence-based reason this is a user need (which evidence, what it shows), in one or two sentences.\n5. `limit_note`: null (there is no limit).",
+  "revision_notes": [],
+  "inputs": {
+    "evidence": [
+      {
+        "evidence_id": "E001",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望睡前提醒次數可自行調整。"
+      },
+      {
+        "evidence_id": "E002",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望知道系統為何提出某項建議。"
+      },
+      {
+        "evidence_id": "E003",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望每週回顧目標進度。"
+      }
+    ],
+    "context_summaries": [
+      {
+        "context_id": "UNSPECIFIED",
+        "evidence_ids": [
+          "E001",
+          "E002",
+          "E003"
+        ],
+        "participant_ids": [],
+        "summary": "synthetic test summary"
+      }
+    ],
+    "need_clues": [],
+    "classification_rules": {
+      "allow_secondary_tags": true,
+      "classification_primary_each_level": true,
+      "design_categories": [
+        "造形",
+        "功能",
+        "使用",
+        "情感"
+      ],
+      "experience_levels": [
+        "本能層",
+        "行為層",
+        "反思層"
+      ],
+      "need_evidence_required": true,
+      "source_status": "confirmed_from_manuscript; MAS exception handling proposed"
+    },
+    "handbook_v0108": {
+      "evidence_statuses": [
+        "generates_new_ur",
+        "supports_existing_ur",
+        "context_only",
+        "out_of_scope",
+        "needs_human_review"
+      ],
+      "ur_limit": null,
+      "audit_every_evidence_id": [
+        "E001",
+        "E002",
+        "E003"
+      ]
+    }
+  },
+  "inputs_hash": "105a93d92714a9fbf5b9b581deba343cb7790418126124e43c698b49f7dc0ec8",
+  "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/SMOKE-SYN01-SCRIPTED-20261122/variants/X_semantic_qc_off/rep01/runs/SYN_A_SLEEP/B1/RUN-20261122T030657-c9be1e/agent_tasks/need_structurer__structure_needs__a1__105a93d9/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "need_id",
+            "text",
+            "experience_level",
+            "design_category",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "need_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "experience_level": {
+              "type": "string",
+              "enum": [
+                "visceral",
+                "behavioral",
+                "reflective"
+              ]
+            },
+            "design_category": {
+              "type": "string",
+              "enum": [
+                "form",
+                "function",
+                "use",
+                "emotion"
+              ]
+            },
+            "secondary_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "visceral",
+                  "behavioral",
+                  "reflective"
+                ]
+              }
+            },
+            "secondary_categories": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "form",
+                  "function",
+                  "use",
+                  "emotion"
+                ]
+              }
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "importance": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ambiguity_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "dedup_review": {
+        "type": "object",
+        "properties": {
+          "performed": {
+            "type": "boolean"
+          },
+          "merges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "performed",
+          "merges",
+          "splits",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "classification_review": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "experience_level": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "visceral",
+                          "behavioral",
+                          "reflective"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "design_category": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "form",
+                          "function",
+                          "use",
+                          "emotion"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "experience_level",
+                  "design_category",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "need_id",
+            "alternatives"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "candidate_needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "candidate_id",
+            "text",
+            "evidence_ids",
+            "disposition",
+            "formal_need_ids",
+            "reason"
+          ],
+          "properties": {
+            "candidate_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "disposition": {
+              "enum": [
+                "kept",
+                "merged",
+                "split",
+                "not_carried"
+              ]
+            },
+            "formal_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ur_details": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "need_id",
+            "support_type",
+            "support_note",
+            "integration_note",
+            "classification_rationale",
+            "justification"
+          ],
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "support_type": {
+              "enum": [
+                "direct",
+                "inferred",
+                "insufficient"
+              ]
+            },
+            "support_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "integration_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sub_aspects": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "aspect_id",
+                  "text",
+                  "support_type",
+                  "evidence_ids"
+                ],
+                "properties": {
+                  "aspect_id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "support_type": {
+                    "enum": [
+                      "direct",
+                      "inferred",
+                      "insufficient"
+                    ]
+                  },
+                  "evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "classification_rationale": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "experience_level",
+                "design_category"
+              ],
+              "properties": {
+                "experience_level": {
+                  "type": "string"
+                },
+                "design_category": {
+                  "type": "string"
+                }
+              }
+            },
+            "justification": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "limit_note": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "evidence_audit": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_id",
+            "status",
+            "need_ids",
+            "reason",
+            "psychological_support_signal"
+          ],
+          "properties": {
+            "evidence_id": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "generates_new_ur",
+                "supports_existing_ur",
+                "context_only",
+                "out_of_scope",
+                "needs_human_review"
+              ]
+            },
+            "need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "psychological_support_signal": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "needs",
+      "dedup_review",
+      "classification_review",
+      "candidate_needs",
+      "ur_details",
+      "limit_note",
+      "evidence_audit"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8"
+}

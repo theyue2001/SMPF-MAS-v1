@@ -1,0 +1,170 @@
+{
+  "check": "mechanism_ablation_integrity",
+  "status": "pass",
+  "runs": {
+    "B1": "RUN-20261122T030656-f90c57",
+    "B2": "RUN-20261122T030656-341139"
+  },
+  "checks": [
+    {
+      "id": "conditions",
+      "status": "pass",
+      "detail": "run conditions are B1 / B2 (expected B1 / B2)",
+      "evidence": null
+    },
+    {
+      "id": "same_case_input",
+      "status": "pass",
+      "detail": "same case and input hash",
+      "evidence": {
+        "B1": "1dc5a962e4dd389a5986ba1d2e53ee4e3f54cefec4d121230070d5750827b0dc",
+        "B2": "1dc5a962e4dd389a5986ba1d2e53ee4e3f54cefec4d121230070d5750827b0dc"
+      }
+    },
+    {
+      "id": "config_identical_except_condition",
+      "status": "pass",
+      "detail": "configs identical; the condition id is the only setting that differs (it is not part of the config)",
+      "evidence": {
+        "config_hash": "80088011cfdab2da75af98181c68e03651540e5ac287b74aedbfb71f74843c2c"
+      }
+    },
+    {
+      "id": "versions_and_backend",
+      "status": "pass",
+      "detail": "same engine / method / schema / scoring versions, backend and declared model",
+      "evidence": {
+        "B1": [
+          {
+            "engine_version": "0.10.1",
+            "method_version": "SMPF-MAS spec v0.10 / formula 0.7",
+            "schema_version": "spec-v0.10+eng-0.2",
+            "scoring_sha256": "c2edfc6af90820133439669d6fd1cb08bdf124470cf919a78a4a74911a180212"
+          },
+          {
+            "type": "claude_code",
+            "tasks_dir": "<run_dir>/agent_tasks"
+          },
+          [
+            "claude-code:inherit"
+          ]
+        ],
+        "B2": [
+          {
+            "engine_version": "0.10.1",
+            "method_version": "SMPF-MAS spec v0.10 / formula 0.7",
+            "schema_version": "spec-v0.10+eng-0.2",
+            "scoring_sha256": "c2edfc6af90820133439669d6fd1cb08bdf124470cf919a78a4a74911a180212"
+          },
+          {
+            "type": "claude_code",
+            "tasks_dir": "<run_dir>/agent_tasks"
+          },
+          [
+            "claude-code:inherit"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "retrieval_switch",
+      "status": "pass",
+      "detail": "supplementary_retrieval_enabled logged as B1=True, B2=False",
+      "evidence": null
+    },
+    {
+      "id": "retrieval_used_in_B1",
+      "status": "pass",
+      "detail": "B1 performed supplementary cross-stage retrieval",
+      "evidence": {
+        "memory_retrieval_events": 4,
+        "retrieve_allowed_rows": 12
+      }
+    },
+    {
+      "id": "retrieval_absent_in_B2",
+      "status": "pass",
+      "detail": "every supplementary retrieval attempt in B2 was denied as ablated",
+      "evidence": {
+        "retrieve_ablated_rows": 4,
+        "memory_retrieval_ablated_events": 4
+      }
+    },
+    {
+      "id": "basic_memory_present",
+      "status": "pass",
+      "detail": "basic persistence and every necessary hand-off key present for the stages each run reached",
+      "evidence": {
+        "B1": [
+          "intake",
+          "stage1",
+          "G1",
+          "stage2",
+          "G2",
+          "stage3",
+          "G3",
+          "G4"
+        ],
+        "B2": [
+          "intake",
+          "stage1",
+          "G1",
+          "stage2",
+          "G2",
+          "stage3",
+          "G3",
+          "G4"
+        ]
+      }
+    },
+    {
+      "id": "essential_handoffs_identical",
+      "status": "pass",
+      "detail": "the same 96 essential (actor, key) hand-off reads occurred in B1 and B2",
+      "evidence": null
+    },
+    {
+      "id": "packets_no_supplementary_context",
+      "status": "pass",
+      "detail": "no B2 packet carries supplementary_context; B1 QFD/SOC packets do",
+      "evidence": {
+        "B1_packets": 8,
+        "B2_packets": 8
+      }
+    },
+    {
+      "id": "governance_mechanisms_present",
+      "status": "pass",
+      "detail": "QC gate checks, coordinator gate passes and the human-escalation channel are present in both runs",
+      "evidence": {
+        "B1": {
+          "gate_passes": [
+            "G1",
+            "G2",
+            "G3",
+            "G4"
+          ],
+          "escalations": 3,
+          "human_decisions": 3
+        },
+        "B2": {
+          "gate_passes": [
+            "G1",
+            "G2",
+            "G3",
+            "G4"
+          ],
+          "escalations": 3,
+          "human_decisions": 3
+        }
+      }
+    },
+    {
+      "id": "log_integrity",
+      "status": "pass",
+      "detail": "both execution logs verify",
+      "evidence": null
+    }
+  ],
+  "note": "B2 must differ from B1 only in supplementary cross-stage retrieval (08/03, 08/04). This check does not evaluate the effect of that retrieval."
+}
