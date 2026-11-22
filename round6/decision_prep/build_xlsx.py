@@ -81,6 +81,6 @@ out = "/Users/adat/SMPF-MAS-v1/round6/decision_prep/SMPF_Round6_Decision_Table.x
 wb.save(out); print(out, wb.sheetnames)
 # manifest template: every decision pending, no operations
 man = {"schema": "smpf-round6-decision-manifest-0.1", "basis_run": "RUN-20261121T080323-802c96-SBX-V01010-R5__PRC-20261122-02", "evaluation_mode": "DEVELOPMENT",
-       "instructions": "status: pending|approved. A decision is applied only if status=approved AND approved_by AND decision_record_id are filled by the researcher. ops: [{op:set_k,need_id,value:1-5|null}|{op:set_r,need_id,requirement_id,value:0/1/3/5/7/9|null}]. Nothing here is pre-approved.",
+       "instructions": "status: pending|approved. A decision is applied only if status=approved AND approved_by AND decision_record_id are filled by the researcher. ops: [{op:set_k,need_id,value:1-5|null (null = 不為該 UR 提供 k，只適用於新 run 的 G2；現有 run 的 post-run-correction 只接受 1-5)}|{op:set_r,need_id,requirement_id,value:0/1/3/5/7/9|null}]. Nothing here is pre-approved.",
        "decisions": [{"id": d["id"], "status": "pending", "approved_by": None, "decision_record_id": None, "choice": None, "ops": [], "recommended_ops_for_reference": ([{"op": "set_k", "need_id": u["need_id"], "value": None} for u in ph] if d["id"] == "D-01" else [])} for d in sorted(DD.DECISIONS, key=lambda d: d["id"])]}
 json.dump(man, open("/Users/adat/SMPF-MAS-v1/round6/decision_prep/approved_decisions_TEMPLATE.json", "w"), ensure_ascii=False, indent=1)

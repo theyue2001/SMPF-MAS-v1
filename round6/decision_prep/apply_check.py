@@ -6,7 +6,7 @@
   (pending decisions are never applied, never defaulted, never imputed);
 * an operation is APPLICABLE only if its target in the new run is the same thing the researcher saw in the reference run
   (same UR text + evidence set; same DR text), otherwise NEEDS_RECONFIRMATION (the new run regenerated different content);
-* k values must be integers 1-5 or null (null = not evaluated; never 0); r values 0/1/3/5/7/9 or null.
+* k values must be integers 1-5 or null (null = the UR gets no k in the fresh run's G2, i.e. stays unrated; never 0; the engine's post-run-correction cannot set null); r values 0/1/3/5/7/9 or null.
 It reads two state files made by extract_state.py and writes only the report. It does not touch any run or approval.
 """
 import hashlib, json, sys

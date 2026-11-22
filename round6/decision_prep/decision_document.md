@@ -10,7 +10,7 @@
 
 - 目前第 1 名 DR17 不穩：M 值 0.409 對 DR18 的 0.370；上述任一項改變多半就使 DR18 成為第 1。**在這些決定前，不應把第 1 名視為已核准結果。**
 
-- 引擎行為（已核對程式）：任一 k 為 null 時，計算狀態為 importance_missing，**不會產生 Q／M／P 與三排序**。因此 15 項佔位改 null 後，新一輪只能產出『診斷情境』，不是核准排名（§4、§6）。
+- 引擎行為（已核對程式）：任一 k 為 null 時，計算狀態為 importance_missing，**不會產生 Q／M／P 與三排序**。因此 15 項佔位改 null 後，新一輪只能產出『診斷情境』，不是核准排名（§4、§6）。**另外：現有 run 無法把 k 改成 null**（post-run-correction 的 importance_k 只接受 1–5，沒有移除紀錄的操作），null 只能在新 run 的 G2 以「不提供 k」實現——這是我在決定包初版漏掉的限制，已更正。
 
 - 證據與推論分欄：『證據』＝受訪者原話（逐字，附受訪者 ID；原文見附錄 A）；『設計／審查推論』＝稽核代理或設計推論，不是使用者說的話。
 
@@ -18,9 +18,9 @@
 
 | 影響序 | 套用序 | 決定 | 相關 UR／DR | 建議判斷（摘要） | 需要的核准 |
 |---|---|---|---|---|---|
-| 1 | 3 | D-01（k） | UR03、05、06、07、09、15、22、24、25、27、29、30、31、32、33 | 15 項佔位 k 全改 null，補訪談後重判（覆核 15／15 同意） | 研究者具名 post-run-correction（可逐項或整批；可只核准部分，其餘維持 pending）。 |
+| 1 | 3 | D-01（k） | UR03、05、06、07、09、15、22、24、25、27、29、30、31、32、33 | 15 項佔位 k 全改 null，補訪談後重判（覆核 15／15 同意） | 研究者具名，並決定在新 run 的 G2 不為這 15 項提供 k（可逐項或整批；可只核准部分，其餘維持 pending）。若改為 1–5，須附後果證據；現有 run 只能用 post-run-correction 把 k 改成 1–5，不能改成 null。 |
 | 2 | 5 | D-03（r） | DR17×UR26（5）、DR17×UR14（9） | DR17×UR26 5→3；DR17×UR14 未拆 9→7（拆分後 A 可維持 9）；先看 D-07 | 研究者具名；r 變更屬研究判斷，Claude 與稽核代理都不能代決。 |
-| 3 | 4 | D-02（k） | UR26 | 不建議維持 3；null（一致原則）或 2，由研究者判斷 | 研究者具名 post-run-correction。 |
+| 3 | 4 | D-02（k） | UR26 | 不建議維持 3；null（一致原則）或 2，由研究者判斷 | 研究者具名；值 2 用 post-run-correction，null 須在新 run 的 G2 不提供 k。 |
 | 4 | 1 | D-07（G1） | UR13（含 UR01、UR06、UR14、UR29） | 拆分 UR13（13-A／13-B）及 UR01、06、14；UR29 不拆；子 UR 的 k 重判 | 研究者在 G1 以 R01 拆分／合併程序決定（具名）。 |
 | 5 | 6 | D-06（G2 屋頂） | DR05~DR17、DR06~DR08、DR11~DR16、DR16~DR26 | 四組都維持強負相關、不降級；設計團隊寫入預設行為與 resolved 紀錄 | 設計團隊＋研究者具名（R08 resolved 紀錄）；Claude 不寫 resolved。 |
 | 6 | 1 | D-08（G1） | 空氣調節／空氣循環（候選 MISSING-1） | 不新增 UR；補訪談確認 E-0054 | 研究者（G1）。 |
@@ -168,9 +168,9 @@
 | 設計／審查推論（非使用者所說） | 『k=1 是最低錨點』是研究者的處理規則，不是證據判斷；與證據導出的 k=1（例如 UR19）在數字上無法區分。 |
 | 建議判斷 | 15 項全部改為 null（未評估），並以補充訪談取得後果證據後重判。獨立覆核 15／15 同意。 |
 | 替代判斷 | (A) 維持研究者佔位 k=1，但所有輸出一律標『非證據判斷』，排名只作診斷；(B) 研究者逐項自行依證據評 k 並寫理由（不得由 Claude 代評）。 |
-| 對 G1–G4 的影響（R13） | G1：不受影響；G2：以 post-run-correction 產生新版核准（研究者具名；舊核准不得沿用）；G3：保留（SOC 與 DR 內容未變，依 R13 不過期）；G4：任何 k 為 null 時引擎狀態為 importance_missing：不產生 h／Q／M／P 與三排序，直到每個 UR 都有核准的 k；期間只能提供診斷情境 |
+| 對 G1–G4 的影響（R13） | G1：不受影響；G2：**現有 run 無法套用 null**：post-run-correction 的 importance_k 只接受 1–5，且這些 k 現為研究者紀錄、引擎沒有移除紀錄的操作；null（未評分）只能在新 run 的 G2 以『不為該 UR 提供 k』實現；G3：保留（SOC 與 DR 內容未變，依 R13 不過期）；G4：任何 k 未評分時引擎狀態為 importance_missing：不產生 h／Q／M／P 與三排序，直到每個 UR 都有核准的 k；期間只能提供診斷情境 |
 | 維持現狀的風險 | 15／33 項 k 不是證據；排名因此不穩：佔位全設 3 → 第 1 名變 DR31（τ-b 0.386）；設 2 → τ-b 0.717；全部移出 → τ-b 0.800。這是最大的單一排名不確定來源。 |
-| 需要的核准 | 研究者具名 post-run-correction（可逐項或整批；可只核准部分，其餘維持 pending）。 |
+| 需要的核准 | 研究者具名，並決定在新 run 的 G2 不為這 15 項提供 k（可逐項或整批；可只核准部分，其餘維持 pending）。若改為 1–5，須附後果證據；現有 run 只能用 post-run-correction 把 k 改成 1–5，不能改成 null。 |
 
 ### D-03（r）　影響序 2／套用序 5
 
@@ -198,9 +198,9 @@
 | 設計／審查推論（非使用者所說） | 『情緒是需求未滿足的後果』是反推；且與 UR01（涼爽）、UR14（回家先涼）部分重疊。稽核提案 2，但覆核『不確定』：與 UR03、UR13 等『只有優點者改 null』的處理不一致。 |
 | 建議判斷 | 不建議維持 3。依 k 量尺『證據未顯示未滿足後果時應棄權』，建議 null；若研究者認為三位的直接情緒陳述已達錨點 2（局部不便），可為 2。選 null 或 2 屬研究判斷。 |
 | 替代判斷 | 維持 3（需研究者寫理由說明為何優點陳述可作為後果證據）；或 2（稽核提案）。 |
-| 對 G1–G4 的影響（R13） | G1：不受影響；G2：以 post-run-correction 產生新版核准（研究者具名；舊核准不得沿用）；G3：保留（SOC 與 DR 內容未變，依 R13 不過期）；G4：過期；重算 h／Q／M／P 與三排序後須重新核准 |
+| 對 G1–G4 的影響（R13） | G1：不受影響；G2：改為 2：現有 run 可用 post-run-correction 的 importance_k（1–5，須附後果與證據）產生新版核准；改為 null：同 D-01，只能在新 run 實現；G3：保留（SOC 與 DR 內容未變，依 R13 不過期）；G4：過期；重算 h／Q／M／P 與三排序後須重新核准 |
 | 維持現狀的風險 | k 單獨由 3 改為 2 或 null 都使第 1 名由 DR17 變 DR18（診斷）；維持 3 則與 D-03(a) 的 r=5 共同抬高 DR17。 |
-| 需要的核准 | 研究者具名 post-run-correction。 |
+| 需要的核准 | 研究者具名；值 2 用 post-run-correction，null 須在新 run 的 G2 不提供 k。 |
 
 ### D-07（G1）　影響序 4／套用序 1
 
@@ -548,7 +548,7 @@
 | F2 新執行 | `python -m smpf_mas pilot start <pilot_dir> --variant B1 --backend claude_code --orchestrator-model claude-sonnet-5-5`。不得使用 pilot-fork（會沿用母 run_id 與歷史核准）。 | 新的 run_id（須不同於 RUN-20261121T080323-802c96） | run_id 相同即停止 |
 | F3 G1 | 子代理重新產生 UR；證據沿用（輸入雜湊相同）。D-07、D-08、D-12、D-13 由研究者在 G1 以 R01／R08 程序輸入。 | G1 新核准（具名） | 停在每個人工決定；Claude 不核准 |
 | F4 套用檢查 | `python round6/decision_prep/extract_state.py <新 run> new_state.json`，再 `python round6/decision_prep/apply_check.py approved_decisions.json state.json new_state.json --out apply_report.json`。applicable 者才可由研究者在該 Gate 輸入；needs_reconfirmation（新 run 重新產生了不同內容）退回研究者。 | apply_report.json | 不得略過；pending 一律不套用 |
-| F5 G2 | k：agent 候選＋研究者 importance_review；pending 的 k 填 null（不是 0、不補值、不估算）。D-03、05、06、09、10、11、14 在此輸入。R11 放行重新評估。 | G2 核准或 BLOCKED（誠實呈現） | 引擎對 null k 回報 importance_missing；是否能續行以實測為準，不強行 |
+| F5 G2 | k：agent 候選＋研究者 importance_review；pending 的 k＝不為該 UR 提供 k（UR 維持未評分；不是 0、不補值、不估算；現有 run 的 post-run-correction 不能把 k 設成 null）。F1 乾跑時核對 k 審查政策：未經研究者審查的 AI 候選不得進入計算。D-03、05、06、09、10、11、14 在此輸入。R11 放行重新評估。 | G2 核准或 BLOCKED（誠實呈現） | 引擎對 null k 回報 importance_missing；是否能續行以實測為準，不強行 |
 | F6 G3 | SOC 候選；模擬覆核（若採用）一律標 SIMULATED；D-15 重評格由研究者輸入。 | S；標示受測者 SOC＝0 | — |
 | F7 G4 | k 完整→三排序同時計算；k 有 pending→只產出診斷情境：`python round6/decision_prep/scenarios.py <新 run> new_state.json diag.json`（標『診斷—未核准』），不出核准排名。方法決定屬設計團隊，Claude 不選。 | 三排序或診斷情境表 | 不得把診斷情境當最終排序 |
 | F8 驗證 | `pilot verify`、`verify-log`、`verify-calc`、`integrity`、`eval metrics`、全套測試；母執行 run.json／R5 沙盒／v0.10 套件／scoring pin 雜湊須不變。 | 驗證報告 | 任一失敗：記錄並在同一 Gate 重檢 |

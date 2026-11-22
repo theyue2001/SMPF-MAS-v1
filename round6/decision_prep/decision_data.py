@@ -3,7 +3,8 @@ Evidence is quoted programmatically from the run's own evidence (verbatim), neve
 
 EFF_K = {"G1": "不受影響", "G2": "以 post-run-correction 產生新版核准（研究者具名；舊核准不得沿用）", "G3": "保留（SOC 與 DR 內容未變，依 R13 不過期）",
          "G4": "過期；重算 h／Q／M／P 與三排序後須重新核准"}
-EFF_NULLK = {**EFF_K, "G4": "任何 k 為 null 時引擎狀態為 importance_missing：不產生 h／Q／M／P 與三排序，直到每個 UR 都有核准的 k；期間只能提供診斷情境"}
+EFF_NULLK = {"G1": "不受影響", "G2": "**現有 run 無法套用 null**：post-run-correction 的 importance_k 只接受 1–5，且這些 k 現為研究者紀錄、引擎沒有移除紀錄的操作；null（未評分）只能在新 run 的 G2 以『不為該 UR 提供 k』實現", "G3": "保留（SOC 與 DR 內容未變，依 R13 不過期）",
+             "G4": "任何 k 未評分時引擎狀態為 importance_missing：不產生 h／Q／M／P 與三排序，直到每個 UR 都有核准的 k；期間只能提供診斷情境"}
 EFF_R = {"G1": "不受影響", "G2": "以 post-run-correction 產生新版核准（研究者具名）", "G3": "保留（R13：r 不影響 SOC）", "G4": "過期；重算並重新核准"}
 EFF_ROOF = {"G1": "不受影響", "G2": "只改衝突狀態與放行判定（R11）；若寫入 resolved 紀錄需研究者／設計團隊具名", "G3": "數值不變（屋頂不進 S）；若連動修改 DR 內容，該 DR 的 SOC 過期", "G4": "數值不變（屋頂不進 Q／M／P）"}
 EFF_DR = {"G1": "不受影響", "G2": "DR 內容變更：新版核准", "G3": "被修訂的 DR（只有它們）的 SOC 過期，須重評", "G4": "重算並重新核准"}
@@ -20,7 +21,7 @@ DECISIONS = [
   alt="(A) 維持研究者佔位 k=1，但所有輸出一律標『非證據判斷』，排名只作診斷；(B) 研究者逐項自行依證據評 k 並寫理由（不得由 Claude 代評）。",
   eff=EFF_NULLK,
   risk="15／33 項 k 不是證據；排名因此不穩：佔位全設 3 → 第 1 名變 DR31（τ-b 0.386）；設 2 → τ-b 0.717；全部移出 → τ-b 0.800。這是最大的單一排名不確定來源。",
-  approval="研究者具名 post-run-correction（可逐項或整批；可只核准部分，其餘維持 pending）。"),
+  approval="研究者具名，並決定在新 run 的 G2 不為這 15 項提供 k（可逐項或整批；可只核准部分，其餘維持 pending）。若改為 1–5，須附後果證據；現有 run 只能用 post-run-correction 把 k 改成 1–5，不能改成 null。"),
  dict(id="D-03", order=2, apply=5, layer="r", refs="DR17×UR26（5）、DR17×UR14（9）",
   current="DR17×UR26 r=5；DR17×UR14 r=9（均為已核准的研究者判斷）。",
   evidence_ids=["E-SRC-INT01-0041", "E-SRC-INT01-0021", "E-SRC-INT01-0030", "E-SRC-INT01-0006", "E-SRC-INT01-0037", "E-SRC-INT01-0040", "E-SRC-INT01-0025", "E-SRC-INT01-0057"],
@@ -38,9 +39,9 @@ DECISIONS = [
   inference="『情緒是需求未滿足的後果』是反推；且與 UR01（涼爽）、UR14（回家先涼）部分重疊。稽核提案 2，但覆核『不確定』：與 UR03、UR13 等『只有優點者改 null』的處理不一致。",
   rec="不建議維持 3。依 k 量尺『證據未顯示未滿足後果時應棄權』，建議 null；若研究者認為三位的直接情緒陳述已達錨點 2（局部不便），可為 2。選 null 或 2 屬研究判斷。",
   alt="維持 3（需研究者寫理由說明為何優點陳述可作為後果證據）；或 2（稽核提案）。",
-  eff=EFF_K,
+  eff={**EFF_K, "G2": "改為 2：現有 run 可用 post-run-correction 的 importance_k（1–5，須附後果與證據）產生新版核准；改為 null：同 D-01，只能在新 run 實現"},
   risk="k 單獨由 3 改為 2 或 null 都使第 1 名由 DR17 變 DR18（診斷）；維持 3 則與 D-03(a) 的 r=5 共同抬高 DR17。",
-  approval="研究者具名 post-run-correction。"),
+  approval="研究者具名；值 2 用 post-run-correction，null 須在新 run 的 G2 不提供 k。"),
  dict(id="D-07", order=4, apply=1, layer="G1", refs="UR13（含 UR01、UR06、UR14、UR29）",
   current="UR13 為單一 UR（子面向 13-A、13-B 只在 sub_aspects）；k=2；UR13×UR12 重複未判。",
   evidence_ids=["E-SRC-INT01-0008", "E-SRC-INT01-0009", "E-SRC-INT01-0068", "E-SRC-INT01-0034", "E-SRC-INT01-0059"],

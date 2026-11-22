@@ -89,7 +89,7 @@ PROTO = [
  ["F2 新執行", "`python -m smpf_mas pilot start <pilot_dir> --variant B1 --backend claude_code --orchestrator-model claude-sonnet-5-5`。不得使用 pilot-fork（會沿用母 run_id 與歷史核准）。", "新的 run_id（須不同於 RUN-20261121T080323-802c96）", "run_id 相同即停止"],
  ["F3 G1", "子代理重新產生 UR；證據沿用（輸入雜湊相同）。D-07、D-08、D-12、D-13 由研究者在 G1 以 R01／R08 程序輸入。", "G1 新核准（具名）", "停在每個人工決定；Claude 不核准"],
  ["F4 套用檢查", "`python round6/decision_prep/extract_state.py <新 run> new_state.json`，再 `python round6/decision_prep/apply_check.py approved_decisions.json state.json new_state.json --out apply_report.json`。applicable 者才可由研究者在該 Gate 輸入；needs_reconfirmation（新 run 重新產生了不同內容）退回研究者。", "apply_report.json", "不得略過；pending 一律不套用"],
- ["F5 G2", "k：agent 候選＋研究者 importance_review；pending 的 k 填 null（不是 0、不補值、不估算）。D-03、05、06、09、10、11、14 在此輸入。R11 放行重新評估。", "G2 核准或 BLOCKED（誠實呈現）", "引擎對 null k 回報 importance_missing；是否能續行以實測為準，不強行"],
+ ["F5 G2", "k：agent 候選＋研究者 importance_review；pending 的 k＝不為該 UR 提供 k（UR 維持未評分；不是 0、不補值、不估算；現有 run 的 post-run-correction 不能把 k 設成 null）。F1 乾跑時核對 k 審查政策：未經研究者審查的 AI 候選不得進入計算。D-03、05、06、09、10、11、14 在此輸入。R11 放行重新評估。", "G2 核准或 BLOCKED（誠實呈現）", "引擎對 null k 回報 importance_missing；是否能續行以實測為準，不強行"],
  ["F6 G3", "SOC 候選；模擬覆核（若採用）一律標 SIMULATED；D-15 重評格由研究者輸入。", "S；標示受測者 SOC＝0", "—"],
  ["F7 G4", "k 完整→三排序同時計算；k 有 pending→只產出診斷情境：`python round6/decision_prep/scenarios.py <新 run> new_state.json diag.json`（標『診斷—未核准』），不出核准排名。方法決定屬設計團隊，Claude 不選。", "三排序或診斷情境表", "不得把診斷情境當最終排序"],
  ["F8 驗證", "`pilot verify`、`verify-log`、`verify-calc`、`integrity`、`eval metrics`、全套測試；母執行 run.json／R5 沙盒／v0.10 套件／scoring pin 雜湊須不變。", "驗證報告", "任一失敗：記錄並在同一 Gate 重檢"],
