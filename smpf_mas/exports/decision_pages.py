@@ -11,6 +11,8 @@ decides or recommends; the design team's recorded decision is shown as recorded.
 """
 from __future__ import annotations
 
+from . import identifiers as _ident
+
 from .. import csi
 from ..csi_reporting import RESOLUTION_ZH, ROOF_FLAG_ZH, ROOF_STATE_ZH
 from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH
@@ -211,7 +213,7 @@ def quality_summary(p, y) -> float:
               "mark": "red" if ic["status"] == "blocked" else ("yellow" if ic["status"] == "review_required" else None)}],
             ["議題標記（PDF 與 Excel 共用）", {"v": summary, "mark": scls} if scls else summary],
             ["議題狀態（Excel 同一份登錄）", registry_counts_text(reg)],
-            ["版本", f"run_id {m['ids']['run_id']}｜revision_id {m['ids'].get('revision_id')}｜export_id {m['ids'].get('export_id') or '-'}"
+            ["版本", _ident.text(m["ids"])
                    + (f"｜事後審查 {m['review']['review_id']}（基準 {m['review']['base'].get('revision_id')}）"
                       if m.get("review") else "")]]
     if reg.get("triage_counts"):
@@ -551,10 +553,7 @@ def decision_pages(p) -> None:
                      + au["approved_exception"]["statement"]
                      + f"｜不再出現但修正未證實 {au['closure_unverified']['count']} 項：" + au["closure_unverified"]["statement"]])
     ids = m["ids"]
-    rows.append(["版本", f"case_id {ids['case_id']}｜run_id {ids['run_id']}｜revision_id {ids.get('revision_id')}｜"
-                       f"export_id {ids.get('export_id') or '-'}｜手冊 {ids.get('manual_label') or '-'}｜引擎 {ids['engine_version']}｜"
-                       f"執行 {ids.get('execution_label') or '-'}｜"
-                       f"{ids['method_version']}｜決策 {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'}"
+    rows.append(["版本", _ident.text(ids) + f"｜決策 {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'}"
                  + (f"｜事後審查 {m['review']['review_id']}（基準 revision {m['review']['base'].get('revision_id')}、"
                     f"export {m['review']['base'].get('export_id')}）" if m.get("review") else "")])
     rows.append(["完整紀錄", "證據、評估、Gate 歷程、議題帳、覆蓋重算、屋頂狀態、相依、敏感度與矩陣全文保存在 SMPF_Results.xlsx；"

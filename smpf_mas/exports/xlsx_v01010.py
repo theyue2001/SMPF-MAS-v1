@@ -58,17 +58,19 @@ def v01010_sheets(wb, m, header, row, widths, review_fill) -> None:
             fill=review_fill if r["severity"] == "blocking" else None)
         i += 1
     i += 1
-    header(ws, i, ["議題生命週期（九態）", "數量"])
+    from .v01010 import SOURCE_CAT_ZH as _SC
+    header(ws, i, ["議題生命週期（九態；VERIFIED_RESOLVED 需肯定的 QC 驗證，舊稱「已驗證解決」≠ VERIFIED_RESOLVED）", "數量", "決定來源（誰作的決定）"])
+    ls = x.get("lifecycle_sources") or {}
     for k, n in (x.get("lifecycle_counts") or {}).items():
         i += 1
-        row(ws, i, [f"{k}｜{r10.LIFECYCLE_ZH[k]}", n])
+        row(ws, i, [f"{k}｜{r10.LIFECYCLE_ZH[k]}", n, "；".join(f"{_SC[c]} {ls.get(k, {})[c]}" for c in _SC if ls.get(k, {}).get(c)) or "—"])
     i += 2
-    header(ws, i, ["議題", "Gate", "代碼", "對象", "生命週期", "治理分類", "理由"])
+    header(ws, i, ["議題", "Gate", "代碼", "對象", "生命週期", "治理分類（舊鍵 resolved_verified＝已修訂且不再被偵測）", "理由", "決定來源"])
     for it in x.get("lifecycle_items") or []:
         i += 1
         row(ws, i, [it["issue_id"], it["gate"], it["code"], it["subject"], f"{it['lifecycle_state']}｜{it['lifecycle_zh']}",
-                    it["governance_class"], it.get("reason")])
-    widths(ws, [24, 40, 12, 30, 34, 34, 70])
+                    it["governance_class"], it.get("reason"), _SC.get(it.get("decision_source"), "—")])
+    widths(ws, [24, 40, 12, 30, 34, 34, 70, 18])
     # ------------------------------------------------------------ risk screen
     ws = wb.create_sheet("動態風險篩查")
     ws["A1"] = "動態風險篩查（R12）：全部有效 DR 都篩查；風險等級不是審查結果；品質檢核代理獨立覆核；嚴重者升級給人"
@@ -134,3 +136,17 @@ def v01010_sheets(wb, m, header, row, widths, review_fill) -> None:
         row(ws, i, ["SOC 聚合（R14）", "本 Run 沒有受測者評分；DEVELOPMENT 的 SOC 為 SIMULATED 或 AI 候選。正式評估須用受測者評分的算術平均，"
                                       "並保存樣本數、缺值與離散度；缺值不補。"])
     widths(ws, [16, 18, 30, 40, 40, 40, 40, 30, 12, 12])
+
+    # ------------------------------------------------------------ Round 6B (F): coverage statuses, four sources kept apart
+    ws = wb.create_sheet("UR覆蓋狀態對照")
+    ws["A1"] = ("同一個 UR 的覆蓋狀態有四個來源，分開呈現、不互相覆蓋：現行核准（有效）／以有效 DR 的獨立重算／領域代理的四軌提案／品質檢核對提案的判定。"
+                "不一致且沒有已記錄處置者標為『未解決的歧見』，不以單一狀態取代。")
+    ws["A1"].font = Font(bold=True)
+    header(ws, 3, ["UR", "現行核准（有效）", "獨立重算（以有效 DR）", "領域代理宣稱（G2 輸出）", "領域代理四軌提案：需求覆蓋", "技術可行性", "規格完整度", "產品效果",
+                   "品質檢核（對四軌提案）", "已記錄處置", "不一致原因", "未解決的歧見"])
+    for i, c in enumerate(x.get("coverage_recon") or [], 4):
+        row(ws, i, [c["need_id"], c["effective"], c["recomputed"] or "—", c["agent_claim"] or "—", c["agent_track"] or "（未提案）",
+                    c["technical_feasibility"] or "—", c["specification_completeness"] or "—", c["product_effectiveness"] or "—",
+                    "；".join(c["qc"]) or "（未覆核）", c["disposition"] or "—", "；".join(c["flags"]) or "—", "是" if c["unresolved"] else "否"],
+            fill=review_fill if c["unresolved"] else None)
+    widths(ws, [8, 16, 18, 18, 22, 22, 16, 14, 22, 30, 60, 12])

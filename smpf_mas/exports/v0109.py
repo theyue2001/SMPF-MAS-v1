@@ -87,6 +87,7 @@ def collect(v, info: dict, model: dict) -> dict:
             "governance_counts": reg.get("governance_counts") or {}, "governance_zh": reg.get("governance_zh") or {},
             "robustness_extra": extra, "method_decision_simulated": _method_decision_simulated(v),
             "decision_states": decision_states, "pending_requests": len(pending),
+            "simulated_records": len(evaluation_mode.simulated_decisions(v)),  # Round 6B (D): gate decisions + simulated corrections / re-validations
             "matrix_blocks": [model["dr_ids"][i:i + MATRIX_BLOCK] for i in range(0, len(model["dr_ids"]), MATRIX_BLOCK)]}
 
 

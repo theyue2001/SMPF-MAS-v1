@@ -41,7 +41,8 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     ws["A1"].font = RED if x["mode"]["mode"] == "DEVELOPMENT" else Font(bold=True)
     ws["A2"] = ("四項概念分開呈現：歷史 Gate 核准（紀錄）≠ 目前版本有效性 ≠ 開發技術流程完成 ≠ 正式評估資格。"
                 "正式資格依資料來源判定（模擬值、模擬決定、受測者評分、強制審查），改標籤或檔名不能把開發結果變成正式結果。")
-    header(ws, 4, ["Gate", "1 歷史核准（紀錄）", "核准紀錄", "核准時間", "2 目前有效性", "變更的內容", "需重算"])
+    header(ws, 4, ["Gate", "1 歷史核准（紀錄）", "核准紀錄", "核准時間", "2 內容有效性（指紋）", "變更的內容", "需重算", "3 目前有效狀態（綜合；歷史核准不覆蓋阻擋）"])
+    ge = {g["gate"]: g for g in ((m.get("v01010") or {}).get("gate_effective") or [])}  # Round 6B (B)
     cur = {g["gate"]: g for g in el["current_validity"]}
     i = 5
     for h in el["historical_approval"]:
@@ -49,7 +50,8 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
         bad = c.get("state") in ("stale", "invalid_dependency")
         row(ws, i, [h["gate"], "歷史通過" if h["historical_passed"] else "未通過", h.get("approved_ref") or "—",
                     h.get("approved_at") or "—", c.get("state_zh"), "、".join(c.get("changed") or []) or "—",
-                    ", ".join(c.get("recompute") or []) or "—"], fill=review_fill if bad else None)
+                    ", ".join(c.get("recompute") or []) or "—", (ge.get(h["gate"]) or {}).get("effective_zh") or "—"],
+            fill=review_fill if bad or (ge.get(h["gate"]) or {}).get("effective_kind") in ("blocked", "provisional", "stale") else None)
         i += 1
     rel = (el.get("rules_v01010") or {}).get("release")
     if rel:  # Round 6: a gate can be historically passed AND currently valid AND still carry blocking issues (R11)
@@ -87,8 +89,9 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     for d in x["decision_states"]:
         kinds[d["kind"]] = kinds.get(d["kind"], 0) + 1
     row(ws, i + 1, ["實際人工決定（已記錄）", kinds.get("approved_human", 0)])
-    row(ws, i + 2, ["模擬／沙盒決定（非實際人工決定）", kinds.get("simulated", 0)])
-    row(ws, i + 3, ["待決的人工請求", x["pending_requests"]])
+    row(ws, i + 2, ["模擬／沙盒決定（非實際人工決定；Gate 決定）", kinds.get("simulated", 0)])
+    row(ws, i + 3, ["模擬決定紀錄合計（含模擬更正與重驗；與評估模式頁同一統計）", x.get("simulated_records")])
+    row(ws, i + 4, ["待決的人工請求", x["pending_requests"]])
     widths(ws, [22, 22, 22, 26, 24, 30, 22])
     # ------------------------------------------------------------ SOC sources per cell
     ws = wb.create_sheet("SOC評分來源（模式）")
@@ -205,23 +208,27 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     widths(ws, [12, 26, 8, 22, 30, 30, 40, 30, 30, 30, 30, 26])
     # ------------------------------------------------------------ mandatory reviews
     ws = wb.create_sheet("強制設計審查")
-    ws["A1"] = ("強制設計審查不因 QFD×SOC 排序低而排除。確認清單 ≠ 審查；模擬審查（開發）≠ 實際具名覆核。")
+    from .v01010 import SOURCE_ZH as _MR_SRC  # Round 6B (C)
+    ms = (m.get("v01010") or {}).get("mandatory_summary")
+    ws["A1"] = ("強制設計審查不因 QFD×SOC 排序低而排除。確認清單 ≠ 審查；模擬審查（開發）≠ 實際具名覆核。"
+                + ((" " + ms["text"]) if ms else ""))
     ws["A1"].font = Font(bold=True)
-    header(ws, 2, ["審查ID", "DR", "類別", "狀態", "設計風險", "可能影響", "審查準則", "風險性質", "緩解措施", "決定權責",
-                   "結果", "覆核者", "Evidence ID"])
+    header(ws, 2, ["審查ID", "DR", "類別", "實際審查狀態", "設計風險", "可能影響", "審查準則", "風險性質", "緩解措施", "決定權責",
+                   "結果", "覆核者", "Evidence ID", "名單來源"])
     for i, r in enumerate(x["mandatory_reviews"], 3):
         row(ws, i, [r["review_id"], r["requirement_id"], r["category_zh"], r["state_zh"], r.get("risk") or r.get("tag_note"),
                     r.get("impact") or "—", _j(r.get("review_criteria")) or "—",
                     {"confirmed": "已確認（證據）", "hypothetical": "假設性（推論）"}.get(r.get("risk_status"), "—"),
                     _j(r.get("mitigations")) or "—", r["authority"], r.get("outcome") or "—",
-                    f"{r.get('reviewer_role') or '—'} {r.get('reviewer_id') or ''}".strip(), _j(r.get("evidence_ids"))],
+                    f"{r.get('reviewer_role') or '—'} {r.get('reviewer_id') or ''}".strip(), _j(r.get("evidence_ids")),
+                    _MR_SRC.get(r.get("source"), r.get("source") or "—")],
             fill=review_fill if r["state"] != "reviewed_formal" else None)
         if r["state"] == "reviewed_simulated":
             ws.cell(row=i, column=4).font = RED
-    widths(ws, [10, 7, 8, 30, 36, 30, 36, 14, 40, 30, 16, 26, 26])
+    widths(ws, [10, 7, 8, 30, 36, 30, 36, 14, 40, 30, 16, 26, 26, 14])
     # ------------------------------------------------------------ issue governance per item
     ws = wb.create_sheet("議題治理分類")
-    ws["A1"] = "五類：已驗證解決／已接受限制（實際人工）／模擬開發決定（非實際人工）／待決定／不再出現但未驗證（不算解決）"
+    ws["A1"] = "五類：已修訂且不再被偵測（舊稱「已驗證解決」，不是 VERIFIED_RESOLVED）／已接受限制（實際人工）／模擬開發決定（非實際人工）／待決定／不再出現但未驗證（不算解決）"
     ws["A1"].font = Font(bold=True)
     header(ws, 2, ["議題ID", "Gate", "對象", "代碼", "原狀態", "治理分類"])
     for i, it in enumerate((m.get("registry") or {}).get("items") or [], 3):

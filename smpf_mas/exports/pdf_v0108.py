@@ -16,9 +16,8 @@ def v0108_pages(p) -> None:
     title = "附頁 V｜目前有效性、SOC 來源、獨立驗算與穩健性（v0.10.8）"
     p.frame(title)
     ids = m["ids"]
-    head = [["版本識別", f"case {ids['case_id']}｜run {ids['run_id']}｜revision {ids.get('revision_id') or '-'}｜export "
-                       f"{ids.get('export_id') or '-'}｜手冊 {ids.get('manual_label') or m.get('handbook_rules')}｜引擎 {ids['engine_version']}｜"
-                       f"{ids['method_version']}｜計算模組 {ids['scoring_sha256'][:12]}…｜執行 {ids.get('execution_label') or '-'}"]]
+    from . import identifiers as _ident
+    head = [["版本識別", _ident.text(ids)]]
     if m.get("not_final_reasons"):
         head.append([{"v": "非正式最終結果", "mark": "red"}, {"v": "；".join(m["not_final_reasons"]), "mark": "red"}])
     head += [[k, ({"v": v, "mark": "red"} if k in ("SOC 模擬值",) or (k == "正式最終結果資格" and v != "符合") else v)]

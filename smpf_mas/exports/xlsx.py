@@ -82,6 +82,11 @@ def write_xlsx(model: dict, path) -> None:
             ("決策版本", ids["decision_version"]), ("產生時間", ids["generated_at"]),
             ("案例名稱", model["case"]["title"]), ("案例類型", model["case"]["case_type"]),
             ("規則版本（手冊）", model.get("handbook_rules") or "v0.10")]
+    # Round 6B (E): the identifiers the PDF footer / version rows also show (execution label and kind, export sequence,
+    # manual version, mode) so the two files expose the same set
+    from . import identifiers as _ident
+    _shown = {"執行標籤（execution label）", "執行性質", "此執行第幾次匯出", "手冊版本", "評估模式"}
+    rows += [(k, v) for k, v in _ident.rows(ids) if k in _shown]
     if model.get("ur_limit_trial"):  # 0.7.0: the UR count passed G1 only through the researcher's per-UR review
         t = model["ur_limit_trial"]
         rows.append(("UR 數量規則（開發試行）", f"{t['policy_id']}（{t['status']}）：{t['formal_urs']} 項 UR 經研究者逐項審查 "
@@ -237,7 +242,13 @@ def write_xlsx(model: dict, path) -> None:
         _row(q, rr_f, [f'=IF(ISNUMBER({col}{rq_f}),SUMPRODUCT(ISNUMBER({qr})*({qr}>{col}{rq_f}+1E-12))+1,"—")'], col=4 + j)
         _row(q, rchk, [f'=IF(ISNUMBER({col}{rq_f}),IF(ABS({col}{rq_f}-{col}{rq_sys})<1E-9,"一致","已修改"),"—")'],
              col=4 + j)
-    q.cell(row=1, column=3).comment = Comment("UR 重要度 1–5（研究者核准紀錄）", "SMPF")
+    # Round 6B (D): the comment says what the k values actually rest on (never a blanket "researcher approved")
+    _kr = (((model.get("v01010") or {}).get("facts") or {}).get("k_review")) or {}
+    _kc = "UR 重要度 1–5"
+    if _kr:
+        _kc += (f"｜證據導出且經研究者審查 {_kr.get('researcher_review')}／{_kr.get('n')}；模擬審查 {_kr.get('simulated_review')}（SIMULATED，非研究者）；"
+                f"研究者佔位規則 {_kr.get('rule_placeholder')}（非證據判斷）")
+    q.cell(row=1, column=3).comment = Comment(_kc, "SMPF")
     q.cell(row=first, column=4).comment = Comment("r_ij：0=確認無關；1/3/5/7/9；空白=未評估（不得當 0）", "SMPF")
     _widths(q, [8, 36, 8] + [10] * n)
     if model.get("core_names"):  # 0.6.0: DR ID + core name in the header

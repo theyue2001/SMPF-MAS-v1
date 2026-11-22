@@ -46,16 +46,29 @@ def collect(v, info: dict, model: dict, x9: dict | None) -> dict | None:
     return {"rules": r10.RULES_VERSION, "facts": r, "freeze": el.get("technical_freeze"), "provisional": el.get("provisional"),
             "lifecycle_items": [{k: it.get(k) for k in ("issue_id", "gate", "code", "subject", "status", "governance_class",
                                                         "lifecycle_state", "lifecycle_zh")} | {
-                                    "reason": (it.get("lifecycle") or {}).get("reason")} for it in items],
+                                    "reason": (it.get("lifecycle") or {}).get("reason"),
+                                    "decision_source": decision_source_category(it)} for it in items],
             "lifecycle_counts": reg.get("lifecycle_counts") or {},
             "risk_screen": audit.get("risk_screen") or [], "coverage_tracks": audit.get("coverage_tracks") or [],
             "split_review": audit.get("split_review") or [], "need_tension": audit.get("need_tension") or [],
             "verifications": audit.get("verifications") or {}, "recheck_verdicts": audit.get("recheck_verdicts") or {},
             "records": records, "invalidation": inval, "soc_aggregation": agg, "focus_urs": focus,
+            "gate_effective": effective_gate_states(el),
+            "mandatory_summary": mandatory_summary(x9.get("mandatory_reviews") or []),
+            "lifecycle_sources": lifecycle_decision_sources(items),
+            "coverage_recon": _coverage_rows(model, audit),
             "conflict_fields": [{k: c.get(k) for k in ("pair", "state", "cause", "competing_user_objectives",
                                                        "trigger_conditions", "priority_rule", "acceptance_criteria",
                                                        "decision_authority", "revalidation_gate", "r08_proposal_complete",
                                                        "high_impact")} for c in x9.get("conflicts") or []]}
+
+
+def _coverage_rows(model: dict, audit: dict) -> list:
+    from .decision_pages import approved_disposition
+    per = (((model.get("csi_report") or {}).get("coverage") or {}).get("per_ur")) or {}
+    appr = [c for c in ((model.get("v0107") or {}).get("coverage") or [])]
+    disp = {c.get("need_id"): approved_disposition(model, c.get("need_id")) for c in appr}
+    return coverage_reconciliation(appr, per, audit.get("coverage_tracks") or [], audit.get("recheck_verdicts") or {}, disp)
 
 
 def rule_rows(x: dict) -> list:
@@ -95,3 +108,101 @@ def rule_rows(x: dict) -> list:
          f"技術版本凍結：{'是' if (x.get('freeze') or {}).get('frozen') else '否'}；受測者評分 "
          f"{'有' if x.get('soc_aggregation') else '無（DEVELOPMENT 使用 SIMULATED 值）'}"],
     ]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Round 6B (B, C, D, F): presentation helpers. They only re-arrange facts the run already records; no rule changes.
+def effective_gate_states(el: dict) -> list:
+    """B. Historical approval, content validity and the CURRENT EFFECTIVE state side by side. A historical approval never
+    overrides an unresolved current blocker: G2 with blocking issues is BLOCKED, and G3 / G4 that depend on it are
+    PROVISIONAL (diagnostic only), whatever their fingerprints say."""
+    cur = {g["gate"]: g for g in el.get("current_validity") or []}
+    rel = (el.get("rules_v01010") or {}).get("release") or {}
+    release = rel.get("state")
+    out = []
+    for h in el.get("historical_approval") or []:
+        g = h["gate"]
+        st = (cur.get(g) or {}).get("state")
+        if not h.get("historical_passed"):
+            eff, kind = "未通過／尚無核准", "none"
+        elif st in ("stale", "invalid_dependency"):
+            eff, kind = "過期／上游無效：歷史核准不能授權目前版本，須重新驗證", "stale"
+        elif g == "G2" and release == "BLOCKED":
+            eff, kind = f"BLOCKED：有 {rel.get('n_blocking')} 項阻擋議題；歷史核准不覆蓋目前的阻擋", "blocked"
+        elif g == "G2" and release == "CONDITIONAL":
+            eff, kind = "CONDITIONAL：有條件放行，條件見議題", "conditional"
+        elif g in ("G3", "G4") and release == "BLOCKED":
+            eff, kind = "PROVISIONAL：依賴 G2（BLOCKED），僅診斷用，不是正式核准", "provisional"
+        else:
+            eff, kind = "有效（內容指紋未變更；歷史核准仍涵蓋目前版本）", "effective"
+        out.append({"gate": g, "historical": "歷史通過" if h.get("historical_passed") else "未通過", "approved_ref": h.get("approved_ref"),
+                    "validity_zh": (cur.get(g) or {}).get("state_zh"), "effective_zh": eff, "effective_kind": kind})
+    return out
+
+
+def mandatory_summary(rows: list) -> dict:
+    """C. Historical list + newly detected (R12) = current total; every row keeps category, authority and actual status."""
+    hist = [r for r in rows if r.get("source") == "historical_tag"]
+    new = [r for r in rows if r.get("source") == "dynamic_risk_screen"]
+    done = [r for r in rows if r.get("state") == "reviewed_formal"]
+    sim = [r for r in rows if r.get("state") == "reviewed_simulated"]
+    return {"historical": [r["requirement_id"] for r in hist], "new": [r["requirement_id"] for r in new], "total": len(rows),
+            "reviewed_by_real_reviewer": len(done), "reviewed_simulated": len(sim),
+            "text": f"歷史清單 {len(hist)} 項（{'、'.join(r['requirement_id'] for r in hist)}）＋動態篩查新增 {len(new)} 項"
+                    f"（{'、'.join(r['requirement_id'] for r in new) or '無'}）＝現行 {len(rows)} 項；實際具名覆核完成 {len(done)} 項，"
+                    f"模擬審查 {len(sim)} 項（非實際覆核）。新增項目的風險判準仍適用時不得移出現行清單。"}
+
+
+SOURCE_ZH = {"historical_tag": "歷史清單", "dynamic_risk_screen": "R12 動態新增"}
+
+
+def decision_source_category(it: dict) -> str:
+    roles = {(h.get("reviewer_role") or "?") for h in it.get("human_decisions") or []}
+    sim = {r for r in roles if r.startswith("simulated")}
+    hum = roles - sim
+    return "researcher_and_simulated" if sim and hum else "simulated" if sim else "researcher" if hum else "none"
+
+
+def lifecycle_decision_sources(items: list) -> dict:
+    """D. For every lifecycle state: who decided. researcher / simulated / researcher+simulated / none (no human decision:
+    an automatic agent revision or an open item). A count of 'revised' items therefore never hides a simulated decision."""
+    out: dict = {}
+    for it in items:
+        cat = decision_source_category(it)
+        out.setdefault(it.get("lifecycle_state"), {}).setdefault(cat, 0)
+        out[it.get("lifecycle_state")][cat] += 1
+    return out
+
+
+SOURCE_CAT_ZH = {"researcher": "研究者決定", "simulated": "模擬決定", "researcher_and_simulated": "研究者＋模擬", "none": "無人工決定"}
+
+
+def coverage_reconciliation(approved: list, recomputed: dict | None, tracks: list, verdicts: dict, dispositions: dict | None = None) -> list:
+    """F. Four sources kept apart per UR: the effective (approved) coverage, the independent recomputation from the effective
+    DR set, the domain agent's four-track proposal and the quality checker's verdict on it. Nothing is overwritten; a
+    disagreement is reported as unresolved unless a disposition is recorded."""
+    trk = {t.get("need_id"): t for t in tracks or []}
+    disp = dispositions or {}
+    rows = []
+    for c in approved or []:
+        nid = c.get("need_id")
+        eff = str(c.get("status") or "").upper() or "—"
+        rc = (recomputed or {}).get(nid) or {}
+        t = trk.get(nid) or {}
+        prop = (t.get("requirement_coverage") or "").upper() or None
+        qc = [v.get("verdict") for v in (verdicts or {}).get(f"TRACK-{nid}") or []]
+        rec = str(rc.get("recomputed") or "").upper() or None
+        flags = []
+        if prop and prop != eff:
+            flags.append(f"代理四軌提案（{prop}）≠ 現行核准（{eff}）")
+        if rec and rec != eff:
+            flags.append(f"獨立重算（{rec}）≠ 現行核准（{eff}）")
+        if any(v in ("disagree", "uncertain") for v in qc):
+            flags.append("品質檢核對代理提案不同意或不確定")
+        unresolved = bool(flags) and not disp.get(nid)
+        rows.append({"need_id": nid, "effective": eff, "recomputed": rec, "agent_claim": str(rc.get("claimed") or "").upper() or None,
+                     "agent_track": prop, "technical_feasibility": t.get("technical_feasibility"),
+                     "specification_completeness": t.get("specification_completeness"),
+                     "product_effectiveness": t.get("product_effectiveness"), "qc": qc, "flags": flags,
+                     "disposition": disp.get(nid), "unresolved": unresolved})
+    return rows

@@ -454,6 +454,51 @@ def _v01010_checks(model, pdf_path, xlsx_path, add) -> None:
         bad = ("正式核准" in flat and "PROVISIONAL" not in flat)
         add("PDF_PROVISIONAL_LABEL", "PROVISIONAL" in flat and not bad, "G2 阻擋議題未解決時，下游標 PROVISIONAL，未標為正式核准",
             kind="consistency")
+    _round6b_checks(model, flat, xlsx_path, rel, add)
+
+
+def _round6b_checks(model, pdf_flat: str, xlsx_path, rel: dict, add) -> None:
+    """Round 6B: identifiers, current-vs-historical gate state, mandatory-review list, legacy wording and coverage statuses
+    are the same in both files and are never presented as something stronger than they are."""
+    from openpyxl import load_workbook
+    ids = model["ids"]
+    wb = load_workbook(xlsx_path, read_only=True, data_only=True)
+    sheets = wb.sheetnames
+    cells = [str(c) for ws_ in wb for r in ws_.iter_rows(values_only=True) for c in r if c is not None]
+    wb.close()
+    xflat = re.sub(r"\s+", "", "".join(cells))
+    must = {"case_id": ids.get("case_id"), "run_id": ids.get("run_id"), "execution_label": ids.get("execution_label"),
+            "export_id": ids.get("export_id"), "revision_id": ids.get("revision_id"), "engine_version": ids.get("engine_version"),
+            "manual": str(ids.get("manual_label") or "").split("（")[0], "mode": ids.get("mode")}
+    if model.get("layout") != "decision":  # the legacy layout never printed revision / export ids (unchanged behaviour)
+        must.pop("export_id", None)
+        must.pop("revision_id", None)
+    miss = [k for k, v in must.items() if v and (re.sub(r"\s+", "", str(v)) not in pdf_flat or re.sub(r"\s+", "", str(v)) not in xflat)]
+    add("IDENTIFIERS_BOTH_FILES", not miss, "PDF 與 Excel 都顯示 case_id、run_id、執行標籤、export_id、revision_id、引擎、手冊、模式"
+        if not miss else f"以下識別碼未同時出現在 PDF 與 Excel：{miss}", kind="consistency")
+    add("EXECUTION_KIND_SHOWN", re.sub(r"\s+", "", str(ids.get("execution_kind_zh") or "")) in pdf_flat
+        and re.sub(r"\s+", "", str(ids.get("execution_kind_zh") or "")) in xflat,
+        f"兩份檔案都標示執行性質：{ids.get('execution_kind_zh')}（新執行與再匯出分開：此執行第 {ids.get('export_seq')} 次匯出）", kind="consistency")
+    if rel.get("state") == "BLOCKED":
+        add("GATE_EFFECTIVE_NOT_OVERRIDDEN", "BLOCKED：" in pdf_flat and "歷史核准不覆蓋" in pdf_flat and "BLOCKED：" in xflat,
+            "G2 有阻擋議題時，PDF 與 Excel 的目前有效狀態欄顯示 BLOCKED，歷史核准不覆蓋", kind="consistency")
+    ms = (model.get("v01010") or {}).get("mandatory_summary")
+    if ms:
+        add("MANDATORY_LIST_SOURCES", ms["text"][:20] in "".join(cells) and "歷史清單" in pdf_flat and
+            (not ms["new"] or "R12動態新增" in pdf_flat) and f"現行{ms['total']}項" in pdf_flat,
+            f"強制審查名單顯示來源：歷史 {len(ms['historical'])}＋新增 {len(ms['new'])}＝現行 {ms['total']}", kind="consistency")
+    # legacy wording: the old label may appear only as a named legacy label or as the strict state's own glossary line
+    def _bad(t: str) -> int:
+        n = 0
+        for m_ in re.finditer("已驗證解決", t):
+            before = t[max(0, m_.start() - 20):m_.start()]
+            if not any(k in before for k in ("舊稱「", "舊稱", "VERIFIED_RESOLVED｜", "VERIFIED_RESOLVED|")):
+                n += 1
+        return n
+    add("LEGACY_VERIFIED_LABEL", _bad("\n".join(cells)) == 0 and _bad(pdf_flat) == 0,
+        "『已驗證解決』只作為舊稱或嚴格狀態名稱出現，沒有當成目前的已驗證解決計數", kind="consistency")
+    add("COVERAGE_RECON_PRESENT", "UR覆蓋狀態對照" in sheets and "附頁R3｜" in pdf_flat,
+        "PDF 與 Excel 含 UR 覆蓋狀態對照（現行核准／獨立重算／代理四軌提案／品質檢核分開）", kind="consistency")
 
 
 def _v0108_checks(model, pdf_path, xlsx_path, add) -> None:

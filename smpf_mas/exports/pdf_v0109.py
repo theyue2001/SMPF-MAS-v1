@@ -32,24 +32,32 @@ def v0109_pages(p) -> None:
             ["說明", "歷史核准只是紀錄；目前有效性看內容是否變更；開發技術流程完成不代表實證有效；正式資格依資料來源判定。"]]
     y = p.table(24, p.H - 82, [150, p.W - 198], ["項目", "內容"], head, title)
     cur = {g["gate"]: g for g in el["current_validity"]}
-    rows = [[h["gate"], "歷史通過" if h["historical_passed"] else "未通過", h.get("approved_ref") or "—",
-             {"v": cur[h["gate"]]["state_zh"], "mark": "red"} if cur[h["gate"]]["state"] in ("stale", "invalid_dependency")
-             else cur[h["gate"]]["state_zh"], "、".join(cur[h["gate"]]["changed"]) or "—"]
-            for h in el["historical_approval"]]
+    ge = {g["gate"]: g for g in ((m.get("v01010") or {}).get("gate_effective") or [])}  # Round 6B (B)
+    rows = []
+    for h in el["historical_approval"]:
+        c = cur[h["gate"]]
+        e = ge.get(h["gate"])
+        eff = ({"v": e["effective_zh"], "mark": "red" if e["effective_kind"] in ("blocked", "stale", "none") else
+                ("yellow" if e["effective_kind"] in ("provisional", "conditional") else None)} if e else "—")
+        rows.append([h["gate"], "歷史通過" if h["historical_passed"] else "未通過", h.get("approved_ref") or "—",
+                     {"v": c["state_zh"], "mark": "red"} if c["state"] in ("stale", "invalid_dependency") else c["state_zh"],
+                     eff, "、".join(c["changed"]) or "—"])
     rel = (el.get("rules_v01010") or {}).get("release")
     if rel:  # Round 6: historical approval and current validity do not say the gate has no blocking issue
         rows.append(["G2 放行", {"v": rel["state"], "mark": "red" if rel["state"] == "BLOCKED" else None},
-                     f"阻擋 {rel['n_blocking']}／不阻擋 {rel['n_nonblocking']}", {"v": rel["downstream_label"], "mark": "red" if rel["provisional"] else None},
+                     f"阻擋 {rel['n_blocking']}／不阻擋 {rel['n_nonblocking']}", "—",
+                     {"v": rel["downstream_label"], "mark": "red" if rel["provisional"] else None},
                      "歷史通過與目前有效只說明核准紀錄與內容指紋；放行狀態另看阻擋議題"])
-    y = p.table(24, y - 12, [50, 90, 140, 260, p.W - 48 - 540], ["Gate", "1 歷史核准", "核准紀錄", "2 目前有效性",
-                                                                   "變更的內容"], rows, title)
+    y = p.table(24, y - 12, [50, 70, 110, 150, 230, p.W - 48 - 610], ["Gate", "1 歷史核准（紀錄）", "核准紀錄", "2 內容有效性（指紋）",
+                                                                       "3 目前有效狀態（綜合；歷史核准不覆蓋阻擋）", "變更的內容"], rows, title)
     sc = x["soc_source_counts"]
     rows = [["SOC 評分來源（格數）", f"SIMULATED {sc['simulated']}｜受測者 {sc['participant']}｜缺受測者 {sc['participant_missing']}｜"
                                  f"AI 候選 {sc['ai_candidate']}｜研究者人工 {sc['human_reviewed']}｜棄權 {sc['abstain']}"],
             ["議題治理分類", "；".join(f"{(x.get('governance_zh') or {}).get(g, g)} {n}"
                                     for g, n in (x.get("governance_counts") or {}).items())],
             ["人工決定", f"實際人工決定 {sum(1 for d in x['decision_states'] if d['kind'] == 'approved_human')}｜"
-                       f"模擬／沙盒決定（非實際人工）{sum(1 for d in x['decision_states'] if d['kind'] == 'simulated')}｜"
+                       f"模擬／沙盒決定（非實際人工）{sum(1 for d in x['decision_states'] if d['kind'] == 'simulated')} 筆 Gate 決定"
+                       f"（含模擬更正與重驗紀錄共 {x.get('simulated_records')} 筆，與評估模式頁同一統計）｜"
                        f"待決請求 {x['pending_requests']}"],
             ["方法決策", "模擬（非設計團隊決策）" if x["method_decision_simulated"] else "見決策紀錄"]]
     p.table(24, y - 12, [150, p.W - 198], ["項目", "內容"], rows, title)
@@ -113,11 +121,16 @@ def v0109_pages(p) -> None:
             for c in x["conflicts"]]
     y = p.table(24, y - 12, [70, 200, 40, 300, p.W - 48 - 610], ["衝突", "狀態（確認≠解決）", "高影響", "優先規則", "解決紀錄"],
                 rows, title, size=6.5)
-    rows = [[r["review_id"], r["category_zh"], {"v": r["state_zh"], "mark": "red" if r["state"] == "reviewed_simulated"
-                                                else ("yellow" if r["state"] != "reviewed_formal" else None)},
+    from .v01010 import SOURCE_ZH as _MR_SRC  # Round 6B (C)
+    ms = (m.get("v01010") or {}).get("mandatory_summary")
+    if ms:
+        y = p.table(24, y - 12, [110, p.W - 158], ["強制設計審查名單", "歷史、新增與現行"], [["名單與來源", ms["text"]]], title, size=6.5)
+    rows = [[r["review_id"], _MR_SRC.get(r.get("source"), r.get("source") or "—"), r["category_zh"],
+             {"v": r["state_zh"], "mark": "red" if r["state"] == "reviewed_simulated"
+              else ("yellow" if r["state"] != "reviewed_formal" else None)},
              {"confirmed": "已確認", "hypothetical": "假設性"}.get(r.get("risk_status"), "—"), r.get("outcome") or "—",
              r["authority"]] for r in x["mandatory_reviews"]]
-    p.table(24, y - 12, [70, 50, 260, 60, 110, p.W - 48 - 550], ["強制審查", "類別", "狀態", "風險性質", "結果", "決定權責"],
+    p.table(24, y - 12, [70, 70, 50, 240, 60, 110, p.W - 48 - 600], ["強制審查", "來源", "類別", "實際審查狀態", "風險性質", "結果", "決定權責"],
             rows, title, size=6.5)
     _ = SOURCE_ZH
 

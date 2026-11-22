@@ -46,8 +46,10 @@ def v01010_pages(p) -> None:
     title = "附頁 R2｜議題生命週期、動態風險篩查、覆蓋四軌、拆分與矛盾需求（v0.10.10-dev）"
     p.frame(title)
     lc = x.get("lifecycle_counts") or {}
-    rows = [[f"{k}｜{r10.LIFECYCLE_ZH[k]}", n] for k, n in lc.items()]
-    y = p.table(24, p.H - 82, [330, p.W - 48 - 330], ["議題生命週期（九態；提案不是修正，警示消失不是證明）", "數量"], rows, title, size=6.5)
+    from .v01010 import SOURCE_CAT_ZH as _SC
+    ls = x.get("lifecycle_sources") or {}
+    rows = [[f"{k}｜{r10.LIFECYCLE_ZH[k]}", n, "；".join(f"{_SC[c]} {ls.get(k, {})[c]}" for c in _SC if ls.get(k, {}).get(c)) or "—"] for k, n in lc.items()]
+    y = p.table(24, p.H - 82, [300, 50, p.W - 48 - 350], ["議題生命週期（九態；提案不是修正，警示消失不是證明）", "數量", "決定來源（誰作的決定）"], rows, title, size=6.5)
     risks = [r for r in x.get("risk_screen") or [] if r.get("level") != "none"]
     rows = [[r["requirement_id"], _j([r10.RISK_CATEGORY_ZH.get(c, c) for c in r.get("categories") or []]),
              {"v": r.get("level"), "mark": "red" if r.get("level") in ("material", "serious") else None},
@@ -64,3 +66,16 @@ def v01010_pages(p) -> None:
               _qc(x, "TENSION-" + "~".join(sorted(t.get("need_ids") or []))), "保留，不合併"] for t in x.get("need_tension") or []]
     p.table(24, y - 10, [70, 90, p.W - 48 - 360, 100, 100], ["UR", "判定", "獨立目標／矛盾性質", "品質檢核", "狀態"],
             rows or [["—", "", "", "", ""]], title, size=6.5)
+    # ------------------------------------------------------------ Round 6B (F): coverage statuses, four sources kept apart
+    title = "附頁 R3｜UR 覆蓋狀態對照（四個來源分開；歧見不被單一狀態取代）"
+    p.frame(title)
+    rc = x.get("coverage_recon") or []
+    flagged = [c for c in rc if c["flags"]]
+    y = p.table(24, p.H - 82, [150, p.W - 48 - 150], ["說明", "內容"],
+                [["四個來源", "現行核准（有效）｜以有效 DR 的獨立重算｜領域代理的四軌提案｜品質檢核對提案的判定。四者分開呈現，互不覆蓋。"],
+                 ["統計", f"UR {len(rc)} 項；四個來源一致 {len(rc) - len(flagged)} 項；有不一致 {len(flagged)} 項，其中未解決的歧見（沒有已記錄處置）"
+                        f" {sum(1 for c in rc if c['unresolved'])} 項"]], title, size=6.5)
+    rows = [[c["need_id"], c["effective"], c["recomputed"] or "—", c["agent_track"] or "（未提案）", "；".join(c["qc"]) or "（未覆核）",
+             {"v": "；".join(c["flags"]), "mark": "red" if c["unresolved"] else None}, "是" if c["unresolved"] else "已有處置"] for c in flagged]
+    p.table(24, y - 10, [40, 80, 80, 90, 90, p.W - 48 - 450, 70], ["UR", "現行核准（有效）", "獨立重算", "代理四軌提案", "品質檢核", "不一致原因", "未解決歧見"],
+            rows or [["—", "", "", "", "", "四個來源一致", ""]], title, size=6.5)

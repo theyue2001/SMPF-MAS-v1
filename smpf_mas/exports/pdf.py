@@ -213,7 +213,8 @@ class Painter:
         foot = (f"case_id {ids['case_id']} ｜ run_id {ids['run_id']} ｜ 條件 {ids['condition']} ｜ "
                 f"{ids['method_version']} ｜ 決策 {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'} ｜ "
                 + (f"revision {ids['revision_id']} ｜ export {ids.get('export_id') or '-'} ｜ " if an else "")
-                + f"計算模組 sha256 {ids['scoring_sha256'][:12]}… ｜ 第 {self.page} 頁")
+                + f"計算模組 sha256 {ids['scoring_sha256'][:12]}… ｜ 手冊 {str(ids.get('manual_label') or '-').split('（')[0]} ｜ 引擎 {ids['engine_version']} ｜ "
+                + f"{'沙盒分支' if ids.get('execution_kind') == 'sandbox_branch' else '新執行'} ｜ 第 {self.page} 頁")
         self.text(18, 10, foot, size=6.5, color=(0.35, 0.35, 0.35))
         rs = (self.m.get("csi_report") or {}).get("result_status") if self.m.get("layout") == "decision" else None
         if rs:  # engine 0.8.0 (CSI-0.1 P2-8): complete / partial, final / provisional, development test on every page

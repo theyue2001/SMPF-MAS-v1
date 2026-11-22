@@ -371,6 +371,9 @@ def add_quality(model: dict, v, info: dict, run_dir=None) -> None:
         model["review"] = post_run_review.merge_mr_results(review, model["corrections"])
     model["ids"].update({k: x for k, x in versioning.revision_info(v, info["run_id"], review).items() if k != "run_id"})
     model["ids"].setdefault("export_id", None)
+    # Round 6B (E): execution kind (fresh vs sandbox branch), export sequence and mode in ONE identifier set
+    from . import identifiers as _identifiers
+    _identifiers.enrich(model["ids"], info, run_dir)
     rs = (model.get("csi_report") or {}).get("result_status")
     if rs is not None:
         data_zh = {"formal_evaluation": "正式評估", "synthetic_test": "合成工程測試",
