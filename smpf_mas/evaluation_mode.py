@@ -1,0 +1,233 @@
+"""Evaluation mode: DEVELOPMENT or FORMAL (engine 0.11.0, handbook v0.10.9-dev, RD-V0109-20261122). Read-only.
+
+The scale (1-7) and every formula (Min-Max Q, (x-1)/6, S = sum w_d n_d, M = Q x S, P = aQ + bS) are identical in both
+modes. Only the permitted rating SOURCES, the approval procedures and the eligibility of the result differ.
+
+  DEVELOPMENT  development / pilot testing. SIMULATED SOC ratings (labelled, with provenance) are permitted so that the
+               whole G1-G4 workflow, the calculations and the exports can be tested; decisions may be SIMULATED
+               development decisions (labelled; never presented as a person's decision). A technically completed run is
+               a DEVELOPMENT result: "technical completion does not imply empirical validity".
+  FORMAL       formal case evaluation. SIMULATED values are refused at entry, at the gates AND in the calculation;
+               simulated decisions are refused. Under an explicitly declared FORMAL run the SOC ratings that enter S come
+               from actual study participants (participant_ratings.py), aggregated only by a recorded, approved
+               procedure; missing ratings block (nothing is imputed).
+
+How the mode is resolved (never from an output label):
+  1. a pilot sandbox is always DEVELOPMENT (sandbox.json is present; it can never become formal);
+  2. the run config's `evaluation_mode` (fixed in run.json when the run is created);
+  3. `formal_evaluation: true` (RD-OD21 config) -> FORMAL;
+  4. otherwise (runs created before engine 0.11.0, nothing declared) -> FORMAL rules, undeclared: simulated values stay
+     refused exactly as before, and the run is never formally eligible because FORMAL was not declared at creation.
+
+Four concepts are reported separately (they are never folded into one flag):
+  historical gate approval   what a gate recorded at the time (history only)
+  current version validity   whether that approval still covers the current content (dependency.py)
+  development completion     DEVELOPMENT: every gate current, run completed, no confirmed (red) error, nothing pending;
+                             simulated values / simulated decisions are allowed and labelled
+  formal eligibility         FORMAL declared at creation, not a sandbox, every gate current, no red error, nothing
+                             pending, no simulated SOC value and no simulated decision anywhere in the data, (declared
+                             FORMAL) participant ratings for every active DR x dimension, every mandatory review settled
+                             by a real reviewer.
+Formal eligibility is computed from the DATA (provenance of every SOC cell and of every decision), so changing a label or
+a file name can never turn a development result into a formal one.
+"""
+from __future__ import annotations
+
+DEVELOPMENT, FORMAL = "DEVELOPMENT", "FORMAL"
+MODES = (DEVELOPMENT, FORMAL)
+MODE_ZH = {DEVELOPMENT: "開發／試行測試（DEVELOPMENT）", FORMAL: "正式個案評估（FORMAL）"}
+RULES_VERSION = "v0.10.9-dev"
+SIMULATED_DECISION_ROLE_PREFIX = "simulated"
+
+
+class ModeError(ValueError):
+    pass
+
+
+def check_config(cfg: dict) -> None:
+    """Consistency of the declared mode with the older flags (called by validate_config before a run is created)."""
+    mode = (cfg or {}).get("evaluation_mode")
+    if mode is None:
+        return
+    if mode not in MODES:
+        raise ModeError(f"evaluation_mode must be one of {list(MODES)}")
+    if mode == DEVELOPMENT and cfg.get("formal_evaluation"):
+        raise ModeError("evaluation_mode DEVELOPMENT cannot carry formal_evaluation: true (a development run is never "
+                        "a formal evaluation)")
+    if mode == FORMAL and not cfg.get("formal_evaluation"):
+        raise ModeError("evaluation_mode FORMAL needs formal_evaluation: true (RD-OD21: frozen, pre-registered SOC "
+                        "weights, alpha/beta and method decision)")
+
+
+def resolve(config: dict | None, sandbox: bool = False) -> dict:
+    """{'mode', 'declared', 'source', 'label_zh'} for one run."""
+    cfg = config or {}
+    if sandbox:
+        return {"mode": DEVELOPMENT, "declared": True, "source": "pilot_sandbox",
+                "label_zh": MODE_ZH[DEVELOPMENT] + "｜試行沙盒"}
+    if cfg.get("evaluation_mode") in MODES:
+        m = cfg["evaluation_mode"]
+        return {"mode": m, "declared": True, "source": "config", "label_zh": MODE_ZH[m]}
+    if cfg.get("formal_evaluation"):
+        return {"mode": FORMAL, "declared": True, "source": "formal_evaluation", "label_zh": MODE_ZH[FORMAL]}
+    return {"mode": FORMAL, "declared": False, "source": "legacy_undeclared",
+            "label_zh": "未宣告（engine 0.11.0 前建立；依正式模式最嚴格規則：拒絕模擬值，且不具正式資格）"}
+
+
+def for_run(info: dict | None, view=None, sandbox: bool | None = None) -> dict:
+    """Mode of a run from run.json (+ sandbox.json when the run dir is known)."""
+    if sandbox is None:
+        sandbox = False
+        run_dir = (info or {}).get("_run_dir") or getattr(view, "run_dir", None)
+        if run_dir is not None:
+            from . import sandbox as sbx
+            try:
+                sandbox = sbx.read(run_dir) is not None
+            except Exception:  # noqa: BLE001 - a malformed sandbox record is still a sandbox, never formal
+                sandbox = True
+    return resolve((info or {}).get("config"), sandbox)
+
+
+def is_development(config: dict | None, sandbox: bool = False) -> bool:
+    return resolve(config, sandbox)["mode"] == DEVELOPMENT
+
+
+def participant_ratings_required(config: dict | None, sandbox: bool = False) -> bool:
+    """Only an explicitly declared FORMAL run (not a legacy undeclared run, whose config was frozen before the
+    participant protocol existed) requires participant SOC ratings at G3."""
+    r = resolve(config, sandbox)
+    return r["mode"] == FORMAL and r["source"] in ("config", "formal_evaluation") and \
+        (config or {}).get("evaluation_mode") == FORMAL
+
+
+def is_simulated_decision(dec: dict | None) -> bool:
+    """A decision recorded as a SIMULATED development decision (never a person's decision)."""
+    if not isinstance(dec, dict):
+        return False
+    prov = dec.get("provenance") or {}
+    return bool(dec.get("simulated_decision") or prov.get("simulated_decision")
+                or str(dec.get("reviewer_role") or "").lower().startswith(SIMULATED_DECISION_ROLE_PREFIX))
+
+
+def label(mode: dict, simulated_cells: int, simulated_decisions: int) -> str:
+    if mode["mode"] == DEVELOPMENT:
+        parts = ["DEVELOPMENT"]
+        if simulated_cells or simulated_decisions:
+            parts.append("SIMULATED")
+        return " / ".join(parts)
+    return "FORMAL" if mode["declared"] else "UNDECLARED (legacy)"
+
+
+def simulated_decisions(view) -> list:
+    """Every recorded decision that is a simulated development decision, plus (for a pilot sandbox) every decision taken
+    in the sandbox after its fork. Returns [{'request_id', 'decision', 'gate', 'decided_at', 'why'}]."""
+    out = []
+    try:
+        decisions = view.get("human/decisions") or []
+        reqs = view.get("human/requests") or {}
+    except Exception:  # noqa: BLE001
+        return out
+    fork_at = None
+    run_dir = getattr(view, "run_dir", None)
+    if run_dir is not None:
+        from . import sandbox as sbx
+        try:
+            rec = sbx.read(run_dir)
+            fork_at = (rec or {}).get("forked_at")
+        except Exception:  # noqa: BLE001
+            fork_at = None
+    for d in decisions:
+        why = None
+        if is_simulated_decision(d):
+            why = "simulated_decision"
+        elif fork_at and str(d.get("decided_at") or "") > str(fork_at):
+            why = "pilot_sandbox_decision"
+        if why:
+            r = reqs.get(d.get("request_id")) or {}
+            out.append({"request_id": d.get("request_id"), "decision": d.get("decision"), "gate": r.get("gate_id"),
+                        "decided_at": d.get("decided_at"), "reviewer_role": d.get("reviewer_role"), "why": why})
+    # post-run corrections and gate re-validations decided by a SIMULATED development decision
+    for key, gate in (("human/G2/post_run_correction", "G2"), ("human/revalidation", None)):
+        try:
+            n = view.latest_version(key) or 0
+        except Exception:  # noqa: BLE001
+            n = 0
+        for v in range(1, n + 1):
+            d = view.get(key, v) or {}
+            if d.get("simulated_decision") or is_simulated_decision(d):
+                out.append({"request_id": f"{key}@v{v}", "decision": d.get("decision") or "post_run_correction",
+                            "gate": d.get("gate") or gate, "decided_at": d.get("decided_at"),
+                            "reviewer_role": d.get("reviewer_role"), "why": "simulated_decision"})
+    return out
+
+
+def sandbox_fork_time(view) -> str | None:
+    run_dir = getattr(view, "run_dir", None)
+    if run_dir is None:
+        return None
+    from . import sandbox as sbx
+    try:
+        return (sbx.read(run_dir) or {}).get("forked_at")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def eligibility(view, info: dict | None, integrity: dict | None = None) -> dict:
+    """The four concepts, side by side, computed from the data."""
+    from . import dependency, mandatory_review, participant_ratings, soc_provenance
+    mode = for_run(info, view)
+    gates = dependency.gate_validity(view)
+    prov = soc_provenance.for_view(view, participant=participant_ratings_required(
+        (info or {}).get("config"), mode["source"] == "pilot_sandbox"))
+    sim_cells = prov["simulated"]
+    sim_dec = simulated_decisions(view)
+    st = view.get("workflow/state") or {}
+    open_req = [r for r in (view.get("human/requests") or {}).values() if r.get("status") in ("open", "paused")]
+    red = [f for f in (integrity or {}).get("findings") or [] if f.get("class") == "red"
+           and not (mode["mode"] == DEVELOPMENT and f.get("code") == "IC_SOC_SIMULATED")]
+    historical = [{"gate": g["gate"], "historical_passed": g["historical_passed"], "approved_ref": g.get("approved_ref"),
+                   "approved_at": g.get("approved_at")} for g in gates]
+    current = [{"gate": g["gate"], "state": g["state"], "state_zh": g["state_zh"], "changed": g.get("changed") or [],
+                "recompute": g.get("recompute") or []} for g in gates]
+    tech = []
+    for g in gates:
+        if g["state"] != "current":
+            tech.append(f"{g['gate']}：{g['state_zh']}")
+    if st.get("status") != "completed":
+        tech.append(f"Run 未完成（{st.get('phase')}／{st.get('status')}）")
+    if open_req:
+        tech.append(f"尚有 {len(open_req)} 項待決的人工請求")
+    if red:
+        tech.append(f"目前完整性檢核有 {len(red)} 項確認錯誤（不含開發模式的模擬值標示）")
+    dev = {"applicable": mode["mode"] == DEVELOPMENT, "complete": mode["mode"] == DEVELOPMENT and not tech,
+           "reasons": tech if mode["mode"] == DEVELOPMENT else ["不是開發模式 Run"],
+           "simulated_soc_cells": len(sim_cells), "simulated_decisions": len(sim_dec),
+           "note_zh": "技術流程完成不代表實證有效；開發結果不得作為實證研究發現。"}
+    formal = list(tech)
+    if mode["mode"] != FORMAL:
+        formal.insert(0, "評估模式為 DEVELOPMENT：開發結果永遠不是正式結果")
+    elif not mode["declared"]:
+        formal.insert(0, "建立 Run 時未宣告 FORMAL（舊版設定）：不具正式資格")
+    if mode["source"] == "pilot_sandbox":
+        formal.append("試行沙盒（PILOT SANDBOX）結果永遠不是正式結果")
+    if sim_cells:
+        formal.append(f"資料含 {len(sim_cells)} 格 SIMULATED SOC 值")
+    if sim_dec:
+        formal.append(f"資料含 {len(sim_dec)} 筆模擬或沙盒決定（不是實際人工決定）")
+    if mode["mode"] == FORMAL:
+        missing = participant_ratings.formal_gaps(view, info)
+        if missing:
+            formal.append(missing)
+    mr = mandatory_review.states(view)
+    unsettled = [x for x in mr if x["state"] not in ("reviewed_formal",)]
+    if unsettled:
+        formal.append(f"{len(unsettled)} 項強制設計審查尚未由實際具名覆核者完成")
+    if mode["mode"] == DEVELOPMENT and red == [] and any(
+            f.get("code") == "IC_SOC_SIMULATED" for f in (integrity or {}).get("findings") or []):
+        pass  # the simulated label is not a development defect
+    return {"mode": mode, "label": label(mode, len(sim_cells), len(sim_dec)),
+            "historical_approval": historical, "current_validity": current,
+            "development_completion": dev,
+            "formal_eligibility": {"eligible": not formal, "reasons": formal},
+            "simulated_soc_cells": [f"{r}:{d}" for r, d in sim_cells], "simulated_decisions": sim_dec,
+            "soc_source_counts": prov["counts"]}

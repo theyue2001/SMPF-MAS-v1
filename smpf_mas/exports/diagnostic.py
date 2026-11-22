@@ -31,7 +31,8 @@ def _model(v, run_dir: Path) -> dict:
     info = read_json(run_dir / "run.json")
     meta = v.get("input/case_meta") or {}
     ic = integ.current_integrity(v, info)
-    reg = issue_registry.build_registry(v, ic)
+    from .. import attribution_audit  # 0.10.0: verified quote-attribution corrections (history kept)
+    reg = issue_registry.build_registry(v, ic, attribution=attribution_audit.audit(v, info))
     an = integ.analysis_status(v, ic, reg)
     rev = versioning.revision_info(v, info["run_id"])
     st = v.get("workflow/state") or {}

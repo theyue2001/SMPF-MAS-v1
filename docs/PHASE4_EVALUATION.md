@@ -111,3 +111,9 @@ A 的 Prompt 不含角色規格，與 B 不同屬設計使然，不判定為不�
 - 測試只用合成 fixture 與合成審核人；檔案後端無 LLM。封包檢查以人工放置的封包測試，未派送子代理。
 - 宣告模型只能記錄 `inherit`，無法證明實際模型版本（OD-9）。
 - 洩漏掃描是字串規則，不能保證語意上無法辨識條件（例如輸出風格）。
+
+## 引擎 0.10.1 修正（2026-11-22，試行環境）
+- `prompt_set`：Prompt 標籤可含規則集後綴（`v3+r0107+r0108+<雜湊>`、`+csi01`、`+amd02`）；只比較**兩邊都有執行的任務**，B 專屬任務（語意 QC、定向修訂）列為資訊 `prompt_tasks_condition_specific`，不再使 A/B 被判不公平。drift 檢查改以該執行自己的規則集重組 Prompt。
+- `same_backend`：任務封包目錄改以解析後路徑判斷是否位於執行目錄內（路徑含符號連結時不再誤判）。
+- 條件 A 現可在 handbook v0.10.7／v0.10.8 下執行，公平性檢查因此可比較同一規則集的 A／B1／B2。
+- 試行環境 `python -m smpf_mas pilot collect` 會自動呼叫 `check-fairness`、`ablation-check` 與 `metrics`，詳見 `docs/PILOT_TESTING_ENVIRONMENT.md`。

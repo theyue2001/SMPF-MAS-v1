@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, calc, csi, g2_targeted, handoff, importance, limit_policy,
-               limit_review, qc_scope, rules_v0107, scoring, soc_review, trace_checks)
+               limit_review, qc_scope, rules_v0107, rules_v0108, scoring, soc_review, trace_checks)
 from .. import evidence as ev
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
@@ -50,6 +50,12 @@ class QualityChecker(Agent):
     def __init__(self, ctx):
         super().__init__(ctx)
         self.evidence = {e["evidence_id"]: e for e in (self.mem.get("input/evidence") or [])}
+
+    def _simulation_permitted(self) -> bool:
+        """Engine 0.11.0 (v0.10.9-dev): SIMULATED SOC values are permitted (and labelled) in DEVELOPMENT mode - a
+        development run or a pilot sandbox - and refused in a FORMAL run (including a legacy undeclared run)."""
+        from .. import evaluation_mode
+        return evaluation_mode.is_development(self.ctx.config, self.ctx.sandbox is not None)
 
     # ----------------------------------------------------------------- common
     def _waivers(self):
@@ -200,6 +206,10 @@ class QualityChecker(Agent):
         cited |= {e for r in human_soc for e in r.get("evidence_ids", [])}
         if gate != "G1":
             cited |= {e for n in approved_needs(self.mem) for e in n.get("evidence_ids", [])}
+        elif rules_v0108.is_v0108(self.ctx.config):
+            # 0.10.0 handbook v0.10.8: the reviewer checks every evidence_audit status (context_only,
+            # out_of_scope, ...) against its excerpt, so every audited item goes in, not only the cited ones
+            cited |= {a.get("evidence_id") for a in payload.get("evidence_audit") or [] if isinstance(a, dict)}
         usable, _ = self.usable_evidence()
         from ..views import slim_evidence
         # engine bookkeeping (targeted_revision: request IDs with timestamps) is not review
@@ -350,6 +360,10 @@ class QualityChecker(Agent):
             for i in issues:
                 if i["code"] in csi.NON_WAIVABLE_CODES and i["severity"] != "info":
                     i["waivable"] = False
+        if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: confirmed structural errors are never accepted
+            for i in issues:
+                if i["code"] in rules_v0108.NON_WAIVABLE and i["severity"] != "info":
+                    i["waivable"] = False
         waivers = self._waivers()
         for i in issues:
             if i["issue_id"] in waivers and i["waivable"]:
@@ -357,7 +371,7 @@ class QualityChecker(Agent):
         active = [i for i in issues if i["resolution"] == "open"]
         if rules_v0107.is_v0107(self.ctx.config) and gate in rules_v0107.GATE_ITEMS:
             # 0.6.0 handbook v0.10.7: G1 four / G2 five major items (presentation; the decision below is unchanged)
-            summary = dict(summary or {}, handbook_rules=rules_v0107.RULES_VERSION,
+            summary = dict(summary or {}, handbook_rules=rules_v0107.rules_of(self.ctx.config),
                            gate_items=rules_v0107.gate_items_summary(gate, issues))
         if csi_on:  # CSI-0.1 P0-7 / P0-8: issue states and the 100 % re-check ledger of the last human decision
             summary = dict(summary or {}, csi=self._csi_summary(gate, attempt, issues, input_refs))
@@ -827,7 +841,9 @@ class QualityChecker(Agent):
                                      "no user-need candidates to approve; revise stage 1 or pause", content=env))
         if rules_v0107.is_v0107(self.ctx.config):  # 0.6.0 handbook v0.10.7 G1-01 / G1-02 / G1-04
             all_ids = {n.get("need_id") for n in env.get("needs", [])}
-            for code, sev, subj, msg, waiv, content, eids in rules_v0107.g1_findings(env, active, all_ids):
+            v0108 = rules_v0108.is_v0108(self.ctx.config)  # 0.10.0: no UR count limit under handbook v0.10.8
+            for code, sev, subj, msg, waiv, content, eids in rules_v0107.g1_findings(
+                    env, active, all_ids, ur_limit=None if v0108 else rules_v0107.UR_LIMIT):
                 if code == limit_review.LIMIT_CODE:
                     mode = "sandbox" if self.ctx.sandbox is not None else (
                         "tier" if limit_policy.tier(pid, len(active)) == "review" else None)
@@ -870,7 +886,19 @@ class QualityChecker(Agent):
                                              content=wrong))
         if csi.is_csi(self.ctx.config):  # CSI-0.1 P0-2 / P0-3 / P1-2
             issues += self._csi_g1(g, env, ctx_env, active)
+        coverage_v0108 = None
+        if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0 handbook v0.10.8: evidence audit, classification reasons
+            usable, _ = self.usable_evidence()
+            offered = {e["evidence_id"]: e for e in usable}
+            all_ids = {n.get("need_id") for n in env.get("needs", [])}
+            for code, sev, subj, msg, waiv, content, eids in rules_v0108.g1_findings(env, active, all_ids, offered,
+                                                                                     set(excluded)):
+                issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+            coverage_v0108 = rules_v0108.evidence_coverage(env, offered, {n.get("need_id") for n in active},
+                                                           set(excluded))
         summary = {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)}
+        if coverage_v0108 is not None:
+            summary["evidence_coverage"] = coverage_v0108
         if pid:
             summary["ur_limit_policy"] = limit_policy.describe(pid, len(active))
         if pilot_exc:
@@ -1038,13 +1066,19 @@ class QualityChecker(Agent):
             csi_cov = set()
             if csi.is_csi(self.ctx.config):  # CSI-0.1 P0-5: one coverage issue per UR a DR change touched
                 csi_cov = {x[1] for x in csi.coverage_impact(env, set(needs), act, excluded)}
-            for code, sev, subj, msg, waiv, content, eids in rules_v0107.g2_findings(env, needs, act, excluded):
+            for code, sev, subj, msg, waiv, content, eids in rules_v0107.g2_findings(
+                    env, needs, act, excluded,
+                    dr_limit=None if rules_v0108.is_v0108(self.ctx.config) else rules_v0107.DR_LIMIT):
                 if code == "COVERAGE_GAP_AFTER_EXCLUSION" and subj in csi_cov:
                     continue  # reported by the CSI impact check with the remaining / lost DRs
                 issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
             if csi.is_csi(self.ctx.config):
                 new, csi_impact = self._csi_g2(g, env, needs, act, excluded, g1_excluded, calc)
                 issues += new
+            if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0 handbook v0.10.8: translation chain, relation matrix
+                for code, sev, subj, msg, waiv, content, eids in rules_v0108.g2_findings(env, needs, act, excluded):
+                    issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content,
+                                             evidence_ids=eids))
             tr0 = env.get("targeted_revision")
             if tr0 and tr0.get("source") != "ur_removal":
                 issues += self._v0107_g2_fidelity(g, tr0)
@@ -1102,6 +1136,13 @@ class QualityChecker(Agent):
                 "importance": self._importance_summary(needs)}
         if csi_impact is not None:
             summ["dr_change_impact"] = csi_impact
+        if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: descriptive matrix profile and k distribution (no quota)
+            summ["matrix_profile"] = rules_v0108.matrix_profile(env, needs, act)
+            ks = [r.get("score") for r in (calc or {}).get("importance_used") or []]
+            props = [p.get("candidate_score") for p in (self.mem.get("stage2/importance") or {}).get("proposals") or []
+                     if isinstance(p, dict)]
+            summ["importance_distribution"] = {"k_in_calculation": rules_v0108.importance_distribution(ks),
+                                               "ai_candidates": rules_v0108.importance_distribution(props)}
         return self._finish(g, attempt, issues, refs, summ)
 
     def _v0107_g2_fidelity(self, g: str, tr: dict) -> list:
@@ -1157,7 +1198,8 @@ class QualityChecker(Agent):
         usable_ids = {e["evidence_id"] for e in usable}
         offered = {e for n in needs.values() for e in n.get("evidence_ids") or []}  # what the agent was shown
         user_rated = {r["need_id"] for r in self.mem.get("input/importance_records") or []}
-        res = importance.assess(payload, list(needs), needs, usable_ids & offered, user_rated)
+        res = importance.assess(payload, list(needs), needs, usable_ids & offered, user_rated,
+                                rules_v0108.is_v0108(self.ctx.config))
         return payload, entry, res
 
     def _importance_summary(self, needs: dict) -> dict:
@@ -1317,6 +1359,20 @@ class QualityChecker(Agent):
                                      waivable=True, content=c))
         if csi.is_csi(self.ctx.config):  # CSI-0.1 P0-3 / P0-4 / P1-7
             issues = self._csi_g3(g, env, issues, checked)
+        if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: SOC evidence, simulation and consistency rules
+            for code, sev, subj, msg, waiv, content, eids in rules_v0108.g3_findings(
+                    env, checked, reqs, approved_needs(self.mem), reviews, self._simulation_permitted()):
+                issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+        elif any(rules_v0108.is_simulated_record(r) for r, _ in reviews.values()) and not self._simulation_permitted():
+            # every rule version: a simulated value can never pass G3 of a formal (non-sandbox) run
+            issues.append(make_issue(g, "SOC_SIMULATED_VALUE", "blocked", "soc_rating_review",
+                                     "a SIMULATED SOC value is laid over the candidates of a run that is not a pilot "
+                                     "sandbox; simulated values never enter a formal G3 / G4 calculation"))
+        from .. import evaluation_mode, participant_ratings
+        if evaluation_mode.participant_ratings_required(self.ctx.config, self.ctx.sandbox is not None):
+            # engine 0.11.0 (v0.10.9-dev): FORMAL - S comes from participant ratings; never waivable, never imputed
+            for code, sev, subj, msg, waiv in participant_ratings.g3_findings(self.mem, sorted(checked)):
+                issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv))
         w = latest_weight_approval(self.mem, "soc_weights")
         if w is None:
             issues.append(make_issue(g, "SOC_WEIGHTS_NOT_APPROVED", "blocked", "soc_weights",
@@ -1424,4 +1480,57 @@ class QualityChecker(Agent):
             if refs["final_selection"] is None:
                 issues.append(make_issue(g, "FINAL_SELECTION_MISSING", "blocked", "stage4/final_selection",
                                          "decision recorded but final ordering not produced"))
-        return self._finish(g, attempt, issues, refs, {"method_decision_present": decision is not None})
+        summ = {"method_decision_present": decision is not None}
+        if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: independent verification, robustness, simulation guard
+            issues += self._v0108_g4(g, summ)
+        return self._finish(g, attempt, issues, refs, summ)
+
+    def _v0108_g4(self, g: str, summ: dict) -> list:
+        issues = []
+        # a design-team decision made before a dependency change superseded G4 never authorises the new ranking
+        dec = self.mem.get_entry("human/method_decision")
+        n = self.mem.latest_version("approved/G4") or 0
+        inval = [self.mem.get("approved/G4", x) for x in range(1, n + 1)]
+        inval = [x for x in inval if x and x.get("superseded") and str(x.get("reason") or "").startswith("dependency changed")]
+        if dec and inval and str(dec.get("created_at") or "") < str(inval[-1].get("superseded_at") or ""):
+            issues.append(make_issue(g, "METHOD_DECISION_STALE", "blocked", "method_decision",
+                                     "the recorded design-team decision predates a dependency change that superseded G4 "
+                                     f"({inval[-1].get('reason')}); the team re-confirms the method on the recomputed "
+                                     "rankings (a historical decision never authorises the modified version)",
+                                     requires_input="method_decision", content={"superseded_at": inval[-1].get("superseded_at")}))
+        ver = self.mem.get("stage4/calc_verification")
+        cur = {"key": "stage4/prioritization", "version": self.mem.latest_version("stage4/prioritization")}
+        if ver is None or ver.get("prioritization_ref") != cur:
+            issues.append(make_issue(g, "CALC_STALE", "blocked", "stage4/calc_verification",
+                                     "the independent verification was not computed for the current prioritization"))
+        elif ver["status"] != "verified":
+            issues.append(make_issue(g, "CALC_VERIFICATION_MISMATCH", "blocked", "stage4/calc_verification",
+                                     f"independent exact recomputation differs: {ver['mismatches'][:5]} "
+                                     f"{ver['rank_mismatches'][:5]} {ver.get('notes')}", content=ver))
+        if ver is not None:
+            summ["calc_verification"] = {k: ver.get(k) for k in ("status", "checked", "ties", "relative_zero")}
+        rob = self.mem.get("stage4/robustness")
+        if rob is not None:
+            for x in rob.get("high_qfd_low_soc") or []:
+                issues.append(make_issue(g, "HIGH_QFD_LOW_SOC_FLAG", "info", x["requirement_id"],
+                                         f"{x['requirement_id']}: Q rank {x['q_rank']} (top third) but S rank "
+                                         f"{x['s_rank']} (bottom third) in this case; M lowers it on purpose. Shown "
+                                         "for the design team; no rating or rank changes"))
+            summ["robustness"] = {"normalization": [{k: a[k] for k in ("normalization", "kendall_tau_b", "spearman_rho",
+                                                                         "max_rank_shift")}
+                                                    for a in rob["normalization"]["alternatives"]],
+                                  "k_max_shift": rob["k_sensitivity"]["summary"]["max_rank_shift"],
+                                  "r_max_shift": rob["r_sensitivity"]["summary"]["max_rank_shift"],
+                                  "soc_max_shift": rob["soc_sensitivity"]["summary"]["max_rank_shift"],
+                                  "m_vs_p_tau_b": rob["agreement"]["m_vs_p"]["kendall_tau_b"],
+                                  "changes_nothing": True}
+        from .. import soc_provenance
+        sim = soc_provenance.for_view(self.ctx.memory.view("dependency_tracker"))["simulated"]
+        if sim:
+            issues.append(make_issue(g, "SOC_SIMULATED_VALUE", "info" if self._simulation_permitted() else "blocked",
+                                     "soc:simulated", f"S_j of {sorted({r for r, _ in sim})} rests on SIMULATED values: "
+                                     + ("DEVELOPMENT mode only, labelled DEVELOPMENT / SIMULATED, never a formal result"
+                                        if self._simulation_permitted() else
+                                        "a simulated value can never enter a formal G4 calculation"),
+                                     content=[f"{r}:{d}" for r, d in sim]))
+        return issues

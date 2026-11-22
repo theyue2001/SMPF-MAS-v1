@@ -42,6 +42,21 @@ submission (own reviewer id and role, recorded in Shared Memory, hash-chained lo
 Never: adding or removing a UR, DR, relation cell, evidence item or roof pair; changing importance, SOC ratings,
 weights, formulas or the design team's method decision; approving a mandatory review on anyone's behalf; changing a
 gate rule.
+
+Engine 0.11.0 (handbook v0.10.9-dev, RD-V0109-20261122) adds, for the G2 audit corrections (each still a decided,
+closed operation applied deterministically, with the before-value checked):
+  importance_k         one UR's k on 1-5 with the consequence basis and evidence (written as a new human importance
+                       record; h / Q and the three rankings are recomputed with the pinned formulas)
+  dr_detail            one translation-chain field of one DR (functional_objective, observable_result,
+                       verification_criteria, open_points) - never its relations, links, evidence or status
+  conflict_state       RECORD: the state of one negative roof pair (confirmed / resolved) with the resolution, priority
+                       rule and coexistence decision; confirming that a conflict exists never marks it resolved
+  relation_strength    may now also give a zero cell a positive value (a new link needs its full relation note: UR
+                       objective, DR mechanism, strength rationale, evidence) or set a positive cell to 0 (with reason)
+A SIMULATED development decision (reviewer_role simulated_*) may submit any of these on a DEVELOPMENT run only; it is
+recorded as simulated everywhere and never counts as a person's decision. Every new approved/G2 stores fresh
+dependency fingerprints of the corrected content; downstream gates become stale and are re-validated in order
+(revalidation.py) - a historical approval never validates the modified result.
 """
 from __future__ import annotations
 
@@ -60,8 +75,13 @@ SCHEMA = "smpf-post-run-correction-0.1"
 DECISION_KEY = "human/G2/post_run_correction"
 RECHECK_KEY = "gate/G2/post_run_recheck"
 OP_TYPES = ("assumption_evidence", "coverage_status", "relation_strength", "spec_item_source", "decision_record",
-            "mandatory_review_result")
-RECORD_TYPES = ("decision_record", "mandatory_review_result")  # 0.9.5: recorded decisions; no G2 field changes
+            "mandatory_review_result",
+            # engine 0.11.0 (v0.10.9-dev)
+            "importance_k", "dr_detail", "conflict_state")
+RECORD_TYPES = ("decision_record", "mandatory_review_result", "conflict_state")  # recorded decisions; no G2 field
+DR_DETAIL_FIELDS = ("functional_objective", "observable_result", "verification_criteria", "open_points")
+CONFLICT_STATES = ("confirmed", "resolved")
+NOTE_FIELDS = ("ur_objective", "dr_mechanism", "strength_rationale", "evidence_ids")
 DECISION_ID = re.compile(r"^PRR-D\d{2}$")
 REVIEW_ID = re.compile(r"^MR-(DR\d+)$")
 REVIEW_ARG = re.compile(r"^(MR-DR\d+)=([a-z_]+)$")
@@ -113,7 +133,8 @@ def validate_proposal(doc: dict) -> list[str]:
         if not op.get("op_id") or op["op_id"] in seen:
             errs.append(f"{where}.op_id missing or repeated")
         seen.add(op.get("op_id"))
-        need = ("decision_id", "rationale") if op.get("type") in RECORD_TYPES else ("decision_id", "rationale", "expect", "set")
+        need = ("decision_id", "rationale", "set") if op.get("type") == "conflict_state" else \
+            ("decision_id", "rationale") if op.get("type") in RECORD_TYPES else ("decision_id", "rationale", "expect", "set")
         for k in need:
             if op.get(k) in (None, "", {}):
                 errs.append(f"{where}.{k} missing")
@@ -131,6 +152,14 @@ def validate_proposal(doc: dict) -> list[str]:
         if op.get("type") == "relation_strength":
             errs.append(f"{where}: a relation value is never pre-filled; list the cell under relation_candidates and "
                         "let the researcher give the value on the command line")
+        if op.get("type") == "importance_k":
+            for k in ("need_id", "evidence_ids", "consequences"):
+                if not op.get(k):
+                    errs.append(f"{where}.{k} missing (k is argued from the consequences of the unmet need, with evidence)")
+        if op.get("type") in ("dr_detail",) and not op.get("requirement_id"):
+            errs.append(f"{where}.requirement_id missing")
+        if op.get("type") == "conflict_state" and not op.get("pair"):
+            errs.append(f"{where}.pair missing")
     for i, c in enumerate(doc.get("relation_candidates") or []):
         for k in ("requirement_id", "need_id", "decision_id", "basis"):
             if not c.get(k):
@@ -164,6 +193,9 @@ def select_ops(doc: dict, approve, relations, env2: dict, review_outcomes=None) 
     if mr_ops and (len(mr_ops) != len(ops) or relations):
         raise CorrectionError("a mandatory review result is submitted by its reviewer on its own: no other operation "
                               "or relation value may be in the same submission")
+    if len(mr_ops) > 1 and not doc.get("simulated_review_batch"):
+        raise CorrectionError("each named reviewer submits one mandatory review (a batch is allowed only for SIMULATED "
+                              "development reviews: simulated_review_batch true)")
     cands = {(c["requirement_id"], c["need_id"]): c for c in doc.get("relation_candidates") or []}
     for arg in relations or []:
         m = CELL.match(arg.strip())
@@ -183,6 +215,12 @@ def select_ops(doc: dict, approve, relations, env2: dict, review_outcomes=None) 
                 raise CorrectionError(f"{rid}|{nid}={val}: the proposal gives no relation-note reason for this value "
                                       f"(relation_candidates.reason_if_changed['{val}'])")
             op["set"]["reason"] = reason
+            if not cur and val and _note(env2, rid, nid) is None:  # 0.11.0: a new link carries its full relation note
+                note = c.get("note_if_new") or {}
+                missing = [k for k in NOTE_FIELDS if not note.get(k)]
+                if missing:
+                    raise CorrectionError(f"{rid}|{nid}={val}: a new positive link needs note_if_new with {missing}")
+                op["set"]["note"] = {k: note[k] for k in NOTE_FIELDS}
         ops.append(op)
     if not ops:
         raise CorrectionError("nothing to apply: name operations with --approve and/or values with --relation")
@@ -248,7 +286,16 @@ def current_value(env2: dict, op: dict) -> dict | None:
         out = {"strength": rel.get("strength")}
         if "reason" in op["set"]:
             out["reason"] = (_note(env2, op["requirement_id"], op["need_id"]) or {}).get("reason")
+        if "note" in op["set"]:
+            n = _note(env2, op["requirement_id"], op["need_id"])
+            out["note"] = None if n is None else {k: n.get(k) for k in NOTE_FIELDS}
         return out
+    if t == "dr_detail":  # 0.11.0
+        d = _dd(env2, op.get("requirement_id"))
+        return None if d is None else {k: d.get(k) for k in set(op["expect"]) | set(op["set"])}
+    if t == "importance_k":  # 0.11.0: the k the approved calculation used (injected by the caller as _k_now)
+        k = (env2.get("_k_now") or {}).get(op.get("need_id"))
+        return None if k is None else {"score": k}
     return None
 
 
@@ -375,6 +422,7 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
         t, oid = op["type"], op["op_id"]
         key = ((t, op.get("decision_id"), op.get("option")) if t == "decision_record" else
                (t, op.get("review_id")) if t == "mandatory_review_result" else
+               (t, op.get("pair")) if t == "conflict_state" else
                (t, op.get("requirement_id"), op.get("need_id"), op.get("assumption_index"), op.get("aspect_id"),
                 op.get("item")))
         if key in keys:
@@ -385,6 +433,9 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
             continue
         if t == "mandatory_review_result":
             errs += _check_review_result(env2, op)
+            continue
+        if t == "conflict_state":  # 0.11.0
+            errs += _check_conflict_state(env2, op)
             continue
         cur = current_value(env2, op)
         if cur is None:
@@ -448,10 +499,49 @@ def check_ops(env2: dict, ops: list, evidence_ids: set) -> list[str]:
             if s.get("strength") not in REL_SCALE:
                 errs.append(f"{oid}: strength must be one of {REL_SCALE}")
             if s.get("strength") and s.get("strength") != cur.get("strength") and _note(env2, op["requirement_id"],
-                                                                                        op["need_id"]) is None:
-                errs.append(f"{oid}: no relation note to carry the new reason")
-            if s.get("strength") == 0 and cur.get("strength"):
-                errs.append(f"{oid}: setting a positive cell to 0 removes the link; not part of this path")
+                                                                                        op["need_id"]) is None \
+                    and not s.get("note"):
+                errs.append(f"{oid}: no relation note to carry the new reason (a new link needs note_if_new)")
+            if s.get("strength") == 0 and cur.get("strength") and not (s.get("reason") or "").strip():
+                errs.append(f"{oid}: setting a positive cell to 0 (assessed: no positive relation) needs its reason")
+            if s.get("note"):
+                missing = sorted(set(s["note"].get("evidence_ids") or []) - evidence_ids)
+                if missing:
+                    errs.append(f"{oid}: note evidence IDs not in the run: {missing}")
+        elif t == "dr_detail":  # 0.11.0
+            bad = set(s) - set(DR_DETAIL_FIELDS)
+            if bad:
+                errs.append(f"{oid}: cannot set {sorted(bad)} (only {DR_DETAIL_FIELDS}; never relations, links, evidence)")
+            vc = s.get("verification_criteria")
+            if vc is not None and (not isinstance(vc, list) or not vc or not all(str(x).strip() for x in vc)):
+                errs.append(f"{oid}: verification_criteria must be a non-empty list of observable criteria")
+        elif t == "importance_k":  # 0.11.0
+            if set(s) != {"score"}:
+                errs.append(f"{oid}: importance_k sets only score")
+            if isinstance(s.get("score"), bool) or s.get("score") not in (1, 2, 3, 4, 5):
+                errs.append(f"{oid}: k must be an integer 1-5 (an unrated UR is never 0)")
+            cons = op.get("consequences") or {}
+            if not any(str(cons.get(d) or "").strip() for d in ("functional", "operational", "psychological_support")):
+                errs.append(f"{oid}: k is argued from at least one consequence of the unmet need")
+            missing = sorted(set(op.get("evidence_ids") or []) - evidence_ids)
+            if missing or not op.get("evidence_ids"):
+                errs.append(f"{oid}: evidence IDs missing or not in the run: {missing}")
+    return errs
+
+
+def _check_conflict_state(env2: dict, op: dict) -> list[str]:
+    oid, errs, s = op["op_id"], [], op.get("set") or {}
+    a, _, b = str(op.get("pair") or "").partition("~")
+    pairs = {tuple(sorted((r.get("requirement_a"), r.get("requirement_b")))) for r in env2.get("roof") or []
+             if r.get("correlation") in ("weak_negative", "strong_negative")}
+    if tuple(sorted((a, b))) not in pairs:
+        errs.append(f"{oid}: {op.get('pair')} is not a negative roof pair of the approved G2 output")
+    if s.get("state") not in CONFLICT_STATES:
+        errs.append(f"{oid}: state must be one of {CONFLICT_STATES}")
+    if s.get("state") == "resolved":
+        for k in ("resolution", "priority_rule"):
+            if not str(s.get(k) or "").strip():
+                errs.append(f"{oid}: a resolved conflict needs {k} (confirming it exists is not resolving it)")
     return errs
 
 
@@ -482,6 +572,12 @@ def _describe(op) -> str:
         return f"{op['requirement_id']} 規格「{op['item']}」來源 {op['expect'].get('source')} → {s.get('source')}"
     if op["type"] == "coverage_status":
         return f"{op['need_id']}{('（' + op['aspect_id'] + '）') if op.get('aspect_id') else ''} 覆蓋 → {s['status']}，記錄缺口"
+    if op["type"] == "dr_detail":
+        return f"{op['requirement_id']} 轉譯鏈欄位 {'、'.join(sorted(s))} 修訂"
+    if op["type"] == "importance_k":
+        return f"{op['need_id']} 重要度 k {op['expect'].get('score')} → {s.get('score')}"
+    if op["type"] == "conflict_state":
+        return f"衝突 {op['pair']} 狀態 → {s.get('state')}" + (f"（{s.get('priority_rule')}）" if s.get("priority_rule") else "")
     return f"{op['requirement_id']}×{op['need_id']} 強度 {op['expect'].get('strength')} → {s['strength']}"
 
 
@@ -506,12 +602,22 @@ def apply_ops(env2: dict, ops: list, decision_ref: str, correction_id: str) -> t
             c.update({k: v for k, v in s.items()})
         elif op["type"] == "spec_item_source":
             _spec(env, op["requirement_id"], op["item"]).update({k: v for k, v in s.items()})
+        elif op["type"] == "dr_detail":
+            _dd(env, op["requirement_id"]).update({k: v for k, v in s.items()})
+        elif op["type"] == "importance_k":
+            pass  # k is not a G2 output field: plan() writes the new human importance record and recomputes
         else:
             rel = _relation(env, op["requirement_id"], op["need_id"])
             if s["strength"] != rel.get("strength"):
                 rel["strength"] = s["strength"]
+                if "direction" in rel:
+                    rel["direction"] = "positive" if s["strength"] else "none"
                 note = _note(env, op["requirement_id"], op["need_id"])
-                if note is not None and s.get("reason"):
+                if note is None and s.get("note"):
+                    env.setdefault("relation_notes", []).append(
+                        {"requirement_id": op["requirement_id"], "need_id": op["need_id"],
+                         "reason": s.get("reason"), **s["note"], "correction_ref": decision_ref})
+                elif note is not None and s.get("reason"):
                     note["reason"] = s["reason"]
         if changed:
             env["uncertainties"].append(ENGINE_NOTE.format(ref=decision_ref, rid=correction_id, what=_describe(op)))
@@ -554,24 +660,42 @@ def fidelity(base: dict, new: dict, ops: list) -> list[str]:
             a, b = _spec(probe, op["requirement_id"], op["item"]), _spec(ref, op["requirement_id"], op["item"])
             for k in op["set"]:
                 a[k] = b.get(k)
+        elif op["type"] == "dr_detail":
+            a, b = _dd(probe, op["requirement_id"]), _dd(ref, op["requirement_id"])
+            for k in op["set"]:
+                if k in b:
+                    a[k] = b[k]
+                else:
+                    a.pop(k, None)
+        elif op["type"] == "importance_k":
+            continue
         else:
-            _relation(probe, op["requirement_id"], op["need_id"])["strength"] = \
-                _relation(ref, op["requirement_id"], op["need_id"]).get("strength")
+            r1, r0 = _relation(probe, op["requirement_id"], op["need_id"]), _relation(ref, op["requirement_id"], op["need_id"])
+            r1["strength"] = r0.get("strength")
+            if "direction" in r0:
+                r1["direction"] = r0["direction"]
             n1, n0 = _note(probe, op["requirement_id"], op["need_id"]), _note(ref, op["requirement_id"], op["need_id"])
             if n1 is not None and n0 is not None:
                 n1["reason"] = n0.get("reason")
+            elif n1 is not None and n0 is None:
+                probe["relation_notes"] = [x for x in probe["relation_notes"] if x is not n1]
+                if not probe["relation_notes"] and "relation_notes" not in ref:
+                    probe.pop("relation_notes")
     if canonical_json(probe) != canonical_json(ref):
         return ["the corrected G2 output differs from the approved one outside the decided fields"]
     return []
 
 
 # ------------------------------------------------------------------------------------------------ recalculation
-def recalc(case_id: str, basis: dict, new_env: dict, decision: dict | None) -> dict:
-    """h / Q from the corrected relations with the pinned formulas; S is unchanged (no SOC input is touched); the
-    three rankings are recomputed only when a relation value changed."""
+def recalc(case_id: str, basis: dict, new_env: dict, decision: dict | None, k_over: dict | None = None,
+           new_importance: list | None = None) -> dict:
+    """h / Q from the corrected relations (and, 0.11.0, corrected k) with the pinned formulas; S is unchanged (no
+    SOC input is touched); the three rankings are recomputed only when a relation value or a k changed."""
     from .agents.domain import build_prioritization
     c2, c3, pri = basis["calc2"], basis["calc3"], basis["pri"]
-    k = {r["need_id"]: r["score"] for r in c2["importance_used"]}
+    k0 = {r["need_id"]: r["score"] for r in c2["importance_used"]}
+    k = dict(k0, **(k_over or {}))
+    k_changed = sorted(n for n in k if k[n] != k0.get(n))
     by = {r["requirement_id"]: r for r in new_env["requirements"]}
     rel = {}
     for rid in c2["active_requirement_ids"]:
@@ -581,16 +705,20 @@ def recalc(case_id: str, basis: dict, new_env: dict, decision: dict | None) -> d
                 rel[(nid, rid)] = given[nid]
     old = {(x["need_id"], x["requirement_id"]): x["strength"] for x in c2["relations_used"]}
     changed_cells = sorted(f"{r}|{n}" for (n, r) in set(old) | set(rel) if old.get((n, r)) != rel.get((n, r)))
-    out = {"relations_changed": changed_cells, "qfd_changed": bool(changed_cells), "soc_changed": False,
-           "formula_module_sha256": scoring.PINNED_SHA256}
+    out = {"relations_changed": changed_cells, "k_changed": k_changed, "qfd_changed": bool(changed_cells or k_changed),
+           "soc_changed": False, "formula_module_sha256": scoring.PINNED_SHA256}
     h = scoring.qfd_importance(k, c2["active_requirement_ids"], rel)
     q = scoring.minmax_qfd(h)
     out["h_identical"] = all(integ._close(h[d], c2["h"].get(d)) for d in h)
     out["q_identical"] = all(integ._close(q[d], c2["q"].get(d)) for d in q)
-    if not changed_cells:
+    if not changed_cells and not k_changed:
         return out
     used = [{"need_id": a, "requirement_id": b, "strength": v} for (a, b), v in sorted(rel.items())]
-    calc2 = dict(c2, relations_used=used, h=h, q=q, qfd_only_rank=scoring.qfd_only_ranks(q),
+    imp_used = list(c2["importance_used"])
+    if k_changed:
+        newer = {r["need_id"]: r for r in new_importance or []}
+        imp_used = [newer.get(r["need_id"], r) for r in imp_used]
+    calc2 = dict(c2, relations_used=used, h=h, q=q, qfd_only_rank=scoring.qfd_only_ranks(q), importance_used=imp_used,
                  input_hash=sha256_obj({"needs": c2["need_ids"], "k": k, "relations": used}))
     built = build_prioritization(case_id, q, c3["s"], pri["integration_weights"], decision)
     new_rows = {r["requirement_id"]: r for r in built["prioritization"]["requirements"]}
@@ -664,6 +792,7 @@ class OverlayView:
 
     def __init__(self, base, extra: dict | None = None):
         self.base, self.extra = base, {k: list(v) for k, v in (extra or {}).items()}
+        self.run_dir = getattr(base, "run_dir", None)  # engine 0.11.0: evaluation-mode resolution
 
     def add(self, key, payload):
         self.extra.setdefault(key, []).append(payload)
@@ -702,13 +831,21 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
         raise CorrectionError(f"the proposal is for run {doc['base']['run_id']}, not {run_info['run_id']}")
     req_ref = ap2["requirements_ref"]
     env2 = view.get(req_ref["key"], req_ref["version"])
-    ops = select_ops(doc, approve, relations, env2, review_outcomes)
+    basis0 = integ.state_basis(view)
+    k_now = {r["need_id"]: r["score"] for r in (basis0.get("calc2") or {}).get("importance_used") or []}
+    env2k = dict(env2, _k_now=k_now)  # 0.11.0: importance_k reads the approved k; never written
+    ops = select_ops(doc, approve, relations, env2k, review_outcomes)
     evidence = {e["evidence_id"] for e in view.get("input/evidence") or []}
-    errs = check_ops(env2, ops, evidence)
+    errs = check_ops(env2k, ops, evidence)
     if errs:
         raise CorrectionError("correction refused:\n- " + "\n- ".join(errs))
     for op in ops:
-        op["changes_value"] = not is_applied(env2, op)  # False: the researcher keeps the recorded value
+        op["changes_value"] = not is_applied(env2k, op)  # False: the researcher keeps the recorded value
+    from . import evaluation_mode as em
+    simulated = em.is_simulated_decision(reviewer or {})
+    if simulated and not em.for_run(run_info, view)["mode"] == em.DEVELOPMENT:
+        raise CorrectionError("a SIMULATED development decision is accepted only on a DEVELOPMENT run (a development "
+                              "run or a pilot sandbox); a FORMAL run needs the actual person's decision")
     before = integ.current_integrity(view, run_info)
     basis = integ.state_basis(view)
     ov = OverlayView(view)
@@ -723,6 +860,9 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
                                                 "approved_G4_version": view.latest_version("approved/G4")},
               "base_revision_id": (doc.get("base") or {}).get("revision_id"),
               "prepared_by": doc.get("prepared_by"), "judgment_review": doc.get("judgment_review") or [],
+              **({"simulated_decision": True,
+                  "simulated_note": "SIMULATED development decision (DEVELOPMENT mode): tests the correction workflow; "
+                                    "never a person's decision or approval"} if simulated else {}),
               "note": ("具名覆核者的強制覆核結果；只記錄，不改 G2 欄位。" if ops and all(
                   o["type"] == "mandatory_review_result" for o in ops) else
                   "研究者的事後更正決定；只套用列出的欄位，由引擎直接套用，不執行模型或提示。")}
@@ -733,9 +873,30 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
         raise CorrectionError("correction refused:\n- " + "\n- ".join(problems))
     req_v = ov.add("stage2/requirements", new_env)
     decision = view.get("human/method_decision")
-    rc = recalc(run_info["case_id"], basis, new_env, decision)
+    k_ops = [op for op in ops if op["type"] == "importance_k" and op["changes_value"]]
+    new_imp = []
+    for op in k_ops:  # 0.11.0: a decided k is a new human importance record (earlier records stay)
+        new_imp.append({"need_id": op["need_id"], "score": op["set"]["score"], "provenance": "human_entry",
+                        "score_source": "human_reviewed", "review_status": "human_override",
+                        "rater_role": (reviewer or {}).get("reviewer_role"), "rated_at": (reviewer or {}).get("decided_at"),
+                        "evidence_ids": list(op.get("evidence_ids") or []), "rationale": op.get("rationale"),
+                        "ai_candidate_score": op.get("ai_candidate_score"),
+                        "review_note": ("SIMULATED development decision (not a person's rating); " if simulated else "")
+                        + "consequences: " + "; ".join(f"{d}: {v}" for d, v in (op.get("consequences") or {}).items() if v),
+                        "source_or_protocol": f"post_run_correction {decision_ref} ({doc['correction_id']}/{op['op_id']})"})
+    if new_imp:
+        from .schema import validate_named
+        for r in new_imp:
+            e = validate_named("importance_record", r)
+            if e:
+                raise CorrectionError(f"importance record invalid: {e}")
+        ov.add("human/importance", list(view.get("human/importance") or []) + new_imp)
+    rc = recalc(run_info["case_id"], basis, new_env, decision, {op["need_id"]: op["set"]["score"] for op in k_ops},
+                new_imp)
     calc_ref = ap2["calc_ref"]
     writes = [("human", DECISION_KEY, record), ("qfd_translator", "stage2/requirements", new_env)]
+    if new_imp:
+        writes.append(("human", "human/importance", ov.get("human/importance")))
     ap4_new = None
     if rc["qfd_changed"]:
         calc_v = ov.add("stage2/qfd_calc", dict(rc["calc2"], requirements_ref={"key": "stage2/requirements",
@@ -760,6 +921,12 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
                    post_run_correction={"decision_ref": decision_ref, "recheck_ref": f"{RECHECK_KEY}@v{recheck_v}",
                                         "prior_approval_version": view.latest_version("approved/G2"),
                                         "note": "G2 核准沿用原 Gate 決定與豁免；此版本只換成研究者更正後的 G2 輸出。"})
+    # 0.11.0: the corrected approval stores the fingerprints of the corrected content (computed on the overlay), so a
+    # later change is detected; G3 / G4, approved on the earlier content, become stale and are re-validated in order
+    from . import dependency
+    ap2_new["dependency_fingerprints"] = dependency.approval_fingerprints(ov, "G2", ap2_new)
+    if simulated:
+        ap2_new["simulated_decision"] = True
     ov.add("approved/G2", ap2_new)
     if ap4_new:
         ov.add("approved/G4", ap4_new)
@@ -767,7 +934,10 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
     red_before = {(f["code"], f["subject"]) for f in before["findings"] if f["class"] == integ.RED}
     red_after = {(f["code"], f["subject"]) for f in after["findings"] if f["class"] == integ.RED}
     calc_bad = [f for f in after["findings"] if f["code"].startswith("IC_CALC") or f["code"] == "IC_UNASSESSED_DR_RANKED"]
-    new_red = sorted(red_after - red_before)
+    # 0.11.0: G3 / G4 approved on the earlier content are stale by design after a decided G2 change; they are
+    # re-validated in dependency order (revalidation.py), never carried over. A stale G1 / G2 still fails the re-check.
+    downstream = sorted(x for x in red_after - red_before if x[0] == "IC_GATE_STALE" and x[1] in ("gate:G3", "gate:G4"))
+    new_red = sorted(red_after - red_before - set(downstream))
     cited = judgments_citing(env2, basis.get("soc"), ops)
     recheck = {"gate_id": "G2", "kind": "post_run_recheck", "checked_at": now_iso(), "decision_ref": decision_ref,
                "correction_id": doc["correction_id"], "base_requirements_ref": req_ref,
@@ -779,6 +949,7 @@ def plan(view, run_info: dict, doc: dict, approve, relations, reviewer: dict | N
                "judgment_review": doc.get("judgment_review") or [],
                "integrity_before": before["counts"], "integrity_after": after["counts"],
                "new_red_findings": [list(x) for x in new_red], "calc_findings_after": [f["code"] for f in calc_bad],
+               "downstream_stale_to_revalidate": [x[1].split(":")[1] for x in downstream],
                "decision": "pass" if not new_red and not calc_bad else "blocked",
                "note": "Historical gate reports are not rewritten; this re-check covers the corrected G2 output."}
     if recheck["decision"] != "pass":
@@ -848,6 +1019,7 @@ def submit(source_run_dir, proposal_path, approve, relations, reviewer_id: str, 
         raise CorrectionError("a correction is a person's decision: --reviewer-id and --reviewer-role are required")
     if reviewer_role.lower().startswith("claude") or reviewer_id.lower().startswith("claude"):
         raise CorrectionError("the drafting assistant cannot submit the researcher's decision")
+    # 0.11.0: reviewer_role simulated_* = a SIMULATED development decision; plan() refuses it outside DEVELOPMENT mode
     info = read_json(source / "run.json")
     doc = load_proposal(proposal_path)
     reviewer = {"reviewer_id": reviewer_id, "reviewer_role": reviewer_role, "decided_at": now_iso()}
@@ -915,6 +1087,9 @@ def applied_ops(view) -> list[dict]:
         return []
     ap2 = current_approval(view, "G2")
     env2 = view.get(ap2["requirements_ref"]["key"], ap2["requirements_ref"]["version"]) if ap2 else {}
+    if ap2:  # 0.11.0: importance_k is verified against the k of the current approved calculation
+        c2 = view.get(ap2["calc_ref"]["key"], ap2["calc_ref"]["version"]) or {}
+        env2 = dict(env2, _k_now={r["need_id"]: r["score"] for r in c2.get("importance_used") or []})
     rechecks = {}
     for rv in range(1, (view.latest_version(RECHECK_KEY) or 0) + 1):
         rc = view.get(RECHECK_KEY, rv) or {}
@@ -926,6 +1101,7 @@ def applied_ops(view) -> list[dict]:
         for op in rec.get("operations") or []:
             rk = rechecks.get(ref) or (None, None)
             out.append({**op, "correction_id": rec.get("correction_id"), "decision_ref": ref,
+                        "simulated_decision": bool(rec.get("simulated_decision")),
                         "reviewer_id": rec.get("reviewer_id"), "reviewer_role": rec.get("reviewer_role"),
                         "decided_at": rec.get("decided_at"), "recheck_ref": rk[0], "recheck": rk[1],
                         "verified": bool(env2) and rk[1] == "pass" and is_applied(env2, op),

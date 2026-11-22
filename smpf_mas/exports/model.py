@@ -64,7 +64,9 @@ def display_order(ordered: list, rank: dict) -> list:
 def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -> dict:
     run_dir = Path(run_dir)
     info = read_json(run_dir / "run.json")
+    info["_run_dir"] = str(run_dir.resolve())  # 0.11.0: evaluation mode / sandbox resolution
     v = ctx.memory.view("human")  # read-only use
+    v.run_dir = run_dir.resolve()
     meta = v.get("input/case_meta")
     cond = info["condition_id"]
     ap1 = None
@@ -133,7 +135,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     core_names = {rid: (dr_details.get(rid) or {}).get("core_name") for rid in dr_ids}
     core_names = {rid: nm.strip() for rid, nm in core_names.items() if isinstance(nm, str) and nm.strip()}
     v0107 = None
-    if rules == rules_v0107.RULES_VERSION:
+    if rules_v0107.is_v0107(info.get("config")):  # 0.10.0: also for v0.10.8 (a superset; no UR limit there)
         active_urs = {n["need_id"] for n in needs}
         drs_set = set(dr_ids)
         v0107 = {"candidate_needs": (env1_used or {}).get("candidate_needs") or [],
@@ -146,7 +148,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
                                       if x.get("requirement_id") in drs_set],
                  "roof_screening": [s for s in (env2_used or {}).get("roof_screening") or []
                                     if set((s.get("pair_id") or s.get("pair") or "").split("~")) <= drs_set],
-                 "ur_limit": rules_v0107.UR_LIMIT, "dr_limit": rules_v0107.DR_LIMIT}
+                 "ur_limit": None if rules == "v0.10.8" else rules_v0107.UR_LIMIT, "dr_limit": None if rules == "v0.10.8" else rules_v0107.DR_LIMIT}
     soc_w = latest_weight_approval(v, "soc_weights")
     ab_w = latest_weight_approval(v, "integration_weights")
     model = {
@@ -241,6 +243,38 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     model["layout"] = "decision" if csi.is_csi(info.get("config")) else "legacy"
     model["supp_sensitivity"] = None  # filled by export_run (supp_sensitivity.analyse)
     add_quality(model, v, info, run_dir=run_dir)
+    # engine 0.10.0 (handbook v0.10.8): historical gate passes vs current validity, SOC provenance (simulations),
+    # independent verification, robustness; v0.10.8 records. A result is labelled FINAL only when it qualifies.
+    from . import v0108 as x0108
+    gov = x0108.collect_governance(v, info, model, sandbox=sandbox_rec is not None)
+    model["governance"] = gov
+    model["v0108"] = x0108.collect_v0108(v, info, model, env1_used or {}, env2_used or {})
+    not_final = gov["stale"] or gov["simulated"] or (model["v0108"] is not None and not gov["final"]["final_eligible"])
+    if model["status"] == "FINAL" and not_final:
+        model["status"] = "DRAFT"  # never a formally approved final label for an incomplete / invalid / simulated result
+        model["not_final_reasons"] = gov["final"]["blocking_reasons"]
+    # engine 0.11.0 (v0.10.9-dev): evaluation mode, the four governance concepts and the G2 audit; a DEVELOPMENT result
+    # is labelled DEVELOPMENT (/ SIMULATED) everywhere and never "final", "formal" or "design team decided" when the
+    # method decision was simulated
+    from . import v0109 as x0109
+    from .. import evaluation_mode as _em
+    from .. import rules_v0108 as _r8
+    _mode = _em.for_run(info, v)
+    model["v0109"] = None
+    # legacy (v0.10 / v0.10.7) runs that declare no mode keep their deliverables byte-for-byte as before
+    if _r8.is_v0108(info.get("config")) or _mode["declared"] or gov["simulated"] or gov["stale"]:
+        try:
+            model["v0109"] = x0109.collect(v, info, model)
+        except Exception as exc:  # noqa: BLE001 - an export never fails on the reporting layer; the gap is shown
+            model["v0109_error"] = str(exc)
+    x9 = model.get("v0109")
+    rs = (model.get("csi_report") or {}).get("result_status")
+    if x9 and rs is not None and (x9["mode"]["mode"] == "DEVELOPMENT" or x9["mode"]["declared"]):
+        rs["label_zh"] = x0109.status_label(x9, model["analysis"]["label_zh"])
+        rs["evaluation_mode"] = x9["mode"]["mode"]
+        if x9["mode"]["mode"] == "DEVELOPMENT":
+            model["status"] = "DRAFT"
+            model.setdefault("not_final_reasons", x9["eligibility"]["formal_eligibility"]["reasons"])
     return model
 
 
@@ -253,7 +287,10 @@ def add_quality(model: dict, v, info: dict, run_dir=None) -> None:
     from .. import issue_registry, post_run_review, reporting_text, versioning
     review = post_run_review.load(run_dir) if run_dir is not None and model.get("layout") == "decision" else None
     ic = integ.current_integrity(v, info)
-    reg = issue_registry.build_registry(v, ic, review)
+    from .. import attribution_audit  # 0.10.0: verified quote-attribution corrections enter the shared registry
+    attr = attribution_audit.audit(v, info)
+    model["attribution_audit"] = attr if attr["items"] else None
+    reg = issue_registry.build_registry(v, ic, review, attribution=attr)
     an = integ.analysis_status(v, ic, reg, review)
     model["integrity"], model["registry"], model["analysis"] = ic, reg, an
     model["markers"] = issue_registry.markers_by_subject(reg)

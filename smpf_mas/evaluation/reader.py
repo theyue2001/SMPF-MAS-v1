@@ -145,8 +145,8 @@ class RunReader:
             st = self.state()
             if st.get("status") == "completed":
                 return "completed"
-            from ..baseline import STEPS
-            return next((s for s in STEPS if s not in st.get("done", [])), "completed")
+            from ..baseline import steps_for  # 0.10.1: the step list depends on the run's rule set
+            return next((s for s in steps_for(self.info.get("config")) if s not in st.get("done", [])), "completed")
         return self.state().get("phase")
 
     def authorization(self) -> dict:

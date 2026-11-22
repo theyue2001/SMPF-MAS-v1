@@ -9,21 +9,37 @@ failure ends the run as 'failed'.
 
 The run is resumable: when a Claude Code subagent task is pending it pauses
 with status 'awaiting_agent' and continues on the next advance().
+
+Engine 0.10.1: a run created with handbook_rules v0.10.7 / v0.10.8 uses the same Structured I/O as B under those
+rules - the k candidates come from the assess_importance task (stage2_importance), translate_qfd gets the v0.10.7
+inputs and output keys, and under v0.10.8 the same independent exact verification and descriptive robustness
+analysis run after Steps 12-13 (stage4_checks). Legacy (v0.10) runs keep their original step list unchanged. A still
+has no Gate: none of the G1-G4 checks run, and a calculation or verification failure ends the run as 'failed'.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from . import calc, handoff
+from . import calc, handoff, rules_v0107, rules_v0108
 from .agents.backends import AgentTaskPending, backend_from_spec
-from .agents.domain import Agent, ContextAnalyst, NeedStructurer, QFDTranslator, SOCEvaluator, build_prioritization
+from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, QFDTranslator, SOCEvaluator,
+                            build_prioritization)
 from .cases import CaseInput
 from .util import read_json, write_json
 from .views import human_importance, latest_weight_approval
 
 AGENT = "single_llm"
 STEPS = ("stage1_context", "stage1_needs", "stage1_handoff", "stage2", "stage2_calc", "stage3", "stage3_calc",
-         "stage4")
+         "stage4")  # legacy (handbook v0.10) runs; kept byte-identical
+V0107_STEPS = ("stage1_context", "stage1_needs", "stage1_handoff", "stage2_importance", "stage2", "stage2_calc",
+               "stage3", "stage3_calc", "stage4")
+
+
+def steps_for(config: dict | None) -> tuple:
+    """Engine 0.10.1: condition A's step list for the run's rule set (fixed at run creation by run.json config)."""
+    if not rules_v0107.is_v0107(config):
+        return STEPS
+    return V0107_STEPS + (("stage4_checks",) if rules_v0108.is_v0108(config) else ())
 
 
 class _Fail(Exception):
@@ -37,6 +53,7 @@ class BaselineRun:
         self.run_dir, self.ctx = Path(run_dir), ctx
         self.v = ctx.memory.view(AGENT)
         self.state_path = self.run_dir / "baseline_state.json"
+        self.steps = steps_for(ctx.config)
 
     @classmethod
     def create(cls, case: CaseInput, backend, config: dict | None = None, runs_dir="runs") -> "BaselineRun":
@@ -79,6 +96,8 @@ class BaselineRun:
         elif step == "stage1_handoff":
             self._checked("stage1/context_analysis")
             self._checked("stage1/needs")
+        elif step == "stage2_importance":  # 0.10.1 (v0.10.7 G2-01 in B): k candidates in their own task
+            ImportanceAssessor(ctx, AGENT).run()
         elif step == "stage2":
             QFDTranslator(ctx, AGENT).run()
             self._checked("stage2/requirements")
@@ -124,6 +143,32 @@ class BaselineRun:
             Agent(ctx, AGENT).record_run("stage4/prioritization", "proposed", [],
                                         model_version="deterministic:smpf_scoring",
                                         prompt_version="n/a (rule-based)", provenance="deterministic_calculator")
+        elif step == "stage4_checks":  # 0.10.1: the v0.10.8 Step 12-13 verification + robustness B runs before G4
+            self._stage4_checks()
+
+    def _stage4_checks(self) -> None:
+        """Same functions and stored keys as workflow.run_stage4_checks, on A's own computed steps (A has no
+        approvals). A verification mismatch is a calculation failure in A (B blocks G4 on it)."""
+        from . import robustness, verify_calc
+        ctx, v = self.ctx, self.v
+        dc = ctx.memory.view("deterministic_calculator")
+        c2, c3, pri = v.get("stage2/qfd_calc"), v.get("stage3/soc_calc"), v.get("stage4/prioritization")
+        ver = verify_calc.verify(c2, c3, pri)
+        ver["prioritization_ref"] = {"key": "stage4/prioritization", "version": v.latest_version("stage4/prioritization")}
+        dc.put("stage4/calc_verification", ver)
+        rob = None
+        if pri.get("status", "ok") == "ok" and c2 and c3 and c3.get("s") is not None:
+            # simulated SOC values exist only in a pilot sandbox of a MAS run; condition A never has any
+            rob = robustness.analyse(c2, c3, pri, ctx.config.get("sensitivity_alphas"), simulated_drs=set())
+            rob["prioritization_ref"] = ver["prioritization_ref"]
+            dc.put("stage4/robustness", rob)
+        ctx.log.event("calculation", stage="stage4", status=ver["status"], model_version="deterministic:verify_calc",
+                      details={"step": "12-13 verification + robustness", "mismatches": len(ver["mismatches"]),
+                               "rank_mismatches": len(ver["rank_mismatches"]), "robustness": rob is not None,
+                               "changes_nothing": True})
+        if ver["status"] != "verified":
+            raise _Fail("stage4", f"independent calculation verification: {ver['status']} "
+                                  f"{ver['mismatches'][:3]} {ver['rank_mismatches'][:3]} {ver.get('notes')}")
 
     # ------------------------------------------------------------ driving
     def advance(self) -> dict:
@@ -134,7 +179,7 @@ class BaselineRun:
             if not all(Path(t["output_path"]).exists() for t in st["pending_tasks"]):
                 return self.result()
             st["status"], st["pending_tasks"] = "running", []
-        for step in STEPS:
+        for step in self.steps:
             if step in st["done"]:
                 continue
             try:
@@ -160,7 +205,7 @@ class BaselineRun:
         pri = self.v.get("stage4/prioritization") if "stage4" in st["done"] else None
         final = self.v.get("stage4/final_selection") if pri else None
         res = {"run_dir": str(self.run_dir), "case_id": self.ctx.case_id, "condition": "A", "status": st["status"],
-               "phase": next((s for s in STEPS if s not in st["done"]), "completed"),
+               "phase": next((s for s in self.steps if s not in st["done"]), "completed"),
                "pending_agent_tasks": st.get("pending_tasks", []),
                "failed_stage": st.get("failed_stage"), "error": st.get("error"),
                "final_method": pri["final_method"] if pri else None,
@@ -179,4 +224,4 @@ def is_baseline_run(run_dir) -> bool:
     return (Path(run_dir) / "baseline_state.json").exists()
 
 
-__all__ = ["BaselineRun", "run_single_llm", "is_baseline_run", "backend_from_spec"]
+__all__ = ["BaselineRun", "run_single_llm", "is_baseline_run", "backend_from_spec", "steps_for"]

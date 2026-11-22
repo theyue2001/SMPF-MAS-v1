@@ -116,8 +116,12 @@ def amendment_on(config: dict | None) -> bool:
 
 
 def attribution_mode(config: dict | None) -> str:
-    """R-A: how a quoted span is tied to an evidence ID. CSI-0.1 runs keep the proximity window."""
-    return ATTR_EVIDENCE if amendment_on(config) else ATTR_PROXIMITY
+    """R-A: how a quoted span is tied to an evidence ID. CSI-0.1 runs keep the proximity window. Handbook v0.10.8
+    (RD-V0108-20261121) uses the evidence-aware attribution by default: the six DEV2 quote-to-ID findings were verified
+    against the interview evidence as proximity-window false positives (attribution_audit.py)."""
+    if amendment_on(config) or (config or {}).get("handbook_rules") == "v0.10.8":
+        return ATTR_EVIDENCE
+    return ATTR_PROXIMITY
 
 
 def _id_chain(segment: str, rx, aliases: dict) -> list:

@@ -245,6 +245,20 @@ class Painter:
             self.c.setFont(self.bold, 48)
             self.c.drawCentredString(0, 0, "PILOT SANDBOX")
             self.c.restoreState()
+        x9 = self.m.get("v0109") or {}
+        if (x9.get("mode") or {}).get("mode") == "DEVELOPMENT":  # 0.11.0: the evaluation mode on every page
+            self.text(30, H - 60, f"評估模式 {x9['label']}｜開發／試行測試，非正式結果、非實證發現", size=7.5, bold=True,
+                      color=(0.75, 0.1, 0.1))
+        if (self.m.get("governance") or {}).get("simulated"):  # 0.10.0: simulated SOC on every page
+            self.text(W / 2, H - 72, "SOC 含模擬值（SIMULATED）：S、M、P 與排序只供流程測試，不是研究或設計結果",
+                      size=8, bold=True, align="center", color=(0.75, 0.1, 0.1))
+            self.c.saveState()
+            self.c.setFillColorRGB(0.8, 0.1, 0.1, alpha=0.07)
+            self.c.translate(W / 2, H / 2 - 260)
+            self.c.rotate(25)
+            self.c.setFont(self.bold, 54)
+            self.c.drawCentredString(0, 0, "SIMULATED SOC")
+            self.c.restoreState()
         if self.m["status"] == "DRAFT":
             self.c.saveState()
             self.c.setFillColorRGB(0.8, 0.1, 0.1, alpha=0.10)
@@ -747,7 +761,21 @@ def write_pdf(model: dict, path) -> dict:
     else:
         size = landscape(A1)
         probe = Painter(os.devnull, size, model, font, bold)
-        per = max(k for k in range(1, len(dr_ids) + 1) if any(_layout(probe, f, k) for f in SCALES))
+        fits = [k for k in range(1, len(dr_ids) + 1) if any(_layout(probe, f, k) for f in SCALES)]
+        if not fits:
+            # 0.10.0 (handbook v0.10.8, no UR limit): so many URs that no A1 page holds the rows -> a taller page of
+            # the same width; every UR and every DR stays on the quality house, nothing is cut
+            w, h = size
+            for k in range(2, 41):
+                size = (w, h * (1 + 0.25 * (k - 1)))
+                probe = Painter(os.devnull, size, model, font, bold)
+                fits = [n for n in range(1, len(dr_ids) + 1) if any(_layout(probe, f, n) for f in SCALES)]
+                if fits:
+                    break
+            if not fits:
+                raise ValueError(f"{len(model['needs'])} URs do not fit any page height; the export stops rather than "
+                                 "dropping URs")
+        per = max(fits)
         chunks = [dr_ids[i:i + per] for i in range(0, len(dr_ids), per)]
     p = Painter(path, size, model, font, bold)
     for i, ch in enumerate(chunks):
@@ -758,9 +786,16 @@ def write_pdf(model: dict, path) -> dict:
         decision_pages(p)
     else:
         _appendix(p)
+    gov = model.get("governance") or {}
+    if model.get("v0108") is not None or gov.get("simulated") or gov.get("stale"):  # 0.10.0 handbook v0.10.8
+        from .pdf_v0108 import v0108_pages
+        v0108_pages(p)
+    if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
+        from .pdf_v0109 import v0109_pages
+        v0109_pages(p)
     p.c.save()
     names = {landscape(A3): "A3", landscape(A2): "A2", landscape(A1): "A1"}
-    return {"page_size": names[size] + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font,
+    return {"page_size": names.get(size, f"custom {size[0]:.0f}x{size[1]:.0f}pt") + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font,
             "axis_labels": p.axis_labels}
 
 
@@ -875,7 +910,8 @@ def _v0107_pages(p: Painter):
     scr = x["roof_screening"]
     flagged = [s for s in scr if s.get("screen") != "no_flag"]
     disp = {c.get("disposition") for c in x["candidate_needs"]}
-    summary = [["UR／DR 數量", f"UR {len(m['needs'])}（上限 {x['ur_limit']}）｜DR {len(m['dr_ids'])}（上限 {x['dr_limit']}）"],
+    summary = [["UR／DR 數量", f"UR {len(m['needs'])}（" + (f"上限 {x['ur_limit']}" if x['ur_limit'] else "v0.10.8 無上限")
+                + f"）｜DR {len(m['dr_ids'])}（" + (f"上限 {x['dr_limit']}" if x['dr_limit'] else "v0.10.8 無上限") + "）"],
                ["候選 UR", f"{len(x['candidate_needs'])} 筆；處置：" + "、".join(sorted(d for d in disp if d)) if x["candidate_needs"] else "—"],
                ["屋頂初篩", f"{len(scr)} 組配對逐組初篩；旗標 {len(flagged)} 組進入深入檢核（無旗標≠證明無關）"],
                ["負向影響", f"{len(x['negative_impacts'])} 筆（另列風險紀錄，不進入 QFD 主矩陣）"],

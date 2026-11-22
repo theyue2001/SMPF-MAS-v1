@@ -93,7 +93,19 @@ def cmd_status(args):
 
 
 def cmd_next_actions(args):
-    _print(next_actions(args.run_dir))
+    out = next_actions(args.run_dir)
+    try:  # 0.11.0: unanswered G2-audit packets (proposal-only tasks for the qfd translator / need structurer / QC)
+        from . import g2_audit
+        pend = [p for p in g2_audit.pending(args.run_dir) if not p["answered"]]
+        if pend and isinstance(out, dict):
+            out.setdefault("actions", [])
+            out["actions"] += [{"type": "dispatch_subagent", "subagent": p["subagent"], "task": p["task_id"],
+                                "packet_path": p["packet_path"], "output_path": p["output_path"], "answered": False,
+                                "note": "G2 audit (proposal only); afterwards: python -m smpf_mas g2-audit ingest <run>"}
+                               for p in pend]
+    except Exception:  # noqa: BLE001 - a run without audit packets
+        pass
+    _print(out)
     return 0
 
 
@@ -154,7 +166,8 @@ def cmd_integrity(args):
         from . import csi, post_run_review
         review = post_run_review.load(args.run_dir) if csi.is_csi(info.get("config")) else None  # 0.9.3
         ic = integ.current_integrity(v, info)
-        reg = issue_registry.build_registry(v, ic, review)
+        from . import attribution_audit  # 0.10.0: verified quote-attribution corrections (history kept)
+        reg = issue_registry.build_registry(v, ic, review, attribution=attribution_audit.audit(v, info))
         out = {"run_id": info["run_id"], **{k: x for k, x in versioning.revision_info(v, info["run_id"], review).items()
                                             if k != "run_id"},
                "analysis": integ.analysis_status(v, ic, reg, review), "integrity": ic,
@@ -169,6 +182,93 @@ def cmd_integrity(args):
             "historical_gates": ic["historical_gates"], "registry_counts": reg["counts"], "open_red": reg["open_red"],
             "red_items": [{"issue_id": i["issue_id"], "subject": i["subject"], "code": i["code"]}
                           for i in reg["items"] if i["blocking"]], **({"written": args.out} if args.out else {})})
+    return 0
+
+
+def cmd_attribution_audit(args):
+    """0.10.0 (handbook v0.10.8): verify every historical quote-to-evidence-ID misattribution issue of a run against
+    the original evidence and re-check it with the quality checker's quote rule (read-only; the run is unchanged)."""
+    from . import attribution_audit
+    from . import integrity as integ
+    from .util import read_json, write_json
+    info = read_json(Path(args.run_dir) / "run.json")
+    v = integ.ReadOnlyView(args.run_dir)
+    try:
+        res = attribution_audit.audit(v, info)
+    finally:
+        v.close()
+    if args.out:
+        write_json(Path(args.out), res)
+    if args.out_md:
+        Path(args.out_md).write_text(attribution_audit.to_markdown(res), encoding="utf-8")
+    _print({"run_id": info["run_id"], "summary": res["summary"],
+            "items": [{"gate": r["gate"], "subject": r["subject"], "quote": r.get("quote"), "status": r["status"],
+                       "corrected_source": (r.get("correction") or {}).get("corrected_source_evidence_ids")}
+                      for r in res["items"]], **({"written": [x for x in (args.out, args.out_md) if x]}
+                                                 if args.out or args.out_md else {})})
+    return 0
+
+
+def cmd_validity(args):
+    """0.10.0 (handbook v0.10.8): historical gate approvals next to their CURRENT validity (content fingerprints) and
+    whether the run may carry a FINAL label. Read-only."""
+    from . import dependency, soc_provenance
+    from . import integrity as integ
+    from .util import read_json
+    info = read_json(Path(args.run_dir) / "run.json")
+    v = integ.ReadOnlyView(args.run_dir)
+    try:
+        ic = integ.current_integrity(v, info)
+        prov = soc_provenance.for_view(v)
+        fin = dependency.final_status(v, ic, sandbox=(Path(args.run_dir) / "sandbox.json").exists(),
+                                      simulated=bool(prov["simulated"]))
+    finally:
+        v.close()
+    _print({"run_id": info["run_id"], "handbook_rules": (info.get("config") or {}).get("handbook_rules"),
+            "final_eligible": fin["final_eligible"], "blocking_reasons": fin["blocking_reasons"],
+            "gates": [{k: r[k] for k in ("gate", "historical_passed", "approved_ref", "state", "state_zh", "changed",
+                                         "recompute")} for r in fin["gates"]],
+            "soc_provenance_counts": prov["counts"], "simulated_soc_cells": len(prov["simulated"])})
+    return 0
+
+
+def cmd_verify_calc(args):
+    """0.10.0 (handbook v0.10.8): independent exact recomputation of h, Q, S, M, P and the ranks, plus the G4
+    robustness analyses, on the run's gate-approved basis. Read-only; changes nothing."""
+    from . import robustness, soc_provenance, verify_calc
+    from . import integrity as integ
+    from .util import read_json, write_json
+    from .views import current_approval
+    info = read_json(Path(args.run_dir) / "run.json")
+    v = integ.ReadOnlyView(args.run_dir)
+    try:
+        ap2, ap3 = current_approval(v, "G2"), current_approval(v, "G3")
+        calc2 = v.get(ap2["calc_ref"]["key"], ap2["calc_ref"]["version"]) if ap2 else None
+        calc3 = v.get(ap3["calc_ref"]["key"], ap3["calc_ref"]["version"]) if ap3 else None
+        pri = v.get("stage4/prioritization") if ap3 else None
+        ver = verify_calc.verify(calc2, calc3, pri)
+        sim = soc_provenance.for_view(v)["simulated"]
+        alphas = args.alphas and [float(x) for x in args.alphas.split(",")] or (info.get("config") or {}).get("sensitivity_alphas")
+        rob = robustness.analyse(calc2, calc3, pri, alphas, {r for r, _ in sim}) \
+            if calc2 and calc3 and pri and calc3.get("s") is not None else None
+    finally:
+        v.close()
+    out = {"run_id": info["run_id"], "verification": ver, "robustness": rob,
+           "simulated_soc_cells": [f"{r}:{d}" for r, d in sim],
+           "label": "SIMULATED SOC VALUES - NOT A RESULT" if sim else None}
+    if args.out:
+        write_json(Path(args.out), out)
+    _print({"run_id": info["run_id"], "verification_status": ver["status"], "checked": ver["checked"],
+            "mismatches": ver["mismatches"][:10], "rank_mismatches": ver["rank_mismatches"][:10], "ties": ver["ties"],
+            "robustness": None if rob is None else {
+                "m_vs_p_tau_b": rob["agreement"]["m_vs_p"]["kendall_tau_b"],
+                "normalization": [{k: a[k] for k in ("normalization", "kendall_tau_b", "max_rank_shift")}
+                                  for a in rob["normalization"]["alternatives"]],
+                "k_max_shift": rob["k_sensitivity"]["summary"]["max_rank_shift"],
+                "r_max_shift": rob["r_sensitivity"]["summary"]["max_rank_shift"],
+                "soc_max_shift": rob["soc_sensitivity"]["summary"]["max_rank_shift"],
+                "high_qfd_low_soc": [x["requirement_id"] for x in rob["high_qfd_low_soc"]]},
+            "simulated_soc_cells": len(sim), **({"written": args.out} if args.out else {})})
     return 0
 
 
@@ -208,7 +308,8 @@ def cmd_release_criteria(args):
     try:
         review = post_run_review.load(args.run_dir) if csi.is_csi(info.get("config")) else None
         ic = integ.current_integrity(v, info)
-        reg = issue_registry.build_registry(v, ic, review)
+        from . import attribution_audit  # 0.10.0: verified quote-attribution corrections (history kept)
+        reg = issue_registry.build_registry(v, ic, review, attribution=attribution_audit.audit(v, info))
         an = integ.analysis_status(v, ic, reg, review)
         rc = release_criteria.evaluate(ic, reg, review, an, release_criteria.context_from_view(v, review))
     finally:
@@ -773,6 +874,20 @@ def build_parser():
     t.add_argument("run_dir")
     t.add_argument("requirement_id")
     t.set_defaults(fn=cmd_trace)
+    aa = sub.add_parser("attribution-audit", help="0.10.0: verify historical quote-to-evidence-ID misattribution issues "
+                                                  "against the original evidence and re-check them (read-only)")
+    aa.add_argument("run_dir")
+    aa.add_argument("--out", help="write the full audit JSON here")
+    aa.add_argument("--out-md", help="write a Markdown table here")
+    aa.set_defaults(fn=cmd_attribution_audit)
+    va = sub.add_parser("validity", help="0.10.0: historical gate approvals vs current validity; FINAL eligibility")
+    va.add_argument("run_dir")
+    va.set_defaults(fn=cmd_validity)
+    vc = sub.add_parser("verify-calc", help="0.10.0: independent exact recomputation + G4 robustness (read-only)")
+    vc.add_argument("run_dir")
+    vc.add_argument("--alphas", help="explicit alpha list, e.g. 0,0.25,0.5 (default: the run config's)")
+    vc.add_argument("--out")
+    vc.set_defaults(fn=cmd_verify_calc)
     dm = sub.add_parser("demo-synthetic", help="both synthetic cases through B1 with the scripted test reviewer")
     dm.add_argument("--runs-dir", default=str(ROOT / "runs"))
     dm.add_argument("--test-decision", choices=["multiplicative_step12", "weighted_additive_step13"],
@@ -789,9 +904,13 @@ def build_parser():
     from . import sensitivity
     from .evaluation.cli import register as register_eval
     from .intake.cli import register as register_intake
+    from .pilot.cli import register as register_pilot
     sensitivity.register(sub)
     register_intake(sub)
     register_eval(sub)
+    register_pilot(sub)  # 0.10.1: isolated pilot-testing environment
+    from .v0109_cli import register as register_v0109
+    register_v0109(sub)  # 0.11.0 (v0.10.9-dev): evaluation mode, G2 audit, simulated SOC, re-validation
     return p
 
 

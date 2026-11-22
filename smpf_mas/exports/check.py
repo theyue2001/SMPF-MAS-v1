@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..util import now_iso
 
-CHECK_VERSION = "export-check-v0.10.7-0.1"
+CHECK_VERSION = "export-check-v0.10.8-0.1"  # 0.10.0: + v0.10.8 checks (earlier: v0.10.7-0.1)
 # engineering readability guard for column B (not a research threshold): one short line, one core solution
 CORE_NAME_SOFT_MAX = 30
 _MIXED = re.compile(r"[;；\n\r]")
@@ -144,6 +144,11 @@ def check_exports(model: dict, pdf_path, xlsx_path, pdf_info: dict) -> dict:
         add("XLSX_CSI_SHEETS", all(s in sheets for s in need), f"Excel 含完整紀錄工作表：{[s for s in need if s not in sheets] or '齊全'}")
         if model.get("registry") is not None:  # 0.9.3 one registry / report wording checks
             _registry_checks(model, joined, xlsx_path, add)
+    gov = model.get("governance") or {}
+    if model.get("v0108") is not None or gov.get("simulated") or gov.get("stale"):  # engine 0.10.0 (handbook v0.10.8)
+        _v0108_checks(model, pdf_path, xlsx_path, add)
+    if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
+        _v0109_checks(model, pdf_path, xlsx_path, add)
     # ---------------------------------------------------------------- summary
     fails = [c for c in checks if c["result"] == "fail"]
     warns = [c for c in checks if c["result"] == "warn"]
@@ -348,3 +353,101 @@ def write_check(result: dict, run_dir) -> Path:
     path = d / f"export_check_{stamp}.json"
     path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
+
+
+def _v0109_checks(model, pdf_path, xlsx_path, add) -> None:
+    """0.11.0: the evaluation mode and the four concepts are in both files; a DEVELOPMENT result is labelled on every
+    PDF page; the SOC source counts and the matrix are identical in both files; no 'design team decided' / 'final' label
+    sits on a simulated method decision."""
+    from openpyxl import load_workbook
+    try:
+        import pymupdf as fitz
+    except ImportError:  # older PyMuPDF
+        import fitz
+    x = model["v0109"]
+    wb = load_workbook(xlsx_path, read_only=True, data_only=True)
+    need = ["評估模式與資格", "SOC評分來源（模式）", "G2稽核議題", "UR覆蓋缺口稽核", "k稽核", "r稽核", "衝突狀態", "強制設計審查",
+            "議題治理分類", "穩健性（錨點與零值）"]
+    add("XLSX_V0109_SHEETS", all(s in wb.sheetnames for s in need),
+        f"v0.10.9-dev 工作表：{[s for s in need if s not in wb.sheetnames] or '齊全'}")
+    ws = wb["評估模式與資格"]
+    a1 = str(ws["A1"].value or "")
+    add("XLSX_MODE_LABEL", x["label"] in a1, f"Excel 標示評估模式 {x['label']}", kind="consistency")
+    counts = None
+    for r in ws.iter_rows(values_only=True):
+        if r and r[0] == "格數":
+            counts = list(r[1:7])
+    sc = x["soc_source_counts"]
+    want = [sc["simulated"], sc["participant"], sc["participant_missing"], sc["ai_candidate"], sc["human_reviewed"], sc["abstain"]]
+    add("XLSX_SOC_SOURCE_COUNTS", counts == want, f"SOC 來源格數 Excel {counts} = 模型 {want}", kind="consistency")
+    if "QFD矩陣" in wb.sheetnames:  # every assessed relation value of the model is in the workbook matrix, cell by cell
+        rows = list(wb["QFD矩陣"].iter_rows(values_only=True))
+        hdr = [str(h or "").split("\n")[0] for h in rows[0]]
+        got = {}
+        for r in rows[1:]:
+            if r and str(r[0] or "").startswith("UR"):
+                for j, h in enumerate(hdr):
+                    if h.startswith("DR") and isinstance(r[j], (int, float)):
+                        got[f"{r[0]}|{h}"] = r[j]
+        want_rel = {k: v for k, v in (model.get("relations") or {}).items() if v is not None}
+        same = all(got.get(k) == v for k, v in want_rel.items())
+        add("MATRIX_VALUES_PRESERVED", same, f"QFD 矩陣 {len(want_rel)} 個已評估值在 Excel 逐格一致（0 與未評估分開）"
+            if same else "Excel QFD 矩陣與模型關係值不一致", kind="consistency")
+    wb.close()
+    doc = fitz.open(str(pdf_path))
+    texts = [pg.get_text() for pg in doc]
+    doc.close()
+    flat = re.sub(r"\s+", "", "".join(texts))
+    add("PDF_MODE_PAGE", "評估模式與四項治理概念" in flat, "PDF 含評估模式與四項治理概念頁", kind="consistency")
+    if x["mode"]["mode"] == "DEVELOPMENT":
+        unmarked = [i + 1 for i, t in enumerate(texts) if "DEVELOPMENT" not in t]
+        add("PDF_DEVELOPMENT_EVERY_PAGE", not unmarked, "PDF 每頁標示 DEVELOPMENT" if not unmarked else
+            f"這些頁沒有 DEVELOPMENT 標示：{unmarked}", kind="consistency")
+        bad = "設計團隊已決策" in flat and x["method_decision_simulated"]
+        add("PDF_NO_CONTRADICTORY_LABEL", not bad, "模擬方法決策未被標成「設計團隊已決策」" if not bad else
+            "PDF 把模擬方法決策標成設計團隊已決策", kind="consistency")
+    blocks = x["matrix_blocks"]
+    found = sum(1 for b in range(1, len(blocks) + 1) if f"附頁Y{b}｜" in flat)
+    add("PDF_MATRIX_CONTINUATION", found == len(blocks), f"矩陣可讀續頁 {found}/{len(blocks)}", kind="consistency")
+
+
+def _v0108_checks(model, pdf_path, xlsx_path, add) -> None:
+    """0.10.0: both files carry the same identifiers and every approved UR / DR; a simulation or a non-final result is
+    labelled as such in both; the current validity is shown next to the historical gate result."""
+    from openpyxl import load_workbook
+    try:
+        import pymupdf as fitz
+    except ImportError:  # older PyMuPDF
+        import fitz
+    gov = model.get("governance") or {}
+    wb = load_workbook(xlsx_path, read_only=True, data_only=True)
+    sheets = wb.sheetnames
+    urs = [r[0] for r in wb["使用者需求UR"].iter_rows(min_row=2, max_col=1, values_only=True) if r and r[0]]
+    want_urs = [n["need_id"] for n in model["needs"]]
+    add("XLSX_ALL_URS", urs[:len(want_urs)] == want_urs, f"使用者需求UR 分頁列出全部 {len(want_urs)} 項核准 UR（無數量截斷）"
+        if urs[:len(want_urs)] == want_urs else f"UR 不一致：Excel {urs[:len(want_urs) + 3]} vs 核准 {want_urs}",
+        kind="consistency")
+    rd = {r[0]: r[1] for r in wb["說明"].iter_rows(min_row=1, max_row=80, max_col=2, values_only=True) if r and r[0]}
+    need = ["Gate有效性", "SOC來源狀態", "獨立驗算", "穩健性分析"] + (
+        ["證據稽核", "UR分類理由", "DR轉譯鏈", "關係理由（結構化）"] if model.get("v0108") is not None else [])
+    add("XLSX_V0108_SHEETS", all(x in sheets for x in need), f"v0.10.8 工作表：{[x for x in need if x not in sheets] or '齊全'}")
+    add("XLSX_VALIDITY_ROW", bool(rd.get("Gate 目前有效性")), "說明頁列出歷史 Gate 結果與目前有效性", kind="consistency")
+    if gov.get("simulated"):
+        add("XLSX_SIMULATED_LABEL", bool(rd.get("SOC 模擬值")), "說明頁標示 SOC 模擬值", kind="consistency")
+    if model["status"] != "FINAL" and model.get("not_final_reasons"):
+        add("XLSX_NOT_FINAL_LABEL", bool(rd.get("非正式最終結果")), "說明頁標示非正式最終結果與原因", kind="consistency")
+    wb.close()
+    doc = fitz.open(str(pdf_path))
+    texts = [pg.get_text() for pg in doc]
+    doc.close()
+    flat = re.sub(r"\s+", "", "".join(texts))
+    add("PDF_V0108_PAGE", "目前有效性" in flat, "PDF 含目前有效性／SOC 來源／獨立驗算頁", kind="consistency")
+    ids = model["ids"]
+    add("PDF_XLSX_SAME_REVISION", (ids.get("revision_id") or "") in flat if ids.get("revision_id") else True,
+        f"PDF 與 Excel 使用同一 revision_id（{ids.get('revision_id')}）", kind="consistency")
+    if gov.get("simulated"):
+        unmarked = [i + 1 for i, t in enumerate(texts) if "SIMULATED" not in t]
+        add("PDF_SIMULATED_EVERY_PAGE", not unmarked, "PDF 每頁標示 SIMULATED SOC" if not unmarked else
+            f"這些頁沒有 SIMULATED 標示：{unmarked}", kind="consistency")
+    if model["status"] != "FINAL":
+        add("PDF_NOT_FINAL", "DRAFT" in flat, "PDF 標示 DRAFT（非正式最終結果）", kind="consistency")

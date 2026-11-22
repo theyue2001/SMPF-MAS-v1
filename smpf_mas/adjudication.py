@@ -202,9 +202,9 @@ def conflict_text(subject: str, c: dict) -> str:
     return f"[{c['kind']}] {subject} | {','.join(c['evidence_ids'])} | {str(c['description']).strip()}"
 
 
-def projection(base_env: dict, adjudication: dict, prior_excluded=()) -> dict:
-    """How many URs stay active after the person's decisions (UR<=20, handbook v0.10.7 G1-04).
-    Deterministic count; the G1 re-check after the revision is what decides."""
+def projection(base_env: dict, adjudication: dict, prior_excluded=(), ur_limit=rules_v0107.UR_LIMIT) -> dict:
+    """How many URs stay active after the person's decisions (UR<=20, handbook v0.10.7 G1-04; ur_limit None under
+    handbook v0.10.8: no limit, within_limit is then None). Deterministic count; the G1 re-check decides."""
     decided = {e["need_id"]: e for e in adjudication.get("needs") or []}
     before = [n["need_id"] for n in base_env.get("needs", []) if n["need_id"] not in set(prior_excluded)]
     after, excluded, merged, split = [], [], {}, {}
@@ -221,8 +221,8 @@ def projection(base_env: dict, adjudication: dict, prior_excluded=()) -> dict:
             after += parts
         else:
             after.append(nid)
-    return {"before": len(before), "after": len(after), "limit": rules_v0107.UR_LIMIT,
-            "within_limit": len(after) <= rules_v0107.UR_LIMIT, "active_after": after,
+    return {"before": len(before), "after": len(after), "limit": ur_limit,
+            "within_limit": None if ur_limit is None else len(after) <= ur_limit, "active_after": after,
             "excluded": excluded, "merged": merged, "split": split}
 
 
@@ -518,7 +518,7 @@ def revision_inputs(base: dict, decided: dict, usable: list, rules: dict | None,
     prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
     human = agent_human_view(decided, v0107)
     if v0107:  # 0.6.1 fix: the v0.10.7 records must reach the agent to be kept
-        prev.update({k: base.get(k) for k in rules_v0107.V0107_STAGE1_KEYS if k in base})
+        prev.update({k: base.get(k) for k in rules_v0107.V0107_STAGE1_KEYS + ("evidence_audit",) if k in base})
     return {"previous_output": prev, "human_adjudication": human,
             "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited],
             "classification_rules": (rules or {}).get("stage1", {})}
@@ -737,7 +737,8 @@ def revision_notes(adjudication: dict) -> list[str]:
 
 # ------------------------------------------------------------------ pre-check (0.6.1, G1 修訂前預檢)
 def precheck(payload: dict, base_env: dict, request: dict, evidence: dict, authorization: dict,
-             earlier: dict | None = None, prior_excluded=(), v0107: bool = False) -> dict:
+             earlier: dict | None = None, prior_excluded=(), v0107: bool = False,
+             ur_limit=rules_v0107.UR_LIMIT) -> dict:
     """Read-only preview of a draft g1_adjudication: validation errors, issues no decision answers
     yet, the projected UR list and count, candidate-record changes and the deterministic v0.10.7
     G1 findings the revised set would raise. Writes nothing and calls no model; the agent still
@@ -760,7 +761,7 @@ def precheck(payload: dict, base_env: dict, request: dict, evidence: dict, autho
     if not out["transfer_check"]["ok"]:
         out["valid"] = False
         out["errors"] += [f"transmission safety: {p}" for p in out["transfer_check"]["problems"]]
-    out["projection"] = projection(base_env, record, prior_excluded)
+    out["projection"] = projection(base_env, record, prior_excluded, ur_limit=ur_limit)
     decided = {e["need_id"]: e for e in record["needs"]}
     absorbed = absorbed_evidence(base_env, record)
     projected = []

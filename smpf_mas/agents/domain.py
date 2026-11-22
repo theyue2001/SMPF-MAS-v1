@@ -7,11 +7,11 @@ from dataclasses import dataclass
 
 from .. import METHOD_VERSION, SCHEMA_VERSION, calc, handoff, importance
 from .. import evidence as ev
-from .. import csi, rules_v0107
+from .. import csi, rules_v0107, rules_v0108
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
 from ..views import (approved_needs, approved_requirements, current_approval, human_importance,
-                     latest_weight_approval, slim_evidence)
+                     latest_weight_approval, slim_evidence, with_sub_aspects)
 from .backends import (CONFLICT_KINDS, AgentExecutionFailed, AgentTask, AgentTaskPending,
                        execution_failure_reason, timed_generate)
 from .roles import ROLES, SINGLE_LLM
@@ -230,10 +230,14 @@ class NeedStructurer(Agent):
         usable, _ = self.usable_evidence()
         rules = view.get("rules/method_rules") or {}
         ctx = view.get("stage1/context_analysis") or {}
-        return {"evidence": [slim_evidence(e) for e in usable],
-                "context_summaries": ctx.get("context_summaries", []),
-                "need_clues": view.get("input/need_clues") or [],
-                "classification_rules": rules.get("stage1", {})}
+        out = {"evidence": [slim_evidence(e) for e in usable],
+               "context_summaries": ctx.get("context_summaries", []),
+               "need_clues": view.get("input/need_clues") or [],
+               "classification_rules": rules.get("stage1", {})}
+        if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: evidence audit statuses; no UR count limit
+            out["handbook_v0108"] = {"evidence_statuses": list(rules_v0108.EVIDENCE_STATUSES), "ur_limit": None,
+                                     "audit_every_evidence_id": [e["evidence_id"] for e in usable]}
+        return out
 
     def replicates(self) -> int:
         """Independent repeats of the same packet (classification-stability check,
@@ -338,7 +342,7 @@ def normalize_needs_payload(result, case_id: str) -> dict:
     if review:
         env["classification_review"] = review
     if isinstance(payload, dict):  # 0.6.0 (v0.10.7 G1): kept verbatim; checked at G1, never filled by the engine
-        for k in rules_v0107.V0107_STAGE1_KEYS:
+        for k in rules_v0107.V0107_STAGE1_KEYS + rules_v0108.STAGE1_KEYS:  # 0.10.0: + v0.10.8 evidence_audit
             if k in payload:
                 env[k] = payload[k]
     return env
@@ -394,16 +398,19 @@ class QFDTranslator(Agent):
     def _needs(self) -> list:
         if self.agent_id == "single_llm":  # condition A: no gates, reads its own stage-1 output
             env = self.mem.get("stage1/needs") or {"needs": []}
-            return [n for n in env["needs"] if n.get("status") != "abstain"]
+            needs = [n for n in env["needs"] if n.get("status") != "abstain"]
+            # engine 0.10.1: under handbook v0.10.7 / v0.10.8 the URs travel with the same structure as B's G1 hand-off
+            return with_sub_aspects(env, needs) if rules_v0107.is_v0107(self.ctx.config) else needs
         return approved_needs(self.mem)
 
     def _v0107(self) -> bool:
-        """0.6.0: handbook v0.10.7 rules apply to the MAS QFD translator of a run created with them."""
-        return self.agent_id == "qfd_translator" and rules_v0107.is_v0107(self.ctx.config)
+        """0.6.0: handbook v0.10.7 rules apply to the MAS QFD translator of a run created with them. Engine 0.10.1:
+        and to the condition-A single LLM of such a run (same translate_qfd packet, inputs and output keys)."""
+        return self.agent_id in ("qfd_translator", "single_llm") and rules_v0107.is_v0107(self.ctx.config)
 
     @staticmethod
-    def _v0107_inputs() -> dict:
-        return {"dr_limit": rules_v0107.DR_LIMIT, "coverage_statuses": list(rules_v0107.COVERAGE_STATUSES),
+    def _v0107_inputs(v0108: bool = False) -> dict:
+        return {"dr_limit": None if v0108 else rules_v0107.DR_LIMIT, "coverage_statuses": list(rules_v0107.COVERAGE_STATUSES),
                 "roof_screen_values": list(rules_v0107.ROOF_SCREEN_VALUES),
                 "specification_sources": list(rules_v0107.SPEC_SOURCES)}
 
@@ -424,7 +431,7 @@ class QFDTranslator(Agent):
                       "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
                       "relation_scale": [0, 1, 3, 5, 7, 9],
                       "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {}),
-                      "handbook_v0107": self._v0107_inputs()}
+                      "handbook_v0107": self._v0107_inputs(rules_v0108.is_v0108(self.ctx.config))}
         else:
             k, _, missing = calc.resolve_importance([n["need_id"] for n in needs],
                                                     self.mem.get("input/importance_records"), human_importance(self.mem))
@@ -540,7 +547,7 @@ class QFDTranslator(Agent):
                   "relation_scale": [0, 1, 3, 5, 7, 9],
                   "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
         if v0107:
-            inputs["handbook_v0107"] = self._v0107_inputs()
+            inputs["handbook_v0107"] = self._v0107_inputs(rules_v0108.is_v0108(self.ctx.config))
         result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
                                       extra={"roof": [], "mandatory_review_tags": []},
@@ -591,7 +598,7 @@ class QFDTranslator(Agent):
                   "relation_scale": [0, 1, 3, 5, 7, 9],
                   "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
         if v0107:
-            inputs["handbook_v0107"] = self._v0107_inputs()
+            inputs["handbook_v0107"] = self._v0107_inputs(rules_v0108.is_v0108(self.ctx.config))
         result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
                                       extra={"roof": [], "mandatory_review_tags": []},
@@ -628,14 +635,19 @@ class ImportanceAssessor(Agent):
         offered = {e for n in needs for e in n.get("evidence_ids") or []}
         user_rated = {r["need_id"] for r in self.mem.get("input/importance_records") or []}
         res = importance.assess(payload, [n["need_id"] for n in needs], {n["need_id"]: n for n in needs},
-                                {e["evidence_id"] for e in usable} & offered, user_rated)
+                                {e["evidence_id"] for e in usable} & offered, user_rated,
+                                rules_v0108.is_v0108(self.ctx.config))
         return not res["duplicate_need_ids"] and not res["unknown_need_ids"] and all(
             v["state"] not in ("absent", "invalid") for v in res["per_need"].values())
 
     def run(self, attempt: int = 1, notes: list | None = None) -> int:
         started = now_iso()
-        needs = approved_needs(self.mem)
-        needs_ref = {"key": "approved/G1", "version": self.mem.latest_version("approved/G1")}
+        if self.agent_id == "single_llm":  # engine 0.10.1 condition A: no G1, its own non-abstained stage-1 URs
+            needs = QFDTranslator(self.ctx, "single_llm")._needs()
+            needs_ref = {"key": "stage1/needs", "version": self.mem.latest_version("stage1/needs")}
+        else:
+            needs = approved_needs(self.mem)
+            needs_ref = {"key": "approved/G1", "version": self.mem.latest_version("approved/G1")}
         _, user_used, unrated = calc.resolve_importance([n["need_id"] for n in needs],
                                                         self.mem.get("input/importance_records"), [])
         prev = self.mem.get_entry(self.KEY)
@@ -650,6 +662,8 @@ class ImportanceAssessor(Agent):
                                                    "provenance": r["provenance"],
                                                    "source_or_protocol": r["source_or_protocol"]} for r in user_used],
                       "importance_needed_for": unrated, "importance_rubric": rules_v0107.K_RUBRIC}
+            if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: k argued from the consequences of the unmet need
+                inputs["consequence_dimensions"] = list(rules_v0108.IMPACT_DIMENSIONS)
             result = self.invoke("assess_importance", self.KEY, inputs, attempt, notes or [])
             raw = result.payload.get("proposals") if isinstance(result.payload, dict) else None
             unc, conf = self._envelope_lists(result.payload, result.provenance)
@@ -669,7 +683,7 @@ class ImportanceAssessor(Agent):
         self.ctx.log.event("importance_proposed", stage="stage2", agent_id=self.agent_id, status="proposed",
                            details={"ref": f"{self.KEY}@v{v}", "proposals": len(props), "needed_for": unrated,
                                     "rubric_version": rules_v0107.K_ANCHORS_VERSION, "rubric_ratified": False,
-                                    "handbook_rules": rules_v0107.RULES_VERSION})
+                                    "handbook_rules": rules_v0107.rules_of(self.ctx.config)})
         self.record_run(self.KEY, "proposed" if props or not unrated else "abstain", ids,
                         model_version=meta["model_version"], prompt_version=meta["prompt_version"],
                         uncertainties=unc, conflicts=conf, output_ref=f"{self.KEY}@v{v}", attempt=attempt,
@@ -704,7 +718,9 @@ class SOCEvaluator(Agent):
                   "linked_needs": [needs[n] for n in sorted({x for r in reqs for x in r["linked_need_ids"]}) if n in needs],
                   "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in ev_ids],
                   "soc_rules": (self.mem.get("rules/method_rules") or {}).get("stage3", {}),
-                  "approved_soc_weights_readonly": w["weights"] if w else None}
+                  # display copy only (the calculation reads the approval record itself): a float such as
+                  # 1/3 = 0.3333333333333333 is a 16-digit run that the external-transfer guard reads as an identifier
+                  "approved_soc_weights_readonly": ({k: round(x, 6) for k, x in w["weights"].items()} if w else None)}
         if csi.amendment_on(self.ctx.config):  # proposed amendment CSI-0.2: which evidence may carry a goal (R-E)
             chain = csi.goal_evidence_chain(reqs, list(needs.values()))
             inputs["soc_amendment"] = {

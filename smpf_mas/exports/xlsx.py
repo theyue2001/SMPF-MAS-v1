@@ -100,8 +100,14 @@ def write_xlsx(model: dict, path) -> None:
     if quality:  # engine 0.9.0: analysis status + revision / export identity (no bare FINAL)
         from .annotate import analysis_rows
         rows[1:1] = analysis_rows(model)
+    from .v0108 import summary_rows  # 0.10.0: current validity / FINAL eligibility / SOC provenance / verification
+    rows += summary_rows(model)
+    if model.get("not_final_reasons"):
+        rows.insert(0, ("非正式最終結果", "；".join(model["not_final_reasons"])))
     for i, (k, v) in enumerate(rows, 3):
         _row(ws, i, [k, v])
+        if k in ("非正式最終結果", "SOC 模擬值"):
+            ws.cell(row=i, column=2).font = Font(color="C00000", bold=True)
         if quality and str(k).startswith("議題標記") and model["registry"]["open_red"]:
             ws.cell(row=i, column=2).font = Font(color="C00000", bold=True)  # 0.9.4: same red as the PDF
     notes = ["綠底「系統值」＝固定 Python 計算模組在本次執行產生的正式值（權威值）。",
@@ -117,7 +123,13 @@ def write_xlsx(model: dict, path) -> None:
         notes += ["手冊 v0.10.7：乘法式 M 為主要聯合排序，加權加法式 P 為敏感度分析；QFD-only 保留比較。",
                   "「設計要求DR」分頁：A 欄 DR ID、B 欄核心解方名稱、C 欄詳細說明，其餘欄位順延。",
                   "「候選UR對照」「UR覆蓋」「關係理由」「負向影響」「屋頂初篩」＝ v0.10.7 G1/G2 檢核紀錄"
-                  f"（UR≤{model['v0107']['ur_limit']}、DR≤{model['v0107']['dr_limit']}；k 錨點、r 錨點、屋頂初篩規則為候選，須試行校準）。"]
+                  + (f"（UR≤{model['v0107']['ur_limit']}、DR≤{model['v0107']['dr_limit']}" if model['v0107']['ur_limit']
+                     else "（手冊 v0.10.8：UR、DR 皆無數量上限")
+                  + "；k 錨點、r 錨點、屋頂初篩規則為候選，須試行校準）。"]
+    if model.get("v0108") is not None:  # 0.10.0 handbook v0.10.8
+        notes += ["手冊 v0.10.8：「證據稽核」「UR分類理由」「DR轉譯鏈」「關係理由（結構化）」「Gate有效性」「SOC來源狀態」"
+                  "「獨立驗算」「穩健性分析」為 v0.10.8 紀錄；穩健性分析為描述性，不改變任何已核准值。",
+                  "QFD 關係：0＝已評估、確認無正向關係；空白／未評估＝未評估，永不當成 0。"]
     if quality:  # 0.9.3
         notes += ["紅字＝確認錯誤；亮黃底只標在有問題的欄位（設計假設、規格項、覆蓋判定、強制覆核），不把整個 UR／DR 標黃；"
                   "UR／DR 編號儲存格的註解列出它的欄位層級議題（0.9.3）。"]
@@ -387,8 +399,15 @@ def write_xlsx(model: dict, path) -> None:
         locs = annotate_workbook(wb, model)
         registry_sheet(wb, model, _header, _row, _widths, locs)
         integrity_sheet(wb, model, _header, _row, _widths)
+    if model.get("v0108") is not None or (model.get("governance") or {}).get("simulated") \
+            or (model.get("governance") or {}).get("stale"):  # 0.10.0
+        from .xlsx_v0108 import v0108_sheets
+        v0108_sheets(wb, model, _header, _row, _widths, REVIEW)
         if model.get("drafts_submitted"):
             _effective_wording(wb)
+    if model.get("v0109"):  # engine 0.11.0 (v0.10.9-dev)
+        from .xlsx_v0109 import v0109_sheets
+        v0109_sheets(wb, model, _header, _row, _widths, REVIEW)
 
     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
     wb.properties.subject = model["analysis"]["label_zh"] if quality else model["status"]

@@ -6,6 +6,8 @@ allowed-tools: Bash(python -m smpf_mas *), Agent, Read
 ---
 # A / B1 / B2 comparison on one case
 
+Engine 0.10.1: for a pilot test prefer `/smpf-pilot` (`python -m smpf_mas pilot ...`): it isolates every run in `pilot_testing/<ID>/`, freezes the input copy, hashes, versions and code fingerprint, records usage and produces snapshots, fairness / ablation checks and the descriptive report. Condition A now also runs under handbook v0.10.7 / v0.10.8. The steps below remain valid for a bare comparison.
+
 Arguments: `$ARGUMENTS` → case path and a config file. Refuse to continue if the config is missing; recommend `frozen: true` and real pre-registered approvals for formal cases (08/03, 08/04). Formal cases must not be used to tune prompts.
 
 1. For each condition in A, B1, B2: `python -m smpf_mas run --case <case> --condition <cond> --backend claude_code --config <config>` and note each `run_dir`.

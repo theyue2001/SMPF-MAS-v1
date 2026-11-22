@@ -26,6 +26,14 @@ from .integrity import CODES as IC_CODES, RED, YELLOW
 from .util import sha256_obj
 
 STATUSES = ("resolved_verified", "approved_exception", "unresolved", "closure_unverified")
+# engine 0.11.0 (v0.10.9-dev): five governance classes; an issue is never closed because it is no longer detected, and
+# an exception granted by a SIMULATED development decision (or inside a pilot sandbox after its fork) is not an
+# accepted limitation of the research
+GOVERNANCE = ("verified_resolved", "accepted_limitation", "simulated_development_decision", "pending_decision",
+              "unverified_disappearance")
+GOVERNANCE_ZH = {"verified_resolved": "已驗證解決", "accepted_limitation": "已接受的限制（實際人工決定）",
+                 "simulated_development_decision": "模擬開發決定（非實際人工決定）", "pending_decision": "待決定（未解決）",
+                 "unverified_disappearance": "不再出現但未驗證（不算解決）"}
 STATUS_ZH = {"resolved_verified": "已修正並驗證", "approved_exception": "核准的非阻擋例外", "unresolved": "未解決",
              "closure_unverified": "不再出現但修正未證實"}
 CLASS_ZH = {RED: "紅字：確認錯誤", YELLOW: "黃底：需要覆核", None: "無"}
@@ -35,6 +43,8 @@ RED_CODES = frozenset({
     "DR_REFERENCE_INVALID", "DR_DEPENDS_ON_INVALID", "TRACE_TEXT_REFERENCES_INACTIVE_ID", "QUOTE_NOT_IN_EVIDENCE",
     "QUOTE_SOURCE_MISATTRIBUTED", "EVIDENCE_NOT_FOUND", "EVIDENCE_NOT_AUTHORIZED", "UR_DIRECT_WITHOUT_PRIMARY_EVIDENCE",
     "NEGATIVE_IN_MAIN_MATRIX", "UR_LIMIT_EXCEEDED", "DR_LIMIT_EXCEEDED", "CALC_ERROR",
+    # engine 0.10.0 (handbook v0.10.8): confirmed structural errors
+    "RELATION_VALUE_INVALID", "SOC_SIMULATED_VALUE", "SOC_SCORE_WITHOUT_EVIDENCE", "CALC_VERIFICATION_MISMATCH",
 })
 # integrity code -> gate codes that describe the same problem (merged into one registry item)
 RELATED = {
@@ -206,7 +216,36 @@ def _adjudications(view) -> list:
     return out
 
 
-def build_registry(view, integrity: dict | None = None, review: dict | None = None) -> dict:
+def _apply_attribution(items: dict, attribution: dict | None) -> None:
+    """0.10.0 (handbook v0.10.8): a historical QUOTE_SOURCE_MISATTRIBUTED item whose quotation the attribution audit
+    verified against the original evidence (verbatim in an item the author cited in the same sentence) AND that the
+    quality checker's quote rule with the corrected attribution no longer reports is resolved_verified as an engine
+    false positive. Its history (every report, the earlier acceptance) stays in the item; nothing is hidden. A confirmed
+    misattribution or an unverified item keeps its status."""
+    recs = {r["issue_id"]: r for r in (attribution or {}).get("items") or []}
+    for it in items.values():
+        if it["code"] != "QUOTE_SOURCE_MISATTRIBUTED":
+            continue
+        rec = next((recs[e] for e in it.get("engine_issue_ids") or [] if e in recs), None)
+        if rec is None:
+            continue
+        it["attribution_verification"] = {k: rec.get(k) for k in ("status", "quote", "engine_cited", "verification",
+                                                                   "independent_recheck", "correction", "history")}
+        still = (it.get("current_integrity") or {}).get("class") == RED
+        if rec["status"] == "verified_engine_false_positive" and not still:
+            src = ", ".join((rec.get("correction") or {}).get("corrected_source_evidence_ids") or [])
+            it["status"] = "resolved_verified"
+            it["status_reason"] = (f"verified engine false positive (attribution audit): the quotation is verbatim in {src}, "
+                                   "which the author cited in the same sentence; the quality checker's quote rule with the "
+                                   "corrected evidence-aware attribution no longer reports it; the output text was right and "
+                                   "is unchanged; the historical reports and the earlier acceptance stay in this record")
+            it["revalidation"] = {"result": "not_detected_after_rule_correction",
+                                  "rule": (rec.get("independent_recheck") or {}).get("rule"), "attempt": None,
+                                  "report_version": None}
+
+
+def build_registry(view, integrity: dict | None = None, review: dict | None = None,
+                   attribution: dict | None = None) -> dict:
     requests = view.get("human/requests") or {}
     decisions = view.get("human/decisions") or []
     dec_by_req = {}
@@ -345,6 +384,7 @@ def build_registry(view, integrity: dict | None = None, review: dict | None = No
     _apply_dispositions(items, applied)
     if review:
         _apply_review(items, review, applied)
+    _apply_attribution(items, attribution)  # 0.10.0: verified quote-attribution corrections (history kept)
     for it in items.values():
         it.setdefault("triage", None)
         it["field_key"] = (it.get("triage") or {}).get("field_key") or default_field(it)
@@ -363,14 +403,21 @@ def build_registry(view, integrity: dict | None = None, review: dict | None = No
         # 0.9.3: the class column says whether the class describes the present or only the history (a closure that
         # was never verified is no current error, and is not a repair either)
         it["class_zh"] = CLASS_ZH[it["class"]] if it["marker"] or it["class"] is None else f"歷史分類（目前未標記）：{CLASS_ZH[it['class']]}"
+    from . import evaluation_mode as em
+    fork_at = em.sandbox_fork_time(view)
+    for it in items.values():
+        it["governance_class"] = _governance_class(it, fork_at)
+        it["governance_zh"] = GOVERNANCE_ZH[it["governance_class"]]
     ordered = sorted(items.values(), key=lambda x: (x["status"] != "unresolved", x["class"] != RED, x["gate"], x["subject"], x["code"]))
     counts = {s: sum(1 for x in ordered if x["status"] == s) for s in STATUSES}
+    governance_counts = {g: sum(1 for x in ordered if x["governance_class"] == g) for g in GOVERNANCE}
     triage_counts = {}
     for x in ordered:
         if x.get("triage") and (x["status"] == "unresolved" or x["marker"]):
             k = x["triage"]["triage"]
             triage_counts[k] = triage_counts.get(k, 0) + 1
-    return {"items": ordered, "counts": counts,
+    return {"items": ordered, "counts": counts, "governance_counts": governance_counts,
+            "governance_zh": GOVERNANCE_ZH,
             "open_red": sum(1 for x in ordered if x["blocking"]),
             "open_yellow": sum(1 for x in ordered if x["status"] == "unresolved" and x["class"] == YELLOW),
             "triage_counts": triage_counts, "categories": open_categories(ordered),
@@ -378,6 +425,33 @@ def build_registry(view, integrity: dict | None = None, review: dict | None = No
             "definitions": {"statuses": STATUS_ZH, "classes": {"red": CLASS_ZH[RED], "yellow": CLASS_ZH[YELLOW],
                                                                "none": CLASS_ZH[None]}},
             "note": "closure_unverified is never counted as repaired; informational notes are not issues."}
+
+
+def _simulated_decision(h: dict | None, fork_at: str | None) -> bool:
+    from . import evaluation_mode as em
+    if not h:
+        return False
+    if h.get("simulated") or em.is_simulated_decision(h):
+        return True
+    return bool(fork_at) and str(h.get("decided_at") or "") > str(fork_at)
+
+
+def _governance_class(it: dict, fork_at: str | None) -> str:
+    st = it["status"]
+    if st == "resolved_verified":
+        return "verified_resolved"
+    if st == "closure_unverified":
+        return "unverified_disappearance"
+    if st == "unresolved":
+        return "pending_decision"
+    deciders = [it.get("waiver")] if it.get("waiver") else []
+    deciders += [h for h in it.get("human_decisions") or [] if h.get("decision") in ("accept",)
+                 or str(h.get("decision") or "").startswith(("post_run_correction", "mandatory_review"))]
+    if deciders and all(_simulated_decision(h, fork_at) for h in deciders):
+        return "simulated_development_decision"
+    if it.get("waiver") and _simulated_decision(it["waiver"], fork_at):
+        return "simulated_development_decision"
+    return "accepted_limitation"
 
 
 CATEGORY_ZH = {"confirmed_error": "確認錯誤", "researcher_decision": "待研究者決定", "mandatory_review": "強制覆核待完成",

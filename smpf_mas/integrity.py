@@ -41,6 +41,9 @@ CODES = {
     "IC_SOC_UNASSESSED": (YELLOW, "G3", "DR 的 SOC 構面未評估"),
     "IC_G3_EXCLUSION_NO_BASIS": (YELLOW, "G3", "G3 排除未記錄設計範圍依據"),
     "IC_DESIGN_ASSUMPTION_UNCONFIRMED": (YELLOW, "G2", "設計假設未獲證據支持"),
+    # engine 0.10.0 (handbook v0.10.8, RD-V0108-20261121)
+    "IC_GATE_STALE": (RED, None, "Gate 核准所依內容已變更或上游無效（歷史核准不代表目前有效）"),
+    "IC_SOC_SIMULATED": (RED, "G3", "SOC 含模擬值（SIMULATED，非研究結果）"),
 }
 CALC_TOL = 1e-9  # float comparison of a recomputation with the stored value (numerical noise only)
 
@@ -53,6 +56,7 @@ class ReadOnlyView:
         db = Path(run_dir).resolve() / "memory.sqlite"
         if not db.exists():
             raise FileNotFoundError(db)
+        self.run_dir = Path(run_dir).resolve()  # engine 0.11.0: evaluation-mode / sandbox resolution
         self.con = sqlite3.connect(f"file:{quote(db.as_posix(), safe='/:')}?mode=ro", uri=True)
 
     def close(self):
@@ -213,8 +217,11 @@ def current_integrity(view, info: dict | None = None) -> dict:
     for gate, payload in stage_of:
         if not payload:
             continue
+        # 0.10.0 (handbook v0.10.8): today's check uses the corrected evidence-aware attribution for every run; the
+        # CSI-0.1 proximity window was verified to produce false positives (attribution_audit.py). The historical gate
+        # reports of a run keep what its own rule found.
         for code, subj, msg, eids, content in csi.quote_findings(payload, evidence, internal=internal,
-                                                                 attribution=csi.attribution_mode(info.get("config"))):
+                                                                 attribution=csi.ATTR_EVIDENCE):
             if code == "QUOTE_UNATTRIBUTED_NOT_FOUND":  # quotation marks without an evidence ID: a note, as in CSI-0.1
                 unattributed += 1
                 continue
@@ -290,6 +297,36 @@ def current_integrity(view, info: dict | None = None) -> dict:
                                          f"{a.get('assumption')}{extra}", detail={**a, "assumption_index": idx},
                                          evidence_ids=a.get("evidence_ids") or []))
     findings += calculation_findings(b)
+    # 0.10.0: cross-gate validity (a historical pass never covers changed content) and simulated SOC values
+    from . import dependency, soc_provenance
+    try:
+        validity = dependency.gate_validity(view)
+    except Exception as exc:  # noqa: BLE001 - an unreadable basis is reported, never treated as valid
+        validity = [{"gate": "G1", "state": "invalid_dependency", "changed": [f"unreadable: {exc}"], "changed_zh": [],
+                     "state_zh": dependency.STATE_ZH["invalid_dependency"], "recompute": []}]
+    for r in validity:
+        if r["state"] in ("stale", "invalid_dependency"):
+            findings.append(_finding("IC_GATE_STALE", f"gate:{r['gate']}",
+                                     f"{r['gate']} was approved, but {r['state']}: changed {r['changed'] or ['upstream']}"
+                                     f"; recompute {r['recompute'] or ['downstream']}; the gate must be re-validated",
+                                     gate=r["gate"], detail={"changed": r["changed"], "recompute": r["recompute"]}))
+    try:
+        prov = soc_provenance.for_view(view)
+    except Exception:  # noqa: BLE001 - views without these keys (test doubles)
+        prov = {"simulated": [], "counts": {}}
+    from . import evaluation_mode as em
+    mode = em.for_run(info, view)
+    development_labels = {}
+    if prov["simulated"] and mode["mode"] == em.DEVELOPMENT:
+        # engine 0.11.0 (v0.10.9-dev): in DEVELOPMENT mode a labelled simulated value is permitted and is NOT a defect;
+        # it is reported as a development label (every output says DEVELOPMENT / SIMULATED), never as an issue
+        development_labels["simulated_soc_cells"] = [f"{r}:{d}" for r, d in prov["simulated"]]
+    elif prov["simulated"]:
+        findings.append(_finding("IC_SOC_SIMULATED", "soc:simulated",
+                                 f"{len(prov['simulated'])} SOC value(s) are SIMULATED (no evidence): "
+                                 + ", ".join(f"{r}.{d}" for r, d in prov["simulated"][:20])
+                                 + "; a simulated value is never a research or design result",
+                                 detail={"cells": [f"{r}:{d}" for r, d in prov["simulated"]]}))
     red = [f for f in findings if f["class"] == RED]
     yellow = [f for f in findings if f["class"] == YELLOW]
     status = "blocked" if red else "review_required" if yellow else "pass"
@@ -297,9 +334,11 @@ def current_integrity(view, info: dict | None = None) -> dict:
             "basis": {"stage1": b["env1_basis"], "stage2": b["env2_basis"], "stage3": b["soc_basis"],
                       "approvals": b["approvals"]},
             "counts": {"red": len(red), "yellow": len(yellow)},
+            "evaluation_mode": mode, "development_labels": development_labels,
             "notes": {"unattributed_quotations_not_found": unattributed},
             "findings": findings, "coverage": coverage,
-            "historical_gates": historical_gates(view),
+            "historical_gates": historical_gates(view), "gate_validity": validity,
+            "soc_provenance_counts": prov.get("counts"),
             "note": "Current integrity is re-validated from the run's current state; historical gate decisions are "
                     "shown as recorded and are not rewritten. A historical pass never overrides a current blocking "
                     "finding."}

@@ -85,12 +85,26 @@ def compute_qfd(needs: list, requirements: list, input_importance: list, human_i
 
 
 def compute_soc(assessments: list, active_requirement_ids: list, weights: dict | None,
-                reviews: dict | None = None) -> dict:
+                reviews: dict | None = None, refuse_simulated: bool = False,
+                participant_cells: dict | None = None) -> dict:
     """Steps 10–11. Per-dimension normalised values use the same approved
     soc_weighted() with one-hot weights, so (x-1)/6 is never re-implemented.
     0.4.4 (P1): `reviews` lays the human-reviewed ratings over the candidates
     (soc_review.overlay); a dimension nobody rated stays missing — nothing is filled."""
     prov = None
+    # engine 0.11.0 (v0.10.9-dev): the calculation itself refuses SIMULATED values in a FORMAL run (not only the gate)
+    if refuse_simulated and reviews:
+        from . import rules_v0108
+        sim = sorted(f"{rid}.{d}" for (rid, d), (rec, _v) in reviews.items() if rules_v0108.is_simulated_record(rec))
+        if sim:
+            return {"status": "simulated_refused", "active_requirement_ids": list(active_requirement_ids),
+                    "weights": weights, "ratings": {}, "normalized": None, "s": None, "missing": [],
+                    "formula_module_sha256": scoring.PINNED_SHA256, "rating_provenance": None,
+                    "error": f"FORMAL mode: SIMULATED values are never used in a formal ranking calculation ({sim[:10]})"}
+    if participant_cells is not None:  # FORMAL (declared): participant values replace the AI candidates
+        from . import participant_ratings
+        assessments = participant_ratings.overlay_assessments(assessments, active_requirement_ids, participant_cells)
+        reviews = None
     if reviews is not None:
         assessments, prov = soc_review.overlay(assessments, reviews)
     out = {"status": "ok", "active_requirement_ids": list(active_requirement_ids), "weights": weights,
@@ -98,6 +112,10 @@ def compute_soc(assessments: list, active_requirement_ids: list, weights: dict |
            "formula_module_sha256": scoring.PINNED_SHA256,
            "rating_provenance": None if prov is None else
            {rid: prov[rid] for rid in active_requirement_ids if rid in prov}}
+    if participant_cells is not None:
+        out["rating_source"] = "participant"
+        out["participant_cells"] = {f"{r}:{d}": {k: c[k] for k in ("state", "value", "n")}
+                                    for (r, d), c in participant_cells.items() if r in active_requirement_ids}
     by_id = {a["requirement_id"]: a for a in assessments}
     for rid in active_requirement_ids:
         a = by_id.get(rid)

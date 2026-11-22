@@ -19,7 +19,9 @@ from __future__ import annotations
 from . import scoring
 
 KEY = "human/G3/soc_review"
-RECORD_KEYS = {"requirement_id", "dimension", "rating", "rationale", "evidence_ids"}
+RECORD_KEYS = {"requirement_id", "dimension", "rating", "rationale", "evidence_ids", "basis"}
+# engine 0.10.0 (handbook v0.10.8, RD-V0108-20261121): what a person's rating rests on
+BASES = ("evidence", "system_level_judgment", "simulated")
 SCALE = range(1, 8)
 
 
@@ -27,9 +29,15 @@ class SOCReviewError(ValueError):
     pass
 
 
-def validate(records, soc_env: dict, active_ids: list, evidence_ok) -> list[dict]:
+def validate(records, soc_env: dict, active_ids: list, evidence_ok, strict: bool = False,
+             sandbox: bool = False) -> list[dict]:
     """Checks one soc_rating_review submission. evidence_ok(eid) -> (bool, why).
-    Returns normalised records; raises SOCReviewError listing every problem."""
+    Returns normalised records; raises SOCReviewError listing every problem.
+    strict (handbook v0.10.8): every record states its `basis` (default `evidence`); an evidence-based rating cites at
+    least one evidence ID; a SIMULATED value (basis `simulated` or a rationale starting with 'SIMULATED') is refused
+    outside a pilot sandbox. In every rule version a simulated value is refused outside a sandbox.
+    Engine 0.11.0 (v0.10.9-dev): `sandbox` means "simulated values permitted", i.e. the run's evaluation mode is
+    DEVELOPMENT (a development run or a pilot sandbox); a FORMAL run refuses them."""
     if not isinstance(records, list) or not records:
         raise SOCReviewError("soc_rating_review must be a non-empty list of {requirement_id, dimension, rating, "
                              "rationale, evidence_ids}")
@@ -67,8 +75,26 @@ def validate(records, soc_env: dict, active_ids: list, evidence_ok) -> list[dict
         if (rid, dim) in seen:
             errs.append(f"{where}: {rid}.{dim} given twice")
         seen.add((rid, dim))
-        out.append({"requirement_id": rid, "dimension": dim, "rating": val,
-                    "rationale": (r.get("rationale") or "").strip(), "evidence_ids": list(ev or [])})
+        basis = r.get("basis")
+        simulated = basis == "simulated" or str(r.get("rationale") or "").lstrip().upper().startswith("SIMULATED")
+        if basis is not None and basis not in BASES:
+            errs.append(f"{where}: basis must be one of {list(BASES)}")
+        if simulated and not sandbox:
+            errs.append(f"{where}: a SIMULATED value is accepted only in DEVELOPMENT mode (a development run or a pilot "
+                        "sandbox); it never enters a FORMAL run (engine 0.11.0, v0.10.9-dev)")
+        if strict:
+            basis = basis or ("simulated" if simulated else "evidence")
+            if basis == "evidence" and isinstance(ev, list) and not ev:
+                errs.append(f"{where}: an evidence-based rating cites at least one evidence ID (missing evidence is "
+                            "never replaced by a score; use basis system_level_judgment only for a stated "
+                            "system-level judgment)")
+            if simulated and basis != "simulated":
+                errs.append(f"{where}: a SIMULATED rationale needs basis 'simulated'")
+        rec = {"requirement_id": rid, "dimension": dim, "rating": val,
+               "rationale": (r.get("rationale") or "").strip(), "evidence_ids": list(ev or [])}
+        if basis is not None:
+            rec["basis"] = basis
+        out.append(rec)
     if errs:
         raise SOCReviewError("; ".join(errs))
     return out

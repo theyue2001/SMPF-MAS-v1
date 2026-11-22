@@ -128,14 +128,42 @@ def _task_section(task: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def _rules_section(task: str) -> str:
-    """Task section of the handbook v0.10.7 rules (prompts/rules_v0107.md), '' when the task has none."""
-    text = (PKG / "prompts" / "rules_v0107.md").read_text(encoding="utf-8")
+def _rules_section(task: str, name: str = "rules_v0107.md") -> str:
+    """Task section of the handbook v0.10.7 rules (prompts/rules_v0107.md) or, with `name`, of the v0.10.8 rules
+    (prompts/rules_v0108.md), plus its `## common` section; '' when the task has none."""
+    text = (PKG / "prompts" / name).read_text(encoding="utf-8")
     m = re.search(rf"^## {task}\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
     common = re.search(r"^## common\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
     if not m:
         return ""
     return "\n\n".join(x for x in ((common.group(1).strip() if common else ""), m.group(1).strip()) if x)
+
+
+# engine 0.10.0 (handbook v0.10.8, RD-V0108-20261121): the v0.10.7 sentences on the UR limit are rewritten in v0.10.8
+# packets so that no agent ever sees a UR count limit (v0.10.7 packets keep them byte for byte)
+V0108_TEXT_OVERRIDES = (
+    ("This run follows the researcher's handbook v0.10.7.",
+     "This run follows the researcher's handbook v0.10.7 as amended by v0.10.8."),
+    ("Quantity limits are a design decision of this study to keep the house of quality workable: at most 20 formal URs "
+     "and at most 25 DRs per case, with no minimum (12 URs or 18 DRs is fine; never pad).",
+     "Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no "
+     "minimum (never pad)."),
+    ("At most 25 DRs: never merge independent purposes to fit; if more than 25 remain, keep them and say why in "
+     "`uncertainties` (the researcher decides).",
+     "There is no DR count limit (handbook v0.10.8): never merge independent purposes to reach any number."),
+    ("Do not integrate to reach 20.", "Never integrate to reach any number."),
+    ("7. Limit: if more than 20 formal URs remain after reasonable integration, keep them all and explain in `limit_note` "
+     "which needs cannot be integrated further and why; otherwise `limit_note: null`.",
+     "7. Limit: handbook v0.10.8 has no UR count limit; set `limit_note: null`."),
+    ("If an exclusion changes whether more than 20 URs remain, update `limit_note` (null when 20 or fewer remain).",
+     "`limit_note` stays null (no UR count limit in handbook v0.10.8)."),
+)
+
+
+def _v0108_text(text: str) -> str:
+    for old, new in V0108_TEXT_OVERRIDES:
+        text = text.replace(old, new)
+    return text
 
 
 def csi_packet(rules_version: str | None) -> bool:
@@ -182,12 +210,21 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                      + (SPEC_DIRS["method"] / TASK_SOP[task]).read_text(encoding="utf-8"))
     label = TASK_PROMPT_LABEL.get(task, "v3")
     base_rules = (rules_version or "v0.10").split("+")[0]
-    if base_rules == "v0.10.7":
+    if base_rules in ("v0.10.7", "v0.10.8"):
         extra = _rules_section(task)
+        if extra and base_rules == "v0.10.8":
+            extra = _v0108_text(extra)
         if extra:
             parts.append("# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they "
                          "differ from the role specification or SOP above, these rules take precedence.\n" + extra)
             label = f"{label}+r0107"
+    if base_rules == "v0.10.8":  # engine 0.10.0 (RD-V0108-20261121): v0.10.8 changes on top of v0.10.7
+        extra = _rules_section(task, "rules_v0108.md")
+        if extra:
+            parts.append("# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They "
+                         "add to and, where they differ, take precedence over every rule above (in particular there is "
+                         "NO limit on the number of URs).\n" + extra)
+            label = f"{label}+r0108"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -280,11 +317,26 @@ V0107_ENGINE_STAMPS = ("pair_id", "screen_rule_version", "screened_at")  # writt
 
 
 CSI_DR_DETAIL_KEYS = ("dr_type", "depends_on", "design_assumptions")  # engine 0.8.0: in the contract of CSI runs only
+# engine 0.10.0 (handbook v0.10.8): in the contract of v0.10.8 runs only (v0.10.7 packets stay byte-identical)
+V0108_UR_DETAIL_KEYS = ("classification_rationale", "justification")
+V0108_DR_DETAIL_KEYS = ("functional_objective", "principal_requirement", "verification_criteria", "evidence_basis")
+V0108_RELATION_NOTE_KEYS = ("ur_objective", "dr_mechanism", "strength_rationale")
+V0108_IMPORTANCE_KEYS = ("unmet_consequences", "frequency_note")
 
 
-def _v0107_props(envelope: str, keys: tuple, csi: bool = False) -> dict:
+def _gate_keys(item: dict, keys: tuple, on: bool) -> None:
+    """Make `keys` required (on) or drop them from the contract (off)."""
+    if on:
+        item["required"] = list(item.get("required") or []) + [k for k in keys if k not in (item.get("required") or [])]
+    else:
+        item["properties"] = {k: v for k, v in item["properties"].items() if k not in keys}
+        item["required"] = [k for k in item.get("required") or [] if k not in keys]
+
+
+def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = False) -> dict:
     """v0.10.7 envelope sections for a subagent's output contract, taken from the engine schema. The optional
-    CSI-0.1 fields are part of the contract only for a CSI run (v0.10.7 packets of other runs stay identical)."""
+    CSI-0.1 fields are part of the contract only for a CSI run, the v0.10.8 fields only for a v0.10.8 run (v0.10.7
+    packets of other runs stay identical)."""
     props = get_schema(envelope)["properties"]
     out = {k: copy.deepcopy(props[k]) for k in keys}
     dd = out.get("dr_details")
@@ -297,6 +349,11 @@ def _v0107_props(envelope: str, keys: tuple, csi: bool = False) -> dict:
         else:
             item["properties"] = {k: v for k, v in item["properties"].items() if k not in CSI_DR_DETAIL_KEYS}
             spec["properties"] = {k: v for k, v in spec["properties"].items() if k != "basis"}
+        _gate_keys(item, V0108_DR_DETAIL_KEYS, v0108)
+    if out.get("relation_notes"):
+        _gate_keys(out["relation_notes"]["items"], V0108_RELATION_NOTE_KEYS, v0108)
+    if out.get("ur_details"):
+        _gate_keys(out["ur_details"]["items"], V0108_UR_DETAIL_KEYS, v0108)
     rs = out.get("roof_screening")
     if rs:
         item = rs["items"]
@@ -306,10 +363,14 @@ def _v0107_props(envelope: str, keys: tuple, csi: bool = False) -> dict:
 
 
 def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
-    v0107 = (rules_version or "v0.10").split("+")[0] == "v0.10.7"
+    base = (rules_version or "v0.10").split("+")[0]
+    v0107 = base in ("v0.10.7", "v0.10.8")
+    v0108 = base == "v0.10.8"
     csi = csi_packet(rules_version)
     if task == "assess_importance":  # 0.6.0 (v0.10.7 G2-01): k candidates by the need structurer after G1
-        sch = _envelope("proposals", get_schema("importance_proposal"))
+        item = copy.deepcopy(get_schema("importance_proposal"))
+        _gate_keys(item, V0108_IMPORTANCE_KEYS, v0108)  # 0.10.0: consequences of the unmet need (v0.10.8 only)
+        sch = _envelope("proposals", item)
     elif task == "context_analysis":
         base = get_schema("context_analysis_output")
         sch = _envelope(None, None, {
@@ -334,7 +395,8 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
                 "need_id": {"type": "string"}, "alternatives": {"type": "array", "items": alt}},
                 "required": ["need_id", "alternatives"]}}})
         if v0107:  # 0.6.0 (v0.10.7 G1-01/02/04): candidate -> formal UR trace, support type, limit note
-            for k, v in _v0107_props("stage1_output", ("candidate_needs", "ur_details", "limit_note")).items():
+            keys = ("candidate_needs", "ur_details", "limit_note") + (("evidence_audit",) if v0108 else ())
+            for k, v in _v0107_props("stage1_output", keys, v0108=v0108).items():
                 sch["properties"][k] = v
                 sch["required"].append(k)
         if task == "revise_needs":  # targeted revision after a G1 human adjudication
@@ -349,7 +411,7 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             extra["importance_proposals"] = {"type": "array", "items": get_schema("importance_proposal")}
         if v0107:  # 0.6.0 (v0.10.7 G2-02/03/04)
             extra.update(_v0107_props("stage2_output", ("dr_details", "relation_notes", "coverage",
-                                                        "negative_impacts", "roof_screening"), csi=csi))
+                                                        "negative_impacts", "roof_screening"), csi=csi, v0108=v0108))
         sch = _envelope("requirements", get_schema("qfd_requirement"), extra)
         if task == "revise_requirements":  # targeted revision after a G2 human decision (E-1)
             sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {

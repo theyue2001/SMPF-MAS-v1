@@ -459,12 +459,44 @@ class TestV0107Run(TmpCase):
         g1 = run.ctx.memory.get("human", case.case_id, "gate/G1/report")
         self.assertNotIn("UR_LIMIT_EXCEEDED", {i["code"] for i in g1["issues"]})
 
-    def test_condition_a_refuses_v0107(self):
+    def test_condition_a_runs_v0107_with_the_same_structured_io(self):
+        """Engine 0.10.1: A is no longer refused under v0.10.7; it answers the same assess_importance and v0.10.7
+        translate_qfd packets as B (no Gate), and its k come only from `valid` AI candidates (OD-28)."""
+        from smpf_mas.baseline import BaselineRun, steps_for
         from smpf_mas.cases import load_case
-        from smpf_mas.workflow import init_run
-        case = load_case(self._case())
-        with self.assertRaises(ValueError):
-            init_run(case, "A", ClaudeCodeTaskBackend(), self._config(), self.runs)
+        folder = self._case()
+        run = BaselineRun.create(load_case(folder), ClaudeCodeTaskBackend(), self._config(), self.runs)
+        self.assertEqual(run.steps, steps_for(self._config()))
+        self.assertIn("stage2_importance", run.steps)
+        self.assertNotIn("stage4_checks", run.steps)  # v0.10.8 only
+        packets = []
+        for _ in range(12):
+            res = run.advance()
+            if res["status"] != "awaiting_agent":
+                break
+            for t in res["pending_agent_tasks"]:
+                pk = read_json(t["packet_path"])
+                packets.append(pk)
+                Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(res["status"], "completed", res)
+        self.assertEqual([pk["task"] for pk in packets],
+                         ["context_analysis", "structure_needs", "assess_importance", "translate_qfd", "evaluate_soc"])
+        self.assertTrue(all(pk["agent_id"] == "single_llm" and pk["handbook_rules"] == V for pk in packets))
+        qfd = next(pk for pk in packets if pk["task"] == "translate_qfd")
+        self.assertIn("handbook_v0107", qfd["inputs"])
+        self.assertNotIn("importance_needed_for", qfd["inputs"])  # k candidates come from assess_importance
+        self.assertIn("+r0107", qfd["prompt_version"])
+        mem = run.ctx.memory
+        imp = mem.get("human", run.ctx.case_id, "stage2/importance")
+        self.assertEqual(imp["needs_ref"]["key"], "stage1/needs")
+        self.assertEqual(imp["proposed_by"], "single_llm")
+        calc2 = mem.get("human", run.ctx.case_id, "stage2/qfd_calc")
+        self.assertEqual(calc2["status"], "ok")
+        self.assertTrue(calc2["importance_used"])
+        self.assertTrue(all(r["provenance"] == "ai_candidate_unreviewed" for r in calc2["importance_used"]))
+        env2 = mem.get("human", run.ctx.case_id, "stage2/requirements")
+        self.assertIn("roof_screening", env2)  # v0.10.7 stage-2 keys kept and stamped as in B
+        self.assertEqual(len(res["rankings"]), len(env2["requirements"]))
 
 
 if __name__ == "__main__":

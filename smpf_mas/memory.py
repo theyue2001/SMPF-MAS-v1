@@ -38,12 +38,16 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                                  # 0.6.0 handbook v0.10.7 G2-01: k candidates for the G1-approved URs (used only by
                                  # runs created with handbook_rules v0.10.7)
                                  "approved/G1", "input/importance_records", "stage2/importance"),
-                        "write": ("stage1/needs", "stage2/importance"), "retrieve": ()},
+                        "write": ("stage1/needs", "stage2/importance",
+                                  # engine 0.11.0: k re-assessment proposal of the G2 audit (proposal only)
+                                  "audit/g2/need_structurer"), "retrieve": ()},
     "qfd_translator": {"read": ("approved/G1", "stage1/needs", "input/evidence", "input/importance_records",
                                 "human/importance", "input/case_meta", "rules/",
                                 # targeted G2 revision (E-1, 0.4.0): its own proposal + the decision addressed to it
                                 "stage2/requirements", "human/G2/revision"),
-                       "write": ("stage2/requirements", "stage2/importance"),
+                       "write": ("stage2/requirements", "stage2/importance",
+                                 # engine 0.11.0: the translator's G2 audit proposal (proposal only)
+                                 "audit/g2/qfd_translator"),
                        "retrieve": ("stage1/context_analysis", "input/contexts", "input/need_clues")},
     "soc_evaluator": {"read": ("approved/G1", "approved/G2", "stage1/needs", "stage2/requirements",
                                "stage2/qfd_calc", "input/evidence", "input/case_meta", "human/weights", "rules/"),
@@ -54,13 +58,23 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                     "write": ("stage4/prioritization", "stage4/final_selection"), "retrieve": ()},
     "deterministic_calculator": {"read": ("approved/", "stage1/needs", "stage2/requirements", "stage2/qfd_calc",
                                           "stage3/soc", "stage2/importance", "input/importance_records", "input/evidence",
-                                          "input/case_meta", "human/", "workflow/exclusions"),
-                                 "write": ("stage2/qfd_calc", "stage3/soc_calc"), "retrieve": ()},
+                                          "input/case_meta", "human/", "workflow/exclusions",
+                                          # 0.10.0: G4 robustness / independent verification read the computed steps
+                                          "stage3/soc_calc", "stage4/prioritization"),
+                                 "write": ("stage2/qfd_calc", "stage3/soc_calc", "stage4/robustness",
+                                           "stage4/calc_verification"), "retrieve": ()},
+    # engine 0.10.0 (handbook v0.10.8, RD-V0108-20261121): read-only content fingerprints for cross-gate validity;
+    # it decides nothing and writes only its own dependency snapshot
+    "dependency_tracker": {"read": ("input/", "stage1/", "stage2/", "stage3/", "stage4/", "approved/", "human/",
+                                    "workflow/"),
+                           "write": ("workflow/dependency",), "retrieve": ()},
     "quality_checker": {"read": ("input/", "stage1/", "stage2/", "stage3/", "stage4/", "approved/", "human/",
                                  "rules/", "gate/", "workflow/exclusions", "workflow/waivers", "workflow/config"),
-                        "write": ("gate/",), "retrieve": ()},
-    "coordinator": {"read": ("gate/", "human/", "workflow/", "approved/", "input/case_meta"),
-                    "write": ("workflow/", "approved/", "human/requests"), "retrieve": ()},
+                        "write": ("gate/", "audit/g2/quality_checker"), "retrieve": ()},
+    "coordinator": {"read": ("gate/", "human/", "workflow/", "approved/", "input/case_meta", "audit/"),
+                    "write": ("workflow/", "approved/", "human/requests",
+                              # engine 0.11.0: the merged G2 audit (deterministic findings + the agents' proposals)
+                              "audit/g2/proposals"), "retrieve": ()},
     "human": {"read": ("",), "write": ("human/decisions", "human/importance", "human/weights",
                                        "human/method_decision", "human/G1/adjudication", "human/G2/revision",
                                        # 0.6.2: researcher's over-limit review (pilot sandbox only)
@@ -68,7 +82,12 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                                        # 0.9.4: researcher's post-run correction of G2 fields (applied on a run copy)
                                        "human/G2/post_run_correction",
                                        # human SOC rating review (P1, 0.4.4)
-                                       "human/G3/soc_review"),
+                                       "human/G3/soc_review",
+                                       # engine 0.11.0 (v0.10.9-dev): FORMAL participant ratings, kept as imported,
+                                       # and the research team's approved aggregation procedure
+                                       "human/G3/participant_ratings", "human/G3/soc_aggregation_approval",
+                                       # engine 0.11.0: the decision that re-validates a stale G3 / G4 in order
+                                       "human/revalidation"),
               "retrieve": ()},
     "single_llm": {"read": ("input/", "stage1/", "stage2/", "stage3/", "stage4/", "human/weights", "human/method_decision",
                             "human/importance", "rules/"),

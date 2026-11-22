@@ -13,7 +13,7 @@ from pathlib import Path
 from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
                limit_policy, limit_review, sandbox, scoring, soc_review)
 from . import evidence as ev
-from . import rules_v0107, runguard
+from . import evaluation_mode, rules_v0107, rules_v0108, runguard
 from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
                             RunContext, SOCEvaluator)
@@ -75,6 +75,10 @@ def validate_config(config: dict) -> dict:
     if cfg.get("sensitivity_alphas") is not None:
         from . import supp_sensitivity
         supp_sensitivity.validate_alphas(cfg["sensitivity_alphas"])
+    try:  # engine 0.11.0 (v0.10.9-dev): DEVELOPMENT / FORMAL, fixed at run creation
+        evaluation_mode.check_config(cfg)
+    except evaluation_mode.ModeError as exc:
+        raise ValueError(f"experiment config invalid: {exc}") from exc
     return cfg
 
 
@@ -86,6 +90,9 @@ def _bind_ur_limit_policy(cfg: dict, case_id: str) -> dict:
     if not rules_v0107.is_v0107(cfg):
         return cfg
     cfg = dict(cfg)
+    if rules_v0108.is_v0108(cfg):  # engine 0.10.0 (RD-V0108-20261121): handbook v0.10.8 has no UR count limit
+        cfg["ur_limit_policy"] = limit_policy.NO_LIMIT
+        return cfg
     if cfg.get("ur_limit_policy") is None:
         cfg["ur_limit_policy"] = limit_policy.STRICT
     if cfg["ur_limit_policy"] == limit_policy.TIER_TRIAL:
@@ -175,10 +182,9 @@ def check_path_budget(run_dir: Path) -> None:
 
 def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir) -> tuple[Path, RunContext]:
     cfg = _bind_ur_limit_policy(validate_config(config), case.case_id)
-    if condition_id == "A" and rules_v0107.is_v0107(cfg):
-        raise ValueError("handbook_rules v0.10.7 (RD-V0107-20261117) is implemented for the MAS conditions B1/B2 only; "
-                         "the condition-A single-LLM packets are not updated yet, so an A/B comparison under v0.10.7 "
-                         "would not use the same Structured I/O. Refused before anything was created.")
+    # engine 0.10.1: condition A under handbook v0.10.7 / v0.10.8 uses the same Structured I/O as B (baseline.steps_for:
+    # assess_importance, v0.10.7 translate_qfd inputs / keys, v0.10.8 Step 12-13 verification); the 0.6.0-0.10.0
+    # refusal of A under these rules is lifted. A still has no Gate, QC, coordinator or human escalation (08/04).
     run_id = new_id("RUN")
     run_dir = Path(runs_dir) / case.case_id / condition_id / run_id
     check_path_budget(run_dir)
@@ -268,7 +274,8 @@ def ai_importance_records(ctx: RunContext, v, needs: list) -> list:
     if importance.policy_problem(ctx.config):
         mode = "human"  # an unapproved policy never auto-passes anything (the Gate also blocks on it)
     return importance.qualified_ai_records(entry["payload"], {"key": "stage2/importance", "version": entry["version"]},
-                                           list(by_id), by_id, usable & offered, user_rated, mode)
+                                           list(by_id), by_id, usable & offered, user_rated, mode,
+                                           rules_v0108.is_v0108(ctx.config))
 
 
 def run_stage2_calc(ctx: RunContext) -> dict:
@@ -294,14 +301,53 @@ def run_stage3_calc(ctx: RunContext) -> dict:
     w = latest_weight_approval(v, "soc_weights")
     soc_ref = {"key": "stage3/soc", "version": entry["version"]}
     reviews = soc_review.reviews_for(v, soc_ref)  # P1 (0.4.4): human-reviewed ratings for THIS SOC version
-    res = calc.compute_soc(entry["payload"]["assessments"], [r["requirement_id"] for r in reqs],
-                           w["weights"] if w else None, reviews=reviews)
+    active = [r["requirement_id"] for r in reqs]
+    sandbox_ = getattr(ctx, "sandbox", None) is not None
+    pcells = None
+    if evaluation_mode.participant_ratings_required(ctx.config, sandbox_):
+        from . import participant_ratings
+        pcells = participant_ratings.cells_for_view(v, active)
+    res = calc.compute_soc(entry["payload"]["assessments"], active, w["weights"] if w else None, reviews=reviews,
+                           refuse_simulated=not evaluation_mode.is_development(ctx.config, sandbox_),
+                           participant_cells=pcells)
+    res["evaluation_mode"] = evaluation_mode.resolve(ctx.config, sandbox_)["mode"]
     res["soc_ref"] = soc_ref
     ver = v.put("stage3/soc_calc", res)
     ctx.log.event("calculation", stage="stage3", status=res["status"], model_version="deterministic:smpf_scoring",
                   output_hash=sha256_obj(res["s"]), error=res["error"],
                   details={"step": "10-11", "ref": f"stage3/soc_calc@v{ver}"})
     return res
+
+
+def run_stage4_checks(ctx: RunContext) -> dict | None:
+    """Engine 0.10.0 (handbook v0.10.8, RD-V0108-20261121): after Steps 12-13, an independent exact-arithmetic
+    verification of h, Q, S, M, P and the ranks (verify_calc.py) and the descriptive robustness analyses
+    (robustness.py). Both are stored for the G4 check and the exports; neither changes an approved value."""
+    if not rules_v0108.is_v0108(ctx.config):
+        return None
+    from . import robustness, soc_provenance, verify_calc
+    v = ctx.memory.view("deterministic_calculator")
+    ap2, ap3 = current_approval(v, "G2"), current_approval(v, "G3")
+    pri = v.get("stage4/prioritization")
+    if not ap2 or not ap3 or pri is None:
+        return None
+    calc2 = v.get(ap2["calc_ref"]["key"], ap2["calc_ref"]["version"])
+    calc3 = v.get(ap3["calc_ref"]["key"], ap3["calc_ref"]["version"])
+    ver = verify_calc.verify(calc2, calc3, pri)
+    ver["prioritization_ref"] = {"key": "stage4/prioritization", "version": v.latest_version("stage4/prioritization")}
+    v.put("stage4/calc_verification", ver)
+    sim = soc_provenance.for_view(ctx.memory.view("dependency_tracker"))["simulated"]
+    rob = None
+    if pri.get("status", "ok") == "ok" and calc2 and calc3 and calc3.get("s") is not None:
+        rob = robustness.analyse(calc2, calc3, pri, ctx.config.get("sensitivity_alphas"),
+                                 simulated_drs={r for r, _ in sim})
+        rob["prioritization_ref"] = ver["prioritization_ref"]
+        v.put("stage4/robustness", rob)
+    ctx.log.event("calculation", stage="stage4", status=ver["status"], model_version="deterministic:verify_calc",
+                  details={"step": "12-13 verification + robustness", "mismatches": len(ver["mismatches"]),
+                           "rank_mismatches": len(ver["rank_mismatches"]), "robustness": rob is not None,
+                           "changes_nothing": True})
+    return {"verification": ver, "robustness": rob}
 
 
 # ---------------------------------------------------------------- coordinator
@@ -363,6 +409,10 @@ class Coordinator(Agent):
                                           "formal_urs": lr["formal_urs"], "review_decision_id": lr["review_decision_id"],
                                           "review_ref": lr["review_ref"], "issue_id": lr["issue_id"],
                                           "not_a_formal_evaluation_rule": True}
+        if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: the content this approval stands on (dependency.py)
+            from . import dependency
+            payload["dependency_fingerprints"] = dependency.approval_fingerprints(
+                self.ctx.memory.view("dependency_tracker"), gate, payload)
         pilot = None
         if self.ctx.sandbox is not None:  # 0.6.2: a sandbox pass is a pilot record, never the formal run's approval
             pilot = {"pilot_sandbox": True, "parent_run_id": self.ctx.sandbox["parent_run_id"],
@@ -532,11 +582,47 @@ class MASRun:
             gate, reason=f"reconciliation: run is at {phase}, so approvals from {gate} onward belong to an "
                          "earlier pass (recorded before supersession markers existed, engine < 0.3.0)")
 
+    def invalidate_stale_approvals(self, st: dict) -> list[str]:
+        """Engine 0.10.0 (handbook v0.10.8, RD-V0108-20261121): cross-gate change propagation. When the content a gate
+        approval stands on changed (evidence, URs, classification, k, DRs, r, SOC ratings, weights, alpha/beta, method
+        decision), the approval and every later one become history only (supersession marker + log event with the
+        changed artifacts and the numbers to recompute) and the run returns to that gate: the calculation is redone and
+        the SAME gate re-validates. Never while a human request is open (the person's answer comes first)."""
+        if not rules_v0108.is_v0108(self.ctx.config) or st["status"] not in ("running", "completed"):
+            return []
+        from . import dependency
+        rows = dependency.gate_validity(self.ctx.memory.view("dependency_tracker"))
+        gate = dependency.earliest_invalid(rows)
+        if gate is None:
+            return []
+        row = next(r for r in rows if r["gate"] == gate)
+        reason = (f"dependency changed after approval (v0.10.8 change propagation): {gate} {row['state']}; changed "
+                  f"{row['changed'] or ['upstream gate']}; recompute {row['recompute'] or ['downstream']}")
+        done = self.coord.supersede_approvals(gate, reason=reason)
+        self.ctx.log.event("dependency_invalidated", gate_id=gate, agent_id="coordinator", status="running",
+                           details={"changed": row["changed"], "recompute": row["recompute"], "superseded": done,
+                                    "state": row["state"], "rule": rules_v0108.DECISION_ID,
+                                    "historical_approval_kept": True})
+        st.setdefault("dependency_invalidations", []).append(
+            {"at": now_iso(), "gate": gate, "changed": row["changed"], "superseded": done})
+        if gate == "G2" and "drs" not in row["changed"] and "upstream_urs" not in row["changed"]:
+            # the DRs are unchanged (only k or r): their SOC evaluation still applies -> after the G2 re-check the run
+            # resumes at G3 (recomputed, re-checked) instead of re-running the SOC agent; if stage 2 / 3 outputs change
+            # meanwhile, the normal path applies
+            refs = self.ctx.memory.view("human")
+            st["dependency_resume"] = {"requirements_version": refs.latest_version("stage2/requirements"),
+                                       "soc_version": refs.latest_version("stage3/soc")}
+        st["phase"], st["status"] = gate, "running"
+        st["history"].append({"at": now_iso(), "event": f"{gate} re-validation after a dependency change",
+                              "changed": row["changed"]})
+        return done
+
     def advance(self, max_steps: int = 60) -> dict:
         st = self.coord.load()
         st.setdefault("stage_progress", {})
         st.setdefault("pending_tasks", [])
         self.reconcile_approvals(st)
+        self.invalidate_stale_approvals(st)
         if st["status"] == "execution_failed":  # 0.9.2: one new try per advance(); a failure stops it again
             self.ctx.log.event("execution_retry", stage=(st.get("execution_failure") or {}).get("stage"),
                                agent_id="coordinator", status="running",
@@ -693,6 +779,8 @@ class MASRun:
             report = qc.check_g3(attempt)
         else:
             pr = Prioritizer(self.ctx).run()
+            if pr.get("status") == "ok":
+                run_stage4_checks(self.ctx)  # 0.10.0 (v0.10.8): independent verification + robustness, descriptive
             report = qc.check_g4(attempt, pr)
         st["history"].append({"at": now_iso(), "event": f"{gate} check", "attempt": attempt,
                               "decision": report["decision"]})
@@ -706,6 +794,15 @@ class MASRun:
             if gate == "G1" and tr.get("ur_removal") and tr.get("stage", "stage1") == "stage1":
                 self._start_stage2_carry_over(st, tr)
             st["phase"] = NEXT[gate]
+            if gate == "G2" and st.get("dependency_resume"):  # 0.10.0: k / r changed, DRs and SOC unchanged
+                ret = st.pop("dependency_resume")
+                refs = self.ctx.memory.view("human")
+                if ret.get("requirements_version") == refs.latest_version("stage2/requirements") \
+                        and ret.get("soc_version") is not None \
+                        and ret.get("soc_version") == refs.latest_version("stage3/soc"):
+                    st["phase"] = "G3"
+                    self.ctx.log.event("dependency_resume_g3", gate_id="G2", agent_id="coordinator", status="running",
+                                       details={"stage3_rerun": False, "reason": "DRs unchanged; SOC re-checked at G3"})
             if gate == "G2" and st.get("g3_exclusion_return"):
                 ret = st.pop("g3_exclusion_return")
                 refs = self.ctx.memory.view("human")
@@ -865,6 +962,14 @@ class MASRun:
             if meta.get("case_type") != "synthetic":
                 raise DecisionError("synthetic_test_reviewer decisions are only allowed on synthetic cases")
             prov["research_status"] = "synthetic_test_only: not a research approval"
+        if evaluation_mode.is_simulated_decision(dec):
+            # engine 0.11.0 (v0.10.9-dev): a SIMULATED development decision (reviewer_role 'simulated_*') tests the
+            # human-review workflow; it is never a person's decision and is refused outside DEVELOPMENT mode
+            if not evaluation_mode.is_development(self.ctx.config, self.ctx.sandbox is not None):
+                raise DecisionError("a simulated decision (reviewer_role simulated_*) is accepted only in DEVELOPMENT "
+                                    "mode; a FORMAL run needs the actual required approvals")
+            prov["research_status"] = ("SIMULATED development decision (DEVELOPMENT mode): tests the review workflow; "
+                                       "never a person's decision or approval")
         prov["engine_version"] = ENGINE_VERSION
         dec["provenance"] = prov
         return dec
@@ -969,7 +1074,8 @@ class MASRun:
                 if iid in open_ids and open_ids[iid]["waivable"]:
                     waivers[iid] = {"request_id": req["request_id"], "code": open_ids[iid]["code"],
                                     "subject": open_ids[iid]["subject"], "reviewer_id": dec["reviewer_id"],
-                                    "reviewer_role": dec["reviewer_role"], "decided_at": dec["decided_at"]}
+                                    "reviewer_role": dec["reviewer_role"], "decided_at": dec["decided_at"],
+                                    **({"simulated": True} if evaluation_mode.is_simulated_decision(dec) else {})}
             coord.mem.put("workflow/waivers", waivers)
         elif dec["decision"] == "explicitly_not_evaluate":
             excl = dict(coord.mem.get("workflow/exclusions") or {})
@@ -1323,7 +1429,8 @@ class MASRun:
             self._refuse_untransmittable(rec, base, evidence, v0107)
             if v0107:  # recorded with the decision; the G1 re-check decides the limit, nothing is waived
                 prior = (self.coord.mem.get("workflow/exclusions") or {}).get("G1", [])
-                rec["projection"] = adjudication.projection(base, rec, prior)
+                rec["projection"] = adjudication.projection(
+                    base, rec, prior, ur_limit=None if rules_v0108.is_v0108(self.ctx.config) else rules_v0107.UR_LIMIT)
             return rec
         except adjudication.AdjudicationError as exc:
             raise DecisionError(f"adjudication refused: {exc}") from exc
@@ -1346,7 +1453,8 @@ class MASRun:
         evidence = {e["evidence_id"]: e for e in self.ctx.memory.get("human", self.ctx.case_id, "input/evidence") or []}
         prior = (self.coord.mem.get("workflow/exclusions") or {}).get("G1", [])
         out = adjudication.precheck(payload, base, req, evidence, self.ctx.authorization, earlier=earlier,
-                                    prior_excluded=prior, v0107=rules_v0107.is_v0107(self.ctx.config))
+                                    prior_excluded=prior, v0107=rules_v0107.is_v0107(self.ctx.config),
+                                    ur_limit=None if rules_v0108.is_v0108(self.ctx.config) else rules_v0107.UR_LIMIT)
         pid = limit_policy.policy_id(self.ctx.config)  # 0.7.0: the count rule the re-check will apply
         if pid and out.get("projection"):
             out["ur_limit_policy"] = limit_policy.describe(pid, out["projection"]["after"])
@@ -1590,7 +1698,9 @@ class MASRun:
         human = self.ctx.memory.view("human")
         out = {}
         allowed = {"importance_records", "importance_review", "soc_weights_approval", "integration_weights_approval",
-                   "method_decision", "soc_rating_review", "limit_review"}
+                   "method_decision", "soc_rating_review", "limit_review",
+                   # engine 0.11.0 (v0.10.9-dev): FORMAL participant ratings and the approved aggregation procedure
+                   "participant_soc_ratings", "soc_aggregation_approval"}
         unknown = set(payload) - allowed
         if unknown or not payload:
             raise DecisionError(f"provide_input payload keys must be among {sorted(allowed)}")
@@ -1628,6 +1738,36 @@ class MASRun:
             out["human/method_decision"] = md
         if "soc_rating_review" in payload:
             out[soc_review.KEY] = self._validate_soc_review(payload["soc_rating_review"], dec, gate)
+        if "participant_soc_ratings" in payload or "soc_aggregation_approval" in payload:
+            out.update(self._validate_participant_inputs(payload, dec, gate, human))
+        return out
+
+    def _validate_participant_inputs(self, payload: dict, dec: dict, gate: str | None, human) -> dict:
+        """Engine 0.11.0 (v0.10.9-dev): FORMAL case evaluation - SOC ratings from actual study participants, kept as
+        imported, and the research team's approved aggregation procedure. Accepted at G3 of an explicitly FORMAL run
+        only; a simulated decision can never carry them."""
+        from . import participant_ratings
+        if not evaluation_mode.participant_ratings_required(self.ctx.config, self.ctx.sandbox is not None):
+            raise DecisionError("participant SOC ratings belong to an explicitly FORMAL run (evaluation_mode FORMAL); "
+                                "a DEVELOPMENT run tests the workflow with labelled simulated values instead")
+        if gate != "G3":
+            raise DecisionError("participant SOC ratings / the aggregation procedure are entered at G3")
+        if evaluation_mode.is_simulated_decision(dec):
+            raise DecisionError("a simulated decision can never enter participant ratings or approve their aggregation")
+        reqs, _ = approved_requirements(human)
+        active = [r["requirement_id"] for r in reqs]
+        out = {}
+        try:
+            if "participant_soc_ratings" in payload:
+                doc = participant_ratings.validate_import(payload["participant_soc_ratings"], active)
+                doc.update(imported_at=dec["decided_at"], reviewer_id=dec["reviewer_id"],
+                           reviewer_role=dec["reviewer_role"], request_id=dec["request_id"])
+                out[participant_ratings.RATINGS_KEY] = doc
+            if "soc_aggregation_approval" in payload:
+                out[participant_ratings.AGGREGATION_KEY] = participant_ratings.validate_aggregation(
+                    payload["soc_aggregation_approval"])
+        except participant_ratings.ParticipantRatingError as exc:
+            raise DecisionError(f"participant SOC input refused: {exc}") from exc
         return out
 
     def _validate_importance_review(self, items, dec: dict, human) -> list:
@@ -1644,7 +1784,8 @@ class MASRun:
                   if ev.usable_for_analysis(e, self.ctx.authorization)[0]}
         offered = {e for n in needs.values() for e in n.get("evidence_ids") or []}
         user_rated = {r["need_id"] for r in human.get("input/importance_records") or []}
-        res = importance.assess(entry["payload"] if entry else None, list(needs), needs, usable & offered, user_rated)
+        res = importance.assess(entry["payload"] if entry else None, list(needs), needs, usable & offered, user_rated,
+                                rules_v0108.is_v0108(self.ctx.config))
         ref = {"key": "stage2/importance", "version": entry["version"]} if entry else None
         recs, seen = [], set()
         for it in items:
@@ -1696,7 +1837,13 @@ class MASRun:
         is undecided): a non-synthetic case refuses this path unless the run config
         carries soc_human_rating_review_decision_id (a recorded researcher decision)."""
         meta = self.coord.mem.get("input/case_meta") or {}
-        if meta.get("case_type") != "synthetic" and not self.ctx.config.get("soc_human_rating_review_decision_id"):
+        dev = evaluation_mode.is_development(self.ctx.config, self.ctx.sandbox is not None)
+        all_sim = isinstance(records, list) and bool(records) and all(
+            isinstance(r, dict) and rules_v0108.is_simulated_record(r) for r in records)
+        # engine 0.11.0 (v0.10.9-dev): in DEVELOPMENT mode a submission of SIMULATED values only is a development test
+        # input, not a person's rating; it needs no P1 decision id (a non-simulated rating still does)
+        if meta.get("case_type") != "synthetic" and not self.ctx.config.get("soc_human_rating_review_decision_id") \
+                and not (dev and all_sim):
             raise DecisionError("soc_rating_review on a non-synthetic case needs a recorded researcher decision: set "
                                 "soc_human_rating_review_decision_id in the run config (RD-P1-20261109 covers synthetic "
                                 "cases; use on real cases is still undecided)")
@@ -1717,7 +1864,10 @@ class MASRun:
                 return False, "not in the case evidence"
             return ev.usable_for_analysis(item, self.ctx.authorization)
         try:
-            records = soc_review.validate(records, entry["payload"], active, evidence_ok)
+            records = soc_review.validate(records, entry["payload"], active, evidence_ok,
+                                          strict=rules_v0108.is_v0108(self.ctx.config),
+                                          sandbox=evaluation_mode.is_development(self.ctx.config,
+                                                                                 self.ctx.sandbox is not None))
         except soc_review.SOCReviewError as exc:
             raise DecisionError(f"SOC rating review refused: {exc}") from exc
         return {"soc_ref": {"key": "stage3/soc", "version": entry["version"]}, "request_id": dec["request_id"],

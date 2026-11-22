@@ -24,7 +24,8 @@ from . import rules_v0107
 
 STRICT = "strict_20"
 TIER_TRIAL = "UR-LIMIT-TIER-TRIAL-0.1"
-POLICY_IDS = (STRICT, TIER_TRIAL)
+NO_LIMIT = "UR-NO-LIMIT-v0.10.8"   # engine 0.10.0, RD-V0108-20261121: handbook v0.10.8 removes the UR count limit
+POLICY_IDS = (STRICT, TIER_TRIAL, NO_LIMIT)
 DECISION_ID = "RD-ULC-TIER-20261118"
 
 POLICIES = {
@@ -33,6 +34,8 @@ POLICIES = {
     TIER_TRIAL: {"policy_id": TIER_TRIAL, "status": "development_trial_candidate",
                  "recommended_band": [15, rules_v0107.UR_LIMIT], "review_from": rules_v0107.UR_LIMIT + 1,
                  "review_to": 25, "blocked_from": 26, "decision_id": DECISION_ID},
+    NO_LIMIT: {"policy_id": NO_LIMIT, "status": "handbook_v0.10.8", "recommended_band": None, "review_from": None,
+               "review_to": None, "blocked_from": None, "decision_id": "RD-V0108-20261121"},
 }
 
 
@@ -45,6 +48,8 @@ def policy_id(config: dict | None) -> str | None:
     config = config or {}
     if not rules_v0107.is_v0107(config):
         return None
+    if config.get("handbook_rules") == "v0.10.8":
+        return NO_LIMIT
     chosen = config.get("ur_limit_policy")
     if chosen is None:
         return STRICT if config.get("formal_evaluation") else TIER_TRIAL
@@ -60,6 +65,13 @@ def check_config(config: dict) -> None:
         raise PolicyError(f"ur_limit_policy must be one of {list(POLICY_IDS)}")
     if not rules_v0107.is_v0107(config):
         raise PolicyError("ur_limit_policy applies to handbook v0.10.7 runs only")
+    if config.get("handbook_rules") == "v0.10.8":
+        if chosen != NO_LIMIT:
+            raise PolicyError(f"handbook v0.10.8 has no UR count limit: ur_limit_policy must be {NO_LIMIT} or absent "
+                              "(RD-V0108-20261121)")
+        return
+    if chosen == NO_LIMIT:
+        raise PolicyError(f"{NO_LIMIT} belongs to handbook v0.10.8 runs only")
     if config.get("formal_evaluation") and chosen != STRICT:
         raise PolicyError(f"a formal-evaluation run must use {STRICT}: {TIER_TRIAL} is a development-trial candidate "
                           "until the researcher ratifies and freezes a rule (RD-ULC-TIER-20261118)")
@@ -70,6 +82,8 @@ def tier(pid: str | None, n_active: int) -> str:
     if pid is None:
         return "none"
     p = POLICIES[pid]
+    if p["blocked_from"] is None:  # v0.10.8: no count limit
+        return "within"
     if n_active < p["blocked_from"] and (p["review_from"] is None or n_active < p["review_from"]):
         return "within"
     if p["review_from"] is not None and p["review_from"] <= n_active <= p["review_to"]:
@@ -83,8 +97,8 @@ def describe(pid: str | None, n_active: int) -> dict | None:
         return None
     p = POLICIES[pid]
     return {"policy_id": pid, "status": p["status"], "n_active": n_active, "tier": tier(pid, n_active),
-            "ur_limit": rules_v0107.UR_LIMIT, "review_to": p["review_to"], "blocked_from": p["blocked_from"],
-            "recommended_band": p["recommended_band"], "dr_limit": rules_v0107.DR_LIMIT,
+            "ur_limit": None if pid == NO_LIMIT else rules_v0107.UR_LIMIT, "review_to": p["review_to"], "blocked_from": p["blocked_from"],
+            "recommended_band": p["recommended_band"], "dr_limit": None if pid == NO_LIMIT else rules_v0107.DR_LIMIT,
             "decision_id": p.get("decision_id")}
 
 

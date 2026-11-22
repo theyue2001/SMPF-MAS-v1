@@ -85,8 +85,10 @@ def proposals_by_need(payload: dict | None) -> tuple[dict, list[str]]:
     return out, dup
 
 
-def proposal_problems(p: dict, need: dict | None, usable_ids: set) -> list[str]:
-    """Deterministic checks of one proposal. Problems mean the proposal cannot become a score."""
+def proposal_problems(p: dict, need: dict | None, usable_ids: set, v0108: bool = False) -> list[str]:
+    """Deterministic checks of one proposal. Problems mean the proposal cannot become a score.
+    v0108 (handbook v0.10.8, RD-V0108-20261121): the candidate must also name the consequence of the unmet need
+    (functional / operational / psychological support); frequency alone never carries k."""
     probs = []
     status, score = p.get("status"), p.get("candidate_score")
     if p.get("score_source") != "ai_estimate":
@@ -112,10 +114,14 @@ def proposal_problems(p: dict, need: dict | None, usable_ids: set) -> list[str]:
             probs.append("none of the cited evidence supports this UR (its own evidence_ids)")
         if not (p.get("rationale") or "").strip():
             probs.append("a scored candidate needs a rationale")
+    if v0108:
+        from .rules_v0108 import importance_problems
+        probs += importance_problems(p)
     return probs
 
 
-def assess(payload: dict | None, need_ids: list, needs: dict, usable_ids: set, user_rated: set) -> dict:
+def assess(payload: dict | None, need_ids: list, needs: dict, usable_ids: set, user_rated: set,
+           v0108: bool = False) -> dict:
     """State of every UR that has no user/protocol rating.
 
     state: valid (proposed, checks pass) | flagged (needs_review, score usable) | abstain |
@@ -131,7 +137,7 @@ def assess(payload: dict | None, need_ids: list, needs: dict, usable_ids: set, u
         if p is None:
             per[nid] = {"state": "absent", "problems": [], "proposal": None}
             continue
-        probs = proposal_problems(p, needs.get(nid), usable_ids)
+        probs = proposal_problems(p, needs.get(nid), usable_ids, v0108)
         if probs:
             state = "invalid"
         elif p["status"] == "abstain":
@@ -165,7 +171,7 @@ def record_from_proposal(p: dict, provenance: str, proposal_ref: dict | None, re
 
 
 def qualified_ai_records(payload: dict | None, proposal_ref: dict | None, need_ids: list, needs: dict,
-                         usable_ids: set, user_rated: set, mode: str) -> list[dict]:
+                         usable_ids: set, user_rated: set, mode: str, v0108: bool = False) -> list[dict]:
     """AI candidates that may become k_i WITHOUT a person in the loop.
 
     mode "human" (condition B, policy all_candidates) -> none (a person must accept each one)
@@ -176,7 +182,7 @@ def qualified_ai_records(payload: dict | None, proposal_ref: dict | None, need_i
         return []
     prov, review = ((PROV_AUTO, "auto_passed_by_policy") if mode == "auto"
                     else (PROV_UNREVIEWED, "unreviewed_single_llm"))
-    res = assess(payload, need_ids, needs, usable_ids, user_rated)
+    res = assess(payload, need_ids, needs, usable_ids, user_rated, v0108)
     return [record_from_proposal(v["proposal"], prov, proposal_ref, review, rubric_version=rubric_version_of(payload))
             for nid, v in res["per_need"].items() if v["state"] == "valid"]
 

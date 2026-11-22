@@ -134,7 +134,8 @@ def rules_of(config: dict | None) -> str:
 
 
 def is_v0107(config: dict | None) -> bool:
-    return rules_of(config) == RULES_VERSION
+    """True for a handbook v0.10.7 run and for a v0.10.8 run (v0.10.8 is a superset of v0.10.7, RD-V0108-20261121)."""
+    return rules_of(config) in (RULES_VERSION, "v0.10.8")
 
 
 def gate_item(gate: str, code: str) -> str | None:
@@ -146,6 +147,9 @@ def gate_item(gate: str, code: str) -> str | None:
     from .csi import GATE_ITEM as _CSI_ITEM  # engine 0.8.0: CSI-0.1 codes sit under the existing major items
     if code in _CSI_ITEM.get(gate, {}):
         return _CSI_ITEM[gate][code]
+    from .rules_v0108 import GATE_ITEM as _V0108_ITEM  # engine 0.10.0: handbook v0.10.8 codes
+    if code in _V0108_ITEM.get(gate, {}):
+        return _V0108_ITEM[gate][code]
     if code in _EXACT_ITEM[gate]:
         return _EXACT_ITEM[gate][code]
     for prefix, item in _PREFIX_ITEM[gate]:
@@ -248,11 +252,12 @@ def candidate_ids_by_need(env: dict) -> dict:
     return out
 
 
-def g1_findings(env: dict, active: list, all_need_ids: set) -> list:
-    """(code, severity, subject, message, waivable, content, evidence_ids) for the v0.10.7 G1 rules."""
+def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None = UR_LIMIT) -> list:
+    """(code, severity, subject, message, waivable, content, evidence_ids) for the v0.10.7 G1 rules.
+    ur_limit None (handbook v0.10.8, RD-V0108-20261121): no UR count limit at all."""
     f = []
     n_active = len(active)
-    if n_active > UR_LIMIT:
+    if ur_limit is not None and n_active > ur_limit:
         note = (env.get("limit_note") or "").strip()
         f.append(("UR_LIMIT_EXCEEDED", "escalate", "stage1/needs",
                   f"{n_active} formal URs exceed the v0.10.7 limit UR<={UR_LIMIT} (G1-04). The engine deletes nothing. "
@@ -458,11 +463,12 @@ def aspect_coverage_review(nid: str, aspects: list, c: dict, pos_drs: set, exclu
     return f, lines
 
 
-def g2_findings(env: dict, needs: dict, active_ids: set, excluded: set) -> list:
+def g2_findings(env: dict, needs: dict, active_ids: set, excluded: set, dr_limit=DR_LIMIT) -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for the v0.10.7 G2 rules.
-    `needs` = approved URs by id; `active_ids` = DRs in the effective set; `excluded` = DRs a person excluded."""
+    `needs` = approved URs by id; `active_ids` = DRs in the effective set; `excluded` = DRs a person excluded.
+    dr_limit None (handbook v0.10.8, RD-V0108-DRLIMIT-20261121): no DR count limit."""
     f = []
-    if len(active_ids) > DR_LIMIT:
+    if dr_limit is not None and len(active_ids) > dr_limit:
         f.append(("DR_LIMIT_EXCEEDED", "escalate", "stage2/requirements",
                   f"{len(active_ids)} DRs exceed the v0.10.7 limit DR<={DR_LIMIT} (G2-02). The engine deletes nothing; "
                   "independent design purposes must not be merged just to fit. A person adjusts the design scope "

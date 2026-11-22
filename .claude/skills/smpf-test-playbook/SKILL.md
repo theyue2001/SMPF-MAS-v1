@@ -81,3 +81,18 @@ Return-severity v0.10.7 codes (missing detail records, roof screening incomplete
 2. Pre-write the payload files (importance accept-all, dev weights) once UR/DR counts are known, not turn by turn.
 3. Tell the user the whole decision sequence up front (G1 accept → G2 accept → G2 importance → [G2 exclude DR if a relation is unevaluated] → G3 accept → G3 weights → G4 method → G4 ack), so they can paste commands without waiting for each reply; they still send one per request id.
 4. Keep summaries short; one command per message.
+
+### Handbook v0.10.8 runs (engine ≥ 0.10.0, config `handbook_rules: "v0.10.8"`, RD-V0108-20261121)
+A superset of the v0.10.7 table above, with these differences. There is **no UR count limit** (`ur_limit_policy` is `UR-NO-LIMIT-v0.10.8`; `UR_LIMIT_*` never appears).
+| Gate | Issue | What the user does |
+|---|---|---|
+| G1 | `EVIDENCE_OUT_OF_SCOPE`, `EVIDENCE_NEEDS_HUMAN_REVIEW`, `EVIDENCE_PSYCH_SIGNAL_NOT_CARRIED` (waivable) | read the excerpt; `accept` when nothing is lost, or return stage 1 so the need structurer keeps the (psychological-support) need |
+| G1 | `EVIDENCE_AUDIT_*`, `UR_CLASSIFICATION_REASON_MISSING`, `UR_JUSTIFICATION_MISSING` (return) | nothing: the engine returns stage 1 to the need structurer |
+| G2 | `DR_USER_EVIDENCE_MISSING`, `RELATION_ZERO_REVIEW` (waivable) | confirm the design-only DR / each legitimate zero, or return stage 2 |
+| G2 | `DR_TECHNICAL_ASSUMPTION_UNVERIFIED` (waivable, L3) | the design team confirms the assumption is acceptable for now, or the DR is revised |
+| G3 | `SOC_MEANINGFULNESS_INCONSISTENT` (waivable) | decide whether both DRs are rated or both abstain (re-evaluation via `request_revision --target-stage stage3`) |
+| G3 | `SOC_SCORE_WITHOUT_EVIDENCE` / `SOC_SIMULATED_VALUE` (never waivable outside a sandbox) | correct the input; a simulated value is refused outside a pilot sandbox |
+| G4 | `CALC_VERIFICATION_MISMATCH` (blocked) | stop and report: the independent exact recomputation disagrees with the stored numbers |
+| G4 | `METHOD_DECISION_STALE` (blocked) | after a dependency change re-opened G4, the design team re-confirms the method (`provide_input` `method_decision`) |
+Change propagation: when an approved input changes (k, r, DR, SOC rating, weights, method decision …) `advance` supersedes the affected approvals (kept as history), recomputes and re-validates the same gate. `python -m smpf_mas validity <run_dir>` shows the historical pass next to the current validity; `verify-calc` and `attribution-audit` are read-only.
+

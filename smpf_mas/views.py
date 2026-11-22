@@ -33,12 +33,17 @@ def approved_needs(view) -> list[dict]:
         return []
     env = view.get(ap["needs_ref"]["key"], ap["needs_ref"]["version"])
     keep = set(ap["approved_need_ids"])
-    # engine 0.9.1 (RD-SUBASPECT-20261119): a UR's structured sub-aspects travel with it to stage 2 and the G2-G4
-    # checks; a UR without them is handed over exactly as before
+    return with_sub_aspects(env, [n for n in env["needs"] if n["need_id"] in keep], status="approved")
+
+
+def with_sub_aspects(env: dict, needs: list[dict], **over) -> list[dict]:
+    """engine 0.9.1 (RD-SUBASPECT-20261119): a UR's structured sub-aspects travel with it to stage 2 and the G2-G4
+    checks; a UR without them is handed over exactly as before. Engine 0.10.1: the same hand-off transformation is used
+    for condition A (its own stage-1 output), so both conditions pass the same UR structure to stage 2."""
     aspects = {d.get("need_id"): d.get("sub_aspects") for d in env.get("ur_details") or []
                if isinstance(d, dict) and d.get("sub_aspects")}
-    return [dict(n, status="approved", **({"sub_aspects": aspects[n["need_id"]]} if n["need_id"] in aspects else {}))
-            for n in env["needs"] if n["need_id"] in keep]
+    return [dict(n, **over, **({"sub_aspects": aspects[n["need_id"]]} if n["need_id"] in aspects else {}))
+            for n in needs]
 
 
 def approved_requirements(view) -> tuple[list[dict], dict | None]:

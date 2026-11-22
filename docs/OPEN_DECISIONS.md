@@ -34,6 +34,8 @@
 | OD-26 | 研究團隊若提供的是優先順序／偏好資料而非 1–5 分，如何轉為 k_i | 不自動轉換；代理可在理由中引用，仍標 `ai_estimate` | 同上 |
 | OD-27 | 語意 QC（預設關閉）是否加入重要度檢查項目 | 未改；重要度只有確定性檢核（整數 1–5、證據存在且支持該 UR、理由、來源標示） | 04/quality_checker.md、`qc_scope` |
 | OD-28 | 正式比較時條件 A 對 abstain／needs_review 的處理 | A 無人工升級：只採用 `valid` 候選（標 `ai_candidate_unreviewed`），其餘缺值使 QFD 計算失敗並記錄，不補值；評估工具以 `importance_k_sources` 旗標揭露來源差異 | 08/04 |
+| OD-29 | **探索性機制變體**（2026-11-22，試行環境）：除 B2（補充性記憶查詢，唯一預定消融）外，引擎既有設定開關（語意 QC、QC 自動重試、分類重複作答、追溯檢查人工升級）是否納入試行或正式評估？ | `pilot init --exploratory 機制=決議編號`：一次只關一個、對照 B1、真實案例必須有研究者決議編號、正式評估設定一律拒絕、所有輸出標示「探索性、非預定消融」。Stage Gate、確定性檢核、人工介入、協調治理列為 `not_available` 並拒絕（v0.7 已覆蓋 v0.6 多機制移除） | 08/03、08/04、docs/PILOT_TESTING_ENVIRONMENT.md |
+| OD-30 | **Token 用量的取得方式**（延伸 OD-17）：Claude Code 對每次子代理呼叫會回報 total tokens／tool uses／duration；是否以主對話轉錄此回報值作為資源指標？ | 引擎執行日誌 token 欄位維持 null（OD-17 不變）；試行帳本 `usage_ledger.jsonl` 只收轉錄值並標示來源（`claude_code_task_notification`），缺漏不估算；只有總量、沒有輸入／輸出拆分；成本不計算（訂閱無逐次計價） | 08/03、OD-17 |
 
 ## 合成測試的人工決策
 自動化測試中的人工決策一律由 `smpf_mas/reviewer.py` 以 `reviewer_role = synthetic_test_reviewer` 產生，僅能用於合成案例（對真實案例會拒絕執行），且不會自行產生最終方法決策；測試需要時由測試碼明確傳入並標記 `synthetic_test_only: true`。這些紀錄不是研究核准。

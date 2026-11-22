@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.9.8"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.11.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -130,6 +130,40 @@ ENGINE_VERSION = "0.9.8"  # 0.3.0 acceptance fixes: approval supersession, struc
                           # human SOC rating review (P1) on in a pilot SANDBOX only (sets soc_human_rating_review_decision_id,
                           # traced in sandbox_soc_human_review.json + a log event; formal runs refused); Windows tasks_dir
                           # rebinding on macOS/Linux; STHeiti PDF font fallback. Formulas and gate rules unchanged
+                          # 0.10.0 RD-V0108-20261121 (researcher instruction 2026-11-21), opt-in per run with config
+                          # handbook_rules "v0.10.8" (a superset of v0.10.7; v0.10.7 / v0.10 runs unchanged): no UR count
+                          # limit (UR-NO-LIMIT-v0.10.8); G1 evidence audit per evidence item, coverage report, reasons of
+                          # both classification layers, UR justification; k from the consequences of the unmet need;
+                          # translation chain (objective, principal DR, verification criteria, user evidence vs design
+                          # inference vs unverified technical assumptions); structured relation notes, 0 vs null, zero-cell
+                          # review; SOC ratings need evidence, simulated values never formal, meaningfulness consistency;
+                          # G4 independent exact verification (verify_calc.py) and robustness (robustness.py); cross-gate
+                          # dependency tracking (dependency.py): stale approvals become history, the gate re-validates;
+                          # FINAL only when every gate is current and nothing is simulated / pending; exports carry
+                          # current validity, SOC provenance, verification and robustness. Every run: current integrity
+                          # uses the evidence-aware quote attribution (the six DEV2 window findings were verified false
+                          # positives, attribution_audit.py); simulated SOC refused outside a sandbox. Formulas, Min–Max,
+                          # the pinned calculator, the four stages, G1–G4, seven agents and three rankings unchanged
+                          # 0.10.1 pilot-testing infrastructure (engineering only; SMPF methodology untouched): condition A
+                          # runs under handbook v0.10.7 / v0.10.8 with the same Structured I/O as B (assess_importance,
+                          # v0.10.7 translate_qfd keys, v0.10.8 Step 12-13 verification + robustness; no Gate in A);
+                          # fairness prompt checks parse rule-set labels and compare only shared tasks; isolated pilot
+                          # environment `python -m smpf_mas pilot ...` (smpf_mas/pilot/): frozen input copies and hashes,
+                          # environment / code fingerprint, condition + mechanism-variant runs, per-run snapshots, usage
+                          # ledger (harness-reported only, never estimated), objective metrics, unfilled expert-score slots
+                          # 0.11.0 RD-V0109-20261122 (researcher instruction 2026-11-22, handbook v0.10.9-dev, development
+                          # version, not ratified): explicit evaluation_mode DEVELOPMENT / FORMAL fixed at run creation
+                          # (a sandbox is always DEVELOPMENT); simulated SOC values and simulated development decisions are
+                          # permitted and labelled in DEVELOPMENT and refused at entry, gate AND calculation in FORMAL;
+                          # declared FORMAL runs take SOC from study participants (participant_ratings.py: kept as imported,
+                          # never imputed, aggregated only by an approved procedure); four governance concepts reported
+                          # apart (historical approval, current validity, development completion, formal eligibility from
+                          # data provenance); five-way issue classes; G2 audit (g2_audit.py: deterministic facts + domain-
+                          # agent proposals + independent QC re-check, proposals only); conflict and mandatory-review state
+                          # machines (confirmed != resolved; acknowledged != reviewed); post-run correction adds k, DR
+                          # translation-chain fields, conflict states, new / removed links with full notes, simulated
+                          # development decisions and fresh dependency fingerprints; gate re-validation in dependency order
+                          # (revalidation.py); robustness adds anchor removal and relative-zero notes. Formulas unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

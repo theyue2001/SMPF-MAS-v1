@@ -15,6 +15,7 @@ Nothing here judges which condition performed better.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from .. import CONDITIONS
 from ..util import sha256_obj
@@ -22,7 +23,8 @@ from .reader import RunReader
 
 MAS_ONLY_EVENTS = ("gate_check", "gate_pass", "escalate_to_human", "human_decision", "gate_revalidation",
                    "return_to_domain_agent", "adjudication_requested")
-PROMPT_RE = re.compile(r"^(?P<agent>[a-z_]+)/(?P<task>[a-z_]+)@(?P<family>v\d+)\+(?P<sha>[0-9a-f]+)$")
+# 0.10.1: the family may carry rule-set labels (v3+r0107+r0108, +csi01, +amd02); the last '+<hex>' is the text hash
+PROMPT_RE = re.compile(r"^(?P<agent>[a-z_]+)/(?P<task>[a-z_]+)@(?P<family>v\d+(?:\+[0-9a-z]+)*)\+(?P<sha>[0-9a-f]{8,64})$")
 
 
 def declared_model(model_version: str | None) -> str | None:
@@ -50,6 +52,12 @@ def normalized_backend(r: RunReader) -> dict:
     if spec.get("type") == "claude_code":
         td = spec.get("tasks_dir")
         inside = bool(td) and str(td).replace("\\", "/").startswith(str(r.run_dir).replace("\\", "/"))
+        if td and not inside:  # 0.10.1: a symlinked prefix (macOS /var -> /private/var) is the same folder
+            try:
+                Path(td).resolve().relative_to(Path(r.run_dir).resolve())
+                inside = True
+            except (ValueError, OSError):
+                pass
         spec["tasks_dir"] = "<run_dir>/agent_tasks" if inside or not td else td
     return spec
 
@@ -169,10 +177,29 @@ def _condition_semantics(cond: str, p: dict, checks: _Checks) -> None:
         checks.add(cid, "pass", f"{cond} = {CONDITIONS.get(cond)}", {"run_id": p["run_id"]})
 
 
+def _task_families(p: dict) -> dict:
+    out = {}
+    for _agent, task, pv in p["prompts"]:
+        fam = prompt_family(pv)
+        if fam:
+            out.setdefault(task, set()).add(fam)
+    return out
+
+
 def _prompt_checks(profiles: dict, checks: _Checks) -> None:
-    ok, fams = _same(profiles, lambda p: p["prompt_families"])
+    # 0.10.1: compared per task over the tasks every run performed. MAS-only tasks (semantic QC, targeted revisions)
+    # exist in B by design (08/04) and are listed, not compared; before 0.10.1 they made A vs B a refusal.
+    fams = {c: _task_families(p) for c, p in profiles.items()}
+    common = set.intersection(*(set(f) for f in fams.values())) if fams else set()
+    vals = {c: {t: sorted(f[t]) for t in sorted(common)} for c, f in fams.items()}
+    ok = len({sha256_obj(v) for v in vals.values()}) == 1
     checks.add("prompt_set", "pass" if ok else "refuse",
-               "same prompt set version in every run" if ok else "runs used different prompt set versions", fams)
+               "same prompt set version for every task the runs share" if ok
+               else "runs used different prompt set versions for the same task", vals)
+    only = {c: sorted(set(f) - common) for c, f in fams.items() if set(f) - common}
+    if only:
+        checks.add("prompt_tasks_condition_specific", "info", "tasks performed only in some runs (MAS-only semantic QC "
+                   "or targeted revisions, or a run that stopped earlier); their prompts are not compared", only)
     if "B1" in profiles and "B2" in profiles:
         def per_task(p):
             out = {}
@@ -196,8 +223,9 @@ def _prompt_checks(profiles: dict, checks: _Checks) -> None:
             m = PROMPT_RE.match(pv or "")
             if not m or compose_prompt is None:
                 continue
-            try:
-                current = compose_prompt(agent, task)[1]
+            try:  # 0.10.1: recomposed with the run's own rule set (v0.10.7 / v0.10.8 / CSI packets)
+                from ..csi import packet_rules
+                current = compose_prompt(agent, task, packet_rules(p["config"]))[1]
             except Exception as exc:  # unknown agent/task in this engine version
                 current = f"unavailable: {exc}"
             if current != pv:

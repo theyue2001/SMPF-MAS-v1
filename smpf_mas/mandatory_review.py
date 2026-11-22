@@ -1,0 +1,95 @@
+"""Mandatory design-risk review states (engine 0.11.0, handbook v0.10.9-dev, RD-V0109-20261122). Read-only.
+
+A mandatory-review tag (privacy / safety / accessibility / regulatory) on a DR is never removed because the DR ranks low:
+the review is about the design risk, not the priority. Each tag has ONE state, derived from the run's records:
+
+  pending              tagged, nothing recorded beyond the tag
+  acknowledged_only    the tag list was acknowledged at G4 (MANDATORY_REVIEW_ACK); acknowledging is NOT reviewing
+  analysis_proposed    a domain agent's risk analysis exists (g2_audit proposal): risk, impact, criteria, confirmed vs
+                       hypothetical, mitigations, decision authority - a proposal, not a review outcome
+  reviewed_simulated   a SIMULATED development review outcome (DEVELOPMENT mode only; never a real reviewer's decision)
+  reviewed_formal      a named, real reviewer submitted the outcome (post_run_correction mandatory_review_result)
+
+Only reviewed_formal can satisfy formal eligibility, and only a closing outcome (approved / approved_with_conditions)
+settles the review; revise_dr / not_acceptable leave the DR open.
+"""
+from __future__ import annotations
+
+from .views import current_approval
+
+STATES = ("pending", "acknowledged_only", "analysis_proposed", "reviewed_simulated", "reviewed_formal")
+STATE_ZH = {"pending": "待審查", "acknowledged_only": "僅確認清單（未審查）", "analysis_proposed": "已有代理風險分析（提案，未審查）",
+            "reviewed_simulated": "模擬審查（開發測試，非實際覆核）", "reviewed_formal": "實際具名覆核已完成"}
+CATEGORY_ZH = {"privacy": "隱私", "safety": "安全", "accessibility": "無障礙", "regulatory": "法規"}
+# who has to decide; the same roles the MR review forms (REV017) already name - a role, never a person picked here
+AUTHORITY = {"privacy": "隱私／資料保護覆核者（具名）＋設計團隊負責人", "safety": "安全／法規覆核者（具名）＋設計團隊負責人",
+             "accessibility": "無障礙覆核者（具名）＋設計團隊負責人", "regulatory": "法規覆核者（具名）＋設計團隊負責人"}
+CLOSING = ("approved", "approved_with_conditions")
+
+
+def _get(view, key, version=None):
+    try:
+        return view.get(key, version)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def tags(view) -> list:
+    ap2 = current_approval(view, "G2")
+    if ap2:
+        env2 = _get(view, ap2["requirements_ref"]["key"], ap2["requirements_ref"]["version"]) or {}
+    else:
+        env2 = _get(view, "stage2/requirements") or {}
+    return [t for t in env2.get("mandatory_review_tags") or [] if isinstance(t, dict)]
+
+
+def states(view) -> list:
+    from . import evaluation_mode as em
+    from . import post_run_correction as prc
+    try:
+        ops = prc.applied_ops(view)
+    except Exception:  # noqa: BLE001
+        ops = []
+    results = {}
+    for op in ops:
+        if op.get("type") == "mandatory_review_result" and op.get("verified"):
+            results[op.get("requirement_id")] = op
+    acked = set()
+    for w in (_get(view, "workflow/waivers") or {}).values():
+        if w.get("code") == "MANDATORY_REVIEW_ACK":
+            acked.add("ALL")
+    proposals = {}
+    audit = _get(view, "audit/g2/proposals") or {}
+    for x in (audit.get("mandatory_reviews") or []):
+        if isinstance(x, dict) and x.get("requirement_id"):
+            proposals[x["requirement_id"]] = x
+    out = []
+    for t in tags(view):
+        rid, cat = t.get("requirement_id"), t.get("category")
+        op = results.get(rid)
+        prop = proposals.get(rid)
+        if op is not None:
+            sim = em.is_simulated_decision({"reviewer_role": op.get("reviewer_role"),
+                                            "simulated_decision": op.get("simulated_decision")})
+            state = "reviewed_simulated" if sim else "reviewed_formal"
+        elif prop is not None:
+            state = "analysis_proposed"
+        elif acked:
+            state = "acknowledged_only"
+        else:
+            state = "pending"
+        out.append({"review_id": f"MR-{rid}", "requirement_id": rid, "category": cat,
+                    "category_zh": CATEGORY_ZH.get(cat, cat), "tag_note": t.get("note"), "state": state,
+                    "state_zh": STATE_ZH[state], "outcome": (op or {}).get("outcome"),
+                    "settled": bool(op) and (op or {}).get("outcome") in CLOSING,
+                    "reviewer_id": (op or {}).get("reviewer_id"), "reviewer_role": (op or {}).get("reviewer_role"),
+                    "decision_ref": (op or {}).get("decision_ref"),
+                    "authority": (prop or {}).get("decision_authority") or AUTHORITY.get(cat, "具名覆核者＋設計團隊負責人"),
+                    "risk": (prop or {}).get("risk"), "impact": (prop or {}).get("impact"),
+                    "review_criteria": (prop or {}).get("review_criteria") or [],
+                    "risk_status": (prop or {}).get("risk_status"),
+                    "mitigations": (prop or {}).get("mitigations") or [],
+                    "evidence_ids": (prop or {}).get("evidence_ids") or [],
+                    "acknowledged_at_g4": bool(acked),
+                    "never_excluded_for_rank": True})
+    return out
