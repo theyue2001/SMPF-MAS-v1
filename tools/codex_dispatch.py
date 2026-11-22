@@ -98,7 +98,10 @@ def run_codex(prompt: str, codex_bin: str, model: str | None) -> int:
     if model:
         cmd += ["--model", model]
     cmd.append("-")  # prompt from stdin
-    return subprocess.run(cmd, input=prompt, text=True).returncode
+    try:
+        return subprocess.run(cmd, input=prompt, text=True).returncode
+    except FileNotFoundError:
+        raise SystemExit(f"codex executable {codex_bin!r} not found; install Codex CLI or pass --codex-bin")
 
 
 def main(argv=None) -> int:
