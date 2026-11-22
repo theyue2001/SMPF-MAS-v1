@@ -1,0 +1,374 @@
+diff --git a/configs/pilot_v0108_TEMPLATE.json b/configs/pilot_v0108_TEMPLATE.json
+index 7c7e673..8e0d9cd 100644
+--- a/configs/pilot_v0108_TEMPLATE.json
++++ b/configs/pilot_v0108_TEMPLATE.json
+@@ -20,7 +20,7 @@
+     0.75,
+     1
+   ],
+-  "description": "PILOT TEMPLATE (engine 0.10.1). Methodological settings copied from configs/dev2_v0108_DEV2_AC_INTERVIEW8.json (handbook v0.10.8, CSI-0.1, semantic QC, the four trace checks escalate, sensitivity alphas); the researcher confirms them per case. Before `pilot init` with condition A, fill soc_weights_approval, integration_weights_approval (weight_approval.schema.json, provenance 'preregistered') and method_decision (method_selection_decision.schema.json, preregistered true) with REAL, recorded decisions of the researcher / design team; Claude never fills them. A and B1/B2 then read this same file. Set frozen true only when the settings are final for the pilot.",
++  "description": "PILOT TEMPLATE (engine 0.11.1). Methodological settings copied from configs/dev2_v0108_DEV2_AC_INTERVIEW8.json (handbook v0.10.8, CSI-0.1, semantic QC, the four trace checks escalate, sensitivity alphas); the researcher confirms them per case. Before `pilot init` with condition A, fill soc_weights_approval, integration_weights_approval (weight_approval.schema.json, provenance 'preregistered') and method_decision (method_selection_decision.schema.json, preregistered true) with REAL, recorded decisions of the researcher / design team; Claude never fills them. A and B1/B2 then read this same file. Set frozen true only when the settings are final for the pilot. Ranking policy (RD-RANKING-STAGE-20261122): the method_decision the researcher records must approve the multiplicative M (method multiplicative_step12) for A, B1 and B2 alike; P is the supplementary sensitivity analysis and QFD-only the comparison. Any other method is refused at config validation. SOC weights, alpha/beta, anchors and every other unresolved parameter stay null/pending until the researcher approves them separately.",
+   "formal_evaluation": false,
+   "synthetic_test_only": false,
+   "soc_weights_approval": null,
+diff --git a/docs/DECISION_REGISTER_SUPPLEMENT.md b/docs/DECISION_REGISTER_SUPPLEMENT.md
+index aa9dfc4..759e1e2 100644
+--- a/docs/DECISION_REGISTER_SUPPLEMENT.md
++++ b/docs/DECISION_REGISTER_SUPPLEMENT.md
+@@ -86,3 +86,4 @@ v0.10 資料包是不可修改的鐵則（研究者 2026-11-09 指示：「這
+ | RD-SIM-V0108-20261121（研究者選擇；僅沙盒開發測試模擬） | 研究者 2026-11-21：以 AskUserQuestion 選「三項均等，註明是你的規則」（SOC 權重）與「正式 Run 停在 G3，另開沙盒模擬（建議）」（22 項意義感空缺）。 | 正式 Run `RUN-20261121T080323-802c96` 的 G3 送出三項均等權重（決定編號 RD-DEV2-V0108-SOCW-20261121，開發測試參數，記為研究者規則）；其餘不補。另以 `pilot-fork` 開沙盒 `RUN-20261121T080323-802c96-SBX-V0108`、`pilot-soc-review` 啟用人工評分，22 項意義感以固定種子偽隨機整數 1–7 的 SIMULATED 佔位值填入（evidence_ids 空、理由欄標示；不用 4、不由其他構面推導），α=β=0.5 開發測試參數，G4 方法決策為模擬；沙盒完成並匯出 DRAFT（PDF 每頁 SIMULATED），永不進正式 G4。不改規則、不補造證據；正式 Run 的 G3 仍待研究者。 |
+ | RD-V0109-20261122（研究者指示已收到；手冊 v0.10.9-dev 與引擎 0.11.0 為開發實作，手冊尚待研究者核定） | 研究者 2026-11-22（Claude Code 對話，英文指示 11 項任務，以第三輪 SMPF_Results_DRAFT.xlsx／SMPF_Quality_House_DRAFT.pdf 為參考）：「Simulated SOC ratings are permitted during development testing … During future FORMAL case evaluation, SOC ratings must primarily be provided by actual study participants … These two modes must be explicitly separated in the code, schemas, Stage Gate validation, audit logs, and output files」；逐項處理 G2 未解決議題（含 UR26→DR17 r=5 特別審查）、8 項部分覆蓋 UR、k 與 QFD 關係稽核、5 組 DR 衝突、8 項強制設計審查、四項治理概念、穩健性、Excel／PDF、回歸測試、以開發模式重跑 DEV2。 | 新增 `evaluation_mode`（DEVELOPMENT／FORMAL，建立 Run 時寫入；沙盒一律 DEVELOPMENT；未宣告的舊 Run 依正式最嚴格規則且永不具正式資格）；模擬 SOC 與模擬開發決定（`simulated_*` 角色）只在開發模式接受，正式模式在輸入、Gate 與計算三層拒絕；宣告 FORMAL 的 Run 以受測者評分計算 S（原樣保存、缺值不補、彙總程序須核准，引擎不代選）；四項治理概念分開呈現；議題五分類；G2 稽核（確定性事實＋QFD 轉譯代理／需求結構化代理提案＋品質檢核代理獨立覆核，皆為提案）；衝突與強制審查狀態機（確認≠解決；確認清單≠審查）；事後更正新增 k、DR 轉譯鏈欄位、衝突狀態與含完整理由的新增／移除關係，新核准存新的相依指紋；G3／G4 依相依順序重新驗證；穩健性新增錨點移除與相對零值說明；匯出新增評估模式頁、33×32 矩陣可讀續頁與稽核表。公式、量尺、七代理與四階段不變。手冊 `docs/HANDBOOK_v0.10.9-dev_SMPF-MAS八類準則手冊.md`；v0.10.8 保留。 |
+ | RD-SIM-V0109-R3-20261122（研究者指示；僅開發模式沙盒） | 研究者 2026-11-22：「Re-run DEV2_AC_INTERVIEW8 using the original authorized evidence. Use DEVELOPMENT mode. Permit clearly labeled simulated SOC ratings.」以及「In DEVELOPMENT mode, simulated human-review workflows may be used for testing if they are explicitly labeled simulated.」 | 沙盒 `RUN-20261121T080323-802c96-SBX-V0109-R3`（自正式 Run 分出，正式 Run 未改）：67 格 SOC 以模擬值填入（沿用第三輪 R2 同一組值，簽章 f277c96fb3088581），G3／G4 以模擬開發決定（`simulated_development_reviewer`）通過；G2 稽核提案中經品質檢核代理同意者以模擬開發決定經事後更正套用，其餘留待研究者；之後依序重驗 G3、G4 並匯出 DEVELOPMENT／SIMULATED 草稿。全部不是研究結果，也不是任何人的核准。 |
++| RD-RANKING-STAGE-20261122（研究者確認；引擎 0.11.1） | 研究者 2026-11-22（Claude Code 對話）確認階段別最終排序政策（依所附參考表；表本身未附於對話，以下為研究者文字）：「Historical formative evaluation (six course cases): Preserve weighted-additive prioritization (P) as the original primary ranking. Do not recalculate, overwrite, or reinterpret the historical results.」「Established SMPF framework: Use multiplicative QFD × SOC prioritization (M) as the primary ranking method. Retain P as a supplementary sensitivity analysis.」「SMPF–MAS pilot and formal evaluation: Use M as the primary and final ranking. Use P for supplementary sensitivity analysis. Retain QFD-only as a comparison ranking. Apply the same approved method to Conditions A, B1, and B2.」並要求保留現有公式、正規化、歷史資料與輸出、研究者核准；SOC 三構面權重與其他未決參數另行核准，不自動套用提議值。 | 取代稍早同日提議紀錄（`PROPOSED_DEVPILOT_SOC_WEIGHTS_20261122`）中「P 為主要」的衝突項 C1；也解決 OD-1（QFD-only 不可選為最終方法、M 為 SMPF–MAS 評估的主要且最終排序）與稽核報告 A-2 缺口。引擎 0.11.1：新增 `smpf_mas/ranking_policy.py`；適用範圍＝handbook v0.10.7／v0.10.8 的 run 與 `formal_evaluation: true` 設定，更早規則版本的 run 不重寫。設定驗證在建立 run 前拒絕非 M 的預先登錄方法決策（A、B1、B2 相同；條件 A 無 G4，靠這一關）；G4 決策與 G4 檢核（`METHOD_NOT_PRIMARY_V0107`）改用政策範圍；`pilot init` 拒絕不適用政策的設定並於 manifest 與報告記錄政策；公平性檢查新增 `primary_ranking_method`；PDF／XLSX 標示「主要排序 M、P 為補充敏感度、QFD-only 為比較」；兩個 Schema 只改描述、列舉值不變。公式、Min–Max、(x−1)/6、鎖定計算模組雜湊、三種排序、歷史資料與輸出、既有核准一律不變。受保護檔案（CLAUDE.md、README、03/01、08/04、參考圖等）未修改，建議修訂文字見 `docs/CLAUDE_MD_SYNC_RANKING_POLICY_20261122.md`；階段別差異與論文需一致性修訂的段落見 `docs/RANKING_POLICY_STAGE_SPECIFIC_20261122.md`（論文未編輯）。測試：`tests/test_ranking_policy.py`；完整回歸見變更報告。仍待核准：SOC 三構面權重、α/β 沿用、SOC 權重情境功能、方法決策紀錄內容（設計目標、理由）及其他未決參數。 |
+diff --git a/docs/OPEN_DECISIONS.md b/docs/OPEN_DECISIONS.md
+index 6b0054a..fc3f87e 100644
+--- a/docs/OPEN_DECISIONS.md
++++ b/docs/OPEN_DECISIONS.md
+@@ -6,7 +6,7 @@
+ 
+ | ID | 待決事項 | 引擎目前做法 | 相關規格 |
+ |---|---|---|---|
+-| OD-1 | **QFD-only 能否被選為最終排序方法？** 規格文字「三種排序…由團隊選擇」與公式文件／程式／Schema「僅乘法或加權加法」不一致；參考圖與 v0.6 閘門草稿把 P 寫死為最終 | 三種全算全留；可選僅 M、P；QFD-only 為比較排序；未有人類決策前 `final_method = null` | 03/01 §13、`select_final_order`、`prioritization_output.schema.json`、`stage_gates_v06_draft.json`、參考 PNG |
++| OD-1 | **QFD-only 能否被選為最終排序方法？** 規格文字「三種排序…由團隊選擇」與公式文件／程式／Schema「僅乘法或加權加法」不一致；參考圖與 v0.6 閘門草稿把 P 寫死為最終 | 三種全算全留；可選僅 M、P；QFD-only 為比較排序；未有人類決策前 `final_method = null` **【2026-11-22 已決，RD-RANKING-STAGE-20261122（引擎 0.11.1）】** 階段別政策：歷史六組案例 P 為原始主要排序（不重算）；既定 SMPF 與 SMPF–MAS 試行／正式評估以 M 為主要（試行與正式評估為主要且最終）、P 為補充敏感度分析、QFD-only 為比較排序、A／B1／B2 同一核准方法。QFD-only 不可選為最終方法。引擎於 handbook v0.10.7／v0.10.8 與 formal_evaluation 強制 M（設定驗證、G4、試行初始化、公平性檢查）。上列原文為決定前狀態，保留。 | 03/01 §13、`select_final_order`、`prioritization_output.schema.json`、`stage_gates_v06_draft.json`、參考 PNG |
+ | OD-2 | 新案例的 SOC 三構面權重與 α/β | 無預設值；必須有核准紀錄才計算（G3／G4 阻擋）。歷史 0.3/0.3/0.4、0.5/0.5 不自動套用 | DR 待確認 #5 |
+ | OD-3 | SOC 候選分數是否每筆都需人工核准（D3） | 預設 `all_candidates`：每個 DR 的 SOC 候選分數都要審核人接受。改為 `flagged_only` 需在設定檔填入研究者決議編號，否則 G3 阻擋 | DR 待確認 #3 |
+ | OD-4 | G3 對某 DR「明確不評估」SOC 時，該 DR 如何處理？M/P 需要每個有效 DR 都有 S；若移除該 DR，Min–Max 的有效集合也會改變 | G3 不放行，要求退回 G2 由審核人排除該 DR，Q 重新正規化後再走 G3。**引擎 0.5.1 更新（RD-G3EXCL-20261113）**：G3 的 `explicitly_not_evaluate` 由引擎自動記入 G2 排除集合並重檢 G2（不重跑代理、不作廢人工 SOC 評分），重新通過後回 G3；規則本身（M/P 需每個有效 DR 都有 S、Min–Max 只算有效集合）不變，仍待研究者正式核定 | 03/01 §9、05/02 |
+@@ -21,7 +21,7 @@
+ | OD-19 | **G2 能否把已通過 G1 的 UR 標為「不評估」並排除於 QFD？** `explicitly_not_evaluate` 接受 UR ID，但 `compute_qfd` 只排除 DR；在 G2 移除 UR 會改變 WHATs 集合與 h_j | 不支援。缺 k_i 的 UR 讓 G2 持續阻擋，不補 0。可選：(a) 退回 G1 刪除或合併該 UR；(b) 研究者核定 G2 的 UR 排除規則（含 Min–Max 與紀錄方式）後再實作（2026-11-09 G2 審查提出）。另：目前 G2 的 `explicitly_not_evaluate` 接受 UR 主體並寫入 exclusions，但 `compute_qfd` 不讀 UR，該決策實際無效果（未修，待本項決定） | 02/02 步驟 2、05/01 G2、05/02 |
+ | OD-20 | **團隊選定方法下的並列如何呈現？** 03/01 要求並列需明確標示 | 0.3.7＋整合修正：PDF 主頁最終列、Output 框、附頁 A 顯示共同競賽名次加「（並列）」；XLSX 新增「團隊選定方法並列標示」欄；原「位置」欄保留（並列者以 DR 編號排開，僅供顯示）。呈現方式可再調 | 03/01 程式規範 |
+ | OD-21 | **α 敏感度分析的使用時機與範圍** | `smpf_mas/sensitivity.py` 只描述：G4 前拒絕；G4 待決策時可算並標示「尚未決策」；只變動 α（β=1−α），α 清單須明示；不改核准權重與最終方法，不進兩份正式交付。是否允許決策前呈現、是否也變動 SOC 權重，待決定 | method_rules stage4.sensitivity_analysis |
+-| OD-22 | **正式評估的預註冊項目**（Phase 4 評估工具不預設任何一項） | 主要結果與可追溯性變體；Top-k 的 k 與邊界並列處理；ICC 形式（2,1／3,1）與合併或分構面；κ 層級；跨條件 UR/DR 對齊程序（誰對齊、是否盲於條件、分歧處理）；盲評隨機化方式、種子與專家數；是否附證據摘錄；失敗執行與重複作答處理。正式執行需 `frozen: true` 並預先登錄權重、最終方法與全部 k_i（OD-13） | 08/02、08/03、08/04 |
++| OD-22 | **正式評估的預註冊項目**（Phase 4 評估工具不預設任何一項） | 主要結果與可追溯性變體；Top-k 的 k 與邊界並列處理；ICC 形式（2,1／3,1）與合併或分構面；κ 層級；跨條件 UR/DR 對齊程序（誰對齊、是否盲於條件、分歧處理）；盲評隨機化方式、種子與專家數；是否附證據摘錄；失敗執行與重複作答處理。正式執行需 `frozen: true` 並預先登錄權重、最終方法與全部 k_i（OD-13） **【2026-11-22】** 評估的主要排序依 RD-RANKING-STAGE-20261122 為 M（P、QFD-only 為次要）；其餘預註冊項目（Top-k 的 k、重複次數、對齊程序、盲評隨機化等）仍待決。 | 08/02、08/03、08/04 |
+ | OD-23 | **Phase 4 匯入工具的保守規則**（`smpf_mas/intake/`，皆可改） | (1) 來源層級的同意涵蓋該來源所有參與者，除非某人有更嚴格紀錄；多項同意取最嚴格，`withdrawn` 在資料包寫成 `restricted`、排除報告保留 `CONSENT_WITHDRAWN`；(2) 真實資料沒有身分對照表時預設拒絕，`--without-identity-map` 是否允許待定；(3) 問卷題目欄：目前除排除欄外全部當題目，或改為一律明確列出 `question_columns`；(4) 逐字稿中未宣告的「標籤：」行列為待覆核、不擷取；(5) 附件清單引用表單沒有的情境 ID：保留證據並警告，或改為排除。另：姓名只靠身分對照表偵測；不做 OCR、影音、舊版 Office、pptx | 00/01、06/01、07 去識別清單 |
+ | OD-10 | 安全／隱私／可近性／法規必備要求由誰標記？ | QFD 轉譯代理可提議標記；G4 一律要求人工確認該清單（即使清單為空） | method_rules stage4、05/01 G4 |
+ | OD-11 | 只有研究者推論支持的 UR 是否可保留？ | G1 升級人工覆核，接受後留紀錄 | 00/01 步驟 4 |
+diff --git a/smpf_mas/__init__.py b/smpf_mas/__init__.py
+index 55c40c7..0860efc 100644
+--- a/smpf_mas/__init__.py
++++ b/smpf_mas/__init__.py
+@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
+ ablation) come from the specification folders 00–08 and are not redefined here.
+ """
+ 
+-ENGINE_VERSION = "0.11.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
++ENGINE_VERSION = "0.11.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+                           # decision provenance, classification-stability check
+                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
+                           # semantic-QC code SOLUTION_AS_NEED
+@@ -164,6 +164,13 @@ ENGINE_VERSION = "0.11.0"  # 0.3.0 acceptance fixes: approval supersession, stru
+                           # translation-chain fields, conflict states, new / removed links with full notes, simulated
+                           # development decisions and fresh dependency fingerprints; gate re-validation in dependency order
+                           # (revalidation.py); robustness adds anchor removal and relative-zero notes. Formulas unchanged.
++                          # 0.11.1 RD-RANKING-STAGE-20261122 (researcher confirmation 2026-11-22, stage-specific ranking policy):
++                          # SMPF-MAS pilot and formal evaluation use the multiplicative M as the primary and final ranking, P as
++                          # the supplementary sensitivity analysis, QFD-only as the comparison, the same approved method for A, B1
++                          # and B2 (ranking_policy.py). Enforced for handbook v0.10.7 / v0.10.8 and formal_evaluation configs:
++                          # config validation (A has no G4), G4 decision, G4 check, pilot init, fairness check, report labels.
++                          # Historical P-primary course-case results and runs of earlier rule sets are never rewritten.
++                          # Formulas, Min-Max, (x-1)/6, the pinned calculator and the three rankings unchanged.
+ SPEC_PACKAGE_VERSION = "v0.10"
+ FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
+ METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
+diff --git a/smpf_mas/agents/quality.py b/smpf_mas/agents/quality.py
+index a80709b..b0ef69d 100644
+--- a/smpf_mas/agents/quality.py
++++ b/smpf_mas/agents/quality.py
+@@ -9,7 +9,7 @@ from __future__ import annotations
+ import re
+ 
+ from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, calc, csi, g2_targeted, handoff, importance, limit_policy,
+-               limit_review, qc_scope, rules_v0107, rules_v0108, scoring, soc_review, trace_checks)
++               limit_review, qc_scope, ranking_policy, rules_v0107, rules_v0108, scoring, soc_review, trace_checks)
+ from .. import evidence as ev
+ from ..schema import validate_named
+ from ..util import now_iso, sha256_obj
+@@ -1436,7 +1436,7 @@ class QualityChecker(Agent):
+                                  f"(tagged: {[(t['requirement_id'], t['category']) for t in tags] or 'none'}); "
+                                  "low rank never removes a mandatory requirement", waivable=True, content=tags))
+         decision = self.mem.get("human/method_decision")
+-        v0107 = rules_v0107.is_v0107(self.ctx.config)
++        v0107 = ranking_policy.applies(self.ctx.config)  # handbook v0.10.7+ or formal evaluation (RD-RANKING-STAGE-20261122)
+         if decision is None:
+             if pri.get("final_method") is not None:
+                 issues.append(make_issue(g, "SYSTEM_SELECTED_METHOD", "blocked", "final_method",
+@@ -1457,8 +1457,10 @@ class QualityChecker(Agent):
+         else:
+             if v0107 and decision.get("method") != rules_v0107.PRIMARY_METHOD:
+                 issues.append(make_issue(g, "METHOD_NOT_PRIMARY_V0107", "blocked", "method_decision",
+-                                         "handbook v0.10.7: the recorded decision must approve the primary multiplicative "
+-                                         "M ranking (multiplicative_step12); P stays the sensitivity analysis",
++                                         "ranking policy RD-RANKING-STAGE-20261122 (handbook v0.10.7+ / formal evaluation): "
++                                         "the recorded decision must approve the primary and final multiplicative M "
++                                         "ranking (multiplicative_step12); P stays the supplementary sensitivity analysis "
++                                         "and QFD-only the comparison ranking",
+                                          requires_input="method_decision"))
+             errs = validate_named("method_selection_decision", decision)
+             if errs:
+diff --git a/smpf_mas/evaluation/fairness.py b/smpf_mas/evaluation/fairness.py
+index 4844897..60d93fe 100644
+--- a/smpf_mas/evaluation/fairness.py
++++ b/smpf_mas/evaluation/fairness.py
+@@ -17,7 +17,7 @@ from __future__ import annotations
+ import re
+ from pathlib import Path
+ 
+-from .. import CONDITIONS
++from .. import CONDITIONS, ranking_policy
+ from ..util import sha256_obj
+ from .reader import RunReader
+ 
+@@ -309,6 +309,25 @@ def fairness_from_profiles(profiles: dict, formal: bool = False) -> dict:
+                    "comparable, only the three computed rankings", None)
+     else:
+         checks.add("same_method_decision", "pass", "identical final-method decision", vals)
++    # engine 0.11.1 (RD-RANKING-STAGE-20261122): M is the primary and final ranking under handbook v0.10.7+ / formal
++    # evaluation, the same approved method for every condition; P is supplementary and QFD-only a comparison
++    pol = {c: (ranking_policy.applies(p.get("config")), (p["method_decision"] or {}).get("method"))
++           for c, p in profiles.items()}
++    bad = {c: m for c, (on, m) in pol.items() if on and m not in (None, ranking_policy.PRIMARY)}
++    if bad:
++        checks.add("primary_ranking_method", "refuse", "a run holds a final-method decision other than the primary "
++                   "multiplicative M (RD-RANKING-STAGE-20261122)", bad)
++    elif len({on for on, _ in pol.values()}) > 1:
++        checks.add("primary_ranking_method", "refuse", "the ranking policy applies to some runs only (M primary under "
++                   "handbook v0.10.7+/formal evaluation, not under an earlier rule set); the conditions are not "
++                   "comparable", {c: on for c, (on, _) in pol.items()})
++    elif any(on for on, _ in pol.values()):
++        checks.add("primary_ranking_method", "pass", "multiplicative M is the primary and final ranking for every "
++                   "condition; P is the supplementary sensitivity analysis and QFD-only the comparison "
++                   "(RD-RANKING-STAGE-20261122)", {c: m for c, (_, m) in pol.items()})
++    else:
++        checks.add("primary_ranking_method", "flag", "an earlier rule set: the primary ranking is the design team's "
++                   "recorded choice, not enforced as M (RD-RANKING-STAGE-20261122 applies from handbook v0.10.7)", None)
+     prov = {c: {k: (w or {}).get("provenance") for k, w in p["weights"].items()} for c, p in profiles.items()}
+     if len({sha256_obj(v) for v in prov.values()}) > 1:
+         checks.add("weights_provenance", "flag", "weights carry different provenance (e.g. entered in-run at a "
+diff --git a/smpf_mas/exports/model.py b/smpf_mas/exports/model.py
+index 6ea7d03..dd30394 100644
+--- a/smpf_mas/exports/model.py
++++ b/smpf_mas/exports/model.py
+@@ -10,7 +10,8 @@ import re
+ from collections import Counter
+ from pathlib import Path
+ 
+-from .. import ENGINE_VERSION, METHOD_VERSION, csi, csi_reporting, importance, rules_v0107, scoring, trace_checks
++from .. import (ENGINE_VERSION, METHOD_VERSION, csi, csi_reporting, importance, ranking_policy, rules_v0107, scoring,
++                trace_checks)
+ from .. import evidence as ev_rules
+ from ..util import now_iso, read_json
+ from ..views import (approved_needs, approved_requirements, approved_soc, approved_stage2_aux, current_approval,
+@@ -205,6 +206,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
+         "handbook_rules": rules,
+         "core_names": core_names,
+         "v0107": v0107,
++        "ranking_policy": ranking_policy.describe(info.get("config")),  # 0.11.1 RD-RANKING-STAGE-20261122 (labels only)
+         "relations": {f"{a}|{b}": s for (a, b), s in rel.items()},
+         "roof": aux["roof"],
+         "h": calc2["h"], "q": calc2["q"], "qfd_only_rank": calc2["qfd_only_rank"],
+diff --git a/smpf_mas/exports/pdf.py b/smpf_mas/exports/pdf.py
+index 6f5489c..35c928d 100644
+--- a/smpf_mas/exports/pdf.py
++++ b/smpf_mas/exports/pdf.py
+@@ -534,7 +534,7 @@ def _main_page(p: Painter, dr_ids: list, part: str):
+     final = m["final"]
+     final_label = (f"Final Design Requirement Ranking (by {METHOD_ZH[final['method']]})" if final
+                    else "Final Ranking：未決定（待設計團隊選擇方法）")
+-    if m.get("v0107"):  # 0.6.0 handbook v0.10.7: M primary joint ranking, P sensitivity analysis
++    if m.get("v0107") or (m.get("ranking_policy") or {}).get("enforced"):  # M primary, P sensitivity (v0.10.7+/formal)
+         final_label = (f"Primary Ranking 主要排序（{METHOD_ZH[final['method']]}；P＝敏感度分析）" if final
+                        else "Primary Ranking 主要排序：待設計團隊核准（M 為主要、P 為敏感度分析）")
+     rows3 = [("12", "Multiplicative Joint Appraisal (M_j)［名次］",
+@@ -682,7 +682,10 @@ def _appendix(p: Painter):
+     if d:
+         info = [["決策編號／版本", f"{d['decision_id']} / v{d['decision_version']}"],
+                 ["採用方法", (f"主要排序：{METHOD_ZH[d['method']]}；敏感度分析：加權加法式 P（Step 13）（手冊 v0.10.7）"
+-                             if m.get("v0107") else METHOD_ZH[d["method"]])],
++                             if m.get("v0107") else
++                             (f"主要排序：{METHOD_ZH[d['method']]}；補充敏感度分析：加權加法式 P（Step 13）；比較：QFD-only"
++                              if (m.get("ranking_policy") or {}).get("enforced") else METHOD_ZH[d["method"]]))],
++                ["排序政策", (m.get("ranking_policy") or {}).get("label_zh") or ""],
+                 ["核准角色／人員", f"{d['approved_by_role']} / {d['approved_by']}"],
+                 ["設計目標", d["design_goal"]], ["理由", d["reason"]],
+                 ["SOC 權重", ", ".join(f"{k}={v}" for k, v in d["soc_weights"].items())],
+diff --git a/smpf_mas/exports/xlsx.py b/smpf_mas/exports/xlsx.py
+index 8b34a6a..6afe5bb 100644
+--- a/smpf_mas/exports/xlsx.py
++++ b/smpf_mas/exports/xlsx.py
+@@ -119,6 +119,7 @@ def write_xlsx(model: dict, path) -> None:
+              "「排序摘要」＝依設計團隊選定方法排列的精簡清單，並列 QFD-only／M／P 名次與名次差（0.5.2）。",
+              "「追溯鏈DR」「追溯鏈UR」＝原始證據 → UR → DR → SOC → 排序的追溯與審查狀態；"
+              "標【原始證據】者為受訪者資料，標【代理詮釋】者為代理產生的敘述或理由（0.5.2）。"]
++    notes.append((model.get("ranking_policy") or {}).get("label_zh") or "")  # 0.11.1 RD-RANKING-STAGE-20261122
+     if model.get("v0107"):  # 0.6.0 handbook v0.10.7
+         notes += ["手冊 v0.10.7：乘法式 M 為主要聯合排序，加權加法式 P 為敏感度分析；QFD-only 保留比較。",
+                   "「設計要求DR」分頁：A 欄 DR ID、B 欄核心解方名稱、C 欄詳細說明，其餘欄位順延。",
+@@ -443,6 +444,9 @@ def _ranking_summary_sheet(wb, model):
+     if model.get("v0107"):  # 0.6.0 handbook v0.10.7: M primary, P sensitivity
+         ws["A3"] = "手冊 v0.10.7：" + ("主要排序＝" + METHOD_ZH[fin["method"]] + "；P 為敏感度分析" if fin
+                                        else "主要排序（M）待設計團隊核准；P 為敏感度分析")
++    elif (model.get("ranking_policy") or {}).get("enforced"):  # formal evaluation without the v0.10.7 rule set
++        ws["A3"] = "排序政策：" + ("主要排序＝" + METHOD_ZH[fin["method"]] + "；P 為補充敏感度分析；QFD-only 為比較" if fin
++                                   else "主要排序（M）待核准；P 為補充敏感度分析；QFD-only 為比較")
+     hdr = ["位置", "DR", "核心解方名稱" if model.get("core_names") else "設計要求（簡稱）", "Q_j", "S_j", "M_j", "P_j",
+            "QFD-only 名次", "S_j 名次", "M 名次", "P 名次", "名次差 QFD→M", "名次差 QFD→P", "說明（事實描述）"]
+     _header(ws, 4, hdr)
+diff --git a/smpf_mas/pilot/core.py b/smpf_mas/pilot/core.py
+index 87b13c9..30b5bd9 100644
+--- a/smpf_mas/pilot/core.py
++++ b/smpf_mas/pilot/core.py
+@@ -17,7 +17,7 @@ import re
+ import shutil
+ from pathlib import Path
+ 
+-from .. import CONDITIONS, ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, scoring
++from .. import CONDITIONS, ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, ranking_policy, scoring
+ from ..cases import load_case
+ from ..util import ROOT, now_iso, read_json, sha256_obj, write_json
+ from . import PILOT_TOOL_VERSION, environment as envmod, mechanisms
+@@ -230,6 +230,11 @@ def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2")
+         cfg = _bind_ur_limit_policy(validate_config(raw_cfg), case.case_id)
+     except ValueError as exc:
+         raise PilotError(str(exc)) from exc
++    if not ranking_policy.applies(cfg):  # engine 0.11.1 (RD-RANKING-STAGE-20261122)
++        raise PilotError("a pilot runs under the M-primary rule sets (handbook_rules v0.10.7 / v0.10.8) or a formal "
++                         "config: multiplicative M is the primary and final ranking, P the supplementary sensitivity "
++                         "analysis, QFD-only the comparison, the same for A, B1 and B2 (RD-RANKING-STAGE-20261122). "
++                         "This config uses an earlier rule set.")
+     variants = list(variants)
+     try:
+         specs = mechanisms.build_variants(cfg, variants, exploratory, case.case_type)
+@@ -328,6 +333,7 @@ def _init_body(pdir, pilot_id, case_path, case, config_path, cfg, specs, prereg,
+                    "base_config_sha256": sha256_obj(cfg), "config_files": config_files,
+                    "source_archives": [{k: a[k] for k in ("file_name", "sha256", "link_status")} for a in archives]},
+         "preregistration": prereg,
++        "ranking_policy": ranking_policy.describe(cfg),
+         "variants": vlist,
+         "environment": {"environment_file": "environment/environment.json",
+                         "environment_sha256": envmod.sha256_file(pdir / "environment" / "environment.json"),
+diff --git a/smpf_mas/pilot/report.py b/smpf_mas/pilot/report.py
+index 14b7d1d..6505752 100644
+--- a/smpf_mas/pilot/report.py
++++ b/smpf_mas/pilot/report.py
+@@ -75,7 +75,7 @@ def build(man: dict, bindings: list, snaps: dict, checks: dict, pairs: dict, k)
+                             "git": man["environment"]["git"], "versions": man["environment"]["versions"],
+                             "declared_subagent_models": man["environment"]["declared_subagent_models"],
+                             "orchestrator_model_declared": man["environment"]["orchestrator_model_declared"]},
+-            "preregistration": man["preregistration"], "flags": man["flags"],
++            "preregistration": man["preregistration"], "ranking_policy": man.get("ranking_policy"), "flags": man["flags"],
+             "condition_differences_by_design": man["condition_differences_by_design"],
+             "expert_evaluation": {"status": "awaiting_expert_assessment", "scores": None,
+                                   "note": "kept separate; never filled by the system"},
+@@ -153,7 +153,8 @@ def to_markdown(rep: dict) -> str:
+     L += ["", "## 7. 預先登錄狀態與旗標", "",
+           f"- SOC 權重：{'已預先登錄' if rep['preregistration']['soc_weights_approval'] else '未登錄'}；"
+           f"α/β：{'已預先登錄' if rep['preregistration']['integration_weights_approval'] else '未登錄'}；"
+-          f"最終方法決策：{'已預先登錄' if rep['preregistration']['method_decision'] else '未登錄'}"]
++          f"最終方法決策：{'已預先登錄' if rep['preregistration']['method_decision'] else '未登錄'}",
++          f"- {(rep.get('ranking_policy') or {}).get('label_zh') or '排序政策：未記錄（早期建立的試行）'}"]
+     L += [f"- `{x['code']}`：{x['message']}" for x in rep["flags"]]
+     L += ["", "## 8. 條件之間依設計存在的差異", ""] + [f"- {x}" for x in rep["condition_differences_by_design"]]
+     L += ["", "## 9. 專家評估", "", "- 狀態：**尚未施測**（`expert_evaluation/` 佔位檔維持空白；系統不填寫、不估計任何專家分數）。", "",
+diff --git a/smpf_mas/schemas/experiment_config.schema.json b/smpf_mas/schemas/experiment_config.schema.json
+index 54d2bf7..b333010 100644
+--- a/smpf_mas/schemas/experiment_config.schema.json
++++ b/smpf_mas/schemas/experiment_config.schema.json
+@@ -140,7 +140,8 @@
+       "type": [
+         "object",
+         "null"
+-      ]
++      ],
++      "description": "Pre-registered final-method decision (method_selection_decision). Engine 0.11.1 (RD-RANKING-STAGE-20261122): under handbook_rules v0.10.7 / v0.10.8 and formal_evaluation its method must be multiplicative_step12 (M primary and final; P supplementary sensitivity analysis; QFD-only comparison), the same for conditions A, B1 and B2; refused at config validation otherwise. Earlier rule sets keep the design team's recorded choice."
+     },
+     "backend": {
+       "type": [
+diff --git a/smpf_mas/schemas/method_selection_decision.schema.json b/smpf_mas/schemas/method_selection_decision.schema.json
+index 5718bf1..eaacc68 100644
+--- a/smpf_mas/schemas/method_selection_decision.schema.json
++++ b/smpf_mas/schemas/method_selection_decision.schema.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "title": "Design-team final ranking method decision (03/01 Step 13; README v0.7)",
+-  "description": "Records decision number, approving role and person, design goal, reason, method, weights and version. The AI never fills this record.",
++  "description": "Records decision number, approving role and person, design goal, reason, method, weights and version. The AI never fills this record. Stage-specific ranking policy (RD-RANKING-STAGE-20261122): for SMPF-MAS pilot and formal evaluation (handbook v0.10.7+ / formal_evaluation) the method must be multiplicative_step12 (M, primary and final) for conditions A, B1 and B2 alike; weighted_additive_step13 (P) is the supplementary sensitivity analysis and QFD-only the comparison ranking. The enum keeps both values so that records of earlier rule sets and the historical P-primary course cases stay valid; the policy is enforced by the engine, not by this enum.",
+   "type": "object",
+   "additionalProperties": false,
+   "required": ["decision_id", "decision_version", "method", "approved_by_role", "approved_by", "design_goal", "reason", "method_version", "soc_weights", "integration_weights", "decided_at", "preregistered"],
+diff --git a/smpf_mas/workflow.py b/smpf_mas/workflow.py
+index 159a726..a548395 100644
+--- a/smpf_mas/workflow.py
++++ b/smpf_mas/workflow.py
+@@ -13,7 +13,7 @@ from pathlib import Path
+ from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
+                limit_policy, limit_review, sandbox, scoring, soc_review)
+ from . import evidence as ev
+-from . import evaluation_mode, rules_v0107, rules_v0108, runguard
++from . import evaluation_mode, ranking_policy, rules_v0107, rules_v0108, runguard
+ from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
+ from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
+                             RunContext, SOCEvaluator)
+@@ -63,6 +63,9 @@ def validate_config(config: dict) -> dict:
+         limit_policy.check_config(cfg)
+     except limit_policy.PolicyError as exc:
+         raise ValueError(f"experiment config invalid: {exc}") from exc
++    problem = ranking_policy.config_problem(cfg)  # engine 0.11.1 (RD-RANKING-STAGE-20261122): same for A, B1, B2
++    if problem:
++        raise ValueError(f"experiment config invalid: {problem}")
+     if cfg.get("formal_evaluation"):
+         _check_formal_config(cfg)
+     if cfg.get("csi_rules") and not rules_v0107.is_v0107(cfg):
+@@ -222,6 +225,7 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
+                        "config_hash": sha256_obj(cfg), "case_type": case.case_type,
+                        "supplementary_retrieval_enabled": condition_id != "B2",
+                        "scoring_sha256": scoring.PINNED_SHA256, "load_notes": case.load_notes,
++                       "ranking_policy": ranking_policy.describe(cfg),
+                        **({"csi_rules": cfg["csi_rules"], "csi_form_synthesis_evidence": len(synth),
+                            "ur_limit_policy": cfg.get("ur_limit_policy"),
+                            "ur_limit_policy_decision_id": cfg.get("ur_limit_policy_decision_id")}
+@@ -1728,13 +1732,10 @@ class MASRun:
+                 out[WEIGHT_KEYS[kind]] = _validate_weight_approval(payload[key], kind)
+         if "method_decision" in payload:
+             md = _validate_method_decision(payload["method_decision"])
+-            if rules_v0107.is_v0107(self.ctx.config) and md["method"] != rules_v0107.PRIMARY_METHOD:
+-                raise DecisionError(
+-                    f"handbook v0.10.7 (RD-V0107-20261117): the multiplicative M ({rules_v0107.PRIMARY_METHOD}) is the "
+-                    f"primary joint ranking and the weighted additive P ({rules_v0107.SENSITIVITY_METHOD}) the "
+-                    "sensitivity analysis; the G4 decision approves the primary M ranking with its weights and method "
+-                    "version and records the design team's trade-offs (design_goal / reason). Changing the primary "
+-                    "method is a research-rule change, not a run decision.")
++            problem = ranking_policy.method_problem(self.ctx.config, md["method"])
++            if problem:  # handbook v0.10.7+ / formal evaluation: M primary (RD-V0107-20261117, RD-RANKING-STAGE-20261122)
++                raise DecisionError(problem + " The G4 decision approves the primary M ranking with its weights and "
++                                    "method version and records the design team's trade-offs (design_goal / reason).")
+             out["human/method_decision"] = md
+         if "soc_rating_review" in payload:
+             out[soc_review.KEY] = self._validate_soc_review(payload["soc_rating_review"], dec, gate)
+diff --git a/tests/test_od19_od21.py b/tests/test_od19_od21.py
+index f2987cc..765f431 100644
+--- a/tests/test_od19_od21.py
++++ b/tests/test_od19_od21.py
+@@ -400,7 +400,8 @@ class TestOD21FormalFreeze(TmpCase):
+                "soc_human_approval_policy": "all_candidates", "max_domain_retries": 2,
+                "soc_weights_approval": rec("SOC", case.proposed_weights["soc_weights"]),
+                "integration_weights_approval": rec("AB", case.proposed_weights["integration_weights"]),
+-               "method_decision": test_decision(case, preregistered=True)}
++               # engine 0.11.1 (RD-RANKING-STAGE-20261122): a formal config approves the primary multiplicative M
++               "method_decision": test_decision(case, "multiplicative_step12", preregistered=True)}
+         cfg.update(over)
+         return cfg
+ 
+diff --git a/tests/test_pilot_env.py b/tests/test_pilot_env.py
+index fd878ac..8c15d71 100644
+--- a/tests/test_pilot_env.py
++++ b/tests/test_pilot_env.py
+@@ -171,6 +171,9 @@ class TestPilotEndToEnd(PilotCase):
+         self.assertEqual(fair["refusals"], [])
+         prompt = next(c for c in fair["checks"] if c["id"] == "prompt_set")
+         self.assertEqual(prompt["status"], "pass")
++        rank = next(c for c in fair["checks"] if c["id"] == "primary_ranking_method")  # RD-RANKING-STAGE-20261122
++        self.assertEqual(rank["status"], "pass")
++        self.assertEqual(set(rank["values"].values()), {"multiplicative_step12"})
+         self.assertIn("translate_qfd", prompt["values"]["A"])
+         snap = read_json(pdir / "collected" / "A" / "rep01" / "snapshot.json")
+         for key in ("stage1/needs", "stage2/importance", "stage2/requirements", "stage2/qfd_calc", "stage3/soc",
