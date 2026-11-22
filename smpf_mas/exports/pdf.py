@@ -534,7 +534,7 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     final = m["final"]
     final_label = (f"Final Design Requirement Ranking (by {METHOD_ZH[final['method']]})" if final
                    else "Final Ranking：未決定（待設計團隊選擇方法）")
-    if m.get("v0107"):  # 0.6.0 handbook v0.10.7: M primary joint ranking, P sensitivity analysis
+    if m.get("v0107") or (m.get("ranking_policy") or {}).get("enforced"):  # M primary, P sensitivity (v0.10.7+/formal)
         final_label = (f"Primary Ranking 主要排序（{METHOD_ZH[final['method']]}；P＝敏感度分析）" if final
                        else "Primary Ranking 主要排序：待設計團隊核准（M 為主要、P 為敏感度分析）")
     rows3 = [("12", "Multiplicative Joint Appraisal (M_j)［名次］",
@@ -682,7 +682,11 @@ def _appendix(p: Painter):
     if d:
         info = [["決策編號／版本", f"{d['decision_id']} / v{d['decision_version']}"],
                 ["採用方法", (f"主要排序：{METHOD_ZH[d['method']]}；敏感度分析：加權加法式 P（Step 13）（手冊 v0.10.7）"
-                             if m.get("v0107") else METHOD_ZH[d["method"]])],
+                             if m.get("v0107") else
+                             (f"主要排序：{METHOD_ZH[d['method']]}；補充敏感度分析：加權加法式 P（Step 13）；比較：QFD-only"
+                              if (m.get("ranking_policy") or {}).get("enforced") else METHOD_ZH[d["method"]]))],
+                ["排序政策", (m.get("ranking_policy") or {}).get("label_zh") or ""],
+                *([["資料來源", m["evidence_provenance"]]] if m.get("evidence_provenance") else []),
                 ["核准角色／人員", f"{d['approved_by_role']} / {d['approved_by']}"],
                 ["設計目標", d["design_goal"]], ["理由", d["reason"]],
                 ["SOC 權重", ", ".join(f"{k}={v}" for k, v in d["soc_weights"].items())],

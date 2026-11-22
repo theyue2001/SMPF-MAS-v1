@@ -10,7 +10,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from .. import ENGINE_VERSION, METHOD_VERSION, csi, csi_reporting, importance, rules_v0107, scoring, trace_checks
+from .. import (ENGINE_VERSION, METHOD_VERSION, csi, csi_reporting, importance, ranking_policy, rules_v0107, scoring,
+                trace_checks)
 from .. import evidence as ev_rules
 from ..util import now_iso, read_json
 from ..views import (approved_needs, approved_requirements, approved_soc, approved_stage2_aux, current_approval,
@@ -18,6 +19,10 @@ from ..views import (approved_needs, approved_requirements, approved_soc, approv
 
 LEVEL_ZH = {"visceral": "本能", "behavioral": "行為", "reflective": "反思"}
 CATEGORY_ZH = {"form": "造形", "function": "功能", "use": "使用", "emotion": "情感"}
+EVIDENCE_PROVENANCE_ZH = {
+    "simulated_interview_evidence": "資料來源標示：模擬訪談證據（TEST ONLY），不是真實研究資料",
+    "synthetic_engineering_case": "資料來源標示：合成工程案例，不是研究證據",
+    "research_data_per_intake": "資料來源標示：依已確認的匯入紀錄（未獨立驗證）"}
 METHOD_ZH = {"multiplicative_step12": "乘法式 M（Step 12）", "weighted_additive_step13": "加權加法式 P（Step 13）"}
 ROOF_SYMBOL = {"strong_positive": "◎", "weak_positive": "○", "strong_negative": "#", "weak_negative": "×",
                "none": "", None: ""}
@@ -205,6 +210,8 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
         "handbook_rules": rules,
         "core_names": core_names,
         "v0107": v0107,
+        "ranking_policy": ranking_policy.describe(info.get("config")),  # 0.11.1 RD-RANKING-STAGE-20261122 (labels only)
+        "evidence_provenance": EVIDENCE_PROVENANCE_ZH.get((info.get("config") or {}).get("evidence_provenance")),  # 0.11.2
         "relations": {f"{a}|{b}": s for (a, b), s in rel.items()},
         "roof": aux["roof"],
         "h": calc2["h"], "q": calc2["q"], "qfd_only_rank": calc2["qfd_only_rank"],

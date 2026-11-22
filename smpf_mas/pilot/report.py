@@ -75,7 +75,8 @@ def build(man: dict, bindings: list, snaps: dict, checks: dict, pairs: dict, k) 
                             "git": man["environment"]["git"], "versions": man["environment"]["versions"],
                             "declared_subagent_models": man["environment"]["declared_subagent_models"],
                             "orchestrator_model_declared": man["environment"]["orchestrator_model_declared"]},
-            "preregistration": man["preregistration"], "flags": man["flags"],
+            "preregistration": man["preregistration"], "ranking_policy": man.get("ranking_policy"), "evidence_provenance": (man.get("case") or {}).get("evidence_provenance"),
+            "flags": man["flags"],
             "condition_differences_by_design": man["condition_differences_by_design"],
             "expert_evaluation": {"status": "awaiting_expert_assessment", "scores": None,
                                   "note": "kept separate; never filled by the system"},
@@ -153,7 +154,12 @@ def to_markdown(rep: dict) -> str:
     L += ["", "## 7. 預先登錄狀態與旗標", "",
           f"- SOC 權重：{'已預先登錄' if rep['preregistration']['soc_weights_approval'] else '未登錄'}；"
           f"α/β：{'已預先登錄' if rep['preregistration']['integration_weights_approval'] else '未登錄'}；"
-          f"最終方法決策：{'已預先登錄' if rep['preregistration']['method_decision'] else '未登錄'}"]
+          f"最終方法決策：{'已預先登錄' if rep['preregistration']['method_decision'] else '未登錄'}",
+          f"- {(rep.get('ranking_policy') or {}).get('label_zh') or '排序政策：未記錄（早期建立的試行）'}",
+          "- 資料來源標示（研究者宣告）：" + {"simulated_interview_evidence": "**模擬訪談證據（TEST ONLY），不是真實研究資料**",
+                                          "synthetic_engineering_case": "合成工程案例，不是研究證據",
+                                          "research_data_per_intake": "依已確認的匯入紀錄（未獨立驗證）"}.get(
+              rep.get("evidence_provenance"), "未宣告")]
     L += [f"- `{x['code']}`：{x['message']}" for x in rep["flags"]]
     L += ["", "## 8. 條件之間依設計存在的差異", ""] + [f"- {x}" for x in rep["condition_differences_by_design"]]
     L += ["", "## 9. 專家評估", "", "- 狀態：**尚未施測**（`expert_evaluation/` 佔位檔維持空白；系統不填寫、不估計任何專家分數）。", "",

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, calc, csi, g2_targeted, handoff, importance, limit_policy,
-               limit_review, qc_scope, rules_v0107, rules_v0108, scoring, soc_review, trace_checks)
+               limit_review, qc_scope, ranking_policy, rules_v0107, rules_v0108, scoring, soc_review, trace_checks)
 from .. import evidence as ev
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
@@ -1436,7 +1436,7 @@ class QualityChecker(Agent):
                                  f"(tagged: {[(t['requirement_id'], t['category']) for t in tags] or 'none'}); "
                                  "low rank never removes a mandatory requirement", waivable=True, content=tags))
         decision = self.mem.get("human/method_decision")
-        v0107 = rules_v0107.is_v0107(self.ctx.config)
+        v0107 = ranking_policy.applies(self.ctx.config)  # handbook v0.10.7+ or formal evaluation (RD-RANKING-STAGE-20261122)
         if decision is None:
             if pri.get("final_method") is not None:
                 issues.append(make_issue(g, "SYSTEM_SELECTED_METHOD", "blocked", "final_method",
@@ -1457,8 +1457,10 @@ class QualityChecker(Agent):
         else:
             if v0107 and decision.get("method") != rules_v0107.PRIMARY_METHOD:
                 issues.append(make_issue(g, "METHOD_NOT_PRIMARY_V0107", "blocked", "method_decision",
-                                         "handbook v0.10.7: the recorded decision must approve the primary multiplicative "
-                                         "M ranking (multiplicative_step12); P stays the sensitivity analysis",
+                                         "ranking policy RD-RANKING-STAGE-20261122 (handbook v0.10.7+ / formal evaluation): "
+                                         "the recorded decision must approve the primary and final multiplicative M "
+                                         "ranking (multiplicative_step12); P stays the supplementary sensitivity analysis "
+                                         "and QFD-only the comparison ranking",
                                          requires_input="method_decision"))
             errs = validate_named("method_selection_decision", decision)
             if errs:

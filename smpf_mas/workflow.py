@@ -13,7 +13,7 @@ from pathlib import Path
 from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
                limit_policy, limit_review, sandbox, scoring, soc_review)
 from . import evidence as ev
-from . import evaluation_mode, rules_v0107, rules_v0108, runguard
+from . import evaluation_mode, ranking_policy, rules_v0107, rules_v0108, runguard
 from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
                             RunContext, SOCEvaluator)
@@ -63,6 +63,9 @@ def validate_config(config: dict) -> dict:
         limit_policy.check_config(cfg)
     except limit_policy.PolicyError as exc:
         raise ValueError(f"experiment config invalid: {exc}") from exc
+    problem = ranking_policy.config_problem(cfg)  # engine 0.11.1 (RD-RANKING-STAGE-20261122): same for A, B1, B2
+    if problem:
+        raise ValueError(f"experiment config invalid: {problem}")
     if cfg.get("formal_evaluation"):
         _check_formal_config(cfg)
     if cfg.get("csi_rules") and not rules_v0107.is_v0107(cfg):
@@ -222,6 +225,7 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
                        "config_hash": sha256_obj(cfg), "case_type": case.case_type,
                        "supplementary_retrieval_enabled": condition_id != "B2",
                        "scoring_sha256": scoring.PINNED_SHA256, "load_notes": case.load_notes,
+                       "ranking_policy": ranking_policy.describe(cfg),
                        **({"csi_rules": cfg["csi_rules"], "csi_form_synthesis_evidence": len(synth),
                            "ur_limit_policy": cfg.get("ur_limit_policy"),
                            "ur_limit_policy_decision_id": cfg.get("ur_limit_policy_decision_id")}
@@ -1728,13 +1732,10 @@ class MASRun:
                 out[WEIGHT_KEYS[kind]] = _validate_weight_approval(payload[key], kind)
         if "method_decision" in payload:
             md = _validate_method_decision(payload["method_decision"])
-            if rules_v0107.is_v0107(self.ctx.config) and md["method"] != rules_v0107.PRIMARY_METHOD:
-                raise DecisionError(
-                    f"handbook v0.10.7 (RD-V0107-20261117): the multiplicative M ({rules_v0107.PRIMARY_METHOD}) is the "
-                    f"primary joint ranking and the weighted additive P ({rules_v0107.SENSITIVITY_METHOD}) the "
-                    "sensitivity analysis; the G4 decision approves the primary M ranking with its weights and method "
-                    "version and records the design team's trade-offs (design_goal / reason). Changing the primary "
-                    "method is a research-rule change, not a run decision.")
+            problem = ranking_policy.method_problem(self.ctx.config, md["method"])
+            if problem:  # handbook v0.10.7+ / formal evaluation: M primary (RD-V0107-20261117, RD-RANKING-STAGE-20261122)
+                raise DecisionError(problem + " The G4 decision approves the primary M ranking with its weights and "
+                                    "method version and records the design team's trade-offs (design_goal / reason).")
             out["human/method_decision"] = md
         if "soc_rating_review" in payload:
             out[soc_review.KEY] = self._validate_soc_review(payload["soc_rating_review"], dec, gate)

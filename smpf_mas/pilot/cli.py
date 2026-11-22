@@ -49,7 +49,7 @@ def cmd_init(args):
     variants = [v.strip() for v in args.variants.split(",") if v.strip()]
     _print(init_pilot(args.pilot_id, args.case, args.config, variants, args.root, _exploratory(args.exploratory),
                       args.orchestrator_model, args.purpose or "", args.initiated_by, args.source_archive or [],
-                      args.allow_incomplete_preregistration))
+                      args.allow_incomplete_preregistration, bool(getattr(args, "dry_run", False))))
     return 0
 
 
@@ -129,6 +129,8 @@ def register(subparsers) -> None:
     sp.add_argument("--allow-incomplete-preregistration", metavar="REASON",
                     help="start although SOC weights / alpha-beta / method decision are not pre-registered "
                          "(recorded and reported; A will fail at Stage 3/4 without weights)")
+    sp.add_argument("--dry-run", action="store_true",
+                    help="run every check and print what would be created; writes and copies nothing")
     sp.set_defaults(fn=cmd_init)
 
     sp = sub.add_parser("start", help="create and advance the run of one variant inside the pilot")

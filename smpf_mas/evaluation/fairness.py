@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .. import CONDITIONS
+from .. import CONDITIONS, ranking_policy
 from ..util import sha256_obj
 from .reader import RunReader
 
@@ -309,6 +309,25 @@ def fairness_from_profiles(profiles: dict, formal: bool = False) -> dict:
                    "comparable, only the three computed rankings", None)
     else:
         checks.add("same_method_decision", "pass", "identical final-method decision", vals)
+    # engine 0.11.1 (RD-RANKING-STAGE-20261122): M is the primary and final ranking under handbook v0.10.7+ / formal
+    # evaluation, the same approved method for every condition; P is supplementary and QFD-only a comparison
+    pol = {c: (ranking_policy.applies(p.get("config")), (p["method_decision"] or {}).get("method"))
+           for c, p in profiles.items()}
+    bad = {c: m for c, (on, m) in pol.items() if on and m not in (None, ranking_policy.PRIMARY)}
+    if bad:
+        checks.add("primary_ranking_method", "refuse", "a run holds a final-method decision other than the primary "
+                   "multiplicative M (RD-RANKING-STAGE-20261122)", bad)
+    elif len({on for on, _ in pol.values()}) > 1:
+        checks.add("primary_ranking_method", "refuse", "the ranking policy applies to some runs only (M primary under "
+                   "handbook v0.10.7+/formal evaluation, not under an earlier rule set); the conditions are not "
+                   "comparable", {c: on for c, (on, _) in pol.items()})
+    elif any(on for on, _ in pol.values()):
+        checks.add("primary_ranking_method", "pass", "multiplicative M is the primary and final ranking for every "
+                   "condition; P is the supplementary sensitivity analysis and QFD-only the comparison "
+                   "(RD-RANKING-STAGE-20261122)", {c: m for c, (_, m) in pol.items()})
+    else:
+        checks.add("primary_ranking_method", "flag", "an earlier rule set: the primary ranking is the design team's "
+                   "recorded choice, not enforced as M (RD-RANKING-STAGE-20261122 applies from handbook v0.10.7)", None)
     prov = {c: {k: (w or {}).get("provenance") for k, w in p["weights"].items()} for c, p in profiles.items()}
     if len({sha256_obj(v) for v in prov.values()}) > 1:
         checks.add("weights_provenance", "flag", "weights carry different provenance (e.g. entered in-run at a "
@@ -346,6 +365,10 @@ def fairness_from_profiles(profiles: dict, formal: bool = False) -> dict:
     if synth or "synthetic_test_reviewer" in roles:
         checks.add("synthetic_data", "flag", "synthetic case and/or synthetic test reviewer decisions: engineering "
                    "test only, not research evidence", {"case_types": synth, "reviewer_roles": roles})
+    declared = {c: (p.get("config") or {}).get("evidence_provenance") for c, p in profiles.items()}
+    if any(v in ("simulated_interview_evidence", "synthetic_engineering_case") for v in declared.values()):
+        checks.add("simulated_evidence", "flag", "the researcher declares the case evidence simulated / synthetic: a "
+                   "development or engineering result, not authentic research data (engine 0.11.2)", declared)
     status = {c: (p["status"], p["phase"]) for c, p in profiles.items()}
     unfinished = {c: s for c, s in status.items() if s[0] != "completed"}
     if unfinished:

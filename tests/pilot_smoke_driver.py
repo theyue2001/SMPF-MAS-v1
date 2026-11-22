@@ -50,6 +50,7 @@ def make_config(case_dir: Path, dest: Path, **over) -> Path:
     cfg = read_json(SYN_CONFIG)
     cfg.update(config_id="PILOT-SMOKE-SYN01-V0108", handbook_rules="v0.10.8", semantic_qc=True,
                sensitivity_alphas=[0, 0.5, 1], method_decision=synthetic_method_decision(case),
+               evidence_provenance="synthetic_engineering_case",
                description="synthetic pilot smoke test (engineering only)")
     cfg.update(over)
     write_json(dest, cfg)

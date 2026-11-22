@@ -119,6 +119,9 @@ def write_xlsx(model: dict, path) -> None:
              "「排序摘要」＝依設計團隊選定方法排列的精簡清單，並列 QFD-only／M／P 名次與名次差（0.5.2）。",
              "「追溯鏈DR」「追溯鏈UR」＝原始證據 → UR → DR → SOC → 排序的追溯與審查狀態；"
              "標【原始證據】者為受訪者資料，標【代理詮釋】者為代理產生的敘述或理由（0.5.2）。"]
+    notes.append((model.get("ranking_policy") or {}).get("label_zh") or "")  # 0.11.1 RD-RANKING-STAGE-20261122
+    if model.get("evidence_provenance"):
+        notes.append(model["evidence_provenance"])  # 0.11.2 researcher's declaration of what the evidence is
     if model.get("v0107"):  # 0.6.0 handbook v0.10.7
         notes += ["手冊 v0.10.7：乘法式 M 為主要聯合排序，加權加法式 P 為敏感度分析；QFD-only 保留比較。",
                   "「設計要求DR」分頁：A 欄 DR ID、B 欄核心解方名稱、C 欄詳細說明，其餘欄位順延。",
@@ -443,6 +446,9 @@ def _ranking_summary_sheet(wb, model):
     if model.get("v0107"):  # 0.6.0 handbook v0.10.7: M primary, P sensitivity
         ws["A3"] = "手冊 v0.10.7：" + ("主要排序＝" + METHOD_ZH[fin["method"]] + "；P 為敏感度分析" if fin
                                        else "主要排序（M）待設計團隊核准；P 為敏感度分析")
+    elif (model.get("ranking_policy") or {}).get("enforced"):  # formal evaluation without the v0.10.7 rule set
+        ws["A3"] = "排序政策：" + ("主要排序＝" + METHOD_ZH[fin["method"]] + "；P 為補充敏感度分析；QFD-only 為比較" if fin
+                                   else "主要排序（M）待核准；P 為補充敏感度分析；QFD-only 為比較")
     hdr = ["位置", "DR", "核心解方名稱" if model.get("core_names") else "設計要求（簡稱）", "Q_j", "S_j", "M_j", "P_j",
            "QFD-only 名次", "S_j 名次", "M 名次", "P 名次", "名次差 QFD→M", "名次差 QFD→P", "說明（事實描述）"]
     _header(ws, 4, hdr)

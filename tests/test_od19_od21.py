@@ -400,7 +400,8 @@ class TestOD21FormalFreeze(TmpCase):
                "soc_human_approval_policy": "all_candidates", "max_domain_retries": 2,
                "soc_weights_approval": rec("SOC", case.proposed_weights["soc_weights"]),
                "integration_weights_approval": rec("AB", case.proposed_weights["integration_weights"]),
-               "method_decision": test_decision(case, preregistered=True)}
+               # engine 0.11.1 (RD-RANKING-STAGE-20261122): a formal config approves the primary multiplicative M
+               "method_decision": test_decision(case, "multiplicative_step12", preregistered=True)}
         cfg.update(over)
         return cfg
 

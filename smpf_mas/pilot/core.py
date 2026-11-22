@@ -17,7 +17,7 @@ import re
 import shutil
 from pathlib import Path
 
-from .. import CONDITIONS, ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, scoring
+from .. import CONDITIONS, ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, ranking_policy, scoring
 from ..cases import load_case
 from ..util import ROOT, now_iso, read_json, sha256_obj, write_json
 from . import PILOT_TOOL_VERSION, environment as envmod, mechanisms
@@ -210,8 +210,8 @@ def _run_dir(pdir: Path, b: dict) -> Path:
 # ------------------------------------------------------------------ init
 def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2"), root=None,
                exploratory: dict | None = None, orchestrator_model: str | None = None, purpose: str = "",
-               initiated_by: str | None = None, source_archives=(), allow_incomplete_preregistration: str | None = None
-               ) -> dict:
+               initiated_by: str | None = None, source_archives=(), allow_incomplete_preregistration: str | None = None,
+               dry_run: bool = False) -> dict:
     from ..workflow import _bind_ur_limit_policy, validate_config
     if not PILOT_ID.match(pilot_id or ""):
         raise PilotError("pilot id: 3-64 characters, letters, digits, '_', '-', '.'; must start with a letter or digit")
@@ -230,6 +230,15 @@ def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2")
         cfg = _bind_ur_limit_policy(validate_config(raw_cfg), case.case_id)
     except ValueError as exc:
         raise PilotError(str(exc)) from exc
+    intended = cfg.get("intended_case_id")  # engine 0.11.2: a per-case config is used for its own case only
+    if intended and intended != case.case_id:
+        raise PilotError(f"this config was prepared for case {intended!r}, not {case.case_id!r}; use the config of the "
+                         "case being piloted (each case has its own pilot config)")
+    if not ranking_policy.applies(cfg):  # engine 0.11.1 (RD-RANKING-STAGE-20261122)
+        raise PilotError("a pilot runs under the M-primary rule sets (handbook_rules v0.10.7 / v0.10.8) or a formal "
+                         "config: multiplicative M is the primary and final ranking, P the supplementary sensitivity "
+                         "analysis, QFD-only the comparison, the same for A, B1 and B2 (RD-RANKING-STAGE-20261122). "
+                         "This config uses an earlier rule set.")
     variants = list(variants)
     try:
         specs = mechanisms.build_variants(cfg, variants, exploratory, case.case_type)
@@ -252,6 +261,16 @@ def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2")
                       "this case (external AI processing not approved); only file / none backends can run"})
     if case.case_type == "synthetic":
         flags.append({"code": "SYNTHETIC_CASE", "message": "engineering smoke test only, not research evidence"})
+    ep = cfg.get("evidence_provenance")
+    if ep == "simulated_interview_evidence":
+        flags.append({"code": "SIMULATED_EVIDENCE", "message": "the researcher declares this evidence to be simulated "
+                      "interviews (TEST ONLY); results are development / engineering results, not authentic research data"})
+        if case.case_type == "real":
+            flags.append({"code": "CASE_TYPE_LABEL_CONFLICT", "message": "the confirmed intake record labels this case "
+                          "'real' / research_data although the evidence is declared simulated; the intake data is "
+                          "unchanged and the declaration governs how results are described"})
+    elif ep == "synthetic_engineering_case":
+        flags.append({"code": "SYNTHETIC_EVIDENCE_DECLARED", "message": "engineering fixture; not research evidence"})
     if not cfg.get("frozen"):
         flags.append({"code": "CONFIG_NOT_FROZEN", "message": "pilot / development comparison, not a formal "
                       "evaluation (08/03)"})
@@ -263,6 +282,15 @@ def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2")
         flags.append({"code": "ORCHESTRATOR_MODEL_NOT_DECLARED", "message": "no --orchestrator-model given; the model "
                       "behind 'inherit' is not recorded"})
 
+    if dry_run:  # engine 0.11.2: every check above, nothing written, nothing copied
+        return {"dry_run": True, "pilot_id": pilot_id, "would_create": str(pdir),
+                "case": {"case_id": case.case_id, "case_type": case.case_type, "input_hash": case.input_hash,
+                         "intake_confirmed": ok, "authorization": case.authorization or {},
+                         "evidence_provenance": ep},
+                "variants": [{k: s[k] for k in ("variant_id", "engine_condition", "role", "exploratory")} for s in specs],
+                "config_sha256": sha256_obj(cfg), "preregistration": prereg,
+                "ranking_policy": ranking_policy.describe(cfg), "flags": flags,
+                "declared_subagent_models": dm, "orchestrator_model_declared": orchestrator_model}
     protected = envmod.tree_fingerprint()          # before anything is written
     code_fp = envmod.code_fingerprint()
     pdir.mkdir(parents=True)
@@ -320,7 +348,7 @@ def _init_body(pdir, pilot_id, case_path, case, config_path, cfg, specs, prereg,
         "case": {"case_id": case.case_id, "case_type": case.case_type, "title": case.title,
                  "source_format": case.source_format, "original_path": str(case_path.resolve()),
                  "input_hash": case.input_hash, "evidence_items": len(case.evidence), "authorization": auth,
-                 "intake_confirmed": ok},
+                 "intake_confirmed": ok, "evidence_provenance": cfg.get("evidence_provenance")},
         "inputs": {"case_copy": case_copy_rel, "case_copy_files": _file_hashes(copy_target),
                    "case_copy_base": copy_base.relative_to(pdir).as_posix(),
                    "config_source_path": str(Path(config_path).resolve()),
@@ -328,6 +356,7 @@ def _init_body(pdir, pilot_id, case_path, case, config_path, cfg, specs, prereg,
                    "base_config_sha256": sha256_obj(cfg), "config_files": config_files,
                    "source_archives": [{k: a[k] for k in ("file_name", "sha256", "link_status")} for a in archives]},
         "preregistration": prereg,
+        "ranking_policy": ranking_policy.describe(cfg),
         "variants": vlist,
         "environment": {"environment_file": "environment/environment.json",
                         "environment_sha256": envmod.sha256_file(pdir / "environment" / "environment.json"),

@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.11.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.11.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -164,6 +164,17 @@ ENGINE_VERSION = "0.11.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # translation-chain fields, conflict states, new / removed links with full notes, simulated
                           # development decisions and fresh dependency fingerprints; gate re-validation in dependency order
                           # (revalidation.py); robustness adds anchor removal and relative-zero notes. Formulas unchanged.
+                          # 0.11.1 RD-RANKING-STAGE-20261122 (researcher confirmation 2026-11-22, stage-specific ranking policy):
+                          # SMPF-MAS pilot and formal evaluation use the multiplicative M as the primary and final ranking, P as
+                          # the supplementary sensitivity analysis, QFD-only as the comparison, the same approved method for A, B1
+                          # and B2 (ranking_policy.py). Enforced for handbook v0.10.7 / v0.10.8 and formal_evaluation configs:
+                          # config validation (A has no G4), G4 decision, G4 check, pilot init, fairness check, report labels.
+                          # Historical P-primary course-case results and runs of earlier rule sets are never rewritten.
+                          # Formulas, Min-Max, (x-1)/6, the pinned calculator and the three rankings unchanged.
+                          # 0.11.2 development-pilot configuration support (no methodology change): optional config keys
+                          # evidence_provenance (the researcher's declaration that evidence is simulated / synthetic / per intake;
+                          # labels pilot manifest, fairness flag and exports only) and intended_case_id (a per-case pilot config is
+                          # refused for any other case); `pilot init --dry-run` runs every check and writes nothing.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

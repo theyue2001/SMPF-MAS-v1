@@ -171,6 +171,13 @@ class TestPilotEndToEnd(PilotCase):
         self.assertEqual(fair["refusals"], [])
         prompt = next(c for c in fair["checks"] if c["id"] == "prompt_set")
         self.assertEqual(prompt["status"], "pass")
+        rank = next(c for c in fair["checks"] if c["id"] == "primary_ranking_method")  # RD-RANKING-STAGE-20261122
+        self.assertEqual(rank["status"], "pass")
+        sim = next(c for c in fair["checks"] if c["id"] == "simulated_evidence")  # engine 0.11.2 declaration
+        self.assertEqual(sim["status"], "flag")
+        self.assertEqual(set(sim["values"].values()), {"synthetic_engineering_case"})
+        self.assertEqual(read_json(pdir / "pilot_manifest.json")["case"]["evidence_provenance"], "synthetic_engineering_case")
+        self.assertEqual(set(rank["values"].values()), {"multiplicative_step12"})
         self.assertIn("translate_qfd", prompt["values"]["A"])
         snap = read_json(pdir / "collected" / "A" / "rep01" / "snapshot.json")
         for key in ("stage1/needs", "stage2/importance", "stage2/requirements", "stage2/qfd_calc", "stage3/soc",
@@ -186,6 +193,7 @@ class TestPilotEndToEnd(PilotCase):
         self.assertEqual(len(rows), 1 + 4 * 3)  # header + 4 runs x 3 DRs
         md = (pdir / "reports" / "pilot_report.md").read_text(encoding="utf-8")
         self.assertIn("尚未施測", md)
+        self.assertIn("合成工程案例，不是研究證據", md)  # evidence-provenance declaration is reported
         self.assertNotIn("better", md.lower().replace("does not judge which condition performed better", ""))
         v = core.verify(pdir)
         self.assertEqual(v["status"], "ok", v["problems"])
