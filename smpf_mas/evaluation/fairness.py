@@ -341,6 +341,10 @@ def fairness_from_profiles(profiles: dict, formal: bool = False) -> dict:
         checks.add("importance_k_sources", "flag", "the k_i that entered QFD come from different sources across "
                    "conditions (e.g. AI candidates accepted by a person in B vs used unreviewed in A, or user "
                    "ratings in only some runs); the comparison is not like-for-like on importance", kprov)
+    if any(k == "ai_candidate_simulated_fill" for v in kprov.values() for k in v):
+        checks.add("simulated_importance_in_A", "flag", "some k_i are SIMULATED fills (the agent's own AI candidate "
+                   "score taken unchanged) entered by the engine in a DEVELOPMENT pilot sandbox of condition A; not a "
+                   "person's rating and not what condition A produces on its own (OD-12)", kprov)
     if any(k and str(k).startswith("ai_candidate") for v in kprov.values() for k in v):
         checks.add("ai_importance_unvalidated", "flag", "some k_i are AI candidates from an unratified rubric; "
                    "their validity against real research data has not been tested (RD-G2IMP-20261113)", kprov)

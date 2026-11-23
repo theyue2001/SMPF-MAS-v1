@@ -53,7 +53,10 @@ RUBRIC = {
 PROV_ACCEPTED = "ai_candidate_accepted"
 PROV_AUTO = "ai_candidate_auto_passed"
 PROV_UNREVIEWED = "ai_candidate_unreviewed"
-AI_PROVENANCES = (PROV_ACCEPTED, PROV_AUTO, PROV_UNREVIEWED)
+# pilot-sandbox only (condition A, DEVELOPMENT): the agent's own candidate score taken unchanged as a labelled SIMULATED fill
+PROV_SIM_FILL = "ai_candidate_simulated_fill"
+REVIEW_SIM_FILL = "simulated_fill_sandbox"
+AI_PROVENANCES = (PROV_ACCEPTED, PROV_AUTO, PROV_UNREVIEWED, PROV_SIM_FILL)
 USER_PROVENANCES = ("existing_rating", "approved_protocol", "synthetic_fixture")
 
 

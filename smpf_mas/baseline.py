@@ -110,8 +110,15 @@ class BaselineRun:
             # 0.5.0: same k_i resolution as B (user rating > human entry; AI candidate lowest). Condition A has no
             # in-run reviewer, so only a `valid` candidate is used, labelled unreviewed_single_llm; an abstained,
             # flagged or invalid one stays missing and the QFD calculation fails (nothing is filled).
+            ai_k = ai_importance_records(ctx, v, needs2)
+            # fix branch (pilot sandbox only): labelled SIMULATED k for the URs A has no k for; [] for every ordinary run
+            from . import sandbox_simulated_importance as _sim
+            try:
+                ai_k = ai_k + _sim.load_for_run(self.run_dir, ctx.condition_id)
+            except Exception as exc:  # noqa: BLE001 - an altered or misplaced record file stops the run, never feeds k
+                raise _Fail("stage2", f"simulated k records refused: {exc}") from exc
             c2 = calc.compute_qfd(needs2, env2["requirements"], v.get("input/importance_records"),
-                                  human_importance(v), [], ai_importance=ai_importance_records(ctx, v, needs2))
+                                  human_importance(v), [], ai_importance=ai_k)
             v.put("stage2/qfd_calc", c2)
             ctx.log.event("calculation", stage="stage2", status=c2["status"], model_version="deterministic:smpf_scoring",
                           error=c2["error"], details={"step": "8-9"})
