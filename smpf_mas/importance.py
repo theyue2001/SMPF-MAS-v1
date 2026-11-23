@@ -42,6 +42,7 @@ RUBRIC = {
         "1": "mentioned in passing with no sign that it affects the user's task or goal",
     },
     "abstain_when": ["the evidence does not show how much this need matters to the user",
+                     "the only evidence is praise or satisfaction with how current products perform, with no statement of what happens when the need is not met",
                      "the evidence for this UR conflicts about its importance",
                      "only researcher inference (no user-side evidence) supports the UR"],
     "do_not": ["infer importance from the UR's category or experience level",

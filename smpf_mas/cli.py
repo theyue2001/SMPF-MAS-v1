@@ -185,6 +185,21 @@ def cmd_integrity(args):
     return 0
 
 
+def cmd_baseline_supplement(args):
+    """Round 9 (RD-R9-SIM-D1): the labelled A-SUPP-1 diagnostic (AI candidates, unreviewed, QFD-only). Not an engine run;
+    it works on a temporary copy of the run directory and never changes the run."""
+    import json as _json
+    from . import baseline_supplement
+    from .util import write_json
+    res = baseline_supplement.from_run(args.run_dir)
+    if args.out:
+        write_json(Path(args.out), res)
+    print(_json.dumps({k: res.get(k) for k in ("rule", "label", "status", "n_ur", "n_ur_used", "n_dr", "n_dr_ranked",
+                                               "left_out_urs", "dr_not_computable")} |
+                      {"top5": (res.get("ranking") or [])[:5]}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_attribution_audit(args):
     """0.10.0 (handbook v0.10.8): verify every historical quote-to-evidence-ID misattribution issue of a run against
     the original evidence and re-check it with the quality checker's quote rule (read-only; the run is unchanged)."""
@@ -880,6 +895,11 @@ def build_parser():
     aa.add_argument("--out", help="write the full audit JSON here")
     aa.add_argument("--out-md", help="write a Markdown table here")
     aa.set_defaults(fn=cmd_attribution_audit)
+    bs = sub.add_parser("baseline-supplement", help="Round 9: labelled A-SUPP-1 diagnostic - AI candidates (unreviewed), "
+                                                    "QFD-only, same rule for A and B (read-only, not an engine run)")
+    bs.add_argument("run_dir")
+    bs.add_argument("--out", help="write the full result JSON here")
+    bs.set_defaults(fn=cmd_baseline_supplement)
     va = sub.add_parser("validity", help="0.10.0: historical gate approvals vs current validity; FINAL eligibility")
     va.add_argument("run_dir")
     va.set_defaults(fn=cmd_validity)

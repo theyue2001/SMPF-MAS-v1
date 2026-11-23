@@ -150,3 +150,22 @@ def v01010_sheets(wb, m, header, row, widths, review_fill) -> None:
                     "；".join(c["qc"]) or "（未覆核）", c["disposition"] or "—", "；".join(c["flags"]) or "—", "是" if c["unresolved"] else "否"],
             fill=review_fill if c["unresolved"] else None)
     widths(ws, [8, 16, 18, 18, 22, 22, 16, 14, 22, 30, 60, 12])
+    # ------------------------------------------------------------ Round 9 (RD-R9-SIM-D5): ranking stability marks
+    st = x.get("rank_stability")
+    if st:
+        ws = wb.create_sheet("排名穩定度標示")
+        ws["A1"] = "排名穩定度標示（唯讀；不改任何分數或名次）｜RD-R9-SIM-D5（模擬的開發決定）"
+        ws["A1"].font = RED
+        ws["A2"] = st.get("note_zh")
+        lead = st.get("lead_rank1_over_rank2") or {}
+        header(ws, 4, ["項目", "內容"])
+        row(ws, 5, ["第一名對第二名的領先幅度（占第一名分數）", lead.get("share_of_rank1")])
+        row(ws, 6, ["第一名對第二名的絕對差", lead.get("absolute")])
+        row(ws, 7, ["近似並列（相差 ≤ 2%）", "；".join("、".join(g) for g in st.get("near_tie_groups_in_top") or []) or "前五名內沒有近似並列"])
+        row(ws, 8, ["佔位 k 的 UR", f"{st.get('n_placeholder_k')} 個：{'、'.join(st.get('placeholder_k_urs') or []) or '無'}"])
+        header(ws, 10, ["前五名 DR", "名次", "分數", "模擬 SOC 維度", "佔位 k 占 h 比例", "含佔位 k 的 UR（r>0）"])
+        for i, t in enumerate(st.get("top") or [], 11):
+            row(ws, i, [t["requirement_id"], t["rank"], t["score"], "、".join(t["simulated_soc_dimensions"]) or "無",
+                        t["placeholder_k_share_of_h"], "、".join(t["placeholder_k_urs"]) or "—"],
+                fill=review_fill if t["simulated_soc_dimensions"] else None)
+        widths(ws, [44, 24, 18, 30, 22, 40])

@@ -8,7 +8,7 @@ Three layers, kept apart (domain agents propose, the quality checker independent
                                 source (AI candidate accepted / researcher rule / override); the matrix profile
                                 (0 = assessed no positive relation, null = not assessed, never converted) and the cells
                                 that deserve an independent re-check (zero cells whose DR and UR share evidence,
-                                positive cells argued as indirect, the UR26 x DR17 special review); conflict and
+                                positive cells argued as indirect, and the special-review cells derived from the active case); conflict and
                                 mandatory-review states; the translation-chain completeness of every DR; the DR-count
                                 policy. Nothing is scored, nothing is changed, no quota or threshold is applied.
   2. packets(run_dir)           task packets for three of the seven agents (Claude Code subagents, no API):
@@ -72,7 +72,23 @@ CODE_CATEGORY = {
     "DR_CHAIN_INCOMPLETE": "requirement_translation", "SEMANTIC_QC_VAGUE_REQUIREMENT": "requirement_translation",
     "IMPORTANCE_AI_ABSTAIN": "missing_human_decision", "MANDATORY_REVIEW_ACK": "missing_human_decision",
 }
-SPECIAL_CELLS = (("DR17", "UR26"), ("DR32", "UR13"))  # researcher instruction 2026-11-22: re-assess, neither keep nor lower by default
+SPECIAL_CELL_COUNT = 3  # Round 7: the special-review cells are DERIVED from the active case (never hard-coded ids of another case)
+
+
+def special_cells(env2: dict, active, calc2: dict, n: int = SPECIAL_CELL_COUNT) -> list:
+    """The n positive relation cells of the CURRENT case with the largest k x r (ties by strength, then ids): the cells whose
+    value moves the ranking most, so they get an independent re-check. Derived from the run's own data; no other case's ids."""
+    kmap = {r["need_id"]: r.get("score") for r in calc2.get("importance_used") or []}
+    cells = []
+    for r in env2.get("requirements") or []:
+        if r["requirement_id"] not in set(active):
+            continue
+        for x in r.get("relations") or []:
+            s = x.get("strength") or 0
+            if s > 0:
+                cells.append(((kmap.get(x["need_id"]) or 1) * s, s, r["requirement_id"], x["need_id"]))
+    cells.sort(key=lambda c: (-c[0], -c[1], c[2], c[3]))
+    return [[c[2], c[3]] for c in cells[:n]]
 
 
 class AuditError(ValueError):
@@ -165,6 +181,7 @@ def deterministic(view, info: dict) -> dict:
     # 4. relation matrix
     prof = rules_v0108.matrix_profile(env2, need_by, set(active))
     ur_ev = {n["need_id"]: set(n.get("evidence_ids") or []) for n in needs}
+    special = special_cells(env2, active, calc2)
     recheck = []
     for rid, r in sorted(reqs.items()):
         d_ev = set(((det.get(rid) or {}).get("evidence_basis") or {}).get("user_evidence_ids") or []) | set(r.get("evidence_ids") or [])
@@ -177,7 +194,7 @@ def deterministic(view, info: dict) -> dict:
             shared = sorted(d_ev & ur_ev.get(nid, set()))
             note = notes.get((rid, nid))
             reasons = []
-            if (rid, nid) in SPECIAL_CELLS:
+            if [rid, nid] in special:
                 reasons.append("special_review")
             if s == 0 and shared:
                 reasons.append("zero_with_shared_evidence")
@@ -214,7 +231,8 @@ def deterministic(view, info: dict) -> dict:
     mode_dev = evaluation_mode.for_run(info, view)["mode"] == evaluation_mode.DEVELOPMENT
     cstates = conflicts.states(view)
     r1010 = audit_v01010.facts(view, info, env2, calc2, needs, active, reg, cstates, recheck,
-                               _get(view, "human/importance") or [], mode_dev)
+                               _get(view, "human/importance") or [], mode_dev,
+                               ur_details=env1.get("ur_details"))
     return {"version": VERSION, "built_at": now_iso(), "run_id": info.get("run_id"),
             "rules_v01010": r1010,
             "evaluation_mode": evaluation_mode.for_run(info, view)["mode"],
@@ -226,7 +244,7 @@ def deterministic(view, info: dict) -> dict:
                            "k1_placeholder": sorted(n for n, x in ks.items() if x["k"] == 1
                                                     and x["source"] == "researcher_rule_placeholder"),
                            "note_zh": "k 只依未滿足後果判斷；提及頻率只是佐證；不得為分散而人為分配到五個等級。"},
-            "relations": {"profile": prof, "recheck_candidates": recheck,
+            "relations": {"profile": prof, "recheck_candidates": recheck, "special_cells": special,
                           "zero_share": (prof["zero"] / prof["cells"]) if prof["cells"] else None,
                           "note_zh": "0＝已評估且確認無正向關係；null＝未評估；null 永不轉為 0；不設非零配額。"},
             "negative_impacts": env2.get("negative_impacts") or [],
@@ -253,14 +271,15 @@ QFD_INSTRUCTIONS = """你是 SMPF–MAS 的 QFD 需求轉譯代理（smpf-qfd-tr
 3. relation_rechecks：對 recheck_candidates 每格，依實際設計機制與 r 錨點（0/1/3/5/7/9）重新評估，給 proposed_strength
    （與現值相同代表維持）與 basis（direct_user_need / indirect_reasonable_design_relationship / unsupported_assumption）。
    0＝已評估確認無正向關係；不要因為想讓矩陣變密而加分；不設任何非零配額；負面影響另列，不進正向矩陣。
-   特別審查 DR17×UR26（目前 r=5）：UR26 是緩解躁動、愉快心情；DR17 是回家前預冷。區分直接表達的需求、間接但合理的設計關係、
-   以及對情緒結果未獲支持的假設；不得預設維持或預設降低。
-4. conflicts：對封包 conflicts 每一組（特別是 DR05~DR17、DR11~DR16、DR16~DR26、DR06~DR08、DR02~DR23），說明衝突的實際來源、
+   特別審查封包 special_cells 列出的格（依本案現行資料選出、對排名影響最大的正向關係；現值見封包）：區分直接表達的需求、間接但合理的設計關係、
+   以及對結果未獲支持的假設；不得預設維持或預設降低。
+4. conflicts：對封包 conflicts 每一組（特別是封包 engine_high_impact 為 true 的衝突；引擎只把屋頂關係為強負相關者標為高影響，這是引擎的標記，與你的語意判斷不同），說明衝突的實際來源、
    哪些是證據上的衝突、哪些是技術推論、相關使用情境、可行的實作替代方案、運作上的優先規則、能否以模式或條件共存，
-   以及仍待決的決定；高影響者標 high_impact true。確認衝突存在不等於解決。
+   以及仍待決的決定；你自己認為影響重大（例如涉及安全、隱私或不可逆後果）者標 high_impact true，這是你的語意標記，不會自動變成阻擋；
+   引擎另行以 engine_high_impact 決定阻擋。確認衝突存在不等於解決。
 5. mandatory_reviews：對每個強制審查（隱私／安全／無障礙）寫出設計風險、可能影響、適用的審查準則、
    risk_status（confirmed＝證據已顯示；hypothetical＝推論）、合理的緩解措施、需要的決定權責。不得替覆核者做結論。
-6. dr_count_review：依最新手冊檢查 32 項 DR 是否都有一個清楚的主要目標與可觀察驗收條件，指出需拆分或合併者；
+6. dr_count_review：依最新手冊檢查封包 drs 列出的每一項有效 DR（數量以封包為準）是否都有一個清楚的主要目標與可觀察驗收條件，指出需拆分或合併者；
    歷史 DR≤25 上限不得作為刪除有效 DR 的理由。
 
 輸出 JSON：{"issues":[{"issue_id","category","need_ids","requirement_id","evidence_ids","evidence_check","proposal",
@@ -286,10 +305,10 @@ k 為整數 1–5（錨點見 k_rubric，候選、未校準）。k 依「UR 未�
 
 RECHECK_INSTRUCTIONS = """你是 SMPF–MAS 的品質檢核代理（smpf-quality-checker），本任務是 G2 稽核的獨立覆核（audit_recheck）。
 你獨立檢查另外兩個代理的提案，不改任何答案，只給判定：agree / disagree / uncertain，附理由與 Evidence ID。
-重點：有爭議或不確定的關係值（特別是 DR17×UR26）、k 的變更、覆蓋缺口類型、衝突處理與強制審查的 risk_status（confirmed vs hypothetical）。
+重點：有爭議或不確定的關係值（特別是 special_cells 的各格）、k 的變更、覆蓋缺口類型、衝突處理與強制審查的 risk_status（confirmed vs hypothetical）。
 檢查引文是否為證據原文逐字、是否把技術推論當成使用者證據、是否為了分散或加密矩陣而改值。任何文字欄位不得出現連續 8 位以上數字。
 必須覆核：proposals.qfd_translator 的每一項 issues、coverage、conflicts、mandatory_reviews；relation_rechecks 中提案值與現值不同者、
-DR17×UR26，以及所有現值為正的格；proposals.need_structurer 中提案值與現值不同者，以及現值來源為 researcher_rule_placeholder 的每一項。
+special_cells 的各格，以及所有現值為正的格；proposals.need_structurer 中提案值與現值不同者，以及現值來源為 researcher_rule_placeholder 的每一項。
 ref 的寫法（必須完全一致）：issue → 議題ID（如 QI-G2-6155C8E6）；relation → "DRxx|URyy"；importance → "URxx"；coverage → "URxx"；
 conflict → "DRa~DRb"（編號小的在前）；mandatory_review → "MR-DRxx"。
 輸出 JSON 到 output_path：{"verdicts":[{"kind":"relation|importance|coverage|conflict|mandatory_review|issue","ref","verdict","reason","evidence_ids"}],"summary","uncertainties":[...]}。"""
@@ -364,7 +383,8 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
                 inputs = dict(common, issues=det["issues"], coverage=det["coverage"],
                               recheck_candidates=det["relations"]["recheck_candidates"],
                               matrix_profile=det["relations"]["profile"],
-                              conflicts=[{k: c[k] for k in ("pair", "requirement_ids", "sources", "evidence_ids")}
+                              conflicts=[dict({k: c[k] for k in ("pair", "requirement_ids", "sources", "evidence_ids")},
+                                              engine_high_impact=bool(c.get("high_impact")), engine_state=c.get("state"))
                                          for c in det["conflicts"]],
                               mandatory_reviews=[{k: m[k] for k in ("requirement_id", "category", "tag_note")}
                                                  for m in det["mandatory_reviews"]],
@@ -374,7 +394,7 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
                 inputs.update(risk_seed=x["risk_seed"], focus_urs=x["focus_urs"], dr_field_gaps=x["dr_field_gaps"],
                               stage_b_pairs=x["stage_ab"]["stage_b"]["pairs"], risk_categories=list(rules_v01010.RISK_CATEGORIES),
                               risk_levels=list(rules_v01010.RISK_LEVELS), coverage_values=list(rules_v01010.COVERAGE),
-                              special_cells=[list(c) for c in SPECIAL_CELLS],
+                              special_cells=det["relations"].get("special_cells") or [],
                               known_open_issue_concept_note="每個 issue 另需 assumption_concept（A–D）")
                 instr = QFD_INSTRUCTIONS
             elif agent == "need_structurer":
@@ -401,7 +421,7 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
                 props = {a: (_get(v, KEYS[a]) or {}).get("output") for a in ("qfd_translator", "need_structurer")}
                 if not all(props.values()):
                     raise AuditError("the independent re-check runs after both proposals were ingested")
-                inputs = dict(common, proposals=props, special_cells=[list(x) for x in SPECIAL_CELLS],
+                inputs = dict(common, proposals=props, special_cells=det["relations"].get("special_cells") or [],
                               current_k=det["importance"]["by_need"],
                               current_relations={f"{x['requirement_id']}|{x['need_id']}": x["strength"]
                                                  for x in det["relations"]["recheck_candidates"]},
@@ -593,6 +613,19 @@ def ingest(run_dir) -> dict:
                                                     "conflicts", "mandatory_reviews", "status")}}
 
 
+def conflict_flag_gap(det: dict, agent_conflicts: list) -> dict:
+    """Round 9 (RD-R9-ROOTCAUSE), read-only: conflicts the domain agent flagged high_impact that the engine does not
+    treat as high impact (engine rule: roof strong_negative only). The two flags answer different questions; this list
+    makes the difference visible and never changes a blocking decision."""
+    eng = {c["pair"]: bool(c.get("high_impact")) for c in det.get("conflicts") or []}
+    gap = sorted(x["pair"] for x in agent_conflicts
+                 if isinstance(x, dict) and x.get("high_impact") and x.get("pair") in eng and not eng[x["pair"]])
+    return {"rule": "engine high_impact = a roof pair of strong_negative correlation; the agent flag is a semantic judgement",
+            "agent_flagged_engine_not_high_impact": gap,
+            "engine_high_impact": sorted(p for p, h in eng.items() if h),
+            "changes_blocking": False}
+
+
 def merge(det: dict, have: dict) -> dict:
     q = ((have.get("qfd_translator") or {}).get("output")) or {}
     n = ((have.get("need_structurer") or {}).get("output")) or {}
@@ -616,6 +649,7 @@ def merge(det: dict, have: dict) -> dict:
             "recheck_summary": r.get("summary"),
             "uncertainties": (q.get("uncertainties") or []) + (n.get("uncertainties") or []) + (r.get("uncertainties") or []),
             "sources": {a: (have.get(a) or {}).get("task_id") for a in KEYS},
+            "conflict_flag_gap": conflict_flag_gap(det, q.get("conflicts") or []),
             "note_zh": "以上皆為代理提案與獨立覆核意見，不是決定；任何已核准值只能經記錄的人工決定（開發模式可用標示 SIMULATED 的模擬決定測試）變更。"}
 
 

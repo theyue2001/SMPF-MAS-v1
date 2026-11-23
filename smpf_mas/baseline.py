@@ -116,8 +116,16 @@ class BaselineRun:
             ctx.log.event("calculation", stage="stage2", status=c2["status"], model_version="deterministic:smpf_scoring",
                           error=c2["error"], details={"step": "8-9"})
             if c2["status"] != "ok":
+                # Round 9 (RD-R9-ROOTCAUSE): say WHY, in the record. This is the designed outcome of condition A (OD-12,
+                # OD-28: only `valid` AI candidates count; flagged / abstained / invalid stay missing, nothing is filled),
+                # not a software fault; the message only adds the candidate states and the rule.
+                from .workflow import ai_importance_state_counts
+                st = ai_importance_state_counts(ctx, v, needs2)
+                note = (f" | k candidate states={st} (valid=used; flagged=needs_review with a score, NOT used; "
+                        f"abstain/invalid/absent=missing). Designed condition-A outcome (OD-12/OD-28), no value filled"
+                        if st is not None else "")
                 raise _Fail("stage2", f"QFD calculation: {c2['status']} {c2.get('error') or ''} "
-                                      f"missing_k={c2['importance_missing']} missing_rel={c2['relations_missing'][:5]}")
+                                      f"missing_k={c2['importance_missing']} missing_rel={c2['relations_missing'][:5]}{note}")
         elif step == "stage3":
             SOCEvaluator(ctx, AGENT).run()
             self._checked("stage3/soc")

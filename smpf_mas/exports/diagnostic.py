@@ -20,7 +20,8 @@ from reportlab.lib.pagesizes import A3, landscape
 from .. import ENGINE_VERSION, METHOD_VERSION, integrity as integ, issue_registry, scoring, versioning
 from ..util import now_iso, read_json
 from .annotate import RED_FONT, annotate_workbook, integrity_sheet, registry_sheet
-from .model import CATEGORY_ZH, LEVEL_ZH
+from . import identifiers as _ident
+from .model import CATEGORY_ZH, LEVEL_ZH, manual_label
 from .pdf import Painter, register_fonts
 from .xlsx import _header, _row, _widths
 
@@ -40,12 +41,15 @@ def _model(v, run_dir: Path) -> dict:
     env1, env2 = basis["env1"] or {}, basis["env2"] or {}
     reqs = v.get("human/requests") or {}
     open_reqs = [reqs[r] for r in st.get("open_requests") or [] if r in reqs]
+    ids = {"case_id": info["case_id"], "run_id": info["run_id"], "condition": info["condition_id"],
+           "method_version": METHOD_VERSION, "scoring_sha256": scoring.PINNED_SHA256, "engine_version": ENGINE_VERSION,
+           "decision_id": None, "decision_version": None, "revision_id": rev["revision_id"],
+           "export_id": versioning.new_export_id(), "generated_at": now_iso(), "input_hash": info.get("input_hash"),
+           "manual_label": manual_label(info.get("config")), "execution_label": Path(run_dir).resolve().name}
+    _ident.enrich(ids, info, run_dir)  # Round 6B (E): the same identifiers as every other export
     return {
         "status": "DRAFT", "layout": "diagnostic", "dev_test": False,
-        "ids": {"case_id": info["case_id"], "run_id": info["run_id"], "condition": info["condition_id"],
-                "method_version": METHOD_VERSION, "scoring_sha256": scoring.PINNED_SHA256, "engine_version": ENGINE_VERSION,
-                "decision_id": None, "decision_version": None, "revision_id": rev["revision_id"],
-                "export_id": versioning.new_export_id(), "generated_at": now_iso(), "input_hash": info.get("input_hash")},
+        "ids": ids,
         "case": {"title": meta.get("title"), "case_type": meta.get("case_type")},
         "integrity": ic, "registry": reg, "analysis": an, "markers": issue_registry.markers_by_subject(reg, include_fields=True),
         "state": {"phase": st.get("phase"), "status": st.get("status"), "gate_attempts": st.get("gate_attempts")},
@@ -77,7 +81,7 @@ def _pdf(m: dict, path: Path) -> dict:
                                     f"{h['last_decision'] or '—'}）" for h in ic["historical_gates"])],
             ["目前完整性", f"{integ.STATUS_ZH[ic['status']]}｜紅字 {ic['counts']['red']}、黃底 {ic['counts']['yellow']}"],
             ["議題狀態", "｜".join(f"{reg['definitions']['statuses'][s]} {reg['counts'][s]}" for s in reg["counts"])],
-            ["版本", f"run_id {m['ids']['run_id']}｜revision_id {m['ids']['revision_id']}｜export_id {m['ids']['export_id']}"]]
+            ["版本", _ident.text(m["ids"])]]
     y = p.table(24, p.H - 80, [180, W - 48 - 180], ["項目", "內容"], rows, p._title, size=9) - 10
     for r in m["open_requests"]:
         iss = [i for i in r.get("issues") or [] if i.get("resolution") == "open"]
@@ -145,7 +149,11 @@ def _xlsx(m: dict, path: Path) -> None:
     rows = [("分析狀態", an["label_zh"]), ("封鎖原因", "；".join(an["blocked_reasons"]) or "無"),
             ("case_id", ids["case_id"]), ("run_id", ids["run_id"]), ("revision_id", ids["revision_id"]),
             ("export_id", ids["export_id"]), ("Run 位置", f"{m['state']['phase']}／{m['state']['status']}"),
-            ("引擎版本", ids["engine_version"]), ("產生時間", ids["generated_at"]),
+            ("引擎版本", ids["engine_version"]), ("方法版本", ids["method_version"]),
+            ("手冊版本", ids.get("manual_label") or "—"), ("執行標籤", ids.get("execution_label") or "—"),
+            ("執行性質", ids.get("execution_kind_zh") or "—"), ("此執行第幾次匯出", ids.get("export_seq") or "—"),
+            ("計算模組 SHA-256", ids["scoring_sha256"]), ("評估模式", ids.get("mode_zh") or ids.get("mode") or "—"),
+            ("產生時間", ids["generated_at"]),
             ("標記說明", "紅字＝確認錯誤；亮黃底＝需要覆核；其餘無標記。與 PDF 使用同一份議題登錄。"),
             ("性質", "開發試行；不是實證驗證，也不是完整結果。")]
     for i, (k, v) in enumerate(rows, 4):

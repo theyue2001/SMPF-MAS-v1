@@ -282,6 +282,25 @@ def ai_importance_records(ctx: RunContext, v, needs: list) -> list:
                                            rules_v0108.is_v0108(ctx.config))
 
 
+def ai_importance_state_counts(ctx: RunContext, v, needs: list) -> dict | None:
+    """Round 9 (RD-R9-ROOTCAUSE), read-only: how many unrated URs are in each importance-candidate state
+    (valid / flagged / abstain / invalid / absent). Used to explain why condition A cannot complete; changes no value."""
+    entry = v.get_entry("stage2/importance")
+    if entry is None:
+        return None
+    usable = {e["evidence_id"] for e in (v.get("input/evidence") or [])
+              if ev.usable_for_analysis(e, ctx.authorization)[0]}
+    offered = {e for n in needs for e in n.get("evidence_ids") or []}
+    by_id = {n["need_id"]: n for n in needs}
+    user_rated = {r["need_id"] for r in v.get("input/importance_records") or []}
+    res = importance.assess(entry["payload"], list(by_id), by_id, usable & offered, user_rated,
+                            rules_v0108.is_v0108(ctx.config))
+    counts: dict = {}
+    for x in res["per_need"].values():
+        counts[x["state"]] = counts.get(x["state"], 0) + 1
+    return counts
+
+
 def run_stage2_calc(ctx: RunContext) -> dict:
     v = ctx.memory.view("deterministic_calculator")
     entry = v.get_entry("stage2/requirements")

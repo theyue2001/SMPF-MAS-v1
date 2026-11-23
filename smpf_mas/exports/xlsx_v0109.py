@@ -175,9 +175,10 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     ws["A1"].font = Font(bold=True)
     header(ws, 2, ["DR", "UR", "目前 r", "提案 r", "依據類型", "DR 機制", "UR 目標", "理由", "Evidence ID", "負向影響",
                    "獨立覆核", "套用狀態"])
+    special_set = {tuple(c) for c in (det.get("relations") or {}).get("special_cells") or []}
     for i, p in enumerate(audit.get("relation_rechecks") or [], 3):
         ref = f"{p.get('requirement_id')}|{p.get('need_id')}"
-        special = (p.get("requirement_id"), p.get("need_id")) in g2_audit.SPECIAL_CELLS
+        special = (p.get("requirement_id"), p.get("need_id")) in special_set
         row(ws, i, [p.get("requirement_id"), p.get("need_id"), p.get("current_strength"), p.get("proposed_strength"),
                     g2_audit.RELATION_BASIS_ZH.get(p.get("basis"), p.get("basis")), p.get("dr_mechanism"),
                     p.get("ur_objective"), ("【特別審查】" if special else "") + str(p.get("rationale") or ""),
@@ -216,7 +217,10 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     header(ws, 2, ["審查ID", "DR", "類別", "實際審查狀態", "設計風險", "可能影響", "審查準則", "風險性質", "緩解措施", "決定權責",
                    "結果", "覆核者", "Evidence ID", "名單來源"])
     for i, r in enumerate(x["mandatory_reviews"], 3):
-        row(ws, i, [r["review_id"], r["requirement_id"], r["category_zh"], r["state_zh"], r.get("risk") or r.get("tag_note"),
+        from ..mandatory_review import CATEGORY_ZH as _MR_CAT  # Round 9: categories the risk screen added are shown, not lost
+        _added = r.get("categories_added_by_risk_screen") or []
+        _cat = r["category_zh"] + (("；風險篩查新增：" + "、".join(_MR_CAT.get(c, c) for c in _added)) if _added else "")
+        row(ws, i, [r["review_id"], r["requirement_id"], _cat, r["state_zh"], r.get("risk") or r.get("tag_note"),
                     r.get("impact") or "—", _j(r.get("review_criteria")) or "—",
                     {"confirmed": "已確認（證據）", "hypothetical": "假設性（推論）"}.get(r.get("risk_status"), "—"),
                     _j(r.get("mitigations")) or "—", r["authority"], r.get("outcome") or "—",

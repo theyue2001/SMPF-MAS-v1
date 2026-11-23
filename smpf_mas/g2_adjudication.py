@@ -353,8 +353,8 @@ def render_report(run, request: dict) -> tuple[str, dict]:
         L += [_issue_line(i), _options([i], request, excl)]
     L += ["", "## 9. 回覆方式", "",
           "依主體逐項回覆，例如：", "```",
-          "UR01 k=4（來源：…）", "DR05: accept（REQUIREMENT_NEEDS_REVIEW）；理由 …",
-          "DR10: explicitly_not_evaluate；理由 …", "roof DR01~DR05: accept；理由 …", "衝突1: accept；理由 …", "```",
+          "URxx k=4（來源：…）", "DRxx: accept（REQUIREMENT_NEEDS_REVIEW）；理由 …",
+          "DRxx: explicitly_not_evaluate；理由 …", "roof DRxx~DRyy: accept；理由 …", "衝突1: accept；理由 …", "```",
           "我只照你寫的內容轉錄成裁決紀錄（附原文與 SHA-256）；未決的議題會被引擎擋下，不會自動通過。"
           "`worksheet.provide_input_payload` 可直接作為 `decide --decision provide_input --payload` 的檔案內容；"
           "其餘欄位只是逐項記錄表，引擎不會直接讀取。", ""]

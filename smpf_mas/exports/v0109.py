@@ -6,7 +6,7 @@ built from the same model, so every number and label below is identical in both 
   SOC sources           SIMULATED vs participant vs AI candidate vs researcher-reviewed vs abstained, per cell and counted
   G2 audit              open G2 issues with UR / DR / Evidence IDs and category, the agents' proposals, the independent
                         re-check verdicts and whether a recorded decision (real or SIMULATED) applied them
-  coverage, k, r        the coverage gaps, the k re-assessment, the relation matrix profile and re-checks (UR26 x DR17)
+  coverage, k, r        the coverage gaps, the k re-assessment, the relation matrix profile and re-checks (cells derived from the active case)
   conflicts             one state per DR pair (identified / confirmed / proposed / resolved / resolved_simulated)
   mandatory reviews     one state per tagged DR (pending / acknowledged_only / analysis_proposed / reviewed_*)
   issue governance      the five classes (verified / accepted limitation / simulated development decision / pending /

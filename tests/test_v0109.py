@@ -385,7 +385,7 @@ class TestG2Audit(unittest.TestCase):
         self.assertEqual(g2_audit.CODE_CATEGORY["IC_UR_PARTIAL"], "incomplete_ur_coverage")
         self.assertEqual(set(g2_audit.GAP_TYPES), {"new_dr", "revise_dr", "additional_verification_criteria",
                                                    "additional_evidence", "design_scope_exception", "no_gap"})
-        self.assertIn(("DR17", "UR26"), g2_audit.SPECIAL_CELLS)
+        self.assertFalse(hasattr(g2_audit, "SPECIAL_CELLS"))  # Round 7: special-review cells are derived from the active case (tests/test_round7.py)
 
     def test_issue_governance_classes(self):
         it = {"status": "approved_exception", "waiver": {"decided_at": "2026-11-21T13:00", "reviewer_role": "researcher"},

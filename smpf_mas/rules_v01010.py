@@ -187,9 +187,15 @@ def g2_release(open_items: list, conflicts_open_high: list, ctx: dict, developme
         c = release_type(it, ctx)
         rows.append({"issue_id": it.get("issue_id"), "code": it.get("code"), "subject": it.get("subject"), **c,
                      "lifecycle": (it.get("lifecycle") or {}).get("state")})
+    basis = ctx.get("conflict_basis") or {}
     for pair in conflicts_open_high:
         rows.append({"issue_id": f"CONFLICT-{pair}", "code": "HIGH_RISK_CONFLICT", "subject": pair,
                      "type": "unresolved_high_risk_conflict", "type_zh": RELEASE_TYPE_ZH["unresolved_high_risk_conflict"],
+                     "severity": "blocking", "lifecycle": "ESCALATED",
+                     "basis": basis.get(pair, "engine_roof_strong_negative")})
+    for ref in ctx.get("k_disputes") or []:  # Round 9 D4: a quality-check `disagree` on k is an open scoring dispute
+        rows.append({"issue_id": f"KDISPUTE-{ref}", "code": "K_QC_DISAGREE", "subject": ref,
+                     "type": "unresolved_scoring_dispute", "type_zh": RELEASE_TYPE_ZH["unresolved_scoring_dispute"],
                      "severity": "blocking", "lifecycle": "ESCALATED"})
     blocking = [r for r in rows if r["severity"] == "blocking"]
     nonblocking = [r for r in rows if r["severity"] == "nonblocking"]

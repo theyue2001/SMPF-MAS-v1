@@ -106,6 +106,26 @@ def _parse(msg: str) -> dict | None:
             "engine_found": lst(m.group("found"))}
 
 
+def _superseded(view, g_of: str, issue_id: str, ref: dict | None, quote: str | None) -> dict | None:
+    """Evidence that a quote issue raised on an older output version was corrected by a later one (read-only).
+    None when it cannot be shown (the item then keeps its original status)."""
+    if not ref or not quote:
+        return None
+    latest_out = view.latest_version(ref["key"]) or 0
+    n = view.latest_version(f"gate/{g_of}/report") or 0
+    if not latest_out or latest_out <= ref["version"] or not n:
+        return None
+    latest_rep = view.get(f"gate/{g_of}/report", n)
+    still_listed = any(i.get("issue_id") == issue_id for i in latest_rep.get("issues") or [])
+    payload = view.get(ref["key"], latest_out)
+    still_in_output = any(f"「{quote}」" in t for t in _strings(payload))
+    if still_listed or still_in_output:
+        return None
+    return {"raised_on_version": ref["version"], "latest_output_version": latest_out,
+            "latest_gate_report_version": n, "issue_listed_in_latest_report": False,
+            "quote_in_latest_output": False}
+
+
 def audit(view, run_info: dict | None = None) -> dict:
     """Every historical QUOTE_SOURCE_MISATTRIBUTED issue of the run, verified and re-checked. `view` is read-only."""
     evidence = {e["evidence_id"]: e for e in view.get("input/evidence") or []}
@@ -163,6 +183,14 @@ def audit(view, run_info: dict | None = None) -> dict:
                          "confirmed_misattribution_output_must_be_corrected" if v == "confirmed_misattribution" else
                          "unresolved_requires_review")
         rec["historically_waived"] = any(h["resolution"] == "waived_by_human" for h in rec["history"])
+        # Round 9 (RD-R9-ROOTCAUSE): a historical issue raised on an OUTPUT VERSION that the gate then returned to its
+        # domain agent is superseded when the latest version of that output no longer contains the quote and the gate's
+        # latest report no longer lists the issue. The audit used to call such an item "must be corrected" although
+        # the correction had already been made; the historical record itself is unchanged.
+        rec["superseded"] = _superseded(view, g_of=rec["gate"], issue_id=rec["issue_id"], ref=rec["output_ref"],
+                                        quote=parsed.get("quote"))
+        if rec["superseded"] and rec["status"] == "confirmed_misattribution_output_must_be_corrected":
+            rec["status"] = "superseded_corrected_by_gate_return"
         out.append(rec)
     summary = {}
     for r in out:
@@ -182,6 +210,7 @@ def audit(view, run_info: dict | None = None) -> dict:
 def to_markdown(res: dict) -> str:
     st_zh = {"verified_engine_false_positive": "已驗證：引擎誤判（輸出正確）",
              "confirmed_misattribution_output_must_be_corrected": "確認錯植：輸出須由原代理更正",
+             "superseded_corrected_by_gate_return": "已被取代：該輸出版本經 Gate 退回，後續版本已不含此引文（歷史紀錄保留）",
              "unresolved_requires_review": "未解決：需人工覆核"}
     lines = [f"# 引文出處稽核｜{res.get('case_id')}｜{res.get('run_id')}", "",
              f"- 稽核時間：{res['audited_at']}｜Run 未修改（唯讀）｜歷史規則：{res['rules']['historical']}；"

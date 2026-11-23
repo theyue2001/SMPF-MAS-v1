@@ -43,7 +43,13 @@ def collect(v, info: dict, model: dict, x9: dict | None) -> dict | None:
     ops = [o for o in model.get("corrections") or []]
     records = {t: [o for o in ops if o.get("type") == t and o.get("verified")]
                for t in ("risk_record", "coverage_track", "split_candidate", "need_tension")}
+    from .. import rank_stability  # Round 9 (RD-R9-SIM-D5): read-only stability marks
+    try:
+        stability = rank_stability.analyse(model)
+    except Exception:  # noqa: BLE001  a presentation helper must never stop an export
+        stability = None
     return {"rules": r10.RULES_VERSION, "facts": r, "freeze": el.get("technical_freeze"), "provisional": el.get("provisional"),
+            "rank_stability": stability,
             "lifecycle_items": [{k: it.get(k) for k in ("issue_id", "gate", "code", "subject", "status", "governance_class",
                                                         "lifecycle_state", "lifecycle_zh")} | {
                                     "reason": (it.get("lifecycle") or {}).get("reason"),
@@ -85,7 +91,7 @@ def rule_rows(x: dict) -> list:
          f"拆分候選 {len(x.get('split_review') or [])} 項（只是待審候選，未改 UR／k／r）"],
         ["R02", "UR→DR 轉譯（目標、情境、行為、驗收、證據、假設）；覆蓋 FULL／PARTIAL／UNADDRESSED／UNCERTAIN",
          f"覆蓋四軌 {len(x.get('coverage_tracks') or [])} 項；DR 欄位缺口 {len(f.get('dr_field_gaps') or {})} 項"],
-        ["R03", "r ∈ {0,1,3,5,7,9}，依實際支持強度；r=9 不是實測效果", "矩陣值照錨點；DR17×UR26、DR32×UR13 另列覆核"],
+        ["R03", "r ∈ {0,1,3,5,7,9}，依實際支持強度；r=9 不是實測效果", "矩陣值照錨點；影響排名最大的格（由本案資料選出）另列覆核"],
         ["R04", "兩階段矩陣審查：A 全部有效配對；B 深入覆核；0≠null；不設非零配額",
          f"A：{ab.get('valid_pairs')} 格，已評估 {ab.get('assessed')}，零 {ab.get('zero')}，未評估 {ab.get('not_assessed_null')}；"
          f"B：選出 {sb.get('selected')} 格"],
@@ -101,7 +107,7 @@ def rule_rows(x: dict) -> list:
          f"UR {hq.get('n_ur')}×DR {hq.get('n_dr')}＝{hq.get('matrix_cells')} 格；上限：無"],
         ["R11", "G2 條件放行；DEVELOPMENT 可跑診斷 G3／G4，但保持 PROVISIONAL",
          f"{rel.get('state')}：阻擋 {rel.get('n_blocking')}、不阻擋 {rel.get('n_nonblocking')}；{rel.get('downstream_label')}"],
-        ["R12", "動態風險篩查（隱私、安全、無障礙等）；不只依歷史八項；DR10 重新審視",
+        ["R12", "動態風險篩查（隱私、安全、無障礙等）；不只依歷史八項；機制涉及個人或位置資料者重新審視",
          f"篩查 {len(x.get('risk_screen') or [])} 項 DR"],
         ["R13", "矛盾需求保留；變更只讓受影響的下游失效", f"矛盾需求 {len(x.get('need_tension') or [])} 項；失效矩陣見下表"],
         ["R14", "SOC 聚合：算術平均；保存樣本數、缺值、離散度；不補缺值；技術凍結與方法規則分開",

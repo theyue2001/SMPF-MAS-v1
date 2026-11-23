@@ -9,8 +9,26 @@ from __future__ import annotations
 from . import evaluation_mode
 from . import rules_v01010 as r10
 
-FOCUS_URS = ("UR07", "UR13", "UR14", "UR26", "UR27", "UR28", "UR30", "UR31")  # researcher's re-test list (2026-11-22)
-SPLIT_FOCUS = ("UR13",)
+# Round 7: the focus and split-review lists are DERIVED from the active case (an earlier version hard-coded another case's UR ids).
+
+
+def focus_urs(needs: list, env2: dict) -> list:
+    """URs whose coverage or support needs a separate look: partial / uncertain / unaddressed coverage, or flagged needs_review."""
+    cov = {c["need_id"] for c in env2.get("coverage") or [] if c.get("status") not in ("full", None)}
+    flagged = {n["need_id"] for n in needs if n.get("status") == "needs_review"}
+    return sorted(cov | flagged)
+
+
+def split_focus(needs: list, ur_details: list | None = None, reg_items: list | None = None) -> list:
+    """URs to look at for a split: URs that carry two or more sub-aspects (the structurer itself saw more than one possible
+    objective; the sub-aspects live in ur_details) and URs on which the semantic QC reported SEMANTIC_QC_COMPOUND_NEED."""
+    ids = {n["need_id"] for n in needs if len(n.get("sub_aspects") or []) >= 2}
+    ids |= {d["need_id"] for d in ur_details or [] if isinstance(d, dict) and len(d.get("sub_aspects") or []) >= 2}
+    active = {n["need_id"] for n in needs}
+    for it in reg_items or []:
+        if it.get("code") == "SEMANTIC_QC_COMPOUND_NEED":
+            ids |= {a for a in it.get("affected") or [] if a in active}
+    return sorted(ids & active)
 TENSION_NOTE = "R13"
 VERIFY_TASK = "audit_verify"
 VERIFY_KEY = "audit/g2/quality_checker/verification"
@@ -18,7 +36,65 @@ VERDICT_KINDS = ("relation", "importance", "coverage", "conflict", "mandatory_re
                  "risk", "split", "coverage_track", "need_tension", "dr_revision")
 
 
-def facts(view, info, env2, calc2, needs, active, reg, conflict_states, recheck, human_importance, mode_dev: bool) -> dict:
+def severity_propagation(audit, concepts: dict, ast: dict) -> list:
+    """D2a: the audit's independent evidence check proposes `needs_evidence` for a need / mechanism assumption that the
+    DR itself declared supported or partly supported. The release severity used to read only the DR's own declaration.
+    The stricter of the two now applies (it is the severity of the item, not a change of any value: a proposal is
+    still not a correction). Mutates `ast` in place; returns what changed."""
+    out = []
+    for x in (audit or {}).get("issues") or []:
+        if not isinstance(x, dict) or not x.get("issue_id"):
+            continue
+        pc = x.get("proposed_change") or {}
+        det = pc.get("detail") or {}
+        iid = x["issue_id"]
+        if (pc.get("type") == "assumption_status" and det.get("status") == "needs_evidence"
+                and concepts.get(iid) in ("need", "mechanism") and ast.get(iid) in ("partly_supported", "supported")):
+            out.append({"issue_id": iid, "requirement_id": x.get("requirement_id"), "declared": ast[iid],
+                        "audit_proposed": "needs_evidence", "concept": concepts.get(iid)})
+            ast[iid] = "needs_evidence"
+    return out
+
+
+SEMANTIC_RISK_CATEGORIES = ("safety", "privacy")
+
+
+def semantic_high_impact(audit, conflict_states, engine_high_open: list) -> dict:
+    """D3: an unresolved conflict the domain agent flagged high_impact whose DRs carry a material / serious safety or
+    privacy risk (R12 screen, itself checked independently) is treated as a high-risk conflict. A purely semantic flag
+    without such a risk stays a recorded difference (`conflict_flag_gap`)."""
+    risk = {}
+    for r in (audit or {}).get("risk_screen") or []:
+        if isinstance(r, dict) and r.get("level") in ("material", "serious"):
+            risk[r.get("requirement_id")] = set(r.get("categories") or [])
+    state = {c["pair"]: c.get("state") for c in conflict_states}
+    added, detail = [], []
+    for x in (audit or {}).get("conflicts") or []:
+        if not isinstance(x, dict) or not x.get("high_impact"):
+            continue
+        pair = x.get("pair")
+        if pair not in state or pair in engine_high_open or state[pair] in ("resolved", "resolved_simulated"):
+            continue
+        a, _, b = str(pair).partition("~")
+        cats = sorted((risk.get(a, set()) | risk.get(b, set())) & set(SEMANTIC_RISK_CATEGORIES))
+        if cats:
+            added.append(pair)
+            detail.append({"pair": pair, "risk_categories": cats})
+    return {"added_pairs": added, "detail": detail}
+
+
+def k_disputes(audit) -> list:
+    """D4: an independent quality check `disagree` on a UR's importance (k) is an unresolved scoring dispute
+    (R11 type unresolved_scoring_dispute, blocking). It clears only when the check no longer disagrees."""
+    out = []
+    for ref, vs in ((audit or {}).get("recheck_verdicts") or {}).items():
+        if any(v.get("kind") == "importance" and v.get("verdict") == "disagree" for v in vs or []):
+            out.append(ref)
+    return sorted(out)
+
+
+def facts(view, info, env2, calc2, needs, active, reg, conflict_states, recheck, human_importance, mode_dev: bool,
+          ur_details: list | None = None) -> dict:
     need_ids = [n["need_id"] for n in needs]
     det = {d["requirement_id"]: d for d in env2.get("dr_details") or [] if isinstance(d, dict)}
     audit = None
@@ -37,16 +113,27 @@ def facts(view, info, env2, calc2, needs, active, reg, conflict_states, recheck,
             ast[it["issue_id"]] = d["status"]
     high_open = [c["pair"] for c in conflict_states if c.get("high_impact")
                  and c.get("state") not in ("resolved", "resolved_simulated")]
-    release = r10.g2_release(reg["items"], high_open, {"concepts": concepts, "assumption_status": ast}, mode_dev)
+    # Round 9 (simulated development decisions RD-R9-SIM-D2/D3/D4, tightening only; nothing here relaxes a block):
+    sev = severity_propagation(audit, concepts, ast)           # D2a
+    sem = semantic_high_impact(audit, conflict_states, high_open)  # D3
+    kd = k_disputes(audit)                                      # D4
+    release = r10.g2_release(reg["items"], high_open + sem["added_pairs"],
+                             {"concepts": concepts, "assumption_status": ast, "k_disputes": kd,
+                              "conflict_basis": {p_: "agent_flag_with_safety_privacy_risk" for p_ in sem["added_pairs"]}},
+                             mode_dev)
+    release["round9_tightening"] = {"severity_propagation": sev, "semantic_high_impact_conflicts": sem["detail"],
+                                    "k_disputes": kd,
+                                    "decision_refs": ["RD-R9-SIM-D2", "RD-R9-SIM-D3", "RD-R9-SIM-D4"],
+                                    "note": "SIMULATED development decisions; they only add blockers, never remove one"}
     cfg = info.get("config")
     gaps = {rid: g for rid in active if (g := r10.dr_field_gaps(det.get(rid) or {}))}
     partial = sorted(c["need_id"] for c in env2.get("coverage") or [] if c.get("status") not in ("full", None))
-    focus = sorted(set(FOCUS_URS) & set(need_ids) | set(partial))
+    focus = sorted(set(focus_urs(needs, env2)) | set(partial))
     return {"rules_version": r10.RULES_VERSION,
             "risk_seed": r10.risk_seed(env2, active),
             "dr_field_gaps": gaps,
             "stage_ab": r10.stage_ab(env2, need_ids, active, recheck),
-            "focus_urs": focus, "split_focus": [u for u in SPLIT_FOCUS if u in need_ids],
+            "focus_urs": focus, "split_focus": split_focus(needs, ur_details, reg.get("items")),
             "k_policy": r10.k_review_policy(cfg, mode_dev),
             "k_review": r10.k_review_status(calc2.get("importance_used") or [], human_importance, mode_dev,
                                        evaluation_mode.sandbox_fork_time(view)),
@@ -61,7 +148,7 @@ QFD_ADD = """
    欄位：{"requirement_id","categories":[privacy|safety|accessibility|security|regulatory|other_significant],
    "level":"none|low|material|serious","detail","risk_status":"confirmed|hypothetical"（材料級以上必填）,"mitigations":[...],
    "decision_authority","seed_reason"（關鍵字種子命中卻評為 none 時必填）,"evidence_ids":[...]}。
-   不得只依歷史八項強制審查清單；不得替覆核者做結論。DR10（多人個別溫度送風）依其「辨識使用者與其位置」的機制重新審視個人／位置偵測，
+   不得只依歷史八項強制審查清單；不得替覆核者做結論。凡機制涉及辨識使用者或其位置、收音、攝影、學習個人資料或遠端連網的 DR，都依其機制重新審視個人／位置偵測，
    說明需要哪些個人或位置資料、是否可不辨識個人完成、資料是否外傳、使用者同意與控制方式。
 8. coverage_tracks：對封包 focus_urs 的每個 UR 回覆四條彼此分開的軌：{"need_id","requirement_coverage":"FULL|PARTIAL|UNADDRESSED|UNCERTAIN",
    "technical_feasibility":"untested|documented_assumption|supported|unknown","specification_completeness":"complete|partial|incomplete",
@@ -70,16 +157,16 @@ QFD_ADD = """
    籠統、沒有具體系統行為的 DR 不得使 UR 成為 FULL；技術未驗證不得自動算成需求覆蓋失敗；需求本身不明或設計推論無支持時標 UNCERTAIN。
 9. 證據四概念（R07）：issues 的每一項另加 "assumption_concept":"need|mechanism|feasibility|effectiveness"
    （A 使用者需求證據／B 設計機制理由／C 技術可行性／D 實際效果）與 "concept_reason"。使用者需求本身證據不足者標 need，並寫明缺什麼。
-10. conflicts 每一組（含 DR05~DR17、DR11~DR16、DR16~DR26、DR06~DR08、DR02~DR23）必須另有：
+10. conflicts 每一組（含所有高影響衝突）必須另有：
    "cause"、"competing_user_objectives":[...]、"trigger_conditions":[...]、"acceptance_criteria":[...]、"decision_authority"、
    "revalidation_gate":"G2"。你只提方案，不決定；確認衝突存在不等於已解決。
-11. relation_rechecks 另須涵蓋 DR32×UR13（修訂後重新評估），並對每個提案值與現值不同的格說明該格依 r 錨點（0/1/3/5/7/9）落在哪一級；
+11. relation_rechecks 另須涵蓋封包 special_cells 的各格，並對每個提案值與現值不同的格說明該格依 r 錨點（0/1/3/5/7/9）落在哪一級；
    r=9 代表設計對應強度，不代表實測效果；沒有證據支撐的推論不得給高分。
 """
 
 IMPORTANCE_ADD = """
 【v0.10.10-dev 追加任務（R01、R05、R13）】另加欄位：
-split_review：對封包 split_focus（目前是 UR13）逐項審視是否含多個「可獨立滿足」的使用者目標：
+split_review：對封包 split_focus（本案含多個子面向的 UR）逐項審視是否含多個「可獨立滿足」的使用者目標：
 {"need_id","verdict":"split_recommended|keep_single|uncertain_keep_candidate",
  "independent_objectives":[{"objective","evidence_ids":[...],"classification":{"experience_level":"本能|行為|反思","design_category":"造形|功能|使用|情感"},"reason"}],
  "duplicate_check":{"synonymous_with":[UR編號...],"double_counting_risk":text},
@@ -93,7 +180,7 @@ need_tension：找出「證據支持、但彼此矛盾」的使用者需求（�
 
 RECHECK_ADD = """
 【v0.10.10-dev 追加覆核（R04、R08、R09、R12）】另外必須覆核：
-- proposals.qfd_translator.risk_screen 的每一項：ref 寫 "RISK-DRxx"，kind "risk"；特別是 level 評為 none 但 risk_seed 命中者、DR10、以及 material/serious 者；
+- proposals.qfd_translator.risk_screen 的每一項：ref 寫 "RISK-DRxx"，kind "risk"；特別是 level 評為 none 但 risk_seed 命中者，以及 material/serious 者；
 - proposals.qfd_translator.coverage_tracks 的每一項：ref 寫 "TRACK-URxx"，kind "coverage_track"（檢查 FULL 是否被籠統 DR 撐起、技術未驗證是否被誤當成覆蓋失敗）；
 - proposals.need_structurer.split_review 的每一項：ref 寫 "SPLIT-URxx"，kind "split"（檢查證據是否真支持獨立目標、是否重複計算、k 是否各自重評）；
 - proposals.need_structurer.need_tension 的每一項：ref 寫 "TENSION-URa~URb"，kind "need_tension"；

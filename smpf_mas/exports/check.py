@@ -454,6 +454,12 @@ def _v01010_checks(model, pdf_path, xlsx_path, add) -> None:
         bad = ("正式核准" in flat and "PROVISIONAL" not in flat)
         add("PDF_PROVISIONAL_LABEL", "PROVISIONAL" in flat and not bad, "G2 阻擋議題未解決時，下游標 PROVISIONAL，未標為正式核准",
             kind="consistency")
+    if x.get("rank_stability"):  # Round 9 (RD-R9-SIM-D5)
+        wb2 = load_workbook(xlsx_path, read_only=True, data_only=True)
+        has_sheet = "排名穩定度標示" in wb2.sheetnames
+        wb2.close()
+        add("RANK_STABILITY_MARKS", has_sheet and "附頁R4｜" in flat,
+            "Excel 與 PDF 都含排名穩定度標示（第一名領先幅度、前五名的模擬 SOC／佔位 k 標記）", kind="consistency")
     _round6b_checks(model, flat, xlsx_path, rel, add)
 
 

@@ -79,3 +79,23 @@ def v01010_pages(p) -> None:
              {"v": "；".join(c["flags"]), "mark": "red" if c["unresolved"] else None}, "是" if c["unresolved"] else "已有處置"] for c in flagged]
     p.table(24, y - 10, [40, 80, 80, 90, 90, p.W - 48 - 450, 70], ["UR", "現行核准（有效）", "獨立重算", "代理四軌提案", "品質檢核", "不一致原因", "未解決歧見"],
             rows or [["—", "", "", "", "", "四個來源一致", ""]], title, size=6.5)
+    # ------------------------------------------------------------ Round 9 (RD-R9-SIM-D5): ranking stability marks
+    st = x.get("rank_stability")
+    if st:
+        title = "附頁 R4｜排名穩定度標示（唯讀；不改任何分數或名次）"
+        p.frame(title)
+        lead = st.get("lead_rank1_over_rank2") or {}
+        share = lead.get("share_of_rank1")
+        ties = "；".join("、".join(g) for g in st.get("near_tie_groups_in_top") or []) or "前五名內沒有近似並列"
+        y = p.table(24, p.H - 82, [170, p.W - 48 - 170], ["項目", "內容"],
+                    [["第一名對第二名的領先幅度", {"v": "—" if share is None else f"{share * 100:.1f}% of 第一名分數（絕對差 {lead.get('absolute'):.4f}）",
+                                              "mark": "red" if share is not None and share < 0.2 else None}],
+                     ["近似並列（相差 ≤ 2%）", ties],
+                     ["佔位 k 的 UR", f"{st.get('n_placeholder_k')} 個：{'、'.join(st.get('placeholder_k_urs') or []) or '無'}（模擬佔位，不是重要度評估）"],
+                     ["說明", st.get("note_zh")]], title, size=6.5)
+        rows = [[t["requirement_id"], t["rank"], f"{t['score']:.4f}",
+                 {"v": "、".join(t["simulated_soc_dimensions"]) or "無", "mark": "red" if t["simulated_soc_dimensions"] else None},
+                 "—" if t["placeholder_k_share_of_h"] is None else f"{t['placeholder_k_share_of_h'] * 100:.0f}%",
+                 "、".join(t["placeholder_k_urs"]) or "—"] for t in st.get("top") or []]
+        p.table(24, y - 10, [50, 40, 70, 130, 120, p.W - 48 - 410], ["前五名 DR", "名次", "分數", "模擬 SOC 維度", "佔位 k 占 h 比例", "含佔位 k 的 UR（r>0）"],
+                rows, title, size=6.5)

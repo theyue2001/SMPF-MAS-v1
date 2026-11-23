@@ -238,6 +238,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
                    # 0.5.0 (RD-G2IMP-20261113): where the number came from and whether a person reviewed it
                    "k_score_source": importance.score_source_of(k_by_need[n["need_id"]]) if n["need_id"] in k_by_need else None,
                    "k_review_status": k_by_need.get(n["need_id"], {}).get("review_status"),
+                   "k_review_note": k_by_need.get(n["need_id"], {}).get("review_note"),  # Round 9 (D5): placeholder marks
                    "k_evidence_ids": k_by_need.get(n["need_id"], {}).get("evidence_ids") or [],
                    "k_rationale": k_by_need.get(n["need_id"], {}).get("rationale")} for n in needs],
         "classification_counts": Counter((n["experience_level"], n["design_category"]) for n in needs),

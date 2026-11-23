@@ -13,6 +13,7 @@ from smpf_mas.exports import v01010 as v
 
 ROOT = Path(__file__).resolve().parent.parent
 R5 = ROOT / "runs/DEV2_AC_INTERVIEW8/PILOT_SANDBOX/RUN-20261121T080323-802c96-SBX-V01010-R5__PRC-20261122-02"
+FRESH = ROOT / "pilot_testing/DEV2-FRESH-R6B-20261122/variants/B1/rep01/runs/DEV2_AC_INTERVIEW8/B1/RUN-20261122T114006-7637d7"
 
 
 def _el(release="BLOCKED", states=("current",) * 4):
@@ -204,6 +205,43 @@ class TestExportOfRound5Copy(unittest.TestCase):
         self.assertIn("現行10項", t)
         self.assertIn("R12動態新增", t)
         self.assertIn("沙盒分支", t)
+
+
+@unittest.skipUnless((FRESH / "run.json").exists(), "Round 6B fresh run is not on this machine")
+class TestDiagnosticExportCarriesIdentifiers(unittest.TestCase):
+    """Round 6B (E): the diagnostic export of a run stopped at a gate shows the same identifiers as the other exports."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.run_dir = Path(cls.tmp) / "RUN-copy"
+        shutil.copytree(FRESH, cls.run_dir)
+        from smpf_mas import cli
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.main(["export", str(cls.run_dir), "--diagnostic", "--out", str(Path(cls.tmp) / "out")])
+        cls.out = Path(cls.tmp) / "out"
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_excel_description_has_all_identifiers(self):
+        from openpyxl import load_workbook
+        wb = load_workbook(self.out / "SMPF_Results_DIAGNOSTIC.xlsx", read_only=True, data_only=True)
+        text = "\n".join(str(c) for r in wb["說明"].iter_rows(values_only=True) for c in r if c is not None)
+        wb.close()
+        for need in ("run_id", "export_id", "revision_id", "手冊版本", "方法版本", "引擎版本", "執行性質", "此執行第幾次匯出",
+                     "計算模組 SHA-256", "評估模式"):
+            self.assertIn(need, text)
+        self.assertIn("新執行（獨立 run_id）", text)  # a copy of a fresh execution, not a sandbox branch
+
+    def test_pdf_shows_the_same_identifier_line(self):
+        import pymupdf
+        t = re.sub(r"\s+", "", "".join(p.get_text() for p in pymupdf.open(str(self.out / "SMPF_Quality_House_DIAGNOSTIC.pdf"))))
+        for need in ("手冊版本", "方法版本", "執行性質", "此執行第幾次匯出"):
+            self.assertIn(need, t)
 
 
 if __name__ == "__main__":

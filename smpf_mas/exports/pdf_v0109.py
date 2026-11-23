@@ -64,6 +64,7 @@ def v0109_pages(p) -> None:
     # ------------------------------------------------------------ readable matrix continuation
     needs = m["needs"]
     blocks = x["matrix_blocks"]
+    special = {tuple(c) for c in (((x.get("audit") or {}).get("deterministic") or {}).get("relations") or {}).get("special_cells") or []}
     for bi, ids in enumerate(blocks, 1):
         title = f"附頁 Y{bi}｜QFD 關係矩陣可讀續頁（DR {ids[0]}–{ids[-1]}，{bi}/{len(blocks)}）"
         p.frame(title)
@@ -74,7 +75,7 @@ def v0109_pages(p) -> None:
             r = [u["need_id"], u["text"], "未評估" if u.get("k") is None else u["k"]]
             for rid in ids:
                 v = cell(m, u["need_id"], rid)
-                r.append({"v": v, "mark": "yellow"} if v not in ("—", 0) and (rid, u["need_id"]) in g2_audit.SPECIAL_CELLS
+                r.append({"v": v, "mark": "yellow"} if v not in ("—", 0) and (rid, u["need_id"]) in special
                          else v)
             rows.append(r)
         rows.append(["h_j", "", ""] + [round(m["h"][rid], 4) for rid in ids])
@@ -113,7 +114,7 @@ def v0109_pages(p) -> None:
            _app(x, f"{q.get('requirement_id')}|{q.get('need_id')}")]
           for q in audit.get("relation_rechecks") or []
           if q.get("proposed_strength") != q.get("current_strength")
-          or (q.get("requirement_id"), q.get("need_id")) in g2_audit.SPECIAL_CELLS]
+          or (q.get("requirement_id"), q.get("need_id")) in special]
     y = p.table(24, y - 12, [40, 40, 40, 40, 160, p.W - 48 - 520, 200], ["DR", "UR", "目前 r", "提案 r", "依據", "理由", "套用狀態"],
                 rr or [["無變更提案", "", "", "", "", "", ""]], title, size=6.5)
     rows = [[c["pair"], {"v": c["state_zh"], "mark": "red" if c["state"] == "resolved_simulated" else None},

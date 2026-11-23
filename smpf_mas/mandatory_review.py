@@ -83,6 +83,24 @@ def states(view) -> list:
                                        "mitigations": x.get("mitigations") or [],
                                        "decision_authority": x.get("decision_authority"),
                                        "evidence_ids": x.get("evidence_ids") or []})
+    # Round 9 (RD-R9-ROOTCAUSE): a DR's material / serious screened categories were lost when the DR already carried a
+    # historical tag of another category (the dynamic row was only added for untagged DRs) and a dynamic row kept only
+    # its first category as `category`. Every screened material / serious category now reaches the row's `categories`;
+    # the review_id (one review per DR, MR-<requirement_id>), the primary `category` and the row count are unchanged.
+    have = {}
+    for t in rows:  # categories this DR already has on ANY of its rows (a DR may carry several historical tags)
+        have.setdefault(t.get("requirement_id"), set()).update(t.get("_categories") or ([t.get("category")] if t.get("category") else []))
+    done = set()
+    for t in rows:
+        rid = t.get("requirement_id")
+        x = screen.get(rid) or {}
+        if x.get("level") in ("material", "serious") and rid not in done:
+            extra = [c for c in x.get("categories") or [] if c not in have.get(rid, set())]
+            done.add(rid)  # added once, on the DR's first row
+            if extra:
+                base = list(t.get("_categories") or ([t.get("category")] if t.get("category") else []))
+                t["_categories"] = base + extra
+                t["_categories_added_by_screen"] = extra
     verdicts = audit.get("recheck_verdicts") or {}
     for t in rows:
         rid, cat = t.get("requirement_id"), t.get("category")
@@ -112,6 +130,7 @@ def states(view) -> list:
                     "evidence_ids": (prop or {}).get("evidence_ids") or [],
                     "acknowledged_at_g4": bool(acked),
                     "source": t["_source"], "categories": t.get("_categories") or ([cat] if cat else []),
+                    "categories_added_by_risk_screen": t.get("_categories_added_by_screen") or [],
                     "risk_level": (screen.get(rid) or {}).get("level"),
                     "qc_verdicts": [v_.get("verdict") for v_ in verdicts.get(f"RISK-{rid}") or []],
                     "escalated": ((screen.get(rid) or {}).get("level") == "serious"
