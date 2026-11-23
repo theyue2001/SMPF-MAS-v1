@@ -516,6 +516,20 @@ def cmd_pilot_simulate_k(args):
     return 0
 
 
+def cmd_pilot_simulate_soc(args):
+    """Fix branch: labelled SIMULATED SOC cells (only the abstained ones) for a failed condition-A pilot sandbox."""
+    from . import sandbox, sandbox_simulated_soc as sim
+    try:
+        rec = sim.apply(args.sandbox_dir, decision_id=args.decision_id, approved_by=args.approved_by,
+                        purpose=args.purpose, seed=args.seed, approver_role=args.approver_role)
+    except sandbox.SandboxError as exc:
+        raise SystemExit(f"pilot-simulate-soc refused: {exc}") from exc
+    _print({k: rec[k] for k in ("sandbox_dir", "decision_id", "cells", "requirement_ids", "seed", "generator",
+                                "signature", "label")} |
+           {"next": "advance the sandbox (python -m smpf_mas advance <sandbox_dir>); A continues at stage 3 calculation"})
+    return 0
+
+
 def cmd_pilot_amend(args):
     """Rule amendment CSI-0.2 (proposed, not ratified): turn it on in a pilot sandbox only. Needs the researcher's
     decision id; the parent run and everything stored in the sandbox stay as they are."""
@@ -856,6 +870,15 @@ def build_parser():
     sk.add_argument("--purpose", required=True)
     sk.add_argument("--approver-role", default="researcher")
     sk.set_defaults(fn=cmd_pilot_simulate_k)
+    ss = sub.add_parser("pilot-simulate-soc", help="SIMULATED SOC cells (abstained only, seeded generator) for a failed "
+                                                  "condition-A pilot sandbox, DEVELOPMENT only")
+    ss.add_argument("sandbox_dir")
+    ss.add_argument("--decision-id", required=True, help="the researcher's recorded decision (e.g. RD-...)")
+    ss.add_argument("--approved-by", required=True)
+    ss.add_argument("--purpose", required=True)
+    ss.add_argument("--seed", type=int, required=True, help="explicit integer seed (no default)")
+    ss.add_argument("--approver-role", default="researcher")
+    ss.set_defaults(fn=cmd_pilot_simulate_soc)
     us = sub.add_parser("ur-sensitivity",
                         help="read-only: rankings with URs removed vs the full set (run must have passed G3)")
     us.add_argument("run_dir")

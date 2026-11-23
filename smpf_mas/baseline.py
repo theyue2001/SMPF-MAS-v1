@@ -21,6 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import calc, handoff, rules_v0107, rules_v0108
+from . import sandbox_simulated_soc as _sim_soc
 from .agents.backends import AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, QFDTranslator, SOCEvaluator,
                             build_prioritization)
@@ -131,7 +132,13 @@ class BaselineRun:
         elif step == "stage3_calc":
             env3, c2 = v.get("stage3/soc"), v.get("stage2/qfd_calc")
             w = latest_weight_approval(v, "soc_weights")
-            c3 = calc.compute_soc(env3["assessments"], c2["active_requirement_ids"], w["weights"] if w else None)
+            # fix branch (pilot sandbox only): labelled SIMULATED cells for the SOC dimensions A abstained on; None for
+            # every ordinary run, whose calculation is exactly as before
+            sim_doc = self._simulated_soc()
+            c3 = calc.compute_soc(env3["assessments"], c2["active_requirement_ids"], w["weights"] if w else None,
+                                  reviews=None if sim_doc is None else _sim_soc.reviews_of(sim_doc))
+            if sim_doc is not None:
+                _sim_soc.label_result(c3, sim_doc)
             v.put("stage3/soc_calc", c3)
             ctx.log.event("calculation", stage="stage3", status=c3["status"], model_version="deterministic:smpf_scoring",
                           error=c3["error"], details={"step": "10-11"})
@@ -153,6 +160,12 @@ class BaselineRun:
         elif step == "stage4_checks":  # 0.10.1: the v0.10.8 Step 12-13 verification + robustness B runs before G4
             self._stage4_checks()
 
+    def _simulated_soc(self):
+        try:
+            return _sim_soc.load_for_run(self.run_dir, self.ctx.condition_id)
+        except Exception as exc:  # noqa: BLE001 - an altered or misplaced record file stops the run, never feeds SOC
+            raise _Fail("stage3", f"simulated SOC records refused: {exc}") from exc
+
     def _stage4_checks(self) -> None:
         """Same functions and stored keys as workflow.run_stage4_checks, on A's own computed steps (A has no
         approvals). A verification mismatch is a calculation failure in A (B blocks G4 on it)."""
@@ -166,7 +179,9 @@ class BaselineRun:
         rob = None
         if pri.get("status", "ok") == "ok" and c2 and c3 and c3.get("s") is not None:
             # simulated SOC values exist only in a pilot sandbox of a MAS run; condition A never has any
-            rob = robustness.analyse(c2, c3, pri, ctx.config.get("sensitivity_alphas"), simulated_drs=set())
+            sim_doc = self._simulated_soc()  # simulated SOC cells exist only in a sandbox fill of A (labelled, never a result)
+            rob = robustness.analyse(c2, c3, pri, ctx.config.get("sensitivity_alphas"),
+                                     simulated_drs=set() if sim_doc is None else set(sim_doc["requirement_ids"]))
             rob["prioritization_ref"] = ver["prioritization_ref"]
             dc.put("stage4/robustness", rob)
         ctx.log.event("calculation", stage="stage4", status=ver["status"], model_version="deterministic:verify_calc",

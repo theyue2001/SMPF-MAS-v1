@@ -49,6 +49,22 @@ def generate(view, info: dict, seed: int, carry_from=None) -> dict:
         prev = soc_provenance.for_view(carry_from)
         carried = {(rid, d): x["value"] for rid, row in prev["cells"].items() for d, x in row.items()
                    if x["state"] == "simulated"}
+    recs, sources = records_for_cells(cells, seed, carried)
+    sim = {"generator": GENERATOR, "seed": int(seed), "cells": len(recs), "sources": sources,
+           "carried_from_run": getattr(carry_from, "run_dir", None) and str(carry_from.run_dir),
+           "signature": signature_of(recs),
+           "label": "SIMULATED - development testing only"}
+    return {"soc_rating_review": recs, "simulation": sim}
+
+
+def signature_of(recs: list) -> str:
+    return sha256_obj([(r["requirement_id"], r["dimension"], r["rating"]) for r in recs])[:16]
+
+
+def records_for_cells(cells, seed: int, carried: dict | None = None) -> tuple[list, dict]:
+    """The generator itself (uniform_int_1_7_seeded) over a list of (DR id, dimension) cells, in the fixed order
+    DR id, then comprehensibility / manageability / meaningfulness. Shared with the condition-A sandbox fill."""
+    carried = carried or {}
     rng = random.Random(int(seed))
     order = {d: i for i, d in enumerate(scoring.SOC_DIMS)}
     recs, sources = [], {"carried_over": 0, "generated": 0}
@@ -61,11 +77,7 @@ def generate(view, info: dict, seed: int, carry_from=None) -> dict:
         sources[src] += 1
         recs.append({"requirement_id": rid, "dimension": d, "rating": int(val), "basis": "simulated",
                      "rationale": RATIONALE.format(gen=GENERATOR), "evidence_ids": []})
-    sim = {"generator": GENERATOR, "seed": int(seed), "cells": len(recs), "sources": sources,
-           "carried_from_run": getattr(carry_from, "run_dir", None) and str(carry_from.run_dir),
-           "signature": sha256_obj([(r["requirement_id"], r["dimension"], r["rating"]) for r in recs])[:16],
-           "label": "SIMULATED - development testing only"}
-    return {"soc_rating_review": recs, "simulation": sim}
+    return recs, sources
 
 
 def compare(view_a, view_b) -> dict:
