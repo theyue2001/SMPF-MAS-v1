@@ -1,0 +1,5895 @@
+{
+  "task_id": "soc_evaluator__evaluate_soc__a1__7a0dac62",
+  "subagent": "smpf-soc-evaluator",
+  "agent_id": "soc_evaluator",
+  "task": "evaluate_soc",
+  "case_id": "DEV2_AC_INTERVIEW8",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-22T12:28:25.458+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "soc_evaluator/evaluate_soc@v3+r0108+r01010+csi01+7555d9b57a",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: evaluate_soc\nFor each approved DR, propose expected psychological-support ratings 1–7 for comprehensibility, manageability and meaningfulness, judged separately with evidence IDs and a `system_level_rationale`. These are candidate ratings of expected support, not measured user SOC or mental-health outcomes. Do not derive meaningfulness from the emotion category. Detailed anchors are unvalidated drafts: if a dimension cannot be judged, set it to `null` and `status: abstain`. Do not modify URs or DRs.\nRound-1 rules (prompt v6, engine 0.5.2 candidate; shared by every condition). (a) Rate what the DR offers the user in its use context (SOP 03); do not base comprehensibility or manageability on the DR's verification clause, test procedure or back-office quality checks, which users do not experience. (b) The amount of evidence is not a rating: thin or concentrated evidence does not lower a score. When the evidence cannot support a judgement, set that dimension to `null` with `status: abstain` (or use `needs_review`) and say what is missing. Do not encode uncertainty or an unresolved upstream question as a middle value such as 4. (c) Preference conflicts between participants go into `conflicts`, not into the number. (d) Meaningfulness follows the SOP definition: a link to goals, values, importance or reflective engagement the user stated. (e) Consistency: the same reason gives the same rating for the same dimension across DRs. (f) Cite only evidence on the DR's chain: the DR's own evidence or its linked URs' evidence. The rules on the draft endpoints 1 and 7 are unchanged.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# SOC 評估代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\nSOC 評估代理，受約束處方型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\nG2 通過 DR、證據、SOC 三構面定義、已批准的權重。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n各 DR × 三構面 1–7 候選值、證據、待覆核理由與狀態。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n改上游需求或設計要求；將評分當作心理健康成效。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n證據不足/高分歧時需人工覆核；1–7 具體錨點目前為候選。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Method SOP (02_SMPF_Method_Rules)\n# 03｜SOC 三構面心理支持價值評估 SOP（G3）\n\n## 評估單位與理論邊界\n對象為 G2 通過的個別設計要求 DR，評估其在該使用情境下**預期能提供的心理支持**。不可將 DR 得分稱為使用者實際 SOC、心理健康或介入成效。\n\n## 三構面操作定義\n- 可理解性（comprehensibility）：DR 是否讓 AI 狀態、建議理由、互動與回饋可理解、較可預期。例如明確的狀態提示與推薦說明。\n- 可管理性（manageability）：DR 是否提供選擇、可用資源、調整、自主控制、拒絕或復原機制。\n- 意義感（meaningfulness）：DR 是否連結使用者明確表述的目標、價值、重要性及反思參與。\n\n## 1–7 量尺（已確認）\n1 表示很低的預期支持，7 表示很高的預期支持；2–6 為中間序位。每個構面都必須有有效整數 1…7，缺值不得當作 1 或 0。\n\n## 詳細錨點（候選草案；不宣稱已驗證）\n| 原始分數 | 暫定判讀詞 | 研究上的狀態 |\n|1|極低|需要案例證據檢視|\n|2|低|候選標籤|\n|3|偏低|候選標籤|\n|4|中等|候選標籤|\n|5|偏高|候選標籤|\n|6|高|候選標籤|\n|7|極高|需要案例證據檢視|\n這只是共通強度詞，不代表三構面已完成逐分、可重複操作的情境錨點。詳細範例仍應於試行階段審核核定。\n\n## 評估程序\n1. 讀取同一筆 DR、其關聯 UR、來源 Evidence 及情境。\n2. 各構面分別判斷，不從「情感分類」直接推定意義感分數。\n3. Claude 可提出候選 1–7 分數及「系統層級」證據與理由，但尚待人工核准政策確立。\n4. 不足以評估時合法 abstain，保留問題供人工補充，不得任意推估。\n5. 每構面 n=(x−1)/6，以專案核准的非負權重（總和1）求 S_j。\n6. 保留不同領域評分分歧與後續人工處理紀錄，不直接改寫上游 UR 或 DR。\n\n## G3 必要輸出\n每 DR 的三構面原始分數、正規化值、SOC 權重、加權值、Evidence ID、狀態、需人工介入的衝突／證據不足；系統層級理由另存。\n\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nHandbook v0.10.8 for SOC (scale 1-7 per dimension, (x-1)/6 and the approved weights are applied by the engine, unchanged). Rate comprehensibility, manageability and meaningfulness of each DR independently. Every rated dimension has a `dimension_rationales` record that cites at least one evidence ID on the DR's chain and explains, from the approved rubric, why this level. When the evidence cannot support a dimension, leave it null with an abstain diagnosis: a rating without evidence is not allowed, and a default or middle value (such as 4) is never a substitute for missing evidence. Treat the same evidence the same way across DRs: if a participant statement supports meaningfulness for one DR, check every other DR it reaches through the same kind of link and either rate or abstain consistently. Your ratings are candidates; a person approves them at G3.\n\n# Handbook v0.10.10-dev rules R01-R14 (researcher instruction 2026-11-22, RD-V01010-20261122). They add to the rules above; no formula, anchor, weight or threshold changes, and there is no limit on the number of URs or DRs.\nNever invent interview statements, technical performance, measurable targets, user outcomes, ratings or approvals. Keep four kinds of evidence apart: (A) evidence of a genuine user need, (B) evidence for the proposed design mechanism, (C) technical feasibility, (D) actual effectiveness. A reasonable DR candidate may stay although its implementation is untested; label the untested part as an assumption, and never classify that alone as a failure of requirement coverage. When the need itself is ambiguous or the design inference is unsupported, say UNCERTAIN or NEEDS_REVIEW. There is no limit on the number of URs or DRs and no minimum.\n\nR14 - your ratings are DEVELOPMENT candidates. In a FORMAL evaluation the SOC ratings come from real participants (comprehensibility, manageability, meaningfulness, each 1-7), aggregated by the arithmetic mean with sample count, missing values and dispersion kept; missing ratings are never imputed.\n\n# CSI-0.1 rules (researcher instruction 2026-11-18, RD-CSI-20261118; development trial). They add to the rules above and never change a formula, an anchor or a threshold.\nInput fidelity. Every evidence item has a provenance class: `participant_primary` (a participant's own statement, an observation or a survey answer), `research_team_synthesis` (the research team's summary, a need clue from the Google Form, any `researcher_inference` item; its locator starts with `FORM:` when it comes from the form) and, for everything you write yourself, `ai_derived`. Keep them apart: never present research-team synthesis or your own interpretation as what a participant said.\nQuotations. Text inside 「」, “” or 『』 next to an evidence ID is read as that participant's words. Such a quotation must be copied verbatim from the cited item's `text` (you may cut with … but never reword, merge two items or translate). If you want to paraphrase, write it without quote marks. Never invent a quotation, a transcript line, a respondent-level statement or an evidence ID. The engine checks every quoted span against the case evidence; a span that occurs in no evidence text is returned to you, one that occurs in another item than the one you cite goes to a person.\nMissing information stays missing: when the evidence does not support a judgement, say what is missing; never fill it from imagination.\n\nCSI-0.1 SOC procedure (P1-7). Rate each dimension of each approved DR from its support mechanism, not from words participants used: participants never need to say \"comprehensible\", \"manageable\" or \"meaningful\".\n- Comprehensibility: does the DR make the AI's state, reasons, feedback or the situation clearer and more predictable for the user in this use context?\n- Manageability: does the DR give choice, resources, adjustment, control, refusal or recovery?\n- Meaningfulness: does the DR connect the user's activity to a goal, value or importance the user holds? The goal may be stated in the UR's evidence (`basis: participant_statement`) or be the use-context goal of the case (`basis: use_context_goal`, only when that goal is given to you, and say it is research-team synthesis). A plausible design mechanism with no such link is `basis: design_mechanism` and the rationale must say the link is not evidenced.\n- For EVERY rated dimension add one `dimension_rationales` record: `requirement_id`, `dimension`, `mechanism` (how the DR would support this dimension), `basis`, `evidence_ids` (on the DR's chain), `rationale` (why this level and not one higher or lower).\n- For EVERY null dimension add one `abstain_diagnoses` record: `reason` = `missing_evidence` (the chain lacks evidence about the user's goal / control / understanding), `inadequate_reasoning` (the evidence exists but the mechanism could not be argued; a re-evaluation could resolve it) or `evaluation_limitation` (the dimension cannot be judged for this kind of DR from user research at all), `missing` = what would be needed, `note`.\n- Do not raise a rating because a DR looks emotionally or psychologically supportive (for example a calming or non-blaming feature): rate the mechanism the DR actually provides. Do not lower a rating only because evidence is thin; abstain with a diagnosis instead.\n- Quote evidence only verbatim (see the common rules).",
+  "revision_notes": [],
+  "inputs": {
+    "approved_requirements": [
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0003",
+          "E-SRC-INT01-0012",
+          "E-SRC-INT01-0021",
+          "E-SRC-INT01-0046",
+          "E-SRC-INT01-0037"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR03",
+          "UR06"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR01",
+        "requirement_text": "開機降溫時，冷氣應以不低於現行機種水準的速度把室溫降到設定溫度；降溫時間目標由設計團隊核定（由設計團隊核定），並在標準測試室以開機到達設定溫度的時間驗收。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0003"
+        ],
+        "linked_need_ids": [
+          "UR02"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR02",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR02",
+        "requirement_text": "冷氣運轉時，在標準量測條件下的運轉噪音不得高於設計團隊核定的上限（量測距離與上限值皆由設計團隊核定），使冷氣聲音不擾人。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0006",
+          "E-SRC-INT01-0025",
+          "E-SRC-INT01-0037",
+          "E-SRC-INT01-0040",
+          "E-SRC-INT01-0041",
+          "E-SRC-INT01-0043"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR03",
+          "UR06",
+          "UR07"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR03",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 9
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR03",
+        "requirement_text": "使用者在離家狀態可用手機遠端開啟冷氣並設定目標溫度，使抵家時室內已先降溫；手機須顯示冷氣目前是否已運轉，指令回應時間與預冷提前時間由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0043",
+          "E-SRC-INT01-0022"
+        ],
+        "linked_need_ids": [
+          "UR07",
+          "UR09",
+          "UR08"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR07",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR04",
+        "requirement_text": "使用者可用語音指令隨時開啟、關閉並調整冷氣溫度，不必拿遙控器；語音辨識需在臥室或客廳的一般使用距離下運作，辨識成功率目標由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0004",
+          "E-SRC-INT01-0013",
+          "E-SRC-INT01-0033"
+        ],
+        "linked_need_ids": [
+          "UR08",
+          "UR20"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR08",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR20",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR05",
+        "requirement_text": "遙控器主面板只呈現常用功能的按鍵，其餘功能收納於次要區域或次級頁面，使新使用者不看說明書即可完成開機、調溫、關機；主面板按鍵數與常用功能清單由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0022"
+        ],
+        "linked_need_ids": [
+          "UR09"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR09",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR06",
+        "requirement_text": "在無燈的暗處，使用者不開燈就能憑觸覺與夜光辨識遙控器的上下方向與主要按鍵位置，降低拿錯邊而按錯按鈕；夜光持續時間與測試照度由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0047"
+        ],
+        "linked_need_ids": [
+          "UR10"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR10",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR07",
+        "requirement_text": "使用者送出關機指令後，冷氣機身以明確、可與待機區分的方式顯示並以聲音提示已關機，兩台冷氣共用同一個遙控器時，回饋必須讓使用者分辨是哪一台已關閉；回饋形式與持續時間由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0039"
+        ],
+        "linked_need_ids": [
+          "UR11"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR11",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR08",
+        "requirement_text": "遙控器的電池蓋與電池槽應讓使用者不用工具即可取出並更換電池；取出所需步驟數或時間上限由設計團隊核定。是否屬本研究冷氣主體範圍須由研究者判斷。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0004",
+          "E-SRC-INT01-0013",
+          "E-SRC-INT01-0016",
+          "E-SRC-INT01-0018",
+          "E-SRC-INT01-0025"
+        ],
+        "linked_need_ids": [
+          "UR12"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR12",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR09",
+        "requirement_text": "冷氣自動清潔濾網與葉片，使用者不需自己拆洗；自動清潔的觸發方式與頻率由設計團隊核定，並以清潔前後殘留灰塵量的下降驗收。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0007",
+          "E-SRC-INT01-0058",
+          "E-SRC-INT01-0064",
+          "E-SRC-INT01-0067"
+        ],
+        "linked_need_ids": [
+          "UR13"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR13",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR10",
+        "requirement_text": "冷氣在累計運轉達到設計團隊核定的清洗或更換門檻時，主動通知使用者該清洗或更換濾網；使用者確認已處理後計時重置；門檻與重複提醒間隔由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0007"
+        ],
+        "linked_need_ids": [
+          "UR13"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR13",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR11",
+        "requirement_text": "冷氣偵測到異常時，在機身與使用者的手機或遙控器顯示故障訊息與代碼，讓使用者及時知道冷氣是否故障；偵測項目與通知時限由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0007",
+          "E-SRC-INT01-0004"
+        ],
+        "linked_need_ids": [
+          "UR04",
+          "UR05"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 3
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR12",
+        "requirement_text": "使用者啟用本功能後，冷氣偵測到房間持續無人超過設計團隊核定的等待時間時自動關閉；室內有靜止不動的睡眠者時不得誤關；每次自動關閉須留有記錄。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0057"
+        ],
+        "linked_need_ids": [
+          "UR05"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR05",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR13",
+        "requirement_text": "使用者啟用本功能後，在房間原本無人且冷氣關閉時，偵測到人進入房間即以最近一次使用的設定自動開啟冷氣；本功能的預設開關狀態由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0009",
+          "E-SRC-INT01-0004",
+          "E-SRC-INT01-0013"
+        ],
+        "linked_need_ids": [
+          "UR04"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR14",
+        "requirement_text": "使用者啟用本功能後，冷氣依電價高低的時段調整運轉設定以降低電費，並顯示調整了什麼；使用者可拒絕或還原調整；調整幅度與電價資料來源由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0008",
+          "E-SRC-INT01-0009",
+          "E-SRC-INT01-0026",
+          "E-SRC-INT01-0006"
+        ],
+        "linked_need_ids": [
+          "UR06",
+          "UR19"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR06",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR19",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR15",
+        "requirement_text": "冷氣累積使用紀錄後，在使用者常用的時段自動套用符合其慣用溫度與回家時間的設定，並說明設定的依據；學習所需期間與資料保留期由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0060",
+          "E-SRC-INT01-0067",
+          "E-SRC-INT01-0068",
+          "E-SRC-INT01-0064",
+          "E-SRC-INT01-0069",
+          "E-SRC-INT01-0049"
+        ],
+        "linked_need_ids": [
+          "UR04",
+          "UR18",
+          "UR19"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR18",
+            "strength": 5
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR19",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR16",
+        "requirement_text": "冷氣依時間、天氣與室內外溫差的變化自動調整設定溫度，並通知使用者調整了什麼；調整規則與步幅由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0016",
+          "E-SRC-INT01-0031",
+          "E-SRC-INT01-0064",
+          "E-SRC-INT01-0069"
+        ],
+        "linked_need_ids": [
+          "UR18"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR18",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR17",
+        "requirement_text": "使用者啟用睡眠模式後，冷氣在整個睡眠期間把室溫維持在設定溫度附近，不隨時間越吹越冷；容許偏差與啟動方式（手動或定時）由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0013",
+          "E-SRC-INT01-0003"
+        ],
+        "linked_need_ids": [
+          "UR01",
+          "UR14"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "positive",
+            "need_id": "UR01",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR14",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR18",
+        "requirement_text": "冷氣調整導風與送風，使房間穩態時各位置之間的溫差不超過設計團隊核定的容許值，消除送風死角；容許溫差由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0018"
+        ],
+        "linked_need_ids": [
+          "UR15"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR15",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR19",
+        "requirement_text": "多人同處一室時，冷氣依各使用者事先設定的體感溫度偏好調整送給各人位置的風；首選以使用者手動指定座位或區域對應偏好，避免辨識個人身分；偏好設定數與位置判定方式由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0027",
+          "E-SRC-INT01-0004"
+        ],
+        "linked_need_ids": [
+          "UR04",
+          "UR16"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR04",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR16",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR20",
+        "requirement_text": "冷氣偵測到房間內有人的區域後，把冷風集中送到該區域，沒有人的區域降低冷卻，不讓整個空間都降溫；區域劃分與無人區降低幅度由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0025",
+          "E-SRC-INT01-0013"
+        ],
+        "linked_need_ids": [
+          "UR14",
+          "UR16"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR14",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR16",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR21",
+        "requirement_text": "冷氣量測室內溫度分布，先對較高溫的區域優先送冷風降溫；採用何種感測方式由設計團隊核定，不強制採用雷射掃描；優先降溫的觸發溫差與持續時間由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0033",
+          "E-SRC-INT01-0034",
+          "E-SRC-INT01-0059",
+          "E-SRC-INT01-0042",
+          "E-SRC-INT01-0050"
+        ],
+        "linked_need_ids": [
+          "UR20",
+          "UR22"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR20",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR22",
+        "requirement_text": "所有自動或智慧功能皆可由使用者個別關閉，使用者的手動設定優先於自動調整，自動調整不得在核定的保留時間內覆寫使用者最近一次的手動設定；各智慧功能的預設開關狀態與覆寫保留時間由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0008",
+          "E-SRC-INT01-0017",
+          "E-SRC-INT01-0026",
+          "E-SRC-INT01-0042",
+          "E-SRC-INT01-0050",
+          "E-SRC-INT01-0033"
+        ],
+        "linked_need_ids": [
+          "UR20",
+          "UR22"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR20",
+            "strength": 3
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR22",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR23",
+        "requirement_text": "每個會收集資料的智慧功能在啟用前，須向使用者顯示收集的資料項目與用途；資料預設只留在冷氣裝置內，未經使用者同意不得傳出裝置；不蒐集影像。保留期限由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0055"
+        ],
+        "linked_need_ids": [
+          "UR21"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR21",
+            "strength": 5
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR24",
+        "requirement_text": "冷氣提供比現行更細的設定溫度步階，使每調整一個步階造成的穩態室溫變化不超過設計團隊核定的值；步階大小與驗收值由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0018"
+        ],
+        "linked_need_ids": [
+          "UR23"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR25",
+        "requirement_text": "冷氣提供空氣淨化運轉，在標準污染物測試室內於核定時間內把指定污染物濃度降低到核定比例，且不產生超過外部標準的有害副產物（淨化對象、時間、比例、副產物上限均由設計團隊核定）。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0063",
+          "E-SRC-INT01-0069"
+        ],
+        "linked_need_ids": [
+          "UR23",
+          "UR27"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR23",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR27",
+            "strength": 3
+          }
+        ],
+        "requirement_id": "DR26",
+        "requirement_text": "冷氣提供空氣循環（換氣）運轉，使室內空氣持續流通，換氣或循環量不低於設計團隊核定的下限；循環量下限與運轉方式由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0069"
+        ],
+        "linked_need_ids": [
+          "UR27"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR27",
+            "strength": 9
+          }
+        ],
+        "requirement_id": "DR27",
+        "requirement_text": "冷氣提供不直吹人體的送風方式，使人所在位置的風速不超過設計團隊核定的上限，同時室溫仍達到設定溫度；風速上限與室溫容許偏差由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0016",
+          "E-SRC-INT01-0060"
+        ],
+        "linked_need_ids": [
+          "UR24"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR24",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR28",
+        "requirement_text": "冷氣運轉期間監測室內濕度，把室內相對濕度維持在設計團隊核定的適宜範圍內，並可依室內狀況調整；適宜範圍與調整方式由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0012"
+        ],
+        "linked_need_ids": [
+          "UR25"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR25",
+            "strength": 9
+          },
+          {
+            "direction": "none",
+            "need_id": "UR26",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR29",
+        "requirement_text": "冷氣提供除濕模式，使用者啟用後降低室內濕度，使衣物可在室內晾乾；目標濕度與標準衣物負荷由設計團隊核定。",
+        "status": "approved"
+      },
+      {
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "evidence_ids": [
+          "E-SRC-INT01-0060"
+        ],
+        "linked_need_ids": [
+          "UR26"
+        ],
+        "qfd_raw": null,
+        "relations": [
+          {
+            "direction": "none",
+            "need_id": "UR01",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR02",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR03",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR04",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR05",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR06",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR07",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR08",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR09",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR10",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR11",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR12",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR13",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR14",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR15",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR16",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR17",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR18",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR19",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR20",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR21",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR22",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR23",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR24",
+            "strength": 0
+          },
+          {
+            "direction": "none",
+            "need_id": "UR25",
+            "strength": 0
+          },
+          {
+            "direction": "positive",
+            "need_id": "UR26",
+            "strength": 7
+          },
+          {
+            "direction": "none",
+            "need_id": "UR27",
+            "strength": 0
+          }
+        ],
+        "requirement_id": "DR30",
+        "requirement_text": "冷氣機體重量與安裝步驟應使一般安裝人員在核定的時間內完成安裝，機體重量不超過設計團隊核定的上限（重量上限與安裝時間由設計團隊核定）。",
+        "status": "approved"
+      }
+    ],
+    "linked_needs": [
+      {
+        "ambiguity_note": "多位受訪者把「涼」當作目前最大優點（滿意點），不是抱怨；P01 特別提到冷房速度快。P07 的「空氣調節」（E-SRC-INT01-0054）過於籠統，未納入。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0003",
+          "E-SRC-INT01-0012",
+          "E-SRC-INT01-0021",
+          "E-SRC-INT01-0038",
+          "E-SRC-INT01-0046",
+          "E-SRC-INT01-0063"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR01",
+        "status": "approved",
+        "text": "冷氣能快速降溫，讓身體感到涼爽舒適"
+      },
+      {
+        "ambiguity_note": "只有 P01 一人在列舉優點時提到「聲音也不大」；原文沒有說明是否與睡眠有關，未補充。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0003"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR02",
+        "status": "approved",
+        "text": "冷氣運轉時聲音不大、不擾人"
+      },
+      {
+        "ambiguity_note": "三位受訪者各自把情緒或心情放在優點中（P03 悶熱與躁動、P04 心情愉快、P05 回家覺得涼爽心情好）。原文沒有說明更深層的心理狀態；此為低頻但保留的心理支持內容。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT01-0021",
+          "E-SRC-INT01-0030",
+          "E-SRC-INT01-0041"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR03",
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "使用冷氣後能心情愉快，並緩解悶熱感與躁動情緒"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P01 提到可根據電價高低幫忙省錢，P06 提到智慧化調整溫度以節能。P01 的 E-SRC-INT01-0003 為「比較省電」的滿意點，E-SRC-INT01-0004 則是電費仍偏高。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0003",
+          "E-SRC-INT01-0004",
+          "E-SRC-INT01-0009",
+          "E-SRC-INT01-0013",
+          "E-SRC-INT01-0049"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR04",
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "能降低冷氣的電費負擔，更節能省錢"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P01 提出自動偵測房間有沒有人、沒人就關掉；P07 在飯店用過進屋自行開啟的冷氣覺得方便。P01 沒有說明目的是省電或省事；兩個部分（無人關閉／進屋開啟）可能可獨立滿足，已用 sub_aspects 記錄，提請覆核。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0007",
+          "E-SRC-INT01-0057"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR05",
+        "secondary_categories": [
+          "use"
+        ],
+        "status": "approved",
+        "text": "冷氣的運轉能配合房間有沒有人，不必靠人手開關",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR05-A",
+            "evidence_ids": [
+              "E-SRC-INT01-0007"
+            ],
+            "support_type": "direct",
+            "text": "房間沒人時冷氣自動關閉"
+          },
+          {
+            "aspect_id": "UR05-B",
+            "evidence_ids": [
+              "E-SRC-INT01-0057"
+            ],
+            "support_type": "direct",
+            "text": "人進入房間時冷氣自行開啟"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P05 實際用手機遙控回家前先開冷氣；P01、P03 為期待（P01 說應該很方便、P03 希望進入室內前預冷），自己沒用過。證據只證明需求，不證明任何機制的可行性或成效。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT01-0006",
+          "E-SRC-INT01-0025",
+          "E-SRC-INT01-0037",
+          "E-SRC-INT01-0040",
+          "E-SRC-INT01-0041"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR06",
+        "secondary_categories": [
+          "function"
+        ],
+        "status": "approved",
+        "text": "下班回家前（進入室內前）就能先讓室內涼爽，一到家即舒適"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P05 想到鋼鐵人助理那種語音隨時控制開冷氣。受訪者只舉出語音隨時控制這個構想，需求被表達為「隨時控制」；沒有陳述更深層的原因，未補充。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT01-0043"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR07",
+        "status": "approved",
+        "text": "能隨時控制冷氣，不必特地拿遙控器"
+      },
+      {
+        "ambiguity_note": "P01 說按鍵太多很複雜、常只用到幾個功能；P02 說對按鍵功能不熟悉。兩人的陳述核心都是遙控器的功能難以理解／使用。P04 偏好單一化功能（UR20）與此相近但情境為智慧功能，故未合併。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT01-0004",
+          "E-SRC-INT01-0013"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR08",
+        "status": "approved",
+        "text": "遙控器簡單好懂，不被過多、複雜的按鍵困擾"
+      },
+      {
+        "ambiguity_note": "只有 P03 一人，情境是晚上沒開燈調溫度時拿錯邊。受訪者未提出解法。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT01-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR09",
+        "status": "approved",
+        "text": "夜間昏暗中操作遙控器時不易按錯按鈕"
+      },
+      {
+        "ambiguity_note": "只有 P06 一人；情境為兩台冷氣共用一個遙控器、分不清燈號代表開或關。受訪者未提出解法。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT01-0047"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR10",
+        "secondary_categories": [
+          "function"
+        ],
+        "status": "approved",
+        "text": "能清楚確認冷氣是否已成功關閉（尤其兩台冷氣共用一個遙控器時）"
+      },
+      {
+        "ambiguity_note": "只有 P05 一人，說遙控器電池很難拔出來。是否屬於本研究的冷氣主體範圍由研究者判斷，目前保留。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT01-0039"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR11",
+        "status": "approved",
+        "text": "遙控器電池容易取出更換"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P02、P03 提出濾網（葉片）自動清潔。P02 另指冷氣位置很高、不好拆；P02 也說冬天葉片沒吹會長灰塵、不想清洗冷氣。本 UR 把需求寫成「清潔不費力」，不限定自動清潔。清潔費力（E）與「知道何時該清」（UR13）是不同目的，故分開。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0004",
+          "E-SRC-INT01-0013",
+          "E-SRC-INT01-0016",
+          "E-SRC-INT01-0018",
+          "E-SRC-INT01-0025"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR12",
+        "secondary_categories": [
+          "use"
+        ],
+        "status": "approved",
+        "text": "清潔濾網與葉片輕鬆省力，不必自己費力清洗"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P01、P07、P08 提出自動／清洗／換濾網提醒，P01 另提到檢測故障。P08 說常常不知道什麼時候要清濾網就容易滴水。濾網提醒與故障偵測可能可獨立滿足，已用 sub_aspects 記錄，提請覆核。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0007",
+          "E-SRC-INT01-0058",
+          "E-SRC-INT01-0064",
+          "E-SRC-INT01-0067"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR13",
+        "status": "approved",
+        "text": "能及時知道何時該清濾網或冷氣出現故障，以便保養",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR13-A",
+            "evidence_ids": [
+              "E-SRC-INT01-0007",
+              "E-SRC-INT01-0058",
+              "E-SRC-INT01-0064",
+              "E-SRC-INT01-0067"
+            ],
+            "support_type": "direct",
+            "text": "知道何時該清洗／更換濾網"
+          },
+          {
+            "aspect_id": "UR13-B",
+            "evidence_ids": [
+              "E-SRC-INT01-0007"
+            ],
+            "support_type": "direct",
+            "text": "知道冷氣是否故障"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": "只有 P02 一人，情境為三人宿舍；陳述為送風有死角、各位置冷熱不均。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0013"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR14",
+        "status": "approved",
+        "text": "房間各位置的冷熱均勻，沒有送風死角"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P02 想像當家中有多人時依不同用戶體溫喜好送適合溫度的風。只有一人，且為想像中的未來功能。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0018"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR15",
+        "status": "approved",
+        "text": "多人同處時，能兼顧不同人對體感溫度的喜好"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P03 提出雷射掃射偵測高溫優先降溫，以及針對有人的區域做定點小範圍降溫。目的是省能或舒適，受訪者沒有說明。與 UR17（P04 整區降溫）相反，見 conflicts。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0025",
+          "E-SRC-INT01-0027"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR16",
+        "status": "approved",
+        "text": "冷卻能集中在有人或較熱的區域，不必讓整個空間降溫",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR16-A",
+            "evidence_ids": [
+              "E-SRC-INT01-0027"
+            ],
+            "support_type": "direct",
+            "text": "只針對有人的區域做定點小範圍降溫"
+          },
+          {
+            "aspect_id": "UR16-B",
+            "evidence_ids": [
+              "E-SRC-INT01-0025"
+            ],
+            "support_type": "direct",
+            "text": "偵測高溫處優先降溫"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P02 提出睡眠時恆溫。P02 說睡覺時會越吹越冷，P04 說有時候會太冷，P08 說有時睡起來很冷、有時熱到流汗、突然下雨很冷，P08 也想像適合的溫度。各人的過冷／過熱時機不同，已統一為「不過冷也不過熱」。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0016",
+          "E-SRC-INT01-0031",
+          "E-SRC-INT01-0064",
+          "E-SRC-INT01-0069"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR18",
+        "status": "approved",
+        "text": "睡眠中及天氣變化時，溫度能維持在不過冷、不過熱的舒適範圍"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 學習使用習慣（P01）、依時間與天氣（P08）、依室內溫差（P07）等。P01、P03、P08 認為自動調整方便；P04、P07 偏好自己掌控（UR20），見 conflicts。依習慣與依環境兩個部分可能可獨立滿足，已用 sub_aspects 記錄，提請覆核。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0008",
+          "E-SRC-INT01-0009",
+          "E-SRC-INT01-0026",
+          "E-SRC-INT01-0060",
+          "E-SRC-INT01-0067",
+          "E-SRC-INT01-0068"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR19",
+        "status": "approved",
+        "text": "冷氣能依我的習慣、時間、天氣與室內狀況自動調整，免去自己手動調整",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR19-A",
+            "evidence_ids": [
+              "E-SRC-INT01-0008",
+              "E-SRC-INT01-0009",
+              "E-SRC-INT01-0026"
+            ],
+            "support_type": "direct",
+            "text": "依使用習慣（如回家時間、喜歡的溫度）自動調整"
+          },
+          {
+            "aspect_id": "UR19-B",
+            "evidence_ids": [
+              "E-SRC-INT01-0060",
+              "E-SRC-INT01-0067",
+              "E-SRC-INT01-0068"
+            ],
+            "support_type": "direct",
+            "text": "依時間、天氣、室內溫差與人體舒適溫度自動調整"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": "P04 說不需要智慧功能、喜歡單一化功能，也說「我睡不睡得好我自己知道」；P07 常自己變更風量、方向、溫度。兩人共同點是自行掌控、不需系統代為決定。與 UR19 相反，見 conflicts。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT01-0033",
+          "E-SRC-INT01-0034",
+          "E-SRC-INT01-0059"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR20",
+        "secondary_categories": [
+          "emotion"
+        ],
+        "secondary_levels": [
+          "reflective"
+        ],
+        "status": "approved",
+        "text": "能保有自行判斷與調整冷氣的掌控，不被多餘的智慧功能代勞"
+      },
+      {
+        "ambiguity_note": "只有 P07 一人說溫度（一度）調節差異太大；沒有說明是溫差或實際感受，也沒有提出解法。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0055"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR21",
+        "status": "approved",
+        "text": "調整溫度時，每一度的體感差異不要過大"
+      },
+      {
+        "ambiguity_note": "各人態度不同：P01 只要不外傳就好，P02 視品牌信賴度，P03 便利而不會覺得危險，P05 還是會怕怕的，P06 覺得好像冷氣會有攝影機在照我。需求以條件式表達，不推斷受訪者沒說的心理狀態；見 conflicts。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT01-0008",
+          "E-SRC-INT01-0017",
+          "E-SRC-INT01-0026",
+          "E-SRC-INT01-0042",
+          "E-SRC-INT01-0050"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR22",
+        "secondary_categories": [
+          "function"
+        ],
+        "status": "approved",
+        "text": "使用會收集資料的智慧功能時，能安心：資料不外傳、不覺得被監看"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P02 想像提供像森林芬多精般乾淨的空氣。P08 的「空氣循環」是目前優點、「透氣」是想像。乾淨與流通可能可獨立滿足，已用 sub_aspects 記錄，提請覆核。P02 未提到偵測空氣品質。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0018",
+          "E-SRC-INT01-0063",
+          "E-SRC-INT01-0069"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR23",
+        "status": "approved",
+        "text": "室內空氣乾淨、流通透氣",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR23-A",
+            "evidence_ids": [
+              "E-SRC-INT01-0018"
+            ],
+            "support_type": "direct",
+            "text": "提供乾淨的空氣"
+          },
+          {
+            "aspect_id": "UR23-B",
+            "evidence_ids": [
+              "E-SRC-INT01-0063",
+              "E-SRC-INT01-0069"
+            ],
+            "support_type": "direct",
+            "text": "空氣循環、透氣"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P02 提出負離子保濕。P07 提到依照室內溫差調整溫度濕度，未說明濕度需求的原因。P02 另重視除濕（UR25），見 conflicts。皮膚乾燥與調整濕度兩部分以 sub_aspects 記錄，提請覆核。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0016",
+          "E-SRC-INT01-0060"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR24",
+        "status": "approved",
+        "text": "吹冷氣時濕度適宜，皮膚不會越吹越乾",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR24-A",
+            "evidence_ids": [
+              "E-SRC-INT01-0016"
+            ],
+            "support_type": "direct",
+            "text": "吹冷氣時皮膚不會越吹越乾"
+          },
+          {
+            "aspect_id": "UR24-B",
+            "evidence_ids": [
+              "E-SRC-INT01-0060"
+            ],
+            "support_type": "direct",
+            "text": "能依室內狀況調整濕度"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": "只有 P02 一人，為現有冷氣的優點（滿意點）。與同一人在 E-SRC-INT01-0016 的皮膚乾燥陳述方向不同，見 conflicts（UR24）。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0012"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR25",
+        "status": "approved",
+        "text": "冷氣能除濕，可在室內晾衣服"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: P04 提到攜帶式冷氣（構想，未說明要解決什麼問題）；P07 想像輕量化、安裝方便。攜帶式的部分為推論，需求意圖不明，故標 needs_review。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT01-0035",
+          "E-SRC-INT01-0060"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR26",
+        "secondary_categories": [
+          "form"
+        ],
+        "status": "approved",
+        "text": "冷氣輕巧、容易安裝或攜帶搬移",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR26-A",
+            "evidence_ids": [
+              "E-SRC-INT01-0060"
+            ],
+            "support_type": "direct",
+            "text": "輕量化、安裝方便"
+          },
+          {
+            "aspect_id": "UR26-B",
+            "evidence_ids": [
+              "E-SRC-INT01-0035"
+            ],
+            "support_type": "inferred",
+            "text": "攜帶式冷氣（需求意圖為推論）"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": "只有 P08 一人，為想像中的未來冷氣；原文同時含不感受到風感、透氣、適合的溫度三個部分，另兩部分已分別歸入 UR23 與 UR18。",
+        "case_id": "DEV2_AC_INTERVIEW8",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT01-0069"
+        ],
+        "experience_level": "visceral",
+        "importance": null,
+        "need_id": "UR27",
+        "status": "approved",
+        "text": "不必感受到吹風感，仍能維持舒適的溫度"
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E-SRC-INT01-0003",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：冷房速度快，比較省電，聲音也不大。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0004",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器按鍵太多很複雜，常常只用到幾個功能、電費還是偏高、濾網清潔很麻煩。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0006",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：覺得應該很方便，像是下班回家前就可以先開好冷氣。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0007",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：希望能自動偵測房間有沒有人，沒人在就關掉；還有自動提醒清濾網或檢測故障。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0008",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：不會太在意，只要不外傳就好。AI 幫忙自動調整我覺得是便利的。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0009",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以學習我的習慣，像是我回家的時間、喜歡的溫度，自動幫我調整；也能根據電價高低幫我省錢。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0012",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼，除溼功能可以在室內曬衣服"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0013",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：1. 清潔濾網麻煩，冷氣位置很高，不好拆\n2. 冷氣送風有死角，各位置冷熱不均\n3. 電費好貴\n4. 對遙控器上的按鍵功能不熟悉"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0016",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：皮膚會越吹越乾，希望有負離子保濕\n睡覺時會越吹越冷，希望可以在睡眠時恆溫\n冷氣葉片冬天沒吹會長灰塵，希望冷氣濾網葉片可以自動清潔"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0017",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對品牌的信賴度會影響在意程度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0018",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：提供乾淨的空氣(像森林芬多精一般的感覺)\n當家中有多人時，可以依據不同用戶體溫喜好送適合溫度的風\n不想清洗冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0021",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽，緩解悶熱感和躁動情緒"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0022",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：晚上沒開燈拿遙控器調溫度時，會因為遙控器拿錯邊而按錯按鈕"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0025",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：進入室內前預冷\n雷射掃射偵測高溫優先降溫\n冷氣濾網自動清潔"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0026",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：便利而不會覺得危險的"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0027",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：希望能有不用讓整體空間降溫的冷氣，只針對有人的區域做定點小範圍的降溫"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0030",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：心情愉快～"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0031",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時候會太冷"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0033",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：我覺得不需要誒，比較喜歡單一化功能"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0034",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得不需要，我睡不睡得好我自己知道"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0035",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：攜帶式冷氣。\n或是直接讓這一整排的溫度，因為杜拜都是沙漠，所以他變成是整個區域，全部都是降溫的，所以他不是單一在一個封閉的空間，是它整個區域都是整個區域都很涼爽"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0037",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回家前會先通過手機操控開啟冷氣，回到家就會很涼"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0038",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼啊"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0039",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器電池會很難拔出來"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0040",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有，手機遙控開啟冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0041",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：就是先讓家裡涼,因為之前舊的沒有，換了新的之後，每次回家就會覺得很涼很爽，心情很好,"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0042",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得會，還是會怕怕的"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0043",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：想到鋼鐵人助理那種：語音隨時控制開冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0046",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：主要是會讓身體搞到舒服"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0047",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：搞不清楚有沒有成功關掉冷氣,因為兩台冷氣我都會一個遙控器，所以我搞不清楚，到底那個燈號是有關還是沒關。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0049",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：比如說，可以節能一點，就像智慧化調整溫度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0050",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我應該會覺得蠻怕的，好像冷氣會有攝影機在照我"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0055",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：溫度(一度)調節差異太大"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0057",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：飯店使用過進屋自行開啟的冷氣，個人覺得蠻方便"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0058",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：濾網清洗提醒"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0059",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對我來說未必需要使用習慣設定的功能，可能出自個人使用的經驗，常常會自己變更風量、方向、溫度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0060",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：輕量化、安裝方便、依照室內溫差調整溫度濕度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0063",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽 空氣循環"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0064",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時睡起來會很冷 有時會熱到流汗 突然下雨會很冷 常常不知道什麼時候要清濾網就容易滴水"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0067",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：可以根據時間跟天氣調節 可以提醒換濾網"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0068",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得是會比較方便的可以更根據人體舒適的溫度調節"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0069",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以不感受到風感但可以完全感受到透氣以及適合的溫度"
+      }
+    ],
+    "soc_rules": {
+      "candidate_anchors": true,
+      "dimensions": [
+        "comprehensibility",
+        "manageability",
+        "meaningfulness"
+      ],
+      "human_approval_policy": "D3 pending",
+      "missing_ratings_block": true,
+      "raw_rating_integer_range": [
+        1,
+        7
+      ],
+      "soc_norm": "(x_jd - 1)/6",
+      "soc_weighted": "w_C*C_j + w_M*M_j + w_Me*Me_j",
+      "weights_context_specific": true,
+      "weights_sum": 1
+    },
+    "approved_soc_weights_readonly": {
+      "comprehensibility": 0.333333,
+      "manageability": 0.333333,
+      "meaningfulness": 0.333333
+    },
+    "supplementary_context": [
+      {
+        "key": "stage1/context_analysis",
+        "version": 1,
+        "payload": {
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "conflicts": [
+            "[evidence_contradiction] P01+P02+P03+P04+P08 | E-SRC-INT01-0002,E-SRC-INT01-0029,E-SRC-INT01-0020,E-SRC-INT01-0062,E-SRC-INT01-0064,E-SRC-INT01-0011,E-SRC-INT01-0016 | 夜間與睡眠時段的使用方式，受訪者描述彼此不同，兩者並列記錄，不選擇其一或平均。P01 說「晚上睡覺一定要開」（E-SRC-INT01-0002）；P04 說「開到隔天出門」（E-SRC-INT01-0029）；P03 在睡前（凌晨 1 點）「定時3 - 4小時」（E-SRC-INT01-0020）；P08 夏季使用約 10-12 小時（E-SRC-INT01-0062）並提到有時睡起來很冷（E-SRC-INT01-0064）；P02 則是有人在時整天開，「只有自己在的時候通常不開」（E-SRC-INT01-0011），並提到睡覺時會越吹越冷（E-SRC-INT01-0016）。證據未說明這些差異來自居住型態、氣候或個人習慣。",
+            "[interpretation_dispute] P01+P04+P07+P08 | E-SRC-INT01-0008,E-SRC-INT01-0068,E-SRC-INT01-0059,E-SRC-INT01-0033 | 操作模式在證據中出現兩種並存的描述：自動調整與手動調整。P01 說「AI 幫忙自動調整我覺得是便利的」（E-SRC-INT01-0008）；P08 認為依使用習慣調整較方便、可更貼近人體舒適溫度（E-SRC-INT01-0068）。P07 說「常常會自己變更風量、方向、溫度」（E-SRC-INT01-0059）；P04 說「比較喜歡單一化功能」（E-SRC-INT01-0033）。這些屬使用方式與接受程度的差異，是否構成需要人工判斷的衝突由研究者決定；本代理不分類需求，也不判斷哪一種為主流。",
+            "[source_disagreement] CTX01 研究團隊情境描述+P05 | E-SRC-INT01-0040,E-SRC-INT01-0041 | 研究團隊的情境描述（inputs.contexts）提到「遠端控制反應不佳」及「智慧功能可能造成過度調節」，但在 CTX01 的 69 筆受訪者證據中沒有找到直接對應的陳述；已有手機遙控使用經驗的 P05 在證據中描述的是回家時已涼、心情好（E-SRC-INT01-0040、E-SRC-INT01-0041），沒有反應不佳的說法。來源之間的差異需研究者核對該描述的原始出處。"
+          ],
+          "context_summaries": [
+            {
+              "context_id": "CTX01",
+              "evidence_ids": [
+                "E-SRC-INT01-0001",
+                "E-SRC-INT01-0002",
+                "E-SRC-INT01-0003",
+                "E-SRC-INT01-0004",
+                "E-SRC-INT01-0005",
+                "E-SRC-INT01-0006",
+                "E-SRC-INT01-0007",
+                "E-SRC-INT01-0008",
+                "E-SRC-INT01-0009",
+                "E-SRC-INT01-0010",
+                "E-SRC-INT01-0011",
+                "E-SRC-INT01-0012",
+                "E-SRC-INT01-0013",
+                "E-SRC-INT01-0014",
+                "E-SRC-INT01-0015",
+                "E-SRC-INT01-0016",
+                "E-SRC-INT01-0017",
+                "E-SRC-INT01-0018",
+                "E-SRC-INT01-0019",
+                "E-SRC-INT01-0020",
+                "E-SRC-INT01-0021",
+                "E-SRC-INT01-0022",
+                "E-SRC-INT01-0023",
+                "E-SRC-INT01-0024",
+                "E-SRC-INT01-0025",
+                "E-SRC-INT01-0026",
+                "E-SRC-INT01-0027",
+                "E-SRC-INT01-0028",
+                "E-SRC-INT01-0029",
+                "E-SRC-INT01-0030",
+                "E-SRC-INT01-0031",
+                "E-SRC-INT01-0032",
+                "E-SRC-INT01-0033",
+                "E-SRC-INT01-0034",
+                "E-SRC-INT01-0035",
+                "E-SRC-INT01-0036",
+                "E-SRC-INT01-0037",
+                "E-SRC-INT01-0038",
+                "E-SRC-INT01-0039",
+                "E-SRC-INT01-0040",
+                "E-SRC-INT01-0041",
+                "E-SRC-INT01-0042",
+                "E-SRC-INT01-0043",
+                "E-SRC-INT01-0044",
+                "E-SRC-INT01-0045",
+                "E-SRC-INT01-0046",
+                "E-SRC-INT01-0047",
+                "E-SRC-INT01-0048",
+                "E-SRC-INT01-0049",
+                "E-SRC-INT01-0050",
+                "E-SRC-INT01-0051",
+                "E-SRC-INT01-0052",
+                "E-SRC-INT01-0053",
+                "E-SRC-INT01-0054",
+                "E-SRC-INT01-0055",
+                "E-SRC-INT01-0056",
+                "E-SRC-INT01-0057",
+                "E-SRC-INT01-0058",
+                "E-SRC-INT01-0059",
+                "E-SRC-INT01-0060",
+                "E-SRC-INT01-0061",
+                "E-SRC-INT01-0062",
+                "E-SRC-INT01-0063",
+                "E-SRC-INT01-0064",
+                "E-SRC-INT01-0065",
+                "E-SRC-INT01-0066",
+                "E-SRC-INT01-0067",
+                "E-SRC-INT01-0068",
+                "E-SRC-INT01-0069"
+              ],
+              "participant_ids": [
+                "P01",
+                "P02",
+                "P03",
+                "P04",
+                "P05",
+                "P06",
+                "P07",
+                "P08"
+              ],
+              "summary": "CTX01 的證據共 69 筆，全部為訪談問卷回答（survey_response / interview），來自 P01–P08 八位受訪者，屬受訪者本人陳述；本次輸入中沒有 researcher_inference 或 FORM: 來源的證據項。另有研究團隊撰寫的情境環境描述（inputs.contexts），屬研究團隊彙整，不是受訪者原話，本摘要僅以其作為對照，不以它補充證據。\n\n【使用情境與環境】證據中明確提到的場所包括：學校宿舍三人房（P02，E-SRC-INT01-0010、E-SRC-INT01-0011）、租屋處窗型冷氣（P03，E-SRC-INT01-0019）。P05 提到「晚上回家前會先通過手機操控開啟冷氣」（E-SRC-INT01-0037），P01 提到下班回家前先開冷氣的想像（E-SRC-INT01-0006）。P04、P05、P06 皆描述日間不在家、晚上回家後使用（E-SRC-INT01-0029、E-SRC-INT01-0037、E-SRC-INT01-0045）。P07、P08 在證據中未陳述居住類型。P07 另提到曾在飯店使用過進屋自動開啟的冷氣（E-SRC-INT01-0056、E-SRC-INT01-0057）。\n\n【使用時段與頻率（各人陳述，並列不合併）】P01 夏天每天開，並說「晚上睡覺一定要開」（E-SRC-INT01-0002），冬天有時用暖氣、一週幾次。P02 有人在時通常整天開，並說「只有自己在的時候通常不開」（E-SRC-INT01-0011）。P03 室溫高於 29-30 度時開冷氣，晚間約 10 點開啟，睡前（凌晨 1 點）「定時3 - 4小時」（E-SRC-INT01-0020）。P04 晚上回家後馬上開，「開到隔天出門」（E-SRC-INT01-0029）。P05、P06 晚上回家前後開啟（E-SRC-INT01-0037、E-SRC-INT01-0045）。P07 「夏季 約6-7小時」（E-SRC-INT01-0053）。P08 「夏季 約10-12小時 冬季5-6」（E-SRC-INT01-0062）。\n\n【操作方式與情境中的狀況】證據中出現的操作方式有遙控器（P01、P02、P03、P05、P06）與手機遙控（P05 實際使用；P01、P03 為聽過或知道，未使用）。受訪者描述的使用中狀況包括：遙控器按鍵多而複雜（E-SRC-INT01-0004、E-SRC-INT01-0013）；夜間沒開燈調溫時「遙控器拿錯邊而按錯按鈕」（E-SRC-INT01-0022）；兩台冷氣共用一個遙控器而「搞不清楚有沒有成功關掉冷氣」（E-SRC-INT01-0047）；遙控器電池難拔出（E-SRC-INT01-0039）；濾網清潔麻煩，P02 提到「冷氣位置很高，不好拆」（E-SRC-INT01-0013）；P08 提到「常常不知道什麼時候要清濾網就容易滴水」（E-SRC-INT01-0064）；電費偏高或昂貴（E-SRC-INT01-0004、E-SRC-INT01-0013）；送風冷熱不均（E-SRC-INT01-0013）；睡眠時或睡起來覺得太冷（E-SRC-INT01-0016、E-SRC-INT01-0064），P04 也提到有時太冷（E-SRC-INT01-0031）；一度之間的溫度調節差異過大（E-SRC-INT01-0055）。\n\n【智慧功能的接觸程度】P05 已使用手機遙控開冷氣並描述回家時已涼（E-SRC-INT01-0040、E-SRC-INT01-0041）；P08 有接觸自動調整風向，但說「不知道實際效用」（E-SRC-INT01-0065、E-SRC-INT01-0066）；P01 的冷氣標示有智慧冷氣功能，但自己沒用過（E-SRC-INT01-0001、E-SRC-INT01-0005）；P02、P03、P04、P06 表示沒用過（P02 提到聽過自動調整溫度與進門自動開機）；P07 在飯店使用過。\n\n【受訪者對未來冷氣的描述（原樣記錄，不分類）】包括：回家前預冷（P01、P03）、依有無人自動關閉（P01）、依電價省錢（P01）、濾網自動清潔或清洗提醒（P01、P02、P03、P07、P08）、睡眠時恆溫（P02）、局部或定點降溫（P03）、語音控制（P05）、智慧調整溫度節能（P06）、依室內溫差調整溫濕度（P07）、依時間與天氣調節（P08）。P04 說「比較喜歡單一化功能」（E-SRC-INT01-0033），P06 表示沒有什麼想法（E-SRC-INT01-0051）。\n\n【與研究團隊情境描述的對照】研究團隊描述中提到「遠端控制反應不佳」與「智慧功能可能造成過度調節」，在本輸入的 69 筆證據中，我沒有找到直接對應的受訪者陳述；「空氣品質偵測」只有 P02 的「提供乾淨的空氣」（E-SRC-INT01-0018）可能相關，但原文未提及偵測。這些描述目前沒有 Evidence ID 支持，不納入本摘要的事實部分。"
+            }
+          ],
+          "data_gaps": [],
+          "excluded_evidence": [],
+          "risks": [
+            "全部證據為八位受訪者的問卷式訪談回答，且部分回答很簡短（例如 E-SRC-INT01-0038、E-SRC-INT01-0054），情境細節（居住類型、使用裝置）多半缺漏，不能由此推論未陳述的場所。",
+            "研究團隊的情境描述（inputs.contexts.environment）是團隊彙整，不是受訪者原話；其中「遠端控制反應不佳」「過度調節」等句在目前證據中找不到直接對應，若被當成受訪者事實引用有風險。",
+            "缺少部分題目的回答：P04 無第 6 題、P06 無第 6 題、P05 無第 7 題的證據項（輸入中沒有對應 Evidence ID）；缺漏視為未提供，不視為「無意見」。",
+            "E-SRC-INT01-0035（P04 第 9 題）的文字提到「杜拜都是沙漠」，語意與其他回答的情境不連貫，可能是逐字稿轉錄或訪談脈絡所致；原文無法確認，建議由研究者核對。",
+            "E-SRC-INT01-0032（P04）的回答含有「（搖頭」之類的觀察性註記，屬訪談者對動作的記錄，並非受訪者的文字陳述，使用時需保留此區別。",
+            "涉及隱私的敏感內容：P05、P06 對資料收集或「冷氣會有攝影機在照我」有擔憂（E-SRC-INT01-0042、E-SRC-INT01-0050），P02 說品牌信賴度會影響在意程度（E-SRC-INT01-0017），P01、P03、P08 表示便利或不太在意；本代理僅記錄這些陳述，不歸類需求。證據中另有居住地、作息時間等可間接識別的生活細節，下游使用需維持去識別化。"
+          ],
+          "status": "needs_review",
+          "uncertainties": [
+            "P01、P04、P07、P08 在證據中未明確陳述居住類型（住家、租屋或宿舍）；研究團隊情境描述中的「居家、租屋及宿舍」只有 P02（宿舍）與 P03（租屋）有直接證據，P05、P06 僅提到「回家」。",
+            "P05 的「日立的智慧型變頻冷氣」與 P06 的「日立一般變頻冷氣」、P07「Hitachi」之間，證據中未說明是否為同一家庭或同一型號，無法判斷來源關係。",
+            "P01 的冷氣標示「有智慧冷氣功能」（E-SRC-INT01-0001），但同一受訪者說「自己沒用過」智慧冷氣（E-SRC-INT01-0005）；證據沒有說明兩者如何同時成立，本摘要並列記錄，不自行解釋。",
+            "各受訪者使用時數的描述基準不同（有時段、時數、事件觸發、條件式）；P07 與 P08 的冬季使用資訊不完整（P07 無冬季說明），不能彙總為統一數值。",
+            "此輸入只有一個 context_id（CTX01），所有受訪者被歸入同一情境；證據中看到宿舍、租屋、飯店等不同場所，是否應拆分情境由研究者決定，我未自行拆分。",
+            "本輸入沒有 UNSPECIFIED 組別，也沒有研究者推論（researcher_inference）項目，沒有可用來交叉比對的非受訪者來源（除 inputs.contexts 的團隊描述外）。"
+          ]
+        }
+      },
+      {
+        "key": "input/contexts",
+        "version": 1,
+        "payload": [
+          {
+            "context_id": "CTX01",
+            "environment": "受訪者主要在居家、租屋及宿舍等環境使用冷氣，使用時間因季節、生活作息及個人習慣而有所不同。部分受訪者每天使用數小時，也有受訪者於夜間長時間開啟冷氣。\n\n使用者主要透過遙控器或手機應用程式調整溫度、開關冷氣及控制運轉模式。訪談反映的問題包含冷氣清潔不便、操作功能複雜、遠端控制反應不佳、冷房溫度不符合個人期待，以及智慧功能可能造成過度調節等情況。\n\n受訪者期待智慧冷氣能提供自動溫度調整、遠端預冷、空氣品質偵測、清潔提醒及節能控制，同時保留手動調整的能力。",
+            "task": "",
+            "user_goal": ""
+          }
+        ]
+      },
+      {
+        "key": "input/need_clues",
+        "version": 1,
+        "payload": []
+      }
+    ]
+  },
+  "inputs_hash": "7a0dac620afedbad2f89b894cdeedeef7be7e27f6be35974bacac6947232ab34",
+  "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/DEV2-FRESH-R6B-20261122/variants/B1/rep01/runs/DEV2_AC_INTERVIEW8/B1/RUN-20261122T114006-7637d7/agent_tasks/soc_evaluator__evaluate_soc__a1__7a0dac62/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "assessments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "requirement_id",
+            "ratings",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "requirement_id": {
+              "type": "string"
+            },
+            "ratings": {
+              "type": "object",
+              "required": [
+                "comprehensibility",
+                "manageability",
+                "meaningfulness"
+              ],
+              "properties": {
+                "comprehensibility": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "manageability": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "meaningfulness": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "system_level_rationale": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "dimension_rationales": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "dimension",
+            "mechanism",
+            "basis",
+            "evidence_ids",
+            "rationale"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "dimension": {
+              "enum": [
+                "comprehensibility",
+                "manageability",
+                "meaningfulness"
+              ]
+            },
+            "mechanism": {
+              "type": "string"
+            },
+            "basis": {
+              "enum": [
+                "participant_statement",
+                "use_context_goal",
+                "design_mechanism"
+              ]
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rationale": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "abstain_diagnoses": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "dimensions",
+            "reason",
+            "missing",
+            "note"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "dimensions": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "comprehensibility",
+                  "manageability",
+                  "meaningfulness"
+                ]
+              }
+            },
+            "reason": {
+              "enum": [
+                "missing_evidence",
+                "inadequate_reasoning",
+                "evaluation_limitation"
+              ]
+            },
+            "missing": {
+              "type": "string"
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "assessments",
+      "dimension_rationales",
+      "abstain_diagnoses"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8+CSI-0.1-20261118+R-v0.10.10"
+}

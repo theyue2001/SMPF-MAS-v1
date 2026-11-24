@@ -1,0 +1,3472 @@
+{
+  "task_id": "quality_checker__semantic_qc__a3__8237b642",
+  "subagent": "smpf-quality-checker",
+  "agent_id": "quality_checker",
+  "task": "semantic_qc",
+  "case_id": "DEV2_AC_INTERVIEW8",
+  "attempt": 3,
+  "replicate": 1,
+  "created_at": "2026-11-23T12:20:53.592+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "quality_checker/semantic_qc@v5+r0107+r0108+r01010+csi01+4d8feafffb",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: semantic_qc\nAdvisory review of `inputs.stage_output` against `inputs.evidence` (and the approved URs/DRs when given). Report only concrete problems, each with the subject id, one allowed `code` and the evidence IDs involved: evidence that does not support the claim (`EVIDENCE_DOES_NOT_SUPPORT`), researcher inference or a group summary presented as one user's voice (`RESEARCHER_INFERENCE_AS_USER_VOICE`), doubtful or inconsistently applied classifications (`CLASSIFICATION_DOUBT`), compound or duplicate needs (`COMPOUND_NEED`, `DUPLICATE_MEANING`), needs without support (`UNSUPPORTED_NEED`), at G1 a UR written as a design requirement — a specific UI element, mechanism, parameter value or implementation instead of the user need (`SOLUTION_AS_NEED`), adjective-only or unverifiable DRs (`VAGUE_REQUIREMENT`), doubtful relation strengths (`RELATION_DOUBT`), weak SOC rationales (`SOC_RATIONALE_WEAK`), SOC derived from the emotion category (`SOC_DERIVED_FROM_CATEGORY`), anything else (`OTHER`). Never rewrite, re-classify or re-score content. If `inputs.human_adjudication` is present (revalidation after a human decision at G1, or at G2 where it holds the decided relation values, DR wording and roof rationale corrections, plus `earlier_decisions` from earlier G2 rounds and `accepted_findings` the person explicitly accepted), the person has already decided those points: do not dispute or repeat the decided points or the accepted findings; report only a decision that was not applied faithfully (`OTHER`), a new problem the revision introduced, or a problem in a UR the person did not decide that the earlier review missed. No findings is a valid result.\n`human_adjudication.earlier_need_decisions` are the person's decisions from earlier adjudication rounds and `human_adjudication.conflicts` holds every round's conflict rulings; they are decided as well.\nAt G2, `drop_need_columns` (in `human_adjudication` or an `earlier_decisions` entry) lists URs the person removed at G1; their relation columns were dropped on purpose. A DR left without a linked UR is already routed to the person by the engine and need not be reported again.\nChecklist (prompt v4, `inputs.checklist_version`). `inputs.checklist` lists every item you must check. Return `checklist_results` with exactly one entry per listed `item_id`: `verdict` `ok` (checked, no concrete problem), `finding` (you report at least one finding whose `subject` is that `item_id`, or the DR of a relation cell or SOC rating item), or `not_applicable` (the checks do not apply; say why in `note`). A missing, duplicate or unlisted `item_id`, or a `finding` verdict without a matching finding, makes the review incomplete, and the gate treats an incomplete review as not performed. Use the checklist `item_id` as the finding `subject` where it fits. Checks per item `type`:\n- `need` (G1, a UR): every cited evidence supports the UR as written; no researcher inference or group summary presented as one user's voice; the two-layer classification follows the SOP and is applied like the other URs; atomic, not a duplicate; a user need, not a design solution.\n- `requirement` (G2, a DR): verifiable, not adjective-only; supported by its evidence; consistent with its linked URs; a dependency on another DR is stated where the DR relies on it; the status and uncertainties are honest.\n- `relation` (G2, a non-zero cell `DRxx|URyy`): the strength is supported by the evidence of the UR and the DR and is applied consistently with the other cells of the same UR column and the same DR; a negative effect is not entered as a positive strength.\n- `roof` (G2, `roof:DRa~DRb`): the correlation type and the rationale are supported by evidence; the rationale claims no more than the evidence shows.\n- `soc_rating` (G3, `DRxx:dimension`): the rating follows the scoring anchors in the same way across DRs for that dimension; the rationale and evidence support it; it is not derived from the emotion category; an abstention is justified (not a rating the evidence could support).\n`inputs.review_scope` is `full` (every item of the output) or `impact` (between revisions: only the listed items, which changed since the last complete review or can be affected by those changes; `inputs.change_impact.changed_items` names the changes, and each item's `reasons` says why it is listed). In an impact review give verdicts for the listed items only; you may still report a concrete problem you notice elsewhere. Before a gate can pass, the output always gets a full review.\nAt G3, `inputs.human_soc_reviews` holds ratings a person entered through the human SOC rating review (P1). `stage_output` shows them laid over the candidate ratings, and each affected assessment keeps the records in `human_reviews`. Check a human-entered rating exactly like a candidate rating (the same anchors, rationale and evidence checks) and report a concrete problem as a finding for the person to decide; never change, re-score or fill a rating.\nChecklist v2 (prompt v5, `inputs.checklist_version` = `qc-checklist-2`; it keeps every check above and adds one). Design-detail check, on every review (full and impact, first review included): each clause of a DR `requirement_text` and its verification clause, a roof `rationale`, a UR `text` (G1) or a SOC `system_level_rationale` (G3) that names a concrete interface element (screen, page, view, card, button, menu, widget), an entry point (notification, push, home page, settings page, shortcut) or a state or mode (e.g. a paused state, a recovery time) must be either (a) supported by the cited evidence, (b) explicitly labelled as a provisional design hypothesis (暫定設計假設 / design hypothesis) with a way to verify it, or (c) taken from another DR that is stated as a dependency. Otherwise report it on that item: `EVIDENCE_DOES_NOT_SUPPORT` when the detail is presented as required or supported but is neither in the evidence nor labelled; `VAGUE_REQUIREMENT` when it is labelled but cannot be verified; at G1 `SOLUTION_AS_NEED`; at G3 `SOC_RATIONALE_WEAK` when a rating rests on such a detail. Quote the clause in `message`. A checklist entry may carry `attention`: deterministic hints from the engine (the clauses that name such details and whether the text has a hypothesis label anywhere). Check every hinted clause and any other clause that names such a detail; a hint is not a finding, a label elsewhere in the text may cover the clause, and an item without hints can still have a finding. Report problems only; never rewrite, re-label, re-score or fill content.\nRound-1 additions (prompt v6, engine 0.5.2 candidate), checked on every review together with the checklist above; codes are the existing ones. `requirement` items: a number, count, tolerance or default in the text or verification that is neither in the cited evidence nor marked as a design-team decision (`EVIDENCE_DOES_NOT_SUPPORT`); a DR that joins separately buildable functions for different URs (`OTHER`, quote both parts); a verification that does not test the property the DR is rated to deliver for its strongest URs (`VAGUE_REQUIREMENT`). `need` items: an excerpt stating a psychological or affective state cited only by a functional UR (`OTHER`); opposite preferences of participants not reported as a conflict (`OTHER`). `soc_rating` items: a rating lowered or raised because of the amount of evidence, a rating based on a verification, test or back-office procedure, uncertainty encoded as a middle value, the same reason given different ratings for the same dimension, or meaningfulness that does not follow the SOP definition (`SOC_RATIONALE_WEAK`). Report problems only; never rewrite, re-label, re-score or fill content.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# 品質檢核代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\n品質檢核代理，監督型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\n每個 Stage 結果、Evidence 索引、Schema、規則、權限清單。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\npass/return/blocked/escalate 與差異報告。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n直接修改分類、設計要求或 SOC 評分。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n有來源幻覺/越權/無效值/衝突時阻擋或升級。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they differ from the role specification or SOP above, these rules take precedence.\nThis run follows the researcher's handbook v0.10.7 as amended by v0.10.8. Formulas, the four stages, the four gates, the seven agents and the three rankings are unchanged. Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no minimum (never pad). Never merge, drop or split anything only to meet a limit, never drop a need because of low frequency or an unapproved importance, and never imagine missing evidence. When a limit cannot be met by reasonable integration, keep everything, say so, and leave the decision to the researcher (the engine escalates it). Anchors marked candidate are not validated: do not call them official rules.\n\nHandbook v0.10.7 additions (same codes, report problems only, never rewrite):\n- G1: `stage_output.candidate_needs` and `ur_details` hold the candidate -> formal UR trace. Report on the formal UR: candidates integrated although their core purpose, context or expected result differ, or information lost by an integration (`COMPOUND_NEED` or `OTHER`); a `not_carried` candidate that is a real user need, or one dropped for frequency, importance or the limit (`OTHER`, subject = the candidate id); `support_type: direct` for what is only researcher inference (`RESEARCHER_INFERENCE_AS_USER_VOICE`), also for a single sub-aspect in `sub_aspects`.\n- G2: report on the DR or cell: a `relation_notes` reason the cited excerpts do not support (`EVIDENCE_DOES_NOT_SUPPORT`) or a strength that does not fit the candidate r anchors (`RELATION_DOUBT`); a `core_name` that does not name the DR's one core solution or joins several functions (`VAGUE_REQUIREMENT`); a specification value labelled `user_statement` that the excerpt does not contain (`EVIDENCE_DOES_NOT_SUPPORT`). Report on the UR: a `coverage` status `full` that the DRs do not justify, or a gap that is not described (`OTHER`); likewise for each `aspect_coverage` entry of a UR with `sub_aspects`.\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nHandbook v0.10.8 additions (same codes, report problems only, never rewrite): G1 - an `evidence_audit` status the excerpt does not justify, an item with a psychological-support signal left out of every UR without a sound reason, a merge of URs whose core purposes differ, a classification reason that does not follow from the cited evidence (`CLASSIFICATION_DOUBT` / `COMPOUND_NEED` / `OTHER`). G2 - a k candidate whose consequences are not in the evidence or that rests on frequency only (`EVIDENCE_DOES_NOT_SUPPORT`), a `principal_requirement` that bundles several requirements or is not testable, verification criteria that are not observable (`VAGUE_REQUIREMENT`), a technical capability presented as a user need or as verified (`UNSUPPORTED_NEED`), a relation strength whose `strength_rationale` does not fit the anchors (`RELATION_DOUBT`). G3 - a rating without evidence on the chain, a middle value used for missing evidence, the same evidence treated differently for meaningfulness across DRs (`SOC_RATIONALE_WEAK`).\n\n# Handbook v0.10.10-dev rules R01-R14 (researcher instruction 2026-11-22, RD-V01010-20261122). They add to the rules above; no formula, anchor, weight or threshold changes, and there is no limit on the number of URs or DRs.\nNever invent interview statements, technical performance, measurable targets, user outcomes, ratings or approvals. Keep four kinds of evidence apart: (A) evidence of a genuine user need, (B) evidence for the proposed design mechanism, (C) technical feasibility, (D) actual effectiveness. A reasonable DR candidate may stay although its implementation is untested; label the untested part as an assumption, and never classify that alone as a failure of requirement coverage. When the need itself is ambiguous or the design inference is unsupported, say UNCERTAIN or NEEDS_REVIEW. There is no limit on the number of URs or DRs and no minimum.\n\nR09 / R11 / R12 - check and flag only. A proposal is not a fix; a warning that disappears is not proof of correction; an accepted limitation is not a verified fix. Separate blocking issues (material missing need, incorrect evidence, unresolved significant scoring dispute, unauthorised assumption, unresolved high-risk conflict) from non-blocking ones (documented untested feasibility, approved limitations). Check risk screens against the DR text and escalate serious risks. When agents disagree, compare the original evidence and scoring rules, name the disputed point and return it to the responsible domain agent; never overwrite a rating.\n\n# CSI-0.1 rules (researcher instruction 2026-11-18, RD-CSI-20261118; development trial). They add to the rules above and never change a formula, an anchor or a threshold.\nInput fidelity. Every evidence item has a provenance class: `participant_primary` (a participant's own statement, an observation or a survey answer), `research_team_synthesis` (the research team's summary, a need clue from the Google Form, any `researcher_inference` item; its locator starts with `FORM:` when it comes from the form) and, for everything you write yourself, `ai_derived`. Keep them apart: never present research-team synthesis or your own interpretation as what a participant said.\nQuotations. Text inside 「」, “” or 『』 next to an evidence ID is read as that participant's words. Such a quotation must be copied verbatim from the cited item's `text` (you may cut with … but never reword, merge two items or translate). If you want to paraphrase, write it without quote marks. Never invent a quotation, a transcript line, a respondent-level statement or an evidence ID. The engine checks every quoted span against the case evidence; a span that occurs in no evidence text is returned to you, one that occurs in another item than the one you cite goes to a person.\nMissing information stays missing: when the evidence does not support a judgement, say what is missing; never fill it from imagination.\n\nCSI-0.1 additions (report problems only; never rewrite):\n- G1: a UR marked `direct` whose cited excerpts are research-team synthesis or do not state the need (`RESEARCHER_INFERENCE_AS_USER_VOICE`); a solution proposed by participants stated as the need itself (`SOLUTION_AS_NEED`).\n- G2: a relation reason not supported by the UR's own excerpts (`EVIDENCE_DOES_NOT_SUPPORT`); a DR that bundles independent solutions or duplicates another DR (`COMPOUND_NEED` / `DUPLICATE_MEANING`); a design solution presented as a feature participants asked for, or a design assumption without support (`UNSUPPORTED_NEED`); a coverage status `full` although part of the UR's core purpose is unmet (`OTHER`); a `dr_type` that does not fit (`OTHER`).\n- G3: a rating whose mechanism does not hold, a rating raised because the DR merely looks supportive, or an abstention whose diagnosis does not fit (`SOC_RATIONALE_WEAK`).",
+  "revision_notes": [],
+  "inputs": {
+    "gate_id": "G1",
+    "stage_output": {
+      "candidate_needs": [
+        {
+          "candidate_id": "C01",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0012"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "Same core purpose as C03, C05, C06 and C07: feeling cool and comfortable with the AC in use.",
+          "text": "P02: the unit is very cool"
+        },
+        {
+          "candidate_id": "C02",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0012"
+          ],
+          "formal_need_ids": [
+            "UR18"
+          ],
+          "reason": null,
+          "text": "P02: laundry can be dried indoors"
+        },
+        {
+          "candidate_id": "C03",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0021"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "Same cool-and-comfortable purpose; the mood part is C04.",
+          "text": "P03: coolness relieves a stuffy-hot feeling"
+        },
+        {
+          "candidate_id": "C04",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0021"
+          ],
+          "formal_need_ids": [
+            "UR25"
+          ],
+          "reason": "Psychological-support content; same purpose as C32 and C33.",
+          "text": "P03: coolness relieves a restless mood"
+        },
+        {
+          "candidate_id": "C05",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0038"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "Same purpose as C01.",
+          "text": "P05: the unit is very cool"
+        },
+        {
+          "candidate_id": "C06",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0046"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "Same purpose as C01; comfort outcome noted in classification_review.",
+          "text": "P06: the body feels comfortable"
+        },
+        {
+          "candidate_id": "C07",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0063"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "Same purpose as C01.",
+          "text": "P08: the unit is cool"
+        },
+        {
+          "candidate_id": "C08",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0063"
+          ],
+          "formal_need_ids": [
+            "UR16"
+          ],
+          "reason": "Joined with the breathability wish (C52) of the same participant as two sub-aspects.",
+          "text": "P08: air circulation as an advantage"
+        },
+        {
+          "candidate_id": "C09",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0003"
+          ],
+          "formal_need_ids": [
+            "UR02"
+          ],
+          "reason": null,
+          "text": "P01: fast cooling as an advantage"
+        },
+        {
+          "candidate_id": "C10",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0003"
+          ],
+          "formal_need_ids": [
+            "UR04"
+          ],
+          "reason": "Same purpose as C12 to C15: low electricity use or bill.",
+          "text": "P01: energy saving as an advantage"
+        },
+        {
+          "candidate_id": "C11",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0003"
+          ],
+          "formal_need_ids": [
+            "UR03"
+          ],
+          "reason": null,
+          "text": "P01: operating sound not loud as an advantage"
+        },
+        {
+          "candidate_id": "C12",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0004"
+          ],
+          "formal_need_ids": [
+            "UR04"
+          ],
+          "reason": "Same purpose as C10.",
+          "text": "P01: electricity bill still high"
+        },
+        {
+          "candidate_id": "C13",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0013"
+          ],
+          "formal_need_ids": [
+            "UR04"
+          ],
+          "reason": "Same purpose as C10.",
+          "text": "P02: electricity is very expensive"
+        },
+        {
+          "candidate_id": "C14",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0009"
+          ],
+          "formal_need_ids": [
+            "UR04"
+          ],
+          "reason": "Same purpose as C10; the price-based mechanism is a solution idea.",
+          "text": "P01: saving money by electricity price"
+        },
+        {
+          "candidate_id": "C15",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0049"
+          ],
+          "formal_need_ids": [
+            "UR04"
+          ],
+          "reason": "Same purpose as C10; the mechanism is a solution idea.",
+          "text": "P06: energy saving through smart temperature adjustment"
+        },
+        {
+          "candidate_id": "C16",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0004"
+          ],
+          "formal_need_ids": [
+            "UR21"
+          ],
+          "reason": "Same purpose and result as C17.",
+          "text": "P01: remote has too many, complicated buttons"
+        },
+        {
+          "candidate_id": "C17",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0013"
+          ],
+          "formal_need_ids": [
+            "UR21"
+          ],
+          "reason": "Same purpose and result as C16.",
+          "text": "P02: unfamiliar with remote button functions"
+        },
+        {
+          "candidate_id": "C18",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0004"
+          ],
+          "formal_need_ids": [
+            "UR19"
+          ],
+          "reason": "Same purpose as C19 to C22: cleaning the unit is not a troublesome chore.",
+          "text": "P01: filter cleaning is troublesome"
+        },
+        {
+          "candidate_id": "C19",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0013"
+          ],
+          "formal_need_ids": [
+            "UR19"
+          ],
+          "reason": "Same purpose as C18.",
+          "text": "P02: filter cleaning is troublesome and the unit is high and hard to remove"
+        },
+        {
+          "candidate_id": "C20",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0016"
+          ],
+          "formal_need_ids": [
+            "UR19"
+          ],
+          "reason": "Same purpose as C18; the dust detail is kept in the note.",
+          "text": "P02: blades get dusty in winter, wishes automatic cleaning"
+        },
+        {
+          "candidate_id": "C21",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0018"
+          ],
+          "formal_need_ids": [
+            "UR19"
+          ],
+          "reason": "Same purpose as C18.",
+          "text": "P02: does not want to wash the air conditioner"
+        },
+        {
+          "candidate_id": "C22",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0025"
+          ],
+          "formal_need_ids": [
+            "UR19"
+          ],
+          "reason": "Same purpose as C18; automatic cleaning is a solution idea.",
+          "text": "P03: wishes the filter to clean itself"
+        },
+        {
+          "candidate_id": "C23",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0013"
+          ],
+          "formal_need_ids": [
+            "UR10"
+          ],
+          "reason": null,
+          "text": "P02: dead spots and uneven hot and cold in the room"
+        },
+        {
+          "candidate_id": "C24",
+          "disposition": "not_carried",
+          "evidence_ids": [
+            "E-SRC-INT01-0007"
+          ],
+          "formal_need_ids": [],
+          "reason": "A feature idea; P01 gives no reason or problem behind it, so no need is stated and none is inferred (it might be energy, but this is not said). For a person to review.",
+          "text": "P01: automatically switch off when nobody is in the room"
+        },
+        {
+          "candidate_id": "C25",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0007"
+          ],
+          "formal_need_ids": [
+            "UR20"
+          ],
+          "reason": "Same purpose as C26 to C28: knowing in time that maintenance is needed. The fault-detection part is a sub-aspect with insufficient support.",
+          "text": "P01: automatic reminder to clean the filter or detect a fault"
+        },
+        {
+          "candidate_id": "C26",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0058"
+          ],
+          "formal_need_ids": [
+            "UR20"
+          ],
+          "reason": "Same purpose as C25.",
+          "text": "P07: filter-cleaning reminder"
+        },
+        {
+          "candidate_id": "C27",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0064"
+          ],
+          "formal_need_ids": [
+            "UR20"
+          ],
+          "reason": "States the knowledge gap behind C25, C26 and C28.",
+          "text": "P08: does not know when to clean the filter, which leads to dripping"
+        },
+        {
+          "candidate_id": "C28",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0067"
+          ],
+          "formal_need_ids": [
+            "UR20"
+          ],
+          "reason": "Same purpose as C25.",
+          "text": "P08: reminder to change the filter"
+        },
+        {
+          "candidate_id": "C29",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0006"
+          ],
+          "formal_need_ids": [
+            "UR05"
+          ],
+          "reason": "Same purpose as C30 and C31: the home is already cool on arrival.",
+          "text": "P01: switching on before getting home from work"
+        },
+        {
+          "candidate_id": "C30",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0025"
+          ],
+          "formal_need_ids": [
+            "UR05"
+          ],
+          "reason": "Same purpose as C29.",
+          "text": "P03: pre-cooling before entering the room"
+        },
+        {
+          "candidate_id": "C31",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0037",
+            "E-SRC-INT01-0041"
+          ],
+          "formal_need_ids": [
+            "UR05"
+          ],
+          "reason": "Same purpose as C29; the result in use.",
+          "text": "P05: starts the unit by phone before getting home and comes home to a cool house"
+        },
+        {
+          "candidate_id": "C32",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0041"
+          ],
+          "formal_need_ids": [
+            "UR25"
+          ],
+          "reason": "Psychological-support content; same purpose as C04 and C33.",
+          "text": "P05: feels good on coming home to a cool house"
+        },
+        {
+          "candidate_id": "C33",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0030"
+          ],
+          "formal_need_ids": [
+            "UR25"
+          ],
+          "reason": "Same purpose as C04.",
+          "text": "P04: pleasant mood as the biggest advantage"
+        },
+        {
+          "candidate_id": "C34",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0040"
+          ],
+          "formal_need_ids": [
+            "UR06"
+          ],
+          "reason": "Shows use of an easy way to start; same purpose as C35 and C36.",
+          "text": "P05: starts the unit from the phone"
+        },
+        {
+          "candidate_id": "C35",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0043"
+          ],
+          "formal_need_ids": [
+            "UR06"
+          ],
+          "reason": "Same purpose as C36; voice control is a solution idea.",
+          "text": "P05: voice control to switch on at any time"
+        },
+        {
+          "candidate_id": "C36",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0057"
+          ],
+          "formal_need_ids": [
+            "UR06"
+          ],
+          "reason": "Convenience of starting; the excerpt does not say the room was already cool.",
+          "text": "P07: a unit that starts on entering the room is convenient"
+        },
+        {
+          "candidate_id": "C37",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0009"
+          ],
+          "formal_need_ids": [
+            "UR07"
+          ],
+          "reason": "Same purpose as C38 to C40: operation fits own habits and preferred temperature.",
+          "text": "P01: the unit learns arrival time and preferred temperature"
+        },
+        {
+          "candidate_id": "C38",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0008"
+          ],
+          "formal_need_ids": [
+            "UR07"
+          ],
+          "reason": "Same purpose as C37.",
+          "text": "P01: AI adjusting automatically is convenient"
+        },
+        {
+          "candidate_id": "C39",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0026"
+          ],
+          "formal_need_ids": [
+            "UR07"
+          ],
+          "reason": "Same purpose as C37.",
+          "text": "P03: AI adaptation is convenient"
+        },
+        {
+          "candidate_id": "C40",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0068"
+          ],
+          "formal_need_ids": [
+            "UR07"
+          ],
+          "reason": "Same purpose as C37.",
+          "text": "P08: AI adaptation is more convenient"
+        },
+        {
+          "candidate_id": "C41",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0008"
+          ],
+          "formal_need_ids": [
+            "UR26"
+          ],
+          "reason": "States the condition for feeling safe; same purpose as C42 to C45.",
+          "text": "P01: accepts data collection as long as it is not passed on"
+        },
+        {
+          "candidate_id": "C42",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0017"
+          ],
+          "formal_need_ids": [
+            "UR26"
+          ],
+          "reason": "Trust as a condition; same purpose as C41.",
+          "text": "P02: concern about data depends on trust in the brand"
+        },
+        {
+          "candidate_id": "C43",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0026"
+          ],
+          "formal_need_ids": [
+            "UR26"
+          ],
+          "reason": "Feeling of safety; same purpose as C41.",
+          "text": "P03: adaptation does not feel dangerous"
+        },
+        {
+          "candidate_id": "C44",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0042"
+          ],
+          "formal_need_ids": [
+            "UR26"
+          ],
+          "reason": "Fear stated; same purpose as C41.",
+          "text": "P05: afraid of data collection"
+        },
+        {
+          "candidate_id": "C45",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0050"
+          ],
+          "formal_need_ids": [
+            "UR26"
+          ],
+          "reason": "Fear stated; same purpose as C41.",
+          "text": "P06: afraid, as if a camera is watching"
+        },
+        {
+          "candidate_id": "C46",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0016"
+          ],
+          "formal_need_ids": [
+            "UR11"
+          ],
+          "reason": "Same sleep context and result as C47.",
+          "text": "P02: gets colder and colder during sleep, wants constant temperature"
+        },
+        {
+          "candidate_id": "C47",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0064"
+          ],
+          "formal_need_ids": [
+            "UR11"
+          ],
+          "reason": "Same sleep context and result as C46.",
+          "text": "P08: sometimes very cold on waking"
+        },
+        {
+          "candidate_id": "C48",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0031"
+          ],
+          "formal_need_ids": [
+            "UR12"
+          ],
+          "reason": "Same purpose as C49 to C52: felt temperature neither too cold nor too hot; no situation stated.",
+          "text": "P04: sometimes too cold"
+        },
+        {
+          "candidate_id": "C49",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0064"
+          ],
+          "formal_need_ids": [
+            "UR12"
+          ],
+          "reason": "Same purpose as C48.",
+          "text": "P08: sometimes so hot as to sweat, and cold when it suddenly rains"
+        },
+        {
+          "candidate_id": "C50",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0067"
+          ],
+          "formal_need_ids": [
+            "UR12"
+          ],
+          "reason": "Same purpose as C48; adjusting by time and weather is a solution idea.",
+          "text": "P08: adjustment by time and weather"
+        },
+        {
+          "candidate_id": "C51",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0068"
+          ],
+          "formal_need_ids": [
+            "UR12"
+          ],
+          "reason": "Same purpose as C48.",
+          "text": "P08: temperature adjusted to what is comfortable for the human body"
+        },
+        {
+          "candidate_id": "C52",
+          "disposition": "split",
+          "evidence_ids": [
+            "E-SRC-INT01-0069"
+          ],
+          "formal_need_ids": [
+            "UR17",
+            "UR16",
+            "UR12"
+          ],
+          "reason": "Three independently satisfiable results in one wish: no wind feeling (UR17), breathability (UR16, with C08) and suitable temperature (UR12).",
+          "text": "P08: no wind feeling but breathable and suitable temperature"
+        },
+        {
+          "candidate_id": "C53",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0016"
+          ],
+          "formal_need_ids": [
+            "UR14"
+          ],
+          "reason": null,
+          "text": "P02: skin gets drier the longer the unit blows"
+        },
+        {
+          "candidate_id": "C54",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0018"
+          ],
+          "formal_need_ids": [
+            "UR09"
+          ],
+          "reason": null,
+          "text": "P02: each person in a shared room gets the temperature that suits their body"
+        },
+        {
+          "candidate_id": "C55",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0018"
+          ],
+          "formal_need_ids": [
+            "UR15"
+          ],
+          "reason": null,
+          "text": "P02: clean air like forest air"
+        },
+        {
+          "candidate_id": "C56",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0027"
+          ],
+          "formal_need_ids": [
+            "UR08"
+          ],
+          "reason": null,
+          "text": "P03: cool only the area where people are"
+        },
+        {
+          "candidate_id": "C57",
+          "disposition": "not_carried",
+          "evidence_ids": [
+            "E-SRC-INT01-0025"
+          ],
+          "formal_need_ids": [],
+          "reason": "A pure solution idea; P03 gives no problem or reason, so no need is stated. The possibly related needs (even temperature, UR10; cooling only where people are, UR08) are stated by other excerpts and are not inferred from this idea. For a person to review.",
+          "text": "P03: laser scanning of high temperature for priority cooling"
+        },
+        {
+          "candidate_id": "C58",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0022"
+          ],
+          "formal_need_ids": [
+            "UR22"
+          ],
+          "reason": null,
+          "text": "P03: operating the remote correctly in the dark"
+        },
+        {
+          "candidate_id": "C59",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0033"
+          ],
+          "formal_need_ids": [
+            "UR28"
+          ],
+          "reason": "Same participant and purpose as C60.",
+          "text": "P04: smart functions not needed, prefers a single function"
+        },
+        {
+          "candidate_id": "C60",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E-SRC-INT01-0034"
+          ],
+          "formal_need_ids": [
+            "UR28"
+          ],
+          "reason": "Same participant and purpose as C59.",
+          "text": "P04: knows personally whether sleep is good"
+        },
+        {
+          "candidate_id": "C61",
+          "disposition": "not_carried",
+          "evidence_ids": [
+            "E-SRC-INT01-0035"
+          ],
+          "formal_need_ids": [],
+          "reason": "Two solution ideas with no stated problem or purpose; the need behind them is not stated and is not filled in. For a person to review.",
+          "text": "P04: portable unit or cooling of a whole area"
+        },
+        {
+          "candidate_id": "C62",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0039"
+          ],
+          "formal_need_ids": [
+            "UR24"
+          ],
+          "reason": null,
+          "text": "P05: battery in the remote is hard to take out"
+        },
+        {
+          "candidate_id": "C63",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0047"
+          ],
+          "formal_need_ids": [
+            "UR23"
+          ],
+          "reason": null,
+          "text": "P06: cannot tell whether the unit was switched off"
+        },
+        {
+          "candidate_id": "C64",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0055"
+          ],
+          "formal_need_ids": [
+            "UR13"
+          ],
+          "reason": null,
+          "text": "P07: one-degree adjustment differs too much"
+        },
+        {
+          "candidate_id": "C65",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0059"
+          ],
+          "formal_need_ids": [
+            "UR27"
+          ],
+          "reason": null,
+          "text": "P07: changes airflow, direction and temperature personally"
+        },
+        {
+          "candidate_id": "C66",
+          "disposition": "split",
+          "evidence_ids": [
+            "E-SRC-INT01-0060"
+          ],
+          "formal_need_ids": [
+            "UR30",
+            "UR31"
+          ],
+          "reason": "Two attributes that can be met separately, with different classifications (form versus use) and no stated link.",
+          "text": "P07: light weight and easy installation"
+        },
+        {
+          "candidate_id": "C67",
+          "disposition": "not_carried",
+          "evidence_ids": [
+            "E-SRC-INT01-0060"
+          ],
+          "formal_need_ids": [],
+          "reason": "A feature idea with no stated problem or purpose; humidity is not stated as a need in any excerpt. The temperature part overlaps the need already in UR12. For a person to review.",
+          "text": "P07: adjusts temperature and humidity by indoor temperature difference"
+        },
+        {
+          "candidate_id": "C68",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E-SRC-INT01-0065",
+            "E-SRC-INT01-0066"
+          ],
+          "formal_need_ids": [
+            "UR29"
+          ],
+          "reason": null,
+          "text": "P08: felt automatic air direction but does not know its actual effect"
+        }
+      ],
+      "case_id": "DEV2_AC_INTERVIEW8",
+      "classification_review": [
+        {
+          "alternatives": [
+            {
+              "design_category": "emotion",
+              "experience_level": null,
+              "reason": "E-SRC-INT01-0021 (relief from stuffy heat) and E-SRC-INT01-0046 (body feels comfortable) can be read as a comfort or wellbeing outcome rather than the product's cooling function."
+            }
+          ],
+          "need_id": "UR01"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "behavioral",
+              "reason": "Cooling speed can be read as efficiency of reaching the wanted state (behavioral) rather than a directly felt quality (visceral)."
+            }
+          ],
+          "need_id": "UR02"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "form",
+              "experience_level": null,
+              "reason": "Sound is a directly perceived sensory quality; the SOP form definition includes 'sensory form'. The excerpt states only that sound is not loud (performance), so function is kept as primary."
+            }
+          ],
+          "need_id": "UR03"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "behavioral",
+              "reason": "Electricity cost could be read as part of how the user runs the unit (behavioral) rather than a cost evaluation (reflective)."
+            }
+          ],
+          "need_id": "UR04"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "P05 reaches the result by starting from the phone, which is an operation path (use)."
+            },
+            {
+              "design_category": null,
+              "experience_level": "visceral",
+              "reason": "P05 reports the felt coolness on arrival (E-SRC-INT01-0041), a direct sensation."
+            }
+          ],
+          "need_id": "UR05"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "Automatic start on entering is a capability the product provides (function), not only an operation path."
+            }
+          ],
+          "need_id": "UR06"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "Learning habits is a capability the product provides (function); here it is read as how the unit is operated for the user (use)."
+            }
+          ],
+          "need_id": "UR07"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "The step size is an aspect of operating the temperature setting (use) as well as of the unit's capability (function)."
+            }
+          ],
+          "need_id": "UR13"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "P02 and P03 wish for automatic cleaning, a capability (function); the need as stated is the chore and access problem (use)."
+            }
+          ],
+          "need_id": "UR19"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "Reminding is a capability the product provides (function); the need as stated is a knowledge gap in a maintenance routine (use)."
+            }
+          ],
+          "need_id": "UR20"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "form",
+              "experience_level": "visceral",
+              "reason": "Mistakes may come from the physical shape of the remote that cannot be told apart by touch in the dark (form)."
+            }
+          ],
+          "need_id": "UR22"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "form",
+              "experience_level": null,
+              "reason": "The difficulty may come from the physical structure of the battery compartment (form)."
+            }
+          ],
+          "need_id": "UR24"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": "behavioral",
+              "reason": "A preference for a single function can be read as a wish for simple operation (use) rather than a judgement about what functions are needed (reflective, function)."
+            }
+          ],
+          "need_id": "UR28"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "emotion",
+              "experience_level": null,
+              "reason": "Not knowing the effect may concern trust in or reassurance about the function (emotion)."
+            },
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "An explanation of the function's effect could be a capability of the product (function)."
+            }
+          ],
+          "need_id": "UR29"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": "behavioral",
+              "reason": "Light weight may matter when handling or carrying the unit (behavioral, use); the excerpt gives no reason."
+            }
+          ],
+          "need_id": "UR30"
+        }
+      ],
+      "conflicts": [
+        "[evidence_contradiction] P01 | E-SRC-INT01-0001,E-SRC-INT01-0005 | P01 gives a unit with a smart-air-conditioner function in E-SRC-INT01-0001, but says in E-SRC-INT01-0005 that P01 has not used a smart air conditioner. Which statement describes P01's real experience is not decided here; E-SRC-INT01-0006 and -0007 are read as wishes, not as experience.",
+        "[evidence_contradiction] UR07+UR27+UR28 | E-SRC-INT01-0008,E-SRC-INT01-0009,E-SRC-INT01-0026,E-SRC-INT01-0068,E-SRC-INT01-0033,E-SRC-INT01-0034,E-SRC-INT01-0059 | Different participants hold opposite views on smart adaptation to habits. P01, P03 and P08 find AI adjustment convenient and P01 wants the unit to learn habits (UR07). P04 does not need smart functions and prefers a single function (UR28), and P07 does not need habit-based settings because P07 changes airflow, direction and temperature personally (UR27). Both sides are kept as separate URs with their usage modes (adaptive use versus self-adjusting use); the design team decides.",
+        "[evidence_contradiction] UR26+UR07 | E-SRC-INT01-0042,E-SRC-INT01-0050,E-SRC-INT01-0008,E-SRC-INT01-0026,E-SRC-INT01-0017 | Attitudes to data collection differ. P05 and P06 state fear (E-SRC-INT01-0042, E-SRC-INT01-0050), P01 accepts it as long as data is not passed on (E-SRC-INT01-0008), P03 does not find it dangerous (E-SRC-INT01-0026), and P02 says it depends on trust in the brand (E-SRC-INT01-0017). UR26 keeps the need for feeling safe and records the conditions; it does not claim all participants share the fear.",
+        "[interpretation_dispute] UR08+C61 | E-SRC-INT01-0027,E-SRC-INT01-0035 | Opposite directions on the extent of cooling: P03 wants only the occupied area cooled instead of the whole space (E-SRC-INT01-0027, UR08), while P04 imagines cooling a whole area beyond one closed room (E-SRC-INT01-0035, not carried as a UR because no need is stated). Whether these are opposite needs or only different ideas cannot be decided from the evidence."
+      ],
+      "dedup_review": {
+        "merges": [
+          {
+            "from": [
+              "C01",
+              "C03",
+              "C05",
+              "C06",
+              "C07"
+            ],
+            "into": [
+              "UR01"
+            ],
+            "note": "Same core purpose (the room and body feel cool and comfortable), same context (the AC in use), same expected result; five participants state it as the valued result. The relief-of-restlessness part of C03 is kept separately in C04 -> UR25."
+          },
+          {
+            "from": [
+              "C10",
+              "C12",
+              "C13",
+              "C14",
+              "C15"
+            ],
+            "into": [
+              "UR04"
+            ],
+            "note": "Same purpose: lower electricity use or bill. Price-based adjustment and smart temperature adjustment are solution ideas noted in ambiguity_note."
+          },
+          {
+            "from": [
+              "C18",
+              "C19",
+              "C20",
+              "C21",
+              "C22"
+            ],
+            "into": [
+              "UR19"
+            ],
+            "note": "Same purpose: cleaning the unit is not a troublesome chore. Automatic cleaning is a solution idea; the dust-on-blades and high-position details are kept in the note."
+          },
+          {
+            "from": [
+              "C16",
+              "C17"
+            ],
+            "into": [
+              "UR21"
+            ],
+            "note": "P01 and P02 both report a remote with too many or unfamiliar buttons; same result (an uncomplicated remote)."
+          },
+          {
+            "from": [
+              "C25",
+              "C26",
+              "C27",
+              "C28"
+            ],
+            "into": [
+              "UR20"
+            ],
+            "note": "Same purpose: knowing in time that the filter needs cleaning. P01's fault-detection wish stays a sub-aspect with insufficient support."
+          },
+          {
+            "from": [
+              "C29",
+              "C30",
+              "C31"
+            ],
+            "into": [
+              "UR05"
+            ],
+            "note": "Same purpose and expected result: the home is already cool on arrival (P05 as result in use, P01 and P03 as wishes). E-SRC-INT01-0057 is not merged because it does not state a pre-cooled room."
+          },
+          {
+            "from": [
+              "C34",
+              "C35",
+              "C36"
+            ],
+            "into": [
+              "UR06"
+            ],
+            "note": "Same purpose: starting the AC is convenient. Voice, phone start and automatic start on entering are solution ideas."
+          },
+          {
+            "from": [
+              "C04",
+              "C32",
+              "C33"
+            ],
+            "into": [
+              "UR25"
+            ],
+            "note": "Same psychological-support purpose: relief and good mood from cool air."
+          },
+          {
+            "from": [
+              "C37",
+              "C38",
+              "C39",
+              "C40"
+            ],
+            "into": [
+              "UR07"
+            ],
+            "note": "Same purpose: operation fits the user's own habits and preferred temperature; P01, P03 and P08 consider it convenient."
+          },
+          {
+            "from": [
+              "C41",
+              "C42",
+              "C43",
+              "C44",
+              "C45"
+            ],
+            "into": [
+              "UR26"
+            ],
+            "note": "Same purpose: feeling safe about collected data; mixed attitudes recorded in conflicts."
+          },
+          {
+            "from": [
+              "C46",
+              "C47"
+            ],
+            "into": [
+              "UR11"
+            ],
+            "note": "Same sleep context and result: not getting too cold while sleeping."
+          },
+          {
+            "from": [
+              "C48",
+              "C49",
+              "C50",
+              "C51",
+              "C52"
+            ],
+            "into": [
+              "UR12"
+            ],
+            "note": "Same purpose: felt temperature suits the body (neither too cold nor too hot). P04's 'sometimes too cold' has no stated situation and is kept here, not in UR11. The humidity and temperature-difference idea is not merged (C67)."
+          },
+          {
+            "from": [
+              "C08",
+              "C52"
+            ],
+            "into": [
+              "UR16"
+            ],
+            "note": "Both from P08: air circulation and breathability; kept as two sub-aspects because their exact equivalence is not stated."
+          },
+          {
+            "from": [
+              "C59",
+              "C60"
+            ],
+            "into": [
+              "UR28"
+            ],
+            "note": "Both from P04: smart functions not needed, a single function preferred, own judgement of sleep."
+          }
+        ],
+        "note": "Multi-part excerpts (E-SRC-INT01-0003, -0004, -0007, -0009, -0012, -0013, -0016, -0018, -0021, -0025, -0026, -0041, -0060, -0063, -0064, -0067, -0068, -0069) were separated at candidate level, one candidate per distinct need, and are not repeated here as splits. Candidates that were not merged (C02, C09, C11, C23, C53 to C56, C58, C62 to C65, C68) became one formal UR each (kept). Candidates C24, C57, C61 and C67 are not carried because they are solution ideas with no stated need; a person reviews them. No merge or split was done to reach a number.",
+        "performed": true,
+        "splits": [
+          {
+            "from": [
+              "C52"
+            ],
+            "into": [
+              "UR17",
+              "UR16",
+              "UR12"
+            ],
+            "note": "P08's wish in E-SRC-INT01-0069 contains three independently satisfiable results: no wind feeling (UR17), breathability (UR16 with C08) and suitable temperature (UR12)."
+          },
+          {
+            "from": [
+              "C66"
+            ],
+            "into": [
+              "UR30",
+              "UR31"
+            ],
+            "note": "P07's attributes in E-SRC-INT01-0060, light weight (form) and easy installation (use), can be met separately; no stated link between them. Each child has the same evidence ID and its own classification."
+          }
+        ]
+      },
+      "evidence_audit": [
+        {
+          "evidence_id": "E-SRC-INT01-0001",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P01's unit brand and smart-function information; setting context, no need.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0002",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P01's frequency of use (every night in summer); usage context with no need stated.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0003",
+          "need_ids": [
+            "UR02",
+            "UR03",
+            "UR04"
+          ],
+          "psychological_support_signal": false,
+          "reason": "Three advantages named by P01: fast cooling, energy saving, low sound.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0004",
+          "need_ids": [
+            "UR04",
+            "UR19",
+            "UR21"
+          ],
+          "psychological_support_signal": false,
+          "reason": "Origin of the remote-complexity and filter-cleaning needs; also supports the electricity need.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0005",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P01 has not used a smart unit; experience context (and see the P01 conflict).",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0006",
+          "need_ids": [
+            "UR05"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P01 expects to be able to switch the unit on before coming home.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0007",
+          "need_ids": [
+            "UR20"
+          ],
+          "psychological_support_signal": false,
+          "reason": "Reminder wish for filter cleaning and fault detection; the auto-off idea in the same excerpt is C24 (not carried, no reason stated).",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0008",
+          "need_ids": [
+            "UR07",
+            "UR26"
+          ],
+          "psychological_support_signal": true,
+          "reason": "AI adjustment is convenient for P01; data collection is acceptable if not passed on.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0009",
+          "need_ids": [
+            "UR04",
+            "UR07"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P01's wish for adaptation to habits and for saving by electricity price.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0010",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P02's setting (school dormitory, no smart unit).",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0011",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P02's usage mode in a three-person room; context for UR09, not a need itself.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0012",
+          "need_ids": [
+            "UR01",
+            "UR18"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P02 names coolness and indoor laundry drying as advantages.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0013",
+          "need_ids": [
+            "UR04",
+            "UR10",
+            "UR19",
+            "UR21"
+          ],
+          "psychological_support_signal": false,
+          "reason": "Origin of the uneven-temperature need; also adds support to electricity, cleaning and remote-button needs.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0014",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P02 has only heard of auto-adjustment and auto-start; awareness, no need or opinion.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0015",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P02 has not used a smart unit because the unit is old; no need.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0016",
+          "need_ids": [
+            "UR11",
+            "UR14",
+            "UR19"
+          ],
+          "psychological_support_signal": false,
+          "reason": "Origin of the sleep-temperature and dry-skin needs; also supports cleaning.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0017",
+          "need_ids": [
+            "UR26"
+          ],
+          "psychological_support_signal": true,
+          "reason": "P02 says concern about data depends on trust in the brand.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0018",
+          "need_ids": [
+            "UR09",
+            "UR15",
+            "UR19"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P02's imagined unit: clean air, temperature per person, no cleaning.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0019",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P03's setting (rented room, window unit, no smart unit).",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0020",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P03's usage times and timer; usage mode, no need stated.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0021",
+          "need_ids": [
+            "UR01",
+            "UR25"
+          ],
+          "psychological_support_signal": true,
+          "reason": "P03 values coolness and relief of stuffiness and restlessness.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0022",
+          "need_ids": [
+            "UR22"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P03's problem operating the remote in the dark.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0023",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P03 knows about app connection but has not used it; awareness only.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0024",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P03 answered 'none'; no content to extract.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0025",
+          "need_ids": [
+            "UR05",
+            "UR19"
+          ],
+          "psychological_support_signal": false,
+          "reason": "Pre-cooling wish and automatic filter cleaning; the laser hot-spot idea is C57 (not carried, no need stated).",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0026",
+          "need_ids": [
+            "UR07",
+            "UR26"
+          ],
+          "psychological_support_signal": true,
+          "reason": "P03 finds adaptation convenient and not dangerous.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0027",
+          "need_ids": [
+            "UR08"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P03 wishes to cool only the occupied area.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0028",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P04's unit type.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0029",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P04's usage pattern (on from arrival until leaving); no need stated.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0030",
+          "need_ids": [
+            "UR25"
+          ],
+          "psychological_support_signal": true,
+          "reason": "P04 names a pleasant mood as the biggest advantage.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0031",
+          "need_ids": [
+            "UR12"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P04 reports the unit is sometimes too cold; no situation stated.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0032",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P04 has not used a smart unit (shook head); no need.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0033",
+          "need_ids": [
+            "UR28"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P04 does not need smart functions and prefers a single function.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0034",
+          "need_ids": [
+            "UR28"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P04 relies on own judgement of sleep quality.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0035",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P04 names a portable unit and wide-area cooling with no problem or purpose; cannot decide whether a user need is stated. Not carried (C61).",
+          "status": "needs_human_review"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0036",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P05's unit type (smart inverter).",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0037",
+          "need_ids": [
+            "UR05"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P05 starts the unit by phone before coming home and finds it cool on arrival.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0038",
+          "need_ids": [
+            "UR01"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P05 names coolness as the advantage.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0039",
+          "need_ids": [
+            "UR24"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P05's problem removing the remote battery.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0040",
+          "need_ids": [
+            "UR06"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P05 uses phone start.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0041",
+          "need_ids": [
+            "UR05",
+            "UR25"
+          ],
+          "psychological_support_signal": true,
+          "reason": "P05 comes home to a cool house and feels good.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0042",
+          "need_ids": [
+            "UR26"
+          ],
+          "psychological_support_signal": true,
+          "reason": "P05 fears data collection.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0043",
+          "need_ids": [
+            "UR06"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P05 imagines voice control to switch on at any time.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0044",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P06's unit type.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0045",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P06's usage pattern; no need stated.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0046",
+          "need_ids": [
+            "UR01"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P06 names bodily comfort as the main advantage.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0047",
+          "need_ids": [
+            "UR23"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P06 cannot tell whether a unit was switched off.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0048",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P06 has not used a smart unit; no need.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0049",
+          "need_ids": [
+            "UR04"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P06 wishes for energy saving through smart temperature adjustment.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0050",
+          "need_ids": [
+            "UR26"
+          ],
+          "psychological_support_signal": true,
+          "reason": "P06 fears being watched by a camera in the unit.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0051",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P06 says there is no idea for a future unit; no need stated.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0052",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P07's unit brand.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0053",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P07's hours of use; usage context only.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0054",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P07 names 'air conditioning' as the biggest advantage; it is unclear whether temperature, humidity or air quality is meant, so no specific need is formed.",
+          "status": "needs_human_review"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0055",
+          "need_ids": [
+            "UR13"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P07's problem with the one-degree adjustment.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0056",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P07 used a smart unit in a hotel; experience context only.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0057",
+          "need_ids": [
+            "UR06"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P07 finds an automatically starting unit convenient.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0058",
+          "need_ids": [
+            "UR20"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P07 wishes for a filter-cleaning reminder.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0059",
+          "need_ids": [
+            "UR27"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P07 adjusts airflow, direction and temperature personally.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0060",
+          "need_ids": [
+            "UR30",
+            "UR31"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P07's wish for light weight and easy installation; the temperature-humidity idea in the same excerpt is C67 (not carried).",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0061",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P08's unit brand.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0062",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "P08's hours of use; usage context only.",
+          "status": "context_only"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0063",
+          "need_ids": [
+            "UR01",
+            "UR16"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P08 names coolness and air circulation as advantages.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0064",
+          "need_ids": [
+            "UR11",
+            "UR12",
+            "UR20"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P08's cold on waking, heat and rain episodes, and not knowing when to clean the filter.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0065",
+          "need_ids": [
+            "UR29"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P08 used automatic air direction.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0066",
+          "need_ids": [
+            "UR29"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P08 felt something but does not know the actual effect.",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0067",
+          "need_ids": [
+            "UR12",
+            "UR20"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P08 wishes for adjustment by time and weather and a filter reminder.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0068",
+          "need_ids": [
+            "UR07",
+            "UR12"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P08 finds adaptation convenient and wants temperature to suit the body.",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E-SRC-INT01-0069",
+          "need_ids": [
+            "UR12",
+            "UR16",
+            "UR17"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P08's wish: no wind feeling, breathable, suitable temperature.",
+          "status": "generates_new_ur"
+        }
+      ],
+      "limit_note": null,
+      "needs": [
+        {
+          "ambiguity_note": "Stated as the biggest advantage of the present unit by P02, P03, P05, P06 and P08, not as a wish for change. P06 (E-SRC-INT01-0046) speaks of the body feeling comfortable, which may be a comfort or wellbeing outcome rather than coolness itself; the mood part of P03 is in UR25.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0012",
+            "E-SRC-INT01-0021",
+            "E-SRC-INT01-0038",
+            "E-SRC-INT01-0046",
+            "E-SRC-INT01-0063"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR01",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "status": "needs_review",
+          "text": "The room and body feel cool and comfortable when the air conditioner is in use"
+        },
+        {
+          "ambiguity_note": "Only P01 names speed, as an advantage of the present unit. 'Once the air conditioner is on' follows from the wording 'cooling speed fast'; no wish for even faster cooling is stated.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0003"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR02",
+          "status": "needs_review",
+          "text": "The room cools down quickly once the air conditioner is on"
+        },
+        {
+          "ambiguity_note": "Only P01, as an advantage of the present unit. The excerpt says sound is not loud (a performance property); it says nothing about the look or form of the unit. Category 'form' is the plausible alternative (direct sensory quality) and is listed in classification_review.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0003"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR03",
+          "status": "needs_review",
+          "text": "The air conditioner's operating sound does not disturb the user"
+        },
+        {
+          "ambiguity_note": "Solution ideas for Stage 2: adjust by electricity price (P01, E-SRC-INT01-0009) and smart temperature adjustment for saving energy (P06, E-SRC-INT01-0049). The shared purpose (lower consumption or cost) is what is integrated; the ideas are not carried in the text.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0003",
+            "E-SRC-INT01-0004",
+            "E-SRC-INT01-0009",
+            "E-SRC-INT01-0013",
+            "E-SRC-INT01-0049"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR04",
+          "status": "needs_review",
+          "text": "Electricity use and the electricity bill stay low while the air conditioner is in use"
+        },
+        {
+          "ambiguity_note": "P05 reports the result in use (cool on arrival); P01 and P03 state it as a wish. Solution ideas for Stage 2: switching on from the phone before reaching home (P05), pre-cooling before entering (P03). E-SRC-INT01-0057 (hotel unit that starts on entering) is deliberately not used here because it does not say the room was already cool.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0006",
+            "E-SRC-INT01-0025",
+            "E-SRC-INT01-0037",
+            "E-SRC-INT01-0041"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR05",
+          "secondary_categories": [
+            "use"
+          ],
+          "status": "needs_review",
+          "text": "The home is already cool when the user arrives"
+        },
+        {
+          "ambiguity_note": "Convenience is the stated core (P07, E-SRC-INT01-0057); P05 uses phone start and imagines voice control to start at any time. Solution ideas for Stage 2: voice control, start by phone, automatic start on entering. No excerpt says the physical remote is a problem for starting, so it is not claimed.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0040",
+            "E-SRC-INT01-0043",
+            "E-SRC-INT01-0057"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR06",
+          "secondary_categories": [
+            "function"
+          ],
+          "status": "needs_review",
+          "text": "Starting the air conditioner is convenient for the user"
+        },
+        {
+          "ambiguity_note": "Solution idea for Stage 2: the unit learns habits with AI (P01). P01, P03 and P08 only say adjustment is convenient; no excerpt says what effort it saves. The opposite view (smart adaptation not needed) is in UR27 and UR28 and in conflicts.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0008",
+            "E-SRC-INT01-0009",
+            "E-SRC-INT01-0026",
+            "E-SRC-INT01-0068"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR07",
+          "status": "needs_review",
+          "text": "The air conditioner's operation fits the user's own habits and preferred temperature"
+        },
+        {
+          "ambiguity_note": "P03 states the outcome as a wish; the reason is not stated. The laser hot-spot idea in E-SRC-INT01-0025 is a separate candidate (C57, not carried).",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0027"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR08",
+          "status": "proposed",
+          "text": "Only the area where people are is cooled, not the whole space"
+        },
+        {
+          "ambiguity_note": "P02 lives in a three-person dormitory room (E-SRC-INT01-0011). Solution idea for Stage 2: send air at a temperature that suits each person (P02's wording).",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0018"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR09",
+          "status": "proposed",
+          "text": "In a shared space each occupant can get the temperature that suits their own body"
+        },
+        {
+          "ambiguity_note": "Only P02. The laser hot-spot idea of P03 (E-SRC-INT01-0025) is not used here because no need is stated for it.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0013"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR10",
+          "status": "proposed",
+          "text": "Temperature is even across the room, without dead spots or hot and cold areas"
+        },
+        {
+          "ambiguity_note": "P02 and P08. Solution idea for Stage 2: constant temperature during sleep (P02's wish). P08 says only that waking up is sometimes very cold; the cause is not stated.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0016",
+            "E-SRC-INT01-0064"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR11",
+          "status": "proposed",
+          "text": "The user does not get colder and colder while sleeping with the air conditioner on"
+        },
+        {
+          "ambiguity_note": "P04's 'sometimes too cold' (E-SRC-INT01-0031) states no situation. P08 names being so hot as to sweat and being cold when it suddenly rains. Solution ideas for Stage 2: adjusting by time and weather (P08). The indoor temperature-difference and humidity idea of P07 is not carried (C67). Sleep-specific coldness is in UR11.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0031",
+            "E-SRC-INT01-0064",
+            "E-SRC-INT01-0067",
+            "E-SRC-INT01-0068",
+            "E-SRC-INT01-0069"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR12",
+          "status": "proposed",
+          "text": "The felt temperature suits the body, neither too cold nor too hot, also when time of day or weather changes"
+        },
+        {
+          "ambiguity_note": "Only P07. Need is stated as a problem with the one-degree adjustment; no target step size is stated and none is invented.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0055"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR13",
+          "status": "needs_review",
+          "text": "Adjusting the temperature does not produce too large a difference between steps"
+        },
+        {
+          "ambiguity_note": "Only P02. Solution idea for Stage 2: negative-ion moisturising (P02).",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0016"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR14",
+          "status": "proposed",
+          "text": "The user's skin does not get drier the longer the air conditioner blows"
+        },
+        {
+          "ambiguity_note": "Only P02, as an imagined feature of a future unit. Air circulation (P08) is a different result and is in UR16.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0018"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR15",
+          "status": "proposed",
+          "text": "The indoor air is clean, like fresh forest air"
+        },
+        {
+          "ambiguity_note": "Both statements are from P08: air circulation as an advantage of the present unit and breathability as a wish. Whether 'circulation' and 'breathable' mean exactly the same is not stated, so the two parts are listed as sub-aspects. The no-wind-feeling part of E-SRC-INT01-0069 is UR17.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0063",
+            "E-SRC-INT01-0069"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR16",
+          "status": "proposed",
+          "text": "The air in the room feels circulating and breathable"
+        },
+        {
+          "ambiguity_note": "Only P08. The excerpt joins no-wind-feeling with breathability and suitable temperature; these were separated into UR17, UR16 and UR12.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0069"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR17",
+          "status": "proposed",
+          "text": "The user does not feel the wind blowing on the body while still being comfortable"
+        },
+        {
+          "ambiguity_note": "Only P02, as an advantage of the present unit. P02 names the dehumidifying function as the means; the means is not part of the need text.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0012"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR18",
+          "status": "proposed",
+          "text": "Laundry can be dried indoors"
+        },
+        {
+          "ambiguity_note": "Solution idea for Stage 2: automatic cleaning of filter and blades (P02, P03). P02 also names the high mounting position that makes removal hard and dust on the blades in winter; the dust part may be a hygiene issue not stated as such.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0004",
+            "E-SRC-INT01-0013",
+            "E-SRC-INT01-0016",
+            "E-SRC-INT01-0018",
+            "E-SRC-INT01-0025"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR19",
+          "secondary_categories": [
+            "function"
+          ],
+          "status": "needs_review",
+          "text": "Cleaning the filter and other parts of the unit is not a troublesome chore"
+        },
+        {
+          "ambiguity_note": "Solution idea for Stage 2: automatic reminders (P01, P07, P08). The fault-detection wish of P01 (E-SRC-INT01-0007) is kept as a separate sub-aspect with insufficient support because no reason is given. The auto-off idea in the same excerpt is C24 (not carried).",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0007",
+            "E-SRC-INT01-0058",
+            "E-SRC-INT01-0064",
+            "E-SRC-INT01-0067"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR20",
+          "secondary_categories": [
+            "function"
+          ],
+          "status": "needs_review",
+          "text": "The user can tell in time when the unit needs maintenance, in particular when the filter must be cleaned"
+        },
+        {
+          "ambiguity_note": "P01 and P02. Operating in the dark (P03) and unsure on/off feedback (P06) are separate URs.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0004",
+            "E-SRC-INT01-0013"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR21",
+          "status": "proposed",
+          "text": "The remote control is not complex or unfamiliar to use"
+        },
+        {
+          "ambiguity_note": "Only P03 (night, no light, remote held the wrong way round). The cause may be the shape of the remote (form) or the operation (use).",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0022"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR22",
+          "secondary_categories": [
+            "form"
+          ],
+          "status": "needs_review",
+          "text": "The user can operate the remote control correctly in the dark"
+        },
+        {
+          "ambiguity_note": "Only P06, who operates two units with one remote and cannot tell from the indicator light whether the unit is on or off.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0047"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR23",
+          "status": "proposed",
+          "text": "The user can tell whether the air conditioner was actually switched off"
+        },
+        {
+          "ambiguity_note": "Only P05. Cause (the physical structure of the battery compartment versus the handling) is not stated; 'form' is a plausible alternative.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0039"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR24",
+          "secondary_categories": [
+            "form"
+          ],
+          "status": "needs_review",
+          "text": "The remote control's battery can be taken out easily"
+        },
+        {
+          "ambiguity_note": "P04 gives pleasant mood as the biggest advantage without saying why; P03 names relief of stuffiness and restlessness; P05 names a good mood on coming home to a cool room. A psychological-support need stated by three participants; no state beyond the excerpts is assumed.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "emotion",
+          "evidence_ids": [
+            "E-SRC-INT01-0021",
+            "E-SRC-INT01-0030",
+            "E-SRC-INT01-0041"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR25",
+          "status": "proposed",
+          "text": "The user feels relieved and in a good mood because the room is cool (relief from stuffy heat and restlessness)"
+        },
+        {
+          "ambiguity_note": "P05 and P06 state fear (P06 imagines a camera). P01 accepts data collection if not passed on; P02 says it depends on trust in the brand; P03 does not find it dangerous. The conditions of acceptance are kept in the evidence; the mixed attitudes are in conflicts.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "emotion",
+          "evidence_ids": [
+            "E-SRC-INT01-0008",
+            "E-SRC-INT01-0017",
+            "E-SRC-INT01-0026",
+            "E-SRC-INT01-0042",
+            "E-SRC-INT01-0050"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR26",
+          "status": "proposed",
+          "text": "The user feels safe about the data the air conditioner collects and does not feel watched"
+        },
+        {
+          "ambiguity_note": "Only P07, who does not necessarily need habit-based settings and often changes airflow, direction and temperature personally. No excerpt says P07 is pushed to use smart adjustment, so no pressure is claimed. Opposite view in UR07 and conflicts.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0059"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR27",
+          "status": "proposed",
+          "text": "The user can keep adjusting airflow, direction and temperature by themselves"
+        },
+        {
+          "ambiguity_note": "Only P04, who prefers a single function and relies on own judgement of whether sleep is good. Opposite view in UR07 and conflicts.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "function",
+          "evidence_ids": [
+            "E-SRC-INT01-0033",
+            "E-SRC-INT01-0034"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR28",
+          "status": "needs_review",
+          "text": "The user is not required to use smart functions; a product with a single function is enough"
+        },
+        {
+          "ambiguity_note": "Inferred from P08 using automatic air direction, feeling something, and not knowing its actual effect. A wish to know is not stated; this is the researcher's reading of a knowledge gap and a person must decide.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0065",
+            "E-SRC-INT01-0066"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR29",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "status": "needs_review",
+          "text": "The user can tell what an automatic function actually does for comfort"
+        },
+        {
+          "ambiguity_note": "Only P07, as an imagined attribute of a future unit; no reason is stated. Split from the 'easy installation' part (UR31); no link between them is claimed.",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "form",
+          "evidence_ids": [
+            "E-SRC-INT01-0060"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR30",
+          "secondary_levels": [
+            "behavioral"
+          ],
+          "status": "needs_review",
+          "text": "The air conditioner is light"
+        },
+        {
+          "ambiguity_note": "Only P07, as an imagined attribute; no reason is stated. Split from the 'light' part (UR30).",
+          "case_id": "DEV2_AC_INTERVIEW8",
+          "design_category": "use",
+          "evidence_ids": [
+            "E-SRC-INT01-0060"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR31",
+          "status": "proposed",
+          "text": "The air conditioner is easy to install"
+        }
+      ],
+      "status": "proposed",
+      "uncertainties": [
+        "All 69 evidence items are participant_primary interview answers (P01-P08). The research team's form synthesis (environment text) is not an evidence item and no UR rests on it. Points in that synthesis that no participant item states (poor remote-control response, cooling temperature not matching expectation, over-adjustment by smart functions, air-quality detection) were not turned into URs.",
+        "Revision handling (simulated reviewer return, not a researcher approval): solution ideas were removed from the UR texts and kept in ambiguity_note; the earlier UR for 'cooling beyond a closed room' (P04) is no longer a UR because E-SRC-INT01-0035 states two ideas and no need (candidate C61 not_carried, item needs_human_review); the earlier compound URs were split or narrowed (cooling at hot spots, comfort under changing conditions, clean air versus air circulation, light weight versus easy installation); no text claims that a pre-cooled room, 'without the remote' or 'being pushed' is stated where no excerpt states it.",
+        "Not-carried candidates for a person to review: C24 (auto-off when nobody is in the room, P01, E-SRC-INT01-0007: feature idea, no reason stated), C57 (laser hot-spot scanning, P03, E-SRC-INT01-0025: feature idea, no need stated), C61 (portable unit / wide-area cooling, P04, E-SRC-INT01-0035: ideas, no need stated), C67 (adjust temperature and humidity by indoor temperature difference, P07, E-SRC-INT01-0060: feature idea; humidity is not stated as a need anywhere).",
+        "E-SRC-INT01-0054 (P07, 'air conditioning' as the biggest advantage) is marked needs_human_review: it does not say whether temperature, humidity or air quality is meant.",
+        "UR29 (understanding what an automatic function does) is inferred: P08 only says there was a sensation but the effect is unknown (E-SRC-INT01-0066); a wish to know is not stated.",
+        "UR08 (cooling only where people are): P03 states the outcome but not the reason (energy, comfort or other); no reason is assumed.",
+        "UR30 (light) and UR31 (easy installation) come from one list of attributes (E-SRC-INT01-0060); no reason is given and no link between them is claimed.",
+        "UR02, UR03 and several parts of UR01 rest on answers to the 'biggest advantage' question: the participant states what is valued in the present unit; no wish for improvement is stated. They are treated as direct statements of what the participant values.",
+        "UR12 includes E-SRC-INT01-0031 (P04, 'sometimes too cold') without any stated situation; it may relate to sleeping (UR11) but this is not stated and is not assumed.",
+        "Several excerpts hold more than one need (E-SRC-INT01-0003, -0004, -0013, -0016, -0018, -0025, -0064, -0067, -0069, -0060); each part is a separate candidate. The same excerpt supports several URs only where the parts are independently satisfiable.",
+        "P01 has no answer pair that settles whether a smart unit was used (see conflict); P03 answered question 6 with 'no content' (E-SRC-INT01-0024) and P04 and P06 have missing answers; these were not filled in.",
+        "Many URs rest on one participant. Frequency is not used to keep or drop any need; importance is not assessed here (importance: null).",
+        "UR01: status set to needs_review because the agent listed alternative primary classification(s): None/emotion",
+        "UR02: status set to needs_review because the agent listed alternative primary classification(s): behavioral/None",
+        "UR03: status set to needs_review because the agent listed alternative primary classification(s): None/form",
+        "UR04: status set to needs_review because the agent listed alternative primary classification(s): behavioral/None",
+        "UR05: status set to needs_review because the agent listed alternative primary classification(s): None/use; visceral/None",
+        "UR06: status set to needs_review because the agent listed alternative primary classification(s): None/function",
+        "UR07: status set to needs_review because the agent listed alternative primary classification(s): None/function",
+        "UR13: status set to needs_review because the agent listed alternative primary classification(s): None/use",
+        "UR19: status set to needs_review because the agent listed alternative primary classification(s): None/function",
+        "UR20: status set to needs_review because the agent listed alternative primary classification(s): None/function",
+        "UR22: status set to needs_review because the agent listed alternative primary classification(s): visceral/form",
+        "UR24: status set to needs_review because the agent listed alternative primary classification(s): None/form",
+        "UR28: status set to needs_review because the agent listed alternative primary classification(s): behavioral/use",
+        "UR30: status set to needs_review because the agent listed alternative primary classification(s): behavioral/use"
+      ],
+      "ur_details": [
+        {
+          "classification_rationale": {
+            "design_category": "Function: the need is for the unit to provide cooling (what it can do); not an appearance or an operation path.",
+            "experience_level": "Visceral: coolness and bodily comfort are directly sensed (SOP: direct sensory stimulus)."
+          },
+          "integration_note": "Shared core purpose: feeling cool and comfortable; same context: the AC in use; same expected result: the cool, comfortable feeling.",
+          "justification": "P02, P03, P05, P06 and P08 name coolness or body comfort as the main benefit (E-SRC-INT01-0012, -0021, -0038, -0046, -0063), which shows cooling is the core result wanted.",
+          "need_id": "UR01",
+          "support_note": "Five participants name coolness or body comfort as the biggest advantage of the present unit.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: speed is a performance capability of the unit.",
+            "experience_level": "Visceral: how quickly coolness is felt is a direct sensation; behavioral (efficiency) is the listed alternative."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0003「冷房速度快」 shows P01 values quick cooling.",
+          "need_id": "UR02",
+          "support_note": "P01 states fast cooling as the biggest advantage; it is a valued present quality, not a wish for improvement.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the excerpt states a performance property (the unit runs quietly), not an appearance; form is the alternative.",
+            "experience_level": "Visceral: operating sound is a directly heard stimulus (SOP example: noisy sound)."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0003「聲音也不大」 shows P01 values that the unit does not make loud noise.",
+          "need_id": "UR03",
+          "support_note": "P01 states low operating sound as an advantage of the present unit.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the need is for the unit to use less electricity (what it provides).",
+            "experience_level": "Reflective: cost is an evaluation of value over time; behavioral is the listed alternative."
+          },
+          "integration_note": "Shared core purpose: lower electricity use or bill; context: running the AC; expected result: lower consumption or cost. Mechanisms (price-based adjustment, smart temperature adjustment) are not integrated.",
+          "justification": "E-SRC-INT01-0013「電費好貴」 shows P02 finds the electricity cost too high, and P01 and P06 also raise cost or saving (E-SRC-INT01-0004, -0009, -0049).",
+          "need_id": "UR04",
+          "support_note": "P01, P02 and P06 state the bill or consumption directly; P01 also names saving as a present advantage.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the result is a capability of the unit (cool before arrival); use (operation path) is the alternative.",
+            "experience_level": "Behavioral: arranging the home to be cool for coming home is a task and routine; visceral (felt coolness) is the listed alternative."
+          },
+          "integration_note": "Shared core purpose: the home is cool on arrival; context: coming home after being away; expected result: coolness on arrival.",
+          "justification": "E-SRC-INT01-0041「每次回家就會覺得很涼很爽，心情很好」 shows the value of coming home to a cool house, and P01 and P03 wish for it (E-SRC-INT01-0006, -0025).",
+          "need_id": "UR05",
+          "support_note": "P05 reports the result in use; P01 and P03 state it as a wish.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: the need concerns how the unit is started (operation path); function is the alternative because automatic start is also a capability.",
+            "experience_level": "Behavioral: starting the unit is an action and part of the usage routine."
+          },
+          "integration_note": "Shared core purpose: starting the AC is convenient; context: starting the unit; expected result: little effort to start.",
+          "justification": "E-SRC-INT01-0057「進屋自行開啟的冷氣，個人覺得蠻方便」 shows P07 finds an automatic start convenient, and P05 imagines starting at any time (E-SRC-INT01-0043).",
+          "need_id": "UR06",
+          "support_note": "P07 states the convenience of an automatically starting unit; P05 imagines voice control to switch on at any time and uses phone start.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: the need concerns how the unit is operated for the user; function is the alternative.",
+            "experience_level": "Behavioral: how the unit is controlled and set for the user in everyday use."
+          },
+          "integration_note": "Shared core purpose: operation fits the user's own habits and preferences; context: everyday use; expected result: fit to the user. Opposite views are not merged.",
+          "justification": "E-SRC-INT01-0009「可以學習我的習慣，像是我回家的時間、喜歡的溫度，自動幫我調整」 shows P01 wants operation matched to own habits.",
+          "need_id": "UR07",
+          "support_note": "P01 wishes the unit to learn habits; P01, P03 and P08 consider AI adjustment convenient.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the capability of the unit to cool an area (what it can do).",
+            "experience_level": "Behavioral: concerns where and when cooling is applied during the user's use."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0027「只針對有人的區域做定點小範圍的降溫」 shows P03 wants cooling limited to where people are.",
+          "need_id": "UR08",
+          "support_note": "P03 states the wish; the reason is not stated.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the capability of the unit to serve different temperature preferences.",
+            "experience_level": "Behavioral: concerns how several people use the same unit."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0018「當家中有多人時，可以依據不同用戶體溫喜好送適合溫度的風」 shows P02 wants different occupants' temperature preferences met.",
+          "need_id": "UR09",
+          "support_note": "P02 states the wish for a shared home setting.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the problem is the unit's airflow capability, not appearance or operation.",
+            "experience_level": "Visceral: hot and cold spots are directly felt."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0013「冷氣送風有死角，各位置冷熱不均」 shows P02 experiences uneven temperature.",
+          "need_id": "UR10",
+          "support_note": "P02 reports dead spots and uneven temperature as a problem.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the need is for the unit to keep temperature suitable during sleep (what it provides).",
+            "experience_level": "Visceral: feeling cold is a direct bodily sensation."
+          },
+          "integration_note": "Shared core purpose: not getting too cold while sleeping; same context: sleep; same expected result.",
+          "justification": "E-SRC-INT01-0016「睡覺時會越吹越冷」 shows P02 gets colder during sleep, and P08 reports waking cold (E-SRC-INT01-0064).",
+          "need_id": "UR11",
+          "support_note": "P02 states the problem and wish; P08 states waking up cold.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the need is for the unit to maintain a suitable temperature.",
+            "experience_level": "Visceral: too cold, too hot and sweating are directly felt."
+          },
+          "integration_note": "Shared core purpose: felt temperature suits the body; context: everyday use as time or weather changes (P04 states no situation); expected result: neither too cold nor too hot.",
+          "justification": "E-SRC-INT01-0031「有時候會太冷」 and P08's cold and hot episodes (E-SRC-INT01-0064) show the felt temperature is sometimes unsuitable.",
+          "need_id": "UR12",
+          "support_note": "P04 and P08 report being too cold or too hot; P08 wishes suitable temperature.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: concerns the adjustment capability; use is the alternative.",
+            "experience_level": "Behavioral: concerns adjusting the setting."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0055「溫度(一度)調節差異太大」 shows P07 finds the adjustment step too coarse.",
+          "need_id": "UR13",
+          "support_note": "P07 states the problem.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the problem is the unit's effect on the air blown.",
+            "experience_level": "Visceral: skin dryness is directly felt."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0016「皮膚會越吹越乾」 shows P02 experiences drying skin.",
+          "need_id": "UR14",
+          "support_note": "P02 states the problem.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: provision of clean air is a capability of the unit.",
+            "experience_level": "Visceral: the air is directly sensed (forest-like freshness)."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0018「提供乾淨的空氣」 shows P02 wants clean air.",
+          "need_id": "UR15",
+          "support_note": "P02 states the wish for a future unit.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the unit's capability to circulate air.",
+            "experience_level": "Visceral: circulation and breathability are directly felt."
+          },
+          "integration_note": "Shared core purpose: the room air feels moving and breathable (not stuffy); same participant and context; the two parts are kept as sub-aspects because equivalence is not stated.",
+          "justification": "E-SRC-INT01-0063「涼爽 空氣循環」 names circulation as an advantage, and P08 wishes breathability (E-SRC-INT01-0069).",
+          "need_id": "UR16",
+          "sub_aspects": [
+            {
+              "aspect_id": "UR16-A",
+              "evidence_ids": [
+                "E-SRC-INT01-0063"
+              ],
+              "support_type": "direct",
+              "text": "Air circulation in the room"
+            },
+            {
+              "aspect_id": "UR16-B",
+              "evidence_ids": [
+                "E-SRC-INT01-0069"
+              ],
+              "support_type": "direct",
+              "text": "The air feels breathable"
+            }
+          ],
+          "support_note": "Both parts come from P08.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the capability of the unit to cool without a felt draught.",
+            "experience_level": "Visceral: the feeling of wind is directly sensed."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0069「可以不感受到風感但可以完全感受到透氣以及適合的溫度」 shows P08 wishes not to feel the wind.",
+          "need_id": "UR17",
+          "support_note": "P08 states the wish.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: the unit provides a capability that lets the task be done.",
+            "experience_level": "Behavioral: drying laundry indoors is a household task."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0012「除溼功能可以在室內曬衣服」 shows P02 values being able to dry laundry indoors.",
+          "need_id": "UR18",
+          "support_note": "P02 names it as the biggest advantage.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: the need as stated is the chore and the access problem; function is the alternative because the wishes ask for automatic cleaning.",
+            "experience_level": "Behavioral: cleaning is a user task."
+          },
+          "integration_note": "Shared core purpose: cleaning is not a troublesome chore; same context: maintaining the unit; same expected result.",
+          "justification": "E-SRC-INT01-0013「清潔濾網麻煩，冷氣位置很高，不好拆」 shows the cleaning problem, and P01 also finds it troublesome (E-SRC-INT01-0004).",
+          "need_id": "UR19",
+          "support_note": "P01 and P02 state the problem; P02 and P03 add wishes for automatic cleaning.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: the stated need is a knowledge gap in a routine; function is the alternative because the wishes ask for reminders.",
+            "experience_level": "Behavioral: a maintenance routine the user must carry out."
+          },
+          "integration_note": "Shared core purpose: knowing in time that the filter needs cleaning; same maintenance context; same expected result.",
+          "justification": "E-SRC-INT01-0064「常常不知道什麼時候要清濾網就容易滴水」 shows the gap and its consequence, and P01, P07 and P08 wish for reminders.",
+          "need_id": "UR20",
+          "sub_aspects": [
+            {
+              "aspect_id": "UR20-A",
+              "evidence_ids": [
+                "E-SRC-INT01-0007",
+                "E-SRC-INT01-0058",
+                "E-SRC-INT01-0064",
+                "E-SRC-INT01-0067"
+              ],
+              "support_type": "direct",
+              "text": "Knowing when the filter needs cleaning"
+            },
+            {
+              "aspect_id": "UR20-B",
+              "evidence_ids": [
+                "E-SRC-INT01-0007"
+              ],
+              "support_type": "insufficient",
+              "text": "Knowing about a fault in the unit"
+            }
+          ],
+          "support_note": "P08 states the knowledge gap and its result; P01, P07 and P08 wish for reminders.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: operation and learnability of the controls.",
+            "experience_level": "Behavioral: operating the remote."
+          },
+          "integration_note": "Shared core purpose: an uncomplicated remote; same context: using the remote; same result.",
+          "justification": "E-SRC-INT01-0004「遙控器按鍵太多很複雜」 shows the problem, and P02 is unfamiliar with the buttons (E-SRC-INT01-0013).",
+          "need_id": "UR21",
+          "support_note": "P01 and P02 state the problem.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: operation in a specific context; form is the alternative.",
+            "experience_level": "Behavioral: operating the remote at night."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0022「晚上沒開燈拿遙控器調溫度時，會因為遙控器拿錯邊而按錯按鈕」 shows pressing the wrong button in the dark.",
+          "need_id": "UR22",
+          "support_note": "P03 states the problem.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: feedback after an operation.",
+            "experience_level": "Behavioral: operating and checking the state of the units."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0047「搞不清楚有沒有成功關掉冷氣」 shows P06 cannot tell whether a unit is off.",
+          "need_id": "UR23",
+          "support_note": "P06 states the problem.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: handling and maintenance of the remote; form is the alternative.",
+            "experience_level": "Behavioral: a handling task on the remote."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0039「遙控器電池會很難拔出來」 shows P05 has difficulty taking the battery out.",
+          "need_id": "UR24",
+          "support_note": "P05 states the problem.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Emotion: a supportive psychological experience.",
+            "experience_level": "Reflective: mood, relief and an evaluative sense of well-being (SOP: psychological stability)."
+          },
+          "integration_note": "Shared core purpose: relief and good mood from cool air; same context: the AC in use; same expected result.",
+          "justification": "E-SRC-INT01-0021「緩解悶熱感和躁動情緒」 shows relief of restlessness, and P04 and P05 state a pleasant mood (E-SRC-INT01-0030, -0041).",
+          "need_id": "UR25",
+          "support_note": "P03, P04 and P05 state relief or a good mood; no state beyond the excerpts is assumed.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Emotion: the reassurance experience.",
+            "experience_level": "Reflective: fear and trust are evaluative, psychological states."
+          },
+          "integration_note": "Shared core purpose: feeling safe about collected data; same context: data collection by the AC; same expected result.",
+          "justification": "E-SRC-INT01-0050「好像冷氣會有攝影機在照我」 and P05's fear (E-SRC-INT01-0042) show a need to feel safe.",
+          "need_id": "UR26",
+          "support_note": "P05 and P06 state fear; P01, P02 and P03 state conditions or no concern.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: control of the unit.",
+            "experience_level": "Behavioral: adjusting settings is controlling the unit."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0059「常常會自己變更風量、方向、溫度」 shows P07 adjusts the unit personally.",
+          "need_id": "UR27",
+          "support_note": "P07 states personal adjustment as current practice.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Function: what functions the product should offer; use is the alternative.",
+            "experience_level": "Reflective: a cognitive evaluation of what is needed."
+          },
+          "integration_note": "Both items from P04; shared purpose: smart functions not needed.",
+          "justification": "E-SRC-INT01-0033「比較喜歡單一化功能」 and E-SRC-INT01-0034「我睡不睡得好我自己知道」 show P04 does not need smart functions.",
+          "need_id": "UR28",
+          "support_note": "P04 states it.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: how the function's effect is communicated; emotion and function are alternatives.",
+            "experience_level": "Reflective: understanding the meaning of a function."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0066「有感覺 但不知道實際效用」 shows P08 does not know the actual effect of automatic air direction (E-SRC-INT01-0065).",
+          "need_id": "UR29",
+          "support_note": "Researcher's inference from P08's statement that the actual effect is unknown; the wish to know is not stated.",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Form: body of the product; use is the alternative.",
+            "experience_level": "Visceral: weight is felt directly."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0060「輕量化、安裝方便」 shows P07 wishes the unit to be light.",
+          "need_id": "UR30",
+          "support_note": "P07 states the attribute as a wish.",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "Use: ease of the installation process.",
+            "experience_level": "Behavioral: installation is a task."
+          },
+          "integration_note": null,
+          "justification": "E-SRC-INT01-0060「輕量化、安裝方便」 shows P07 wishes installation to be easy.",
+          "need_id": "UR31",
+          "support_note": "P07 states the attribute as a wish.",
+          "support_type": "direct"
+        }
+      ]
+    },
+    "evidence": [
+      {
+        "evidence_id": "E-SRC-INT01-0001",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：大金變頻冷氣，使用約四年，有智慧冷氣功能"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0002",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：夏天每天都會開，晚上睡覺一定要開；冬天有時候用暖氣，一週幾次。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0003",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：冷房速度快，比較省電，聲音也不大。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0004",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器按鍵太多很複雜，常常只用到幾個功能、電費還是偏高、濾網清潔很麻煩。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0005",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：自己沒用過，但朋友有用手機連動冷氣的經驗。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0006",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：覺得應該很方便，像是下班回家前就可以先開好冷氣。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0007",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：希望能自動偵測房間有沒有人，沒人在就關掉；還有自動提醒清濾網或檢測故障。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0008",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：不會太在意，只要不外傳就好。AI 幫忙自動調整我覺得是便利的。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0009",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以學習我的習慣，像是我回家的時間、喜歡的溫度，自動幫我調整；也能根據電價高低幫我省錢。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0010",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：學校宿舍變頻冷氣，不清楚型號，沒有智慧冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0011",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：三人房宿舍，有人在時冷氣通常整天開，只有自己在的時候通常不開"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0012",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼，除溼功能可以在室內曬衣服"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0013",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：1. 清潔濾網麻煩，冷氣位置很高，不好拆\n2. 冷氣送風有死角，各位置冷熱不均\n3. 電費好貴\n4. 對遙控器上的按鍵功能不熟悉"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0014",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：自己沒用過，但聽過自動調整溫度、進門自動開機"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0015",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：因為是舊冷氣，所以沒用過"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0016",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：皮膚會越吹越乾，希望有負離子保濕\n睡覺時會越吹越冷，希望可以在睡眠時恆溫\n冷氣葉片冬天沒吹會長灰塵，希望冷氣濾網葉片可以自動清潔"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0017",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對品牌的信賴度會影響在意程度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0018",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：提供乾淨的空氣(像森林芬多精一般的感覺)\n當家中有多人時，可以依據不同用戶體溫喜好送適合溫度的風\n不想清洗冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0019",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：租屋處窗型冷氣，不清楚型號，沒有智慧冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0020",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：室溫高於29-30度時會開冷氣，通常在晚間下班洗完澡後(約10點)開啟冷氣，睡前(凌晨1點)定時3 - 4小時"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0021",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽，緩解悶熱感和躁動情緒"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0022",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：晚上沒開燈拿遙控器調溫度時，會因為遙控器拿錯邊而按錯按鈕"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0023",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：自己沒用過，知道可以與手機app連動"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0024",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：無"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0025",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：進入室內前預冷\n雷射掃射偵測高溫優先降溫\n冷氣濾網自動清潔"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0026",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：便利而不會覺得危險的"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0027",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：希望能有不用讓整體空間降溫的冷氣，只針對有人的區域做定點小範圍的降溫"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0028",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：分離式/國際牌"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0029",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回到家馬上開,開到隔天出門"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0030",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：心情愉快～"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0031",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時候會太冷"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0032",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：沒（搖頭"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0033",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：我覺得不需要誒，比較喜歡單一化功能"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0034",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得不需要，我睡不睡得好我自己知道"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0035",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：攜帶式冷氣。\n或是直接讓這一整排的溫度，因為杜拜都是沙漠，所以他變成是整個區域，全部都是降溫的，所以他不是單一在一個封閉的空間，是它整個區域都是整個區域都很涼爽"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0036",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：日立的智慧型變頻冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0037",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回家前會先通過手機操控開啟冷氣，回到家就會很涼"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0038",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼啊"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0039",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器電池會很難拔出來"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0040",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有，手機遙控開啟冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0041",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：就是先讓家裡涼,因為之前舊的沒有，換了新的之後，每次回家就會覺得很涼很爽，心情很好,"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0042",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得會，還是會怕怕的"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0043",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：想到鋼鐵人助理那種：語音隨時控制開冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0044",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：日立一般變頻冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0045",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回家開起"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0046",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：主要是會讓身體搞到舒服"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0047",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：搞不清楚有沒有成功關掉冷氣,因為兩台冷氣我都會一個遙控器，所以我搞不清楚，到底那個燈號是有關還是沒關。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0048",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：沒有誒..."
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0049",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：比如說，可以節能一點，就像智慧化調整溫度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0050",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我應該會覺得蠻怕的，好像冷氣會有攝影機在照我"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0051",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：沒有誒...我沒有什麼想法"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0052",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：Hitachi"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0053",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：夏季 約6-7小時"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0054",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：空氣調節"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0055",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：溫度(一度)調節差異太大"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0056",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：飯店使用過"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0057",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：飯店使用過進屋自行開啟的冷氣，個人覺得蠻方便"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0058",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：濾網清洗提醒"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0059",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對我來說未必需要使用習慣設定的功能，可能出自個人使用的經驗，常常會自己變更風量、方向、溫度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0060",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：輕量化、安裝方便、依照室內溫差調整溫度濕度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0061",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：大金"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0062",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：夏季 約10-12小時 冬季5-6"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0063",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽 空氣循環"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0064",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時睡起來會很冷 有時會熱到流汗 突然下雨會很冷 常常不知道什麼時候要清濾網就容易滴水"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0065",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有 自動調整風向"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0066",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：有感覺 但不知道實際效用"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0067",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：可以根據時間跟天氣調節 可以提醒換濾網"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0068",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得是會比較方便的可以更根據人體舒適的溫度調節"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0069",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以不感受到風感但可以完全感受到透氣以及適合的溫度"
+      }
+    ],
+    "review_scope": "full",
+    "checklist_version": "qc-checklist-2",
+    "checklist": [
+      {
+        "item_id": "UR01",
+        "type": "need"
+      },
+      {
+        "item_id": "UR02",
+        "type": "need"
+      },
+      {
+        "item_id": "UR03",
+        "type": "need"
+      },
+      {
+        "item_id": "UR04",
+        "type": "need"
+      },
+      {
+        "item_id": "UR05",
+        "type": "need"
+      },
+      {
+        "item_id": "UR06",
+        "type": "need"
+      },
+      {
+        "item_id": "UR07",
+        "type": "need"
+      },
+      {
+        "item_id": "UR08",
+        "type": "need"
+      },
+      {
+        "item_id": "UR09",
+        "type": "need"
+      },
+      {
+        "item_id": "UR10",
+        "type": "need"
+      },
+      {
+        "item_id": "UR11",
+        "type": "need"
+      },
+      {
+        "item_id": "UR12",
+        "type": "need"
+      },
+      {
+        "item_id": "UR13",
+        "type": "need"
+      },
+      {
+        "item_id": "UR14",
+        "type": "need"
+      },
+      {
+        "item_id": "UR15",
+        "type": "need"
+      },
+      {
+        "item_id": "UR16",
+        "type": "need"
+      },
+      {
+        "item_id": "UR17",
+        "type": "need"
+      },
+      {
+        "item_id": "UR18",
+        "type": "need"
+      },
+      {
+        "item_id": "UR19",
+        "type": "need"
+      },
+      {
+        "item_id": "UR20",
+        "type": "need"
+      },
+      {
+        "item_id": "UR21",
+        "type": "need"
+      },
+      {
+        "item_id": "UR22",
+        "type": "need"
+      },
+      {
+        "item_id": "UR23",
+        "type": "need"
+      },
+      {
+        "item_id": "UR24",
+        "type": "need"
+      },
+      {
+        "item_id": "UR25",
+        "type": "need"
+      },
+      {
+        "item_id": "UR26",
+        "type": "need"
+      },
+      {
+        "item_id": "UR27",
+        "type": "need"
+      },
+      {
+        "item_id": "UR28",
+        "type": "need"
+      },
+      {
+        "item_id": "UR29",
+        "type": "need"
+      },
+      {
+        "item_id": "UR30",
+        "type": "need"
+      },
+      {
+        "item_id": "UR31",
+        "type": "need"
+      }
+    ],
+    "review_run": 1
+  },
+  "inputs_hash": "8237b642c7b06219531f0c80a4126bae2d8aabac308ca091bcd33c27d47c1e3e",
+  "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/DEV2-R9-20261123/variants/B2/rep01/runs/DEV2_AC_INTERVIEW8/B2/RUN-20261123T090200-0fbae5/agent_tasks/quality_checker__semantic_qc__a3__8237b642/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "gate_id": {
+        "enum": [
+          "G1",
+          "G2",
+          "G3"
+        ]
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "type": "string"
+            },
+            "code": {
+              "enum": [
+                "EVIDENCE_DOES_NOT_SUPPORT",
+                "RESEARCHER_INFERENCE_AS_USER_VOICE",
+                "CLASSIFICATION_DOUBT",
+                "COMPOUND_NEED",
+                "DUPLICATE_MEANING",
+                "UNSUPPORTED_NEED",
+                "SOLUTION_AS_NEED",
+                "VAGUE_REQUIREMENT",
+                "RELATION_DOUBT",
+                "SOC_RATIONALE_WEAK",
+                "SOC_DERIVED_FROM_CATEGORY",
+                "OTHER"
+              ]
+            },
+            "message": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "subject",
+            "code",
+            "message",
+            "evidence_ids"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "reviewed_subjects": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "checklist_results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "verdict": {
+              "enum": [
+                "ok",
+                "finding",
+                "not_applicable"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item_id",
+            "verdict"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "completed",
+          "abstain"
+        ]
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "gate_id",
+      "findings",
+      "reviewed_subjects",
+      "checklist_results",
+      "status"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8+CSI-0.1-20261118+R-v0.10.10"
+}

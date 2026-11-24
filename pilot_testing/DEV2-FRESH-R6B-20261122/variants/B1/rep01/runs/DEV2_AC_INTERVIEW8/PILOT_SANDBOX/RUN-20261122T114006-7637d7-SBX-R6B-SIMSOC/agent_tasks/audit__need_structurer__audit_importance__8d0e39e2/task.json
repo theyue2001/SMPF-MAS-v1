@@ -1,0 +1,901 @@
+{
+ "task_id": "audit__need_structurer__audit_importance__8d0e39e2",
+ "subagent": "smpf-need-structurer",
+ "agent_id": "need_structurer",
+ "task": "audit_importance",
+ "case_id": "DEV2_AC_INTERVIEW8",
+ "audit_version": "G2-AUDIT-v0.10.10-dev",
+ "created_at": "2026-11-23T01:51:09.334+00:00",
+ "instructions": "你是 SMPF–MAS 的需求結構化代理（smpf-need-structurer），本任務是 G2 稽核的 UR 重要度 k 重新評估（audit_importance），只提出**提案**。\nk 為整數 1–5（錨點見 k_rubric，候選、未校準）。k 依「UR 未被滿足時的後果」判斷：功能／任務（functional）、操作／流程（operational）、\n心理支持（psychological_support）。提及頻率只是佐證，不得直接換算；不得為了分散而人為分配到五個等級；證據不足時棄權（proposed_k null 並寫 abstain_reason）。\n目前有多項 k=1；其中標為 researcher_rule_placeholder 的是研究者先前因代理棄權而設的佔位規則，不是證據推出的值，請逐項回到證據重新判斷。\n每一項都要附 Evidence ID（必須是該 UR 自己的證據），引號內只放證據原文逐字。任何文字欄位不得出現連續 8 位以上數字。\n輸出 JSON 到 output_path：{\"importance\":[{\"need_id\",\"current_k\",\"proposed_k\":1-5|null,\"abstain_reason\":null|text,\n\"consequences\":{\"functional\":text|null,\"operational\":text|null,\"psychological_support\":text|null},\"evidence_ids\":[...],\n\"rationale\",\"disputed\":true|false}],\"uncertainties\":[...]}。對所有 UR 都要回覆（維持現值也要寫理由）。\n【v0.10.10-dev 追加任務（R01、R05、R13）】另加欄位：\nsplit_review：對封包 split_focus（本案含多個子面向的 UR）逐項審視是否含多個「可獨立滿足」的使用者目標：\n{\"need_id\",\"verdict\":\"split_recommended|keep_single|uncertain_keep_candidate\",\n \"independent_objectives\":[{\"objective\",\"evidence_ids\":[...],\"classification\":{\"experience_level\":\"本能|行為|反思\",\"design_category\":\"造形|功能|使用|情感\"},\"reason\"}],\n \"duplicate_check\":{\"synonymous_with\":[UR編號...],\"double_counting_risk\":text},\n \"k_reassessment\":[{\"objective\",\"proposed_k\":1-5|null,\"consequences\":{\"functional\",\"operational\",\"psychological_support\"},\"evidence_ids\":[...],\"rationale\",\"method\":\"fresh_assessment\"}],\n \"relations_to_reassess\":[DR編號...],\"lineage\":{\"split_from\":UR編號,\"history\":text}}。\n同一 Evidence 可支持多個真正獨立的 UR，但同義需求不得只因換句話說就重複計算；拆分不確定時保留為可審查的候選（uncertain_keep_candidate），不要創造獨立需求。\n每個子需求的 k 必須各自重新評估（依未滿足的後果），不得從原 UR 複製、除以、平均或加總。拆分只是候選，不代表已改任何 UR、k 或 r。\nneed_tension：找出「證據支持、但彼此矛盾」的使用者需求（來自不同受訪者），逐一評估並檢視不同模式或使用情境：\n[{\"need_ids\":[UR編號,UR編號],\"nature\",\"evidence_ids_by_need\":{UR編號:[...]},\"usage_modes\":[...],\"assessment\"}]；沒有就回空陣列並在 uncertainties 說明。\n",
+ "inputs": {
+  "urs": [
+   {
+    "need_id": "UR01",
+    "text": "冷氣能快速降溫，讓身體感到涼爽舒適",
+    "evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0038",
+     "E-SRC-INT01-0046",
+     "E-SRC-INT01-0063"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR02",
+    "text": "冷氣運轉時聲音不大、不擾人",
+    "evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR03",
+    "text": "使用冷氣後能心情愉快，並緩解悶熱感與躁動情緒",
+    "evidence_ids": [
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0030",
+     "E-SRC-INT01-0041"
+    ],
+    "experience_level": "visceral",
+    "design_category": "emotion"
+   },
+   {
+    "need_id": "UR04",
+    "text": "能降低冷氣的電費負擔，更節能省錢",
+    "evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0049"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR05",
+    "text": "冷氣的運轉能配合房間有沒有人，不必靠人手開關",
+    "evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0057"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR06",
+    "text": "下班回家前（進入室內前）就能先讓室內涼爽，一到家即舒適",
+    "evidence_ids": [
+     "E-SRC-INT01-0006",
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0037",
+     "E-SRC-INT01-0040",
+     "E-SRC-INT01-0041"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR07",
+    "text": "能隨時控制冷氣，不必特地拿遙控器",
+    "evidence_ids": [
+     "E-SRC-INT01-0043"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR08",
+    "text": "遙控器簡單好懂，不被過多、複雜的按鍵困擾",
+    "evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR09",
+    "text": "夜間昏暗中操作遙控器時不易按錯按鈕",
+    "evidence_ids": [
+     "E-SRC-INT01-0022"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR10",
+    "text": "能清楚確認冷氣是否已成功關閉（尤其兩台冷氣共用一個遙控器時）",
+    "evidence_ids": [
+     "E-SRC-INT01-0047"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR11",
+    "text": "遙控器電池容易取出更換",
+    "evidence_ids": [
+     "E-SRC-INT01-0039"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR12",
+    "text": "清潔濾網與葉片輕鬆省力，不必自己費力清洗",
+    "evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0018",
+     "E-SRC-INT01-0025"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR13",
+    "text": "能及時知道何時該清濾網或冷氣出現故障，以便保養",
+    "evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0058",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR14",
+    "text": "房間各位置的冷熱均勻，沒有送風死角",
+    "evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR15",
+    "text": "多人同處時，能兼顧不同人對體感溫度的喜好",
+    "evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR16",
+    "text": "冷卻能集中在有人或較熱的區域，不必讓整個空間降溫",
+    "evidence_ids": [
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0027"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR17",
+    "text": "冷卻範圍能涵蓋整個區域，而非侷限在單一封閉空間",
+    "evidence_ids": [
+     "E-SRC-INT01-0035"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR18",
+    "text": "睡眠中及天氣變化時，溫度能維持在不過冷、不過熱的舒適範圍",
+    "evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0031",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0069"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR19",
+    "text": "冷氣能依我的習慣、時間、天氣與室內狀況自動調整，免去自己手動調整",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0060",
+     "E-SRC-INT01-0067",
+     "E-SRC-INT01-0068"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR20",
+    "text": "能保有自行判斷與調整冷氣的掌控，不被多餘的智慧功能代勞",
+    "evidence_ids": [
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR21",
+    "text": "調整溫度時，每一度的體感差異不要過大",
+    "evidence_ids": [
+     "E-SRC-INT01-0055"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR22",
+    "text": "使用會收集資料的智慧功能時，能安心：資料不外傳、不覺得被監看",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0017",
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "experience_level": "reflective",
+    "design_category": "emotion"
+   },
+   {
+    "need_id": "UR23",
+    "text": "室內空氣乾淨、流通透氣",
+    "evidence_ids": [
+     "E-SRC-INT01-0018",
+     "E-SRC-INT01-0063",
+     "E-SRC-INT01-0069"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR24",
+    "text": "吹冷氣時濕度適宜，皮膚不會越吹越乾",
+    "evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0060"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR25",
+    "text": "冷氣能除濕，可在室內晾衣服",
+    "evidence_ids": [
+     "E-SRC-INT01-0012"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR26",
+    "text": "冷氣輕巧、容易安裝或攜帶搬移",
+    "evidence_ids": [
+     "E-SRC-INT01-0035",
+     "E-SRC-INT01-0060"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR27",
+    "text": "不必感受到吹風感，仍能維持舒適的溫度",
+    "evidence_ids": [
+     "E-SRC-INT01-0069"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   }
+  ],
+  "evidence": [
+   {
+    "evidence_id": "E-SRC-INT01-0003",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：冷房速度快，比較省電，聲音也不大。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0004",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器按鍵太多很複雜，常常只用到幾個功能、電費還是偏高、濾網清潔很麻煩。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0006",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：覺得應該很方便，像是下班回家前就可以先開好冷氣。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0007",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：希望能自動偵測房間有沒有人，沒人在就關掉；還有自動提醒清濾網或檢測故障。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0008",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：不會太在意，只要不外傳就好。AI 幫忙自動調整我覺得是便利的。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0009",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以學習我的習慣，像是我回家的時間、喜歡的溫度，自動幫我調整；也能根據電價高低幫我省錢。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0012",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼，除溼功能可以在室內曬衣服"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0013",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：1. 清潔濾網麻煩，冷氣位置很高，不好拆\n2. 冷氣送風有死角，各位置冷熱不均\n3. 電費好貴\n4. 對遙控器上的按鍵功能不熟悉"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0016",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：皮膚會越吹越乾，希望有負離子保濕\n睡覺時會越吹越冷，希望可以在睡眠時恆溫\n冷氣葉片冬天沒吹會長灰塵，希望冷氣濾網葉片可以自動清潔"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0017",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對品牌的信賴度會影響在意程度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0018",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：提供乾淨的空氣(像森林芬多精一般的感覺)\n當家中有多人時，可以依據不同用戶體溫喜好送適合溫度的風\n不想清洗冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0021",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽，緩解悶熱感和躁動情緒"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0022",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：晚上沒開燈拿遙控器調溫度時，會因為遙控器拿錯邊而按錯按鈕"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0025",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：進入室內前預冷\n雷射掃射偵測高溫優先降溫\n冷氣濾網自動清潔"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0026",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：便利而不會覺得危險的"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0027",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：希望能有不用讓整體空間降溫的冷氣，只針對有人的區域做定點小範圍的降溫"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0030",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：心情愉快～"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0031",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時候會太冷"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0033",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：我覺得不需要誒，比較喜歡單一化功能"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0034",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得不需要，我睡不睡得好我自己知道"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0035",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：攜帶式冷氣。\n或是直接讓這一整排的溫度，因為杜拜都是沙漠，所以他變成是整個區域，全部都是降溫的，所以他不是單一在一個封閉的空間，是它整個區域都是整個區域都很涼爽"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0037",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回家前會先通過手機操控開啟冷氣，回到家就會很涼"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0038",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼啊"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0039",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器電池會很難拔出來"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0040",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有，手機遙控開啟冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0041",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：就是先讓家裡涼,因為之前舊的沒有，換了新的之後，每次回家就會覺得很涼很爽，心情很好,"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0042",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得會，還是會怕怕的"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0043",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：想到鋼鐵人助理那種：語音隨時控制開冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0046",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：主要是會讓身體搞到舒服"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0047",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：搞不清楚有沒有成功關掉冷氣,因為兩台冷氣我都會一個遙控器，所以我搞不清楚，到底那個燈號是有關還是沒關。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0049",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：比如說，可以節能一點，就像智慧化調整溫度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0050",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我應該會覺得蠻怕的，好像冷氣會有攝影機在照我"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0055",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：溫度(一度)調節差異太大"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0057",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：飯店使用過進屋自行開啟的冷氣，個人覺得蠻方便"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0058",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：濾網清洗提醒"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0059",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對我來說未必需要使用習慣設定的功能，可能出自個人使用的經驗，常常會自己變更風量、方向、溫度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0060",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：輕量化、安裝方便、依照室內溫差調整溫度濕度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0063",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽 空氣循環"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0064",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時睡起來會很冷 有時會熱到流汗 突然下雨會很冷 常常不知道什麼時候要清濾網就容易滴水"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0067",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：可以根據時間跟天氣調節 可以提醒換濾網"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0068",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得是會比較方便的可以更根據人體舒適的溫度調節"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0069",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以不感受到風感但可以完全感受到透氣以及適合的溫度"
+   }
+  ],
+  "current_k": {
+   "UR01": {
+    "k": 4,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR02": {
+    "k": 3,
+    "source": "human_override",
+    "note": "SIMULATED PLACEHOLDER (DEVELOPMENT): the AI abstained for lack of evidence of an unmet-need consequence. 3 is a temporary stand-in chosen by the researcher's instruction ('統一暫定 3 分，並做敏感度'), NOT an importance assessment and NOT evidence-based. Missing evidence is not importance 1. Needs individual re",
+    "ai_candidate_score": null
+   },
+   "UR03": {
+    "k": 3,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR04": {
+    "k": 3,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR05": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR06": {
+    "k": 3,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR07": {
+    "k": 3,
+    "source": "human_override",
+    "note": "SIMULATED PLACEHOLDER (DEVELOPMENT): the AI abstained for lack of evidence of an unmet-need consequence. 3 is a temporary stand-in chosen by the researcher's instruction ('統一暫定 3 分，並做敏感度'), NOT an importance assessment and NOT evidence-based. Missing evidence is not importance 1. Needs individual re",
+    "ai_candidate_score": null
+   },
+   "UR08": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR09": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR10": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR11": {
+    "k": 1,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR12": {
+    "k": 3,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR13": {
+    "k": 3,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR14": {
+    "k": 3,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR15": {
+    "k": 3,
+    "source": "human_override",
+    "note": "SIMULATED PLACEHOLDER (DEVELOPMENT): the AI abstained for lack of evidence of an unmet-need consequence. 3 is a temporary stand-in chosen by the researcher's instruction ('統一暫定 3 分，並做敏感度'), NOT an importance assessment and NOT evidence-based. Missing evidence is not importance 1. Needs individual re",
+    "ai_candidate_score": null
+   },
+   "UR16": {
+    "k": 3,
+    "source": "human_override",
+    "note": "SIMULATED PLACEHOLDER (DEVELOPMENT): the AI abstained for lack of evidence of an unmet-need consequence. 3 is a temporary stand-in chosen by the researcher's instruction ('統一暫定 3 分，並做敏感度'), NOT an importance assessment and NOT evidence-based. Missing evidence is not importance 1. Needs individual re",
+    "ai_candidate_score": null
+   },
+   "UR17": {
+    "k": 3,
+    "source": "human_override",
+    "note": "SIMULATED PLACEHOLDER (DEVELOPMENT): the AI abstained for lack of evidence of an unmet-need consequence. 3 is a temporary stand-in chosen by the researcher's instruction ('統一暫定 3 分，並做敏感度'), NOT an importance assessment and NOT evidence-based. Missing evidence is not importance 1. Needs individual re",
+    "ai_candidate_score": null
+   },
+   "UR18": {
+    "k": 4,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR19": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR20": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR21": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR22": {
+    "k": 3,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR23": {
+    "k": 3,
+    "source": "human_override",
+    "note": "SIMULATED PLACEHOLDER (DEVELOPMENT): the AI abstained for lack of evidence of an unmet-need consequence. 3 is a temporary stand-in chosen by the researcher's instruction ('統一暫定 3 分，並做敏感度'), NOT an importance assessment and NOT evidence-based. Missing evidence is not importance 1. Needs individual re",
+    "ai_candidate_score": null
+   },
+   "UR24": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR25": {
+    "k": 2,
+    "source": "ai_candidate_accepted",
+    "note": "SIMULATED acceptance of the AI candidate so the DEVELOPMENT run can reach G4 diagnostically; not individually reviewed by the researcher.",
+    "ai_candidate_score": null
+   },
+   "UR26": {
+    "k": 3,
+    "source": "human_override",
+    "note": "SIMULATED PLACEHOLDER (DEVELOPMENT): the AI abstained for lack of evidence of an unmet-need consequence. 3 is a temporary stand-in chosen by the researcher's instruction ('統一暫定 3 分，並做敏感度'), NOT an importance assessment and NOT evidence-based. Missing evidence is not importance 1. Needs individual re",
+    "ai_candidate_score": null
+   },
+   "UR27": {
+    "k": 3,
+    "source": "human_override",
+    "note": "SIMULATED PLACEHOLDER (DEVELOPMENT): the AI abstained for lack of evidence of an unmet-need consequence. 3 is a temporary stand-in chosen by the researcher's instruction ('統一暫定 3 分，並做敏感度'), NOT an importance assessment and NOT evidence-based. Missing evidence is not importance 1. Needs individual re",
+    "ai_candidate_score": null
+   }
+  },
+  "k_rubric": {
+   "version": "UR-K-ANCHORS-v0.10.7-CANDIDATE",
+   "ratified": false,
+   "status_note": "v0.10.7 candidate anchors (須試行校準); not validated; no numeric threshold is calibrated",
+   "scale": "integer 1–5; judged by the impact on the core task, process obstacles and psychological-support needs when the UR is NOT met; mention frequency is supporting evidence only and is never converted directly",
+   "anchors": {
+    "1": "次要偏好；缺少時幾乎不影響核心任務 (minor preference; its absence hardly affects the core task)",
+    "2": "附加改善；造成局部不便但可因應 (added improvement; local inconvenience the user can cope with)",
+    "3": "實質需求；明顯影響效率、流程或心理感受 (substantive need; clearly affects efficiency, process or feelings)",
+    "4": "高重要度；反覆造成主要任務困難或壓力 (high importance; repeatedly makes the main task hard or stressful)",
+    "5": "關鍵需求；主要任務可能停滯或難以完成 (critical need; the main task may stall or be hard to complete)"
+   },
+   "rules": [
+    "merged or split URs are re-assessed from their own evidence: never the maximum, mean or sum of the former candidates' values",
+    "frequency of mention supports a judgement but is never converted into k",
+    "abstain when the evidence does not show what happens when the need is not met"
+   ],
+   "abstain_when": [
+    "the evidence does not show how much this need matters to the user",
+    "the evidence for this UR conflicts about its importance",
+    "only researcher inference (no user-side evidence) supports the UR"
+   ],
+   "do_not": [
+    "infer importance from the UR's category or experience level",
+    "treat an unrated UR as 0",
+    "invent evidence, quotes or participant statements",
+    "overwrite a user-supplied rating"
+   ]
+  },
+  "impact_dimensions": [
+   "functional",
+   "operational",
+   "psychological_support"
+  ],
+  "k_distribution": {
+   "1": 1,
+   "2": 9,
+   "3": 15,
+   "4": 2,
+   "5": 0
+  },
+  "split_focus": [
+   "UR05",
+   "UR13",
+   "UR16",
+   "UR19",
+   "UR20",
+   "UR23",
+   "UR24",
+   "UR26"
+  ],
+  "dr_titles": {
+   "DR01": "快速降溫能力",
+   "DR02": "運轉噪音上限",
+   "DR03": "手機遠端預冷開機",
+   "DR04": "語音即時控制",
+   "DR05": "遙控器精簡按鍵",
+   "DR06": "暗處遙控器辨識",
+   "DR07": "關機確認回饋",
+   "DR08": "遙控器電池易更換",
+   "DR09": "濾網葉片自動清潔",
+   "DR10": "濾網清洗更換提醒",
+   "DR11": "故障偵測通知",
+   "DR12": "無人自動關閉",
+   "DR13": "進入房間自動開啟",
+   "DR14": "依電價調整運轉",
+   "DR15": "依使用習慣自動調整",
+   "DR16": "依時間天氣調節溫度",
+   "DR17": "睡眠恆溫模式",
+   "DR18": "房間冷熱均勻送風",
+   "DR19": "多人偏好分區送風",
+   "DR20": "有人區域定點降溫",
+   "DR21": "高溫處優先降溫",
+   "DR22": "自行掌控優先",
+   "DR23": "資料收集透明不外傳",
+   "DR24": "更細溫度調整步階",
+   "DR25": "空氣淨化運轉",
+   "DR26": "空氣循環透氣運轉",
+   "DR27": "低風感送風",
+   "DR28": "室內濕度適宜維持",
+   "DR29": "除濕模式保留",
+   "DR30": "輕量易安裝機身"
+  },
+  "classification_levels": {
+   "experience_level": [
+    "本能",
+    "行為",
+    "反思"
+   ],
+   "design_category": [
+    "造形",
+    "功能",
+    "使用",
+    "情感"
+   ]
+  }
+ },
+ "inputs_hash": "8d0e39e21c9ccd96958f0945023f1be4ce847763f39d85a0a97be8d30b838b22",
+ "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/DEV2-FRESH-R6B-20261122/variants/B1/rep01/runs/DEV2_AC_INTERVIEW8/PILOT_SANDBOX/RUN-20261122T114006-7637d7-SBX-R6B-SIMSOC/agent_tasks/audit__need_structurer__audit_importance__8d0e39e2/output.json",
+ "proposal_only": true
+}

@@ -1,0 +1,1313 @@
+{
+  "task_id": "need_structurer__structure_needs__a2__8d0d972e",
+  "subagent": "smpf-need-structurer",
+  "agent_id": "need_structurer",
+  "task": "structure_needs",
+  "case_id": "DEV2_AC_INTERVIEW8",
+  "attempt": 2,
+  "replicate": 1,
+  "created_at": "2026-11-23T09:13:28.262+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "need_structurer/structure_needs@v3+r0107+r0108+r01010+csi01+a8118dd90f",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: structure_needs\nForm atomic user-need (UR) candidates from the evidence and context summary. A UR states a USER NEED (the WHAT): the outcome, control, understanding or feeling the evidence shows the user needs, written from the user's side and at the level the evidence supports (SOP example: evidence \"do not want frequent reminders at night\" -> UR \"can control bedtime reminder frequency\"). Do not write a UR as a design requirement (the HOW): no specific UI element, mechanism, parameter value or implementation (for example a button, a fixed cap, a preview screen). Design requirements are produced only in Stage 2 through QFD (SOP 02: URs are WHATs, DRs are HOWs). When a participant proposes a concrete solution, state the need it expresses as the UR and keep the proposed solution in `ambiguity_note` as \"solution idea for Stage 2: ...\"; do not broaden it into a deeper need the evidence does not state. Context-dependent preferences: when evidence from different contexts points in different directions, do not merge the opposite preferences into one UR and do not drop either side; keep the context in each UR's text and evidence and report the tension in `conflicts`. Each UR: `need_id` (UR01, UR02, ...), short `text`, one primary `experience_level` (visceral / behavioral / reflective) and one primary `design_category` (form / function / use / emotion), optional secondary tags (never repeating the primary), `evidence_ids` (at least one), `importance: null` (importance is supplied by researchers, never by you), `ambiguity_note`, `status`. Do not assume visceral=form, behavioral=function/use or reflective=emotion. Review duplicates, compound and conflicting needs and record every merge or split in `dedup_review` (`performed: true`). Classification stability: if the evidence leaves another PRIMARY `experience_level` or `design_category` plausible for a UR, list that UR in `classification_review` with each alternative and the reason; the engine then routes the UR to human review (`needs_review`). Do not hide a plausible alternative only in `ambiguity_note`. If no UR has a plausible alternative primary classification, return `classification_review: []`.\nRound-1 rules (prompt v6, engine 0.5.2 candidate; shared by every condition). (a) Psychological-support content: when an excerpt states a psychological or affective state (stress, worry, low mood, self-doubt, loss of motivation, feeling alone, wanting reassurance), do not cite it only as support for a functional UR; express the need it states at the level the excerpt supports (its own UR, or explicitly in the text of the UR that cites it). Never infer a state the excerpt does not state. (b) Opposite preferences of different participants (one wants X, another the opposite, e.g. pressure versus no pressure) go into `conflicts` with both evidence IDs, also within one context. (c) Atomic URs: if one UR text joins two requests supported by different excerpts that could be met separately, split it and record the split in `dedup_review`, or report why not in `uncertainties`. Never merge or split only to change the number of URs. (d) Classification: decide each primary level and category from the SOP definitions applied to the cited evidence, not from the usual pairing; a UR that describes the user's own behaviour or wellbeing outcome (rather than something the product does or how it is used) must be checked against the SOP definition of `function` and listed in `classification_review` when another primary category is plausible.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# 需求結構化代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\n需求結構化代理，受約束處方型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\n情境摘要、G1 授權 Evidence、雙層分類規則。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n含雙層主類別及 Evidence ID 的候選 UR、合併／拆分紀錄。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n沒有 Evidence 就新增需求；從情感主題直接推出 SOC 分數。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n原句混合多訴求或分類邊界不清時提出 needs_review。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Method SOP (02_SMPF_Method_Rules)\n# 01｜雙層使用者需求分類 SOP（G1）\n\n## 第一層：使用者經驗層次\n- 本能層（visceral）：直接感官刺激、初步感受與立即性的感知需求，如燈光刺眼、聲音擾人。\n- 行為層（behavioral）：操作流程、行動、效率、控制與執行任務的需求，如睡前容易操作、可停止提醒。\n- 反思層（reflective）：認知評價、自我認同、價值、心理安定與意義相關需求，如希望理解 AI 建議對自身目標的意義。\n\n## 第二層：設計關注面向\n- 造形（form）：外觀、視覺呈現、色彩、材質、形體、感官形式及直接感知的設計表現。\n- 功能（function）：系統或產品需提供的功能／處理能力；關注產品「能做什麼」。\n- 使用（use）：介面流程、操作方式、可近性、控制、例外處理與互動情境；關注「如何使用」。\n- 情感（emotion）：安心感、陪伴互動、個人價值、動機、支持體驗；關注「怎樣的心理感受」。\n\n## 判斷順序\n1. 對每份可使用的 Evidence 建立 ID、來源與情境；未授權或可識別的原始資料先阻擋。\n2. 僅摘錄原始使用者表述，不把推測當使用者說法。\n3. 提出一筆原子化的 UR 候選（可被單獨評估，不在同一筆混合多個互不相干的訴求）。\n4. 依使用者「經驗內容」指定第一層主類別；依「轉譯成設計時的關注內容」指定第二層主類別。\n5. 主分類各一；必要時另外留次分類，但同一需求不因多標籤自動重複加權。\n6. 跨類或證據不足時標記 needs_review 或 abstain，不自動發明新證據。\n7. 比對語義重複、複合與衝突需求，保留原證據對照，再進入 UR 重要度評分。\n\n## 類別間最常見的判斷邊界\n- 行為層 vs 情感面向：前者是第一層「經驗種類」，後者是第二層「設計關注」，可交叉；不存在固定一對一配對。\n- 功能 vs 使用：有無提供特定能力屬功能；流程、操作、可拒絕及恢復路徑屬使用。\n- 造形 vs 情感：對色彩與材質的直接感知屬造形；長期的安心、價值與認同偏向情感。\n- 不得預設「本能=造形、行為=功能／使用、反思=情感」為唯一組合；需依證據主軸判斷。\n\n## 示意（非六組歷史案例的原始事實）\n原始證據「晚上不想被頻繁的提醒打斷」→ 候選 UR「可控制睡前提醒頻率」→ 第一層：行為、第二層：使用。若無此類實際 Evidence，系統不得把示例自行加入真實案例。\n\n## G1 必要輸出\nUR ID、精簡描述、雙層主分類、可選的次分類、原 Evidence ID、來源定位、缺漏／衝突狀態、人工覆核標記。\n\n\n# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they differ from the role specification or SOP above, these rules take precedence.\nThis run follows the researcher's handbook v0.10.7 as amended by v0.10.8. Formulas, the four stages, the four gates, the seven agents and the three rankings are unchanged. Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no minimum (never pad). Never merge, drop or split anything only to meet a limit, never drop a need because of low frequency or an unapproved importance, and never imagine missing evidence. When a limit cannot be met by reasonable integration, keep everything, say so, and leave the decision to the researcher (the engine escalates it). Anchors marked candidate are not validated: do not call them official rules.\n\nProcedure for G1 (G1-01 evidence and completeness, G1-02 integration, G1-03 two-layer classification, G1-04 quantity and exceptions):\n1. Candidates first. Extract every candidate user need from the evidence into `candidate_needs` (`candidate_id` C01, C02, ...; short `text`; its own `evidence_ids`). One candidate per distinct need an excerpt expresses; also keep low-frequency needs with a high impact.\n2. Integrate a candidate with others into one formal UR only when they share the same core purpose, the same use context and the same expected result, and the formal UR keeps every candidate's information (its differences, evidence, two-layer classification and how it would translate into design). Semantic similarity alone is not enough; if integration would lose important information, do not integrate. Never integrate to reach any number.\n3. For every candidate set `disposition` and `formal_need_ids`: `kept` (became one formal UR on its own), `merged` (joined with other candidates in one formal UR), `split` (its content went into two or more formal URs), `not_carried` (in no formal UR; `formal_need_ids: []`). Use `not_carried` only when the candidate is not a user need (for example a pure solution idea whose need another UR already states) or lies outside the stated research scope, and give the `reason`; never for low frequency, importance or the limit. `reason` explains every merged, split or not_carried disposition (null for kept). A person reviews every not_carried candidate.\n4. A formal UR cites the evidence of every candidate it was formed from. For a split candidate every evidence item lands in at least one part.\n5. `ur_details`: one entry per formal UR. `support_type`: `direct` (a user states the need), `inferred` (a reasonable inference from what users said or did; say why in `support_note`), `insufficient` (the evidence is too thin: keep the UR, mark it, never fill the gap; a person decides). `integration_note`: whenever a UR joins two or more candidates, state the shared core purpose, context and expected result; otherwise null. `sub_aspects` (optional, engine 0.9.1): when one UR keeps two or more parts that must be checked separately downstream (for example a directly stated part and an inferred part), list each part with `aspect_id` (`<UR id>-A`, `-B`, ...), a short `text`, its own `support_type` and its own `evidence_ids` (a subset of the UR's evidence). The UR's `support_type` is the strongest of its parts; a direct UR never stands for a part that is only inferred. Leave `sub_aspects` out for a single-aspect UR.\n6. Decide the primary two-layer classification of every formal UR again from all its evidence after integration.\n7. Limit: handbook v0.10.8 has no UR count limit; set `limit_note: null`. Never use an unapproved importance to decide what to keep (importance is assessed only after G1).\n8. Keep `dedup_review` consistent with `candidate_needs`: record each merge and split there too (`from` = candidate ids, `into` = formal UR ids).\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nG1 under handbook v0.10.8:\n1. Evidence audit (`evidence_audit`): one entry for EVERY evidence ID in `inputs.handbook_v0108.audit_every_evidence_id` (every authorised item, also the research team's form clues): `evidence_id`; `status` = `generates_new_ur` (the item is the origin of a UR), `supports_existing_ur` (it adds support to a UR another item originated), `context_only` (situation, background, use context: no user need), `out_of_scope` (outside the stated research scope), `needs_human_review` (you cannot decide whether it states a user need); `need_ids` = the URs it generates or supports ([] otherwise); `reason` = why (REQUIRED for context_only, out_of_scope and needs_human_review: say why this item produced no UR; may be null otherwise); `psychological_support_signal` = true when the excerpt states a psychological or affective state or need (stress, worry, fear, frustration, low mood, wanting reassurance, feeling of control, trust), else false. Every UR has at least one `generates_new_ur` item, and a UR's `evidence_ids` and the audit agree both ways.\n2. Low-frequency needs: a need stated by one participant is kept when it matters, in particular a psychological-support need. Never mark an item with a psychological-support signal `context_only` or `out_of_scope` just because nobody else said it; if you are unsure, use `needs_human_review`.\n3. Merge candidates into one UR only when their core purposes and meanings genuinely overlap (same core purpose, same use context, same expected result) and nothing is lost; semantic closeness alone is not enough. With no count limit there is never a reason to merge for size.\n4. For every formal UR, `ur_details` additionally has: `classification_rationale` = {`experience_level`: why visceral / behavioral / reflective follows from the cited evidence under the SOP definition, `design_category`: why form / function / use / emotion follows}; `justification` = the evidence-based reason this is a user need (which evidence, what it shows), in one or two sentences.\n5. `limit_note`: null (there is no limit).\n\n# Handbook v0.10.10-dev rules R01-R14 (researcher instruction 2026-11-22, RD-V01010-20261122). They add to the rules above; no formula, anchor, weight or threshold changes, and there is no limit on the number of URs or DRs.\nNever invent interview statements, technical performance, measurable targets, user outcomes, ratings or approvals. Keep four kinds of evidence apart: (A) evidence of a genuine user need, (B) evidence for the proposed design mechanism, (C) technical feasibility, (D) actual effectiveness. A reasonable DR candidate may stay although its implementation is untested; label the untested part as an assumption, and never classify that alone as a failure of requirement coverage. When the need itself is ambiguous or the design inference is unsupported, say UNCERTAIN or NEEDS_REVIEW. There is no limit on the number of URs or DRs and no minimum.\n\nR01 - split a compound UR when it holds several INDEPENDENTLY satisfiable objectives; each child keeps its evidence IDs, a parent link and the two-level classification (visceral / behavioral / reflective x form / function / use / emotion). The same evidence may support several genuinely independent URs, but a synonym of an existing UR is never added as a new UR (check duplicate wording and double counting). When a split is uncertain, keep one UR and record a reviewable candidate instead of inventing independent needs. A merge or split changes k and the relation values: they are re-assessed independently, never copied, divided, averaged or summed from the parent.\n\n# CSI-0.1 rules (researcher instruction 2026-11-18, RD-CSI-20261118; development trial). They add to the rules above and never change a formula, an anchor or a threshold.\nInput fidelity. Every evidence item has a provenance class: `participant_primary` (a participant's own statement, an observation or a survey answer), `research_team_synthesis` (the research team's summary, a need clue from the Google Form, any `researcher_inference` item; its locator starts with `FORM:` when it comes from the form) and, for everything you write yourself, `ai_derived`. Keep them apart: never present research-team synthesis or your own interpretation as what a participant said.\nQuotations. Text inside 「」, “” or 『』 next to an evidence ID is read as that participant's words. Such a quotation must be copied verbatim from the cited item's `text` (you may cut with … but never reword, merge two items or translate). If you want to paraphrase, write it without quote marks. Never invent a quotation, a transcript line, a respondent-level statement or an evidence ID. The engine checks every quoted span against the case evidence; a span that occurs in no evidence text is returned to you, one that occurs in another item than the one you cite goes to a person.\nMissing information stays missing: when the evidence does not support a judgement, say what is missing; never fill it from imagination.\n\n- `support_type: direct` needs at least one participant-primary item that states the need. A UR resting only on research-team synthesis (for example a form need clue) is at most `inferred` (say whose interpretation it is in `support_note`) or `insufficient`. With no participant-primary evidence at all, do not invent participant needs: propose only what the research team's own synthesis states, mark it accordingly, and say in `uncertainties` that participant evidence is absent.\n- Keep a candidate that is a proposed solution (a feature idea) distinct from the need behind it: the need is the UR; the idea may be noted in `reason`.",
+  "revision_notes": [
+    "QUOTE_NOT_IN_EVIDENCE output: $.conflicts[0]: 「AI／智慧功能根據使用習慣自動調整」 is attributed to ['E-SRC-INT01-0059'] but occurs in no case evidence text (a quotation is never written from memory or paraphrased inside quote marks)",
+    "QUOTE_NOT_IN_EVIDENCE output: $.uncertainties[3]: 「無人時不空轉」 is attributed to ['E-SRC-INT01-0007'] but occurs in no case evidence text (a quotation is never written from memory or paraphrased inside quote marks)"
+  ],
+  "inputs": {
+    "evidence": [
+      {
+        "evidence_id": "E-SRC-INT01-0001",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：大金變頻冷氣，使用約四年，有智慧冷氣功能"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0002",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：夏天每天都會開，晚上睡覺一定要開；冬天有時候用暖氣，一週幾次。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0003",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：冷房速度快，比較省電，聲音也不大。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0004",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器按鍵太多很複雜，常常只用到幾個功能、電費還是偏高、濾網清潔很麻煩。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0005",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：自己沒用過，但朋友有用手機連動冷氣的經驗。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0006",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：覺得應該很方便，像是下班回家前就可以先開好冷氣。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0007",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：希望能自動偵測房間有沒有人，沒人在就關掉；還有自動提醒清濾網或檢測故障。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0008",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：不會太在意，只要不外傳就好。AI 幫忙自動調整我覺得是便利的。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0009",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以學習我的習慣，像是我回家的時間、喜歡的溫度，自動幫我調整；也能根據電價高低幫我省錢。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0010",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：學校宿舍變頻冷氣，不清楚型號，沒有智慧冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0011",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：三人房宿舍，有人在時冷氣通常整天開，只有自己在的時候通常不開"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0012",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼，除溼功能可以在室內曬衣服"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0013",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：1. 清潔濾網麻煩，冷氣位置很高，不好拆\n2. 冷氣送風有死角，各位置冷熱不均\n3. 電費好貴\n4. 對遙控器上的按鍵功能不熟悉"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0014",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：自己沒用過，但聽過自動調整溫度、進門自動開機"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0015",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：因為是舊冷氣，所以沒用過"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0016",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：皮膚會越吹越乾，希望有負離子保濕\n睡覺時會越吹越冷，希望可以在睡眠時恆溫\n冷氣葉片冬天沒吹會長灰塵，希望冷氣濾網葉片可以自動清潔"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0017",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對品牌的信賴度會影響在意程度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0018",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：提供乾淨的空氣(像森林芬多精一般的感覺)\n當家中有多人時，可以依據不同用戶體溫喜好送適合溫度的風\n不想清洗冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0019",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：租屋處窗型冷氣，不清楚型號，沒有智慧冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0020",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：室溫高於29-30度時會開冷氣，通常在晚間下班洗完澡後(約10點)開啟冷氣，睡前(凌晨1點)定時3 - 4小時"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0021",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽，緩解悶熱感和躁動情緒"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0022",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：晚上沒開燈拿遙控器調溫度時，會因為遙控器拿錯邊而按錯按鈕"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0023",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：自己沒用過，知道可以與手機app連動"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0024",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：無"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0025",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：進入室內前預冷\n雷射掃射偵測高溫優先降溫\n冷氣濾網自動清潔"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0026",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：便利而不會覺得危險的"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0027",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：希望能有不用讓整體空間降溫的冷氣，只針對有人的區域做定點小範圍的降溫"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0028",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：分離式/國際牌"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0029",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回到家馬上開,開到隔天出門"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0030",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：心情愉快～"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0031",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時候會太冷"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0032",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：沒（搖頭"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0033",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：我覺得不需要誒，比較喜歡單一化功能"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0034",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得不需要，我睡不睡得好我自己知道"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0035",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：攜帶式冷氣。\n或是直接讓這一整排的溫度，因為杜拜都是沙漠，所以他變成是整個區域，全部都是降溫的，所以他不是單一在一個封閉的空間，是它整個區域都是整個區域都很涼爽"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0036",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：日立的智慧型變頻冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0037",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回家前會先通過手機操控開啟冷氣，回到家就會很涼"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0038",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼啊"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0039",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器電池會很難拔出來"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0040",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有，手機遙控開啟冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0041",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：就是先讓家裡涼,因為之前舊的沒有，換了新的之後，每次回家就會覺得很涼很爽，心情很好,"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0042",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得會，還是會怕怕的"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0043",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：想到鋼鐵人助理那種：語音隨時控制開冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0044",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：日立一般變頻冷氣"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0045",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回家開起"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0046",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：主要是會讓身體搞到舒服"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0047",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：搞不清楚有沒有成功關掉冷氣,因為兩台冷氣我都會一個遙控器，所以我搞不清楚，到底那個燈號是有關還是沒關。"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0048",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：沒有誒..."
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0049",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：比如說，可以節能一點，就像智慧化調整溫度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0050",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我應該會覺得蠻怕的，好像冷氣會有攝影機在照我"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0051",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P06",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：沒有誒...我沒有什麼想法"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0052",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：Hitachi"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0053",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：夏季 約6-7小時"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0054",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：空氣調節"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0055",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：溫度(一度)調節差異太大"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0056",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：飯店使用過"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0057",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：飯店使用過進屋自行開啟的冷氣，個人覺得蠻方便"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0058",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：濾網清洗提醒"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0059",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對我來說未必需要使用習慣設定的功能，可能出自個人使用的經驗，常常會自己變更風量、方向、溫度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0060",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P07",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：輕量化、安裝方便、依照室內溫差調整溫度濕度"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0061",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：1 您目前主要使用的冷氣品牌與型號？（或是否有智慧冷氣）\n回答：大金"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0062",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：夏季 約10-12小時 冬季5-6"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0063",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽 空氣循環"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0064",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時睡起來會很冷 有時會熱到流汗 突然下雨會很冷 常常不知道什麼時候要清濾網就容易滴水"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0065",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有 自動調整風向"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0066",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：有感覺 但不知道實際效用"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0067",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：可以根據時間跟天氣調節 可以提醒換濾網"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0068",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得是會比較方便的可以更根據人體舒適的溫度調節"
+      },
+      {
+        "evidence_id": "E-SRC-INT01-0069",
+        "evidence_type": "survey_response",
+        "source_type": "interview",
+        "participant_id": "P08",
+        "context_id": "CTX01",
+        "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以不感受到風感但可以完全感受到透氣以及適合的溫度"
+      }
+    ],
+    "context_summaries": [
+      {
+        "context_id": "CTX01",
+        "evidence_ids": [
+          "E-SRC-INT01-0001",
+          "E-SRC-INT01-0002",
+          "E-SRC-INT01-0003",
+          "E-SRC-INT01-0004",
+          "E-SRC-INT01-0005",
+          "E-SRC-INT01-0006",
+          "E-SRC-INT01-0007",
+          "E-SRC-INT01-0008",
+          "E-SRC-INT01-0009",
+          "E-SRC-INT01-0010",
+          "E-SRC-INT01-0011",
+          "E-SRC-INT01-0012",
+          "E-SRC-INT01-0013",
+          "E-SRC-INT01-0014",
+          "E-SRC-INT01-0015",
+          "E-SRC-INT01-0016",
+          "E-SRC-INT01-0017",
+          "E-SRC-INT01-0018",
+          "E-SRC-INT01-0019",
+          "E-SRC-INT01-0020",
+          "E-SRC-INT01-0021",
+          "E-SRC-INT01-0022",
+          "E-SRC-INT01-0023",
+          "E-SRC-INT01-0024",
+          "E-SRC-INT01-0025",
+          "E-SRC-INT01-0026",
+          "E-SRC-INT01-0027",
+          "E-SRC-INT01-0028",
+          "E-SRC-INT01-0029",
+          "E-SRC-INT01-0030",
+          "E-SRC-INT01-0031",
+          "E-SRC-INT01-0032",
+          "E-SRC-INT01-0033",
+          "E-SRC-INT01-0034",
+          "E-SRC-INT01-0035",
+          "E-SRC-INT01-0036",
+          "E-SRC-INT01-0037",
+          "E-SRC-INT01-0038",
+          "E-SRC-INT01-0039",
+          "E-SRC-INT01-0040",
+          "E-SRC-INT01-0041",
+          "E-SRC-INT01-0042",
+          "E-SRC-INT01-0043",
+          "E-SRC-INT01-0044",
+          "E-SRC-INT01-0045",
+          "E-SRC-INT01-0046",
+          "E-SRC-INT01-0047",
+          "E-SRC-INT01-0048",
+          "E-SRC-INT01-0049",
+          "E-SRC-INT01-0050",
+          "E-SRC-INT01-0051",
+          "E-SRC-INT01-0052",
+          "E-SRC-INT01-0053",
+          "E-SRC-INT01-0054",
+          "E-SRC-INT01-0055",
+          "E-SRC-INT01-0056",
+          "E-SRC-INT01-0057",
+          "E-SRC-INT01-0058",
+          "E-SRC-INT01-0059",
+          "E-SRC-INT01-0060",
+          "E-SRC-INT01-0061",
+          "E-SRC-INT01-0062",
+          "E-SRC-INT01-0063",
+          "E-SRC-INT01-0064",
+          "E-SRC-INT01-0065",
+          "E-SRC-INT01-0066",
+          "E-SRC-INT01-0067",
+          "E-SRC-INT01-0068",
+          "E-SRC-INT01-0069"
+        ],
+        "participant_ids": [
+          "P01",
+          "P02",
+          "P03",
+          "P04",
+          "P05",
+          "P06",
+          "P07",
+          "P08"
+        ],
+        "summary": "資料來源：本組 69 筆證據皆為訪談問答（survey_response／interview，P01–P08 共 8 位受訪者，逐題記錄 Q1–Q9），屬受訪者本人陳述。輸入中的 CTX01 環境描述（居家、租屋、宿舍等）來自研究團隊表單，屬 research_team_synthesis，不是受訪者原話；task 與 user_goal 欄位為空，未提供。\n\n情境與使用活動（僅依證據）：\n(1) 使用環境：證據明確指出的居住型態僅有 P02（學校宿舍三人房，E-SRC-INT01-0010、0011）與 P03（租屋處窗型冷氣，E-SRC-INT01-0019）；P01、P04–P08 的證據只提到品牌或機型（如 E-SRC-INT01-0001、0028、0036、0044、0052、0061），未陳述居住場所。P06 提到有兩台冷氣共用一個遙控器（E-SRC-INT01-0047）。\n(2) 使用時段與時長：P01 夏天每天開、晚上睡覺一定開，冬天有時用暖氣、一週幾次（0002）；P02 有人在時整天開、只有自己在時通常不開（0011）；P03 室溫高於 29–30 度時開，約晚上 10 點開啟，凌晨 1 點睡前定時 3–4 小時（0020）；P04 與 P06 日間不在家，晚上回家開（P04 開到隔天出門，0029、0045）；P05 日間不在家，回家前以手機先開（0037）；P07 夏季約 6–7 小時（0053）；P08 夏季約 10–12 小時、冬季 5–6（時數單位依原文，0062）。\n(3) 操作方式與觸發：遙控器為主要介面（P01 按鍵多而複雜 0004；P02 對按鍵功能不熟悉 0013；P03 夜間未開燈時拿錯邊而按錯按鈕 0022；P05 電池難拔出 0039；P06 不確定是否成功關機、對燈號有疑問 0047；P07 一度溫差調節差異大 0055）。P05 使用手機遙控於回家前預先開啟（0037、0040、0041）；P07 在飯店使用過進屋自動開啟的冷氣（0056、0057）；P08 聽過／用過自動調整風向，但不知實際效用（0065、0066）。\n(4) 睡眠或夜間情境：P01 晚上睡覺一定開（0002）；P02 睡覺時越吹越冷（0016）；P04 有時會太冷（0031）；P08 睡起來有時很冷、有時熱到流汗、突然下雨會很冷（0064）。\n(5) 維護情境：濾網清潔或提醒在 P01（0004、0007）、P02（0013、0016、0018）、P03（0025）、P07（0058）、P08（0064、0067）出現；P02 指出冷氣位置高、不好拆（0013）；P08 指出不知何時清濾網、容易滴水（0064）。\n(6) 受訪者對未來功能的陳述（僅記錄其所述，不分類）：自動偵測有無人（P01 0007）、依習慣與電價調整（P01 0009）、進入前預冷（P03 0025）、定點小範圍降溫（P03 0027）、語音控制（P05 0043）、依時間與天氣調節（P08 0067）、依室內溫差調整溫濕度（P07 0060）、依不同用戶體溫喜好送風與乾淨空氣（P02 0018）等。P04 表示不需要智慧化、偏好單一功能（0033），P06 表示沒有想法（0051）。\n(7) 資料／隱私相關陳述：P01 不太在意、只要不外傳（0008）；P02 視品牌信賴度而定（0017）；P03 覺得便利而不危險（0026）；P04 覺得不需要（0034）；P05 會怕（0042）；P06 擔心像有攝影機在拍（0050）；P07 未必需要習慣設定功能（0059）；P08 覺得較方便（0068）。\n\n本摘要未對需求分類，也未推論受訪者心理。"
+      }
+    ],
+    "need_clues": [],
+    "classification_rules": {
+      "allow_secondary_tags": true,
+      "classification_primary_each_level": true,
+      "design_categories": [
+        "造形",
+        "功能",
+        "使用",
+        "情感"
+      ],
+      "experience_levels": [
+        "本能層",
+        "行為層",
+        "反思層"
+      ],
+      "need_evidence_required": true,
+      "source_status": "confirmed_from_manuscript; MAS exception handling proposed"
+    },
+    "handbook_v0108": {
+      "evidence_statuses": [
+        "generates_new_ur",
+        "supports_existing_ur",
+        "context_only",
+        "out_of_scope",
+        "needs_human_review"
+      ],
+      "ur_limit": null,
+      "audit_every_evidence_id": [
+        "E-SRC-INT01-0001",
+        "E-SRC-INT01-0002",
+        "E-SRC-INT01-0003",
+        "E-SRC-INT01-0004",
+        "E-SRC-INT01-0005",
+        "E-SRC-INT01-0006",
+        "E-SRC-INT01-0007",
+        "E-SRC-INT01-0008",
+        "E-SRC-INT01-0009",
+        "E-SRC-INT01-0010",
+        "E-SRC-INT01-0011",
+        "E-SRC-INT01-0012",
+        "E-SRC-INT01-0013",
+        "E-SRC-INT01-0014",
+        "E-SRC-INT01-0015",
+        "E-SRC-INT01-0016",
+        "E-SRC-INT01-0017",
+        "E-SRC-INT01-0018",
+        "E-SRC-INT01-0019",
+        "E-SRC-INT01-0020",
+        "E-SRC-INT01-0021",
+        "E-SRC-INT01-0022",
+        "E-SRC-INT01-0023",
+        "E-SRC-INT01-0024",
+        "E-SRC-INT01-0025",
+        "E-SRC-INT01-0026",
+        "E-SRC-INT01-0027",
+        "E-SRC-INT01-0028",
+        "E-SRC-INT01-0029",
+        "E-SRC-INT01-0030",
+        "E-SRC-INT01-0031",
+        "E-SRC-INT01-0032",
+        "E-SRC-INT01-0033",
+        "E-SRC-INT01-0034",
+        "E-SRC-INT01-0035",
+        "E-SRC-INT01-0036",
+        "E-SRC-INT01-0037",
+        "E-SRC-INT01-0038",
+        "E-SRC-INT01-0039",
+        "E-SRC-INT01-0040",
+        "E-SRC-INT01-0041",
+        "E-SRC-INT01-0042",
+        "E-SRC-INT01-0043",
+        "E-SRC-INT01-0044",
+        "E-SRC-INT01-0045",
+        "E-SRC-INT01-0046",
+        "E-SRC-INT01-0047",
+        "E-SRC-INT01-0048",
+        "E-SRC-INT01-0049",
+        "E-SRC-INT01-0050",
+        "E-SRC-INT01-0051",
+        "E-SRC-INT01-0052",
+        "E-SRC-INT01-0053",
+        "E-SRC-INT01-0054",
+        "E-SRC-INT01-0055",
+        "E-SRC-INT01-0056",
+        "E-SRC-INT01-0057",
+        "E-SRC-INT01-0058",
+        "E-SRC-INT01-0059",
+        "E-SRC-INT01-0060",
+        "E-SRC-INT01-0061",
+        "E-SRC-INT01-0062",
+        "E-SRC-INT01-0063",
+        "E-SRC-INT01-0064",
+        "E-SRC-INT01-0065",
+        "E-SRC-INT01-0066",
+        "E-SRC-INT01-0067",
+        "E-SRC-INT01-0068",
+        "E-SRC-INT01-0069"
+      ]
+    }
+  },
+  "inputs_hash": "8d0d972e3ed0f6b5c851aaad488f1580062092914a9e85feeba11c53e678e02b",
+  "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/DEV2-R9-20261123/variants/B1/rep01/runs/DEV2_AC_INTERVIEW8/B1/RUN-20261123T090200-8f91a9/agent_tasks/need_structurer__structure_needs__a2__8d0d972e/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "need_id",
+            "text",
+            "experience_level",
+            "design_category",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "need_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "experience_level": {
+              "type": "string",
+              "enum": [
+                "visceral",
+                "behavioral",
+                "reflective"
+              ]
+            },
+            "design_category": {
+              "type": "string",
+              "enum": [
+                "form",
+                "function",
+                "use",
+                "emotion"
+              ]
+            },
+            "secondary_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "visceral",
+                  "behavioral",
+                  "reflective"
+                ]
+              }
+            },
+            "secondary_categories": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "form",
+                  "function",
+                  "use",
+                  "emotion"
+                ]
+              }
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "importance": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ambiguity_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "dedup_review": {
+        "type": "object",
+        "properties": {
+          "performed": {
+            "type": "boolean"
+          },
+          "merges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "performed",
+          "merges",
+          "splits",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "classification_review": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "experience_level": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "visceral",
+                          "behavioral",
+                          "reflective"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "design_category": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "form",
+                          "function",
+                          "use",
+                          "emotion"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "experience_level",
+                  "design_category",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "need_id",
+            "alternatives"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "candidate_needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "candidate_id",
+            "text",
+            "evidence_ids",
+            "disposition",
+            "formal_need_ids",
+            "reason"
+          ],
+          "properties": {
+            "candidate_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "disposition": {
+              "enum": [
+                "kept",
+                "merged",
+                "split",
+                "not_carried"
+              ]
+            },
+            "formal_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ur_details": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "need_id",
+            "support_type",
+            "support_note",
+            "integration_note",
+            "classification_rationale",
+            "justification"
+          ],
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "support_type": {
+              "enum": [
+                "direct",
+                "inferred",
+                "insufficient"
+              ]
+            },
+            "support_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "integration_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sub_aspects": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "aspect_id",
+                  "text",
+                  "support_type",
+                  "evidence_ids"
+                ],
+                "properties": {
+                  "aspect_id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "support_type": {
+                    "enum": [
+                      "direct",
+                      "inferred",
+                      "insufficient"
+                    ]
+                  },
+                  "evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "classification_rationale": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "experience_level",
+                "design_category"
+              ],
+              "properties": {
+                "experience_level": {
+                  "type": "string"
+                },
+                "design_category": {
+                  "type": "string"
+                }
+              }
+            },
+            "justification": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "limit_note": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "evidence_audit": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_id",
+            "status",
+            "need_ids",
+            "reason",
+            "psychological_support_signal"
+          ],
+          "properties": {
+            "evidence_id": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "generates_new_ur",
+                "supports_existing_ur",
+                "context_only",
+                "out_of_scope",
+                "needs_human_review"
+              ]
+            },
+            "need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "psychological_support_signal": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "needs",
+      "dedup_review",
+      "classification_review",
+      "candidate_needs",
+      "ur_details",
+      "limit_note",
+      "evidence_audit"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8+CSI-0.1-20261118+R-v0.10.10"
+}

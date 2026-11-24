@@ -1,0 +1,4582 @@
+{
+ "task_id": "audit__qfd_translator__audit_g2__24084650",
+ "subagent": "smpf-qfd-translator",
+ "agent_id": "qfd_translator",
+ "task": "audit_g2",
+ "case_id": "DEV2_AC_INTERVIEW8",
+ "audit_version": "G2-AUDIT-v0.10.10-dev",
+ "created_at": "2026-11-23T13:44:41.881+00:00",
+ "instructions": "你是 SMPF–MAS 的 QFD 需求轉譯代理（smpf-qfd-translator），本任務是 G2 稽核（audit_g2），只提出**提案**，不決定、不核准、不改任何已核准值。\n只依封包內的授權證據（evidence）；每個判斷都要附 Evidence ID；引號內只放證據原文逐字；技術假設與使用者證據必須分開寫。\n不得捏造證據、技術規格、受訪者評分或人工核准。輸出寫成 JSON 到 output_path。任何文字欄位不得出現連續 8 位以上數字。\n\n任務：\n1. issues：對封包 issues 的每一項（目前未解決的 G2 議題），找出對應的 UR、DR、Evidence ID 與分析階段，判斷類別\n   （evidence_attribution / requirement_translation / incomplete_ur_coverage / qfd_relationship_strength /\n   unverified_design_assumption / conflicting_design_requirements / missing_human_decision），回到原始證據檢查，\n   提出有證據的修正提案，並標明 handling：automatic（只有不改研究內容的機械性修正，例如狀態與其本身證據不一致）\n   或 human_review（任何研究判斷）。設計假設若證據只部分支持，提案不得把它升為 supported；可提出要補的驗證或證據。\n2. coverage：對每個 partial UR 說明完整意涵、已回應的部分、缺少的元件、缺口類型\n   （new_dr / revise_dr / additional_verification_criteria / additional_evidence / design_scope_exception / no_gap），\n   保留使用者需求之間的正當差異，不得把無關需求硬塞進同一個 DR。若提新 DR 或修訂，要依\n   Evidence → 結構化需求 → 功能目標 → 具體設計要求 → 驗收條件 的鏈，寫出一個主要目標與可觀察的驗收條件。\n3. relation_rechecks：對 recheck_candidates 每格，依實際設計機制與 r 錨點（0/1/3/5/7/9）重新評估，給 proposed_strength\n   （與現值相同代表維持）與 basis（direct_user_need / indirect_reasonable_design_relationship / unsupported_assumption）。\n   0＝已評估確認無正向關係；不要因為想讓矩陣變密而加分；不設任何非零配額；負面影響另列，不進正向矩陣。\n   特別審查封包 special_cells 列出的格（依本案現行資料選出、對排名影響最大的正向關係；現值見封包）：區分直接表達的需求、間接但合理的設計關係、\n   以及對結果未獲支持的假設；不得預設維持或預設降低。\n4. conflicts：對封包 conflicts 每一組（特別是封包 engine_high_impact 為 true 的衝突；引擎只把屋頂關係為強負相關者標為高影響，這是引擎的標記，與你的語意判斷不同），說明衝突的實際來源、\n   哪些是證據上的衝突、哪些是技術推論、相關使用情境、可行的實作替代方案、運作上的優先規則、能否以模式或條件共存，\n   以及仍待決的決定；你自己認為影響重大（例如涉及安全、隱私或不可逆後果）者標 high_impact true，這是你的語意標記，不會自動變成阻擋；\n   引擎另行以 engine_high_impact 決定阻擋。確認衝突存在不等於解決。\n5. mandatory_reviews：對每個強制審查（隱私／安全／無障礙）寫出設計風險、可能影響、適用的審查準則、\n   risk_status（confirmed＝證據已顯示；hypothetical＝推論）、合理的緩解措施、需要的決定權責。不得替覆核者做結論。\n6. dr_count_review：依最新手冊檢查封包 drs 列出的每一項有效 DR（數量以封包為準）是否都有一個清楚的主要目標與可觀察驗收條件，指出需拆分或合併者；\n   歷史 DR≤25 上限不得作為刪除有效 DR 的理由。\n\n輸出 JSON：{\"issues\":[{\"issue_id\",\"category\",\"need_ids\",\"requirement_id\",\"evidence_ids\",\"evidence_check\",\"proposal\",\n\"proposed_change\":{\"type\":\"assumption_status|dr_detail|relation|coverage|evidence|none\",\"detail\":{...}},\"handling\":\"automatic|human_review\",\"rationale\"}],\n（proposed_change.detail 的結構：assumption_status → {\"assumption_index\":整數,\"status\":\"supported|partly_supported|needs_evidence\",\"evidence_ids\":[只能刪減，不能新增支持證據],\"counter_evidence_ids\":[...]}；\n dr_detail → {\"requirement_id\":\"DRxx\", 只含要改的欄位：\"functional_objective\"|\"observable_result\"|\"verification_criteria\":[...]|\"open_points\"}；\n coverage → {\"need_id\":\"URxx\",\"status\":\"partial|unaddressed|uncertain\",\"gap\":text}；其他類型寫文字說明即可。）\n\"coverage\":[{\"need_id\",\"intended_meaning\",\"addressed\",\"missing_components\",\"gap_type\",\"proposal\",\"proposed_dr\":null|{\"functional_objective\",\"principal_requirement\",\"verification_criteria\":[...],\"technical_assumptions\":[...]},\"evidence_ids\",\"preserve_differences\"}],\n\"relation_rechecks\":[{\"requirement_id\",\"need_id\",\"current_strength\",\"proposed_strength\",\"basis\",\"dr_mechanism\",\"ur_objective\",\"rationale\",\"evidence_ids\",\"negative_effect\":null|text}],\n\"conflicts\":[{\"pair\":\"DRa~DRb\",\"source\",\"evidence_vs_inference\",\"scenarios\":[...],\"alternatives\":[...],\"priority_rule\",\"coexistence\",\"open_decision\",\"high_impact\",\"evidence_ids\"}],\n\"mandatory_reviews\":[{\"requirement_id\",\"category\",\"risk\",\"impact\",\"review_criteria\":[...],\"risk_status\",\"mitigations\":[...],\"decision_authority\",\"evidence_ids\"}],\n\"dr_count_review\":{\"each_dr_one_principal_objective\":true|false,\"split_or_merge_candidates\":[...],\"note\"},\n\"uncertainties\":[...]}\n【v0.10.10-dev 追加任務（R02、R03、R04、R07、R08、R12、R13）】依下列規則，在輸出 JSON 另加這些欄位（原欄位照舊）：\n7. risk_screen：對封包 risk_seed 與 drs 的**每一項有效 DR**都回覆一筆（沒有風險也要寫 level \"none\"）。\n   欄位：{\"requirement_id\",\"categories\":[privacy|safety|accessibility|security|regulatory|other_significant],\n   \"level\":\"none|low|material|serious\",\"detail\",\"risk_status\":\"confirmed|hypothetical\"（材料級以上必填）,\"mitigations\":[...],\n   \"decision_authority\",\"seed_reason\"（關鍵字種子命中卻評為 none 時必填）,\"evidence_ids\":[...]}。\n   不得只依歷史八項強制審查清單；不得替覆核者做結論。凡機制涉及辨識使用者或其位置、收音、攝影、學習個人資料或遠端連網的 DR，都依其機制重新審視個人／位置偵測，\n   說明需要哪些個人或位置資料、是否可不辨識個人完成、資料是否外傳、使用者同意與控制方式。\n8. coverage_tracks：對封包 focus_urs 的每個 UR 回覆四條彼此分開的軌：{\"need_id\",\"requirement_coverage\":\"FULL|PARTIAL|UNADDRESSED|UNCERTAIN\",\n   \"technical_feasibility\":\"untested|documented_assumption|supported|unknown\",\"specification_completeness\":\"complete|partial|incomplete\",\n   \"product_effectiveness\":\"not_tested|supported|unknown\",\"supporting_requirement_ids\":[...],\"reason\",\"evidence_ids\":[...]}。\n   FULL＝至少一項具體、有明確系統行為與驗收條件的 DR 回應了使用者需求的核心目標；不要求技術可行性或產品效果已被證實；\n   籠統、沒有具體系統行為的 DR 不得使 UR 成為 FULL；技術未驗證不得自動算成需求覆蓋失敗；需求本身不明或設計推論無支持時標 UNCERTAIN。\n9. 證據四概念（R07）：issues 的每一項另加 \"assumption_concept\":\"need|mechanism|feasibility|effectiveness\"\n   （A 使用者需求證據／B 設計機制理由／C 技術可行性／D 實際效果）與 \"concept_reason\"。使用者需求本身證據不足者標 need，並寫明缺什麼。\n10. conflicts 每一組（含所有高影響衝突）必須另有：\n   \"cause\"、\"competing_user_objectives\":[...]、\"trigger_conditions\":[...]、\"acceptance_criteria\":[...]、\"decision_authority\"、\n   \"revalidation_gate\":\"G2\"。你只提方案，不決定；確認衝突存在不等於已解決。\n11. relation_rechecks 另須涵蓋封包 special_cells 的各格，並對每個提案值與現值不同的格說明該格依 r 錨點（0/1/3/5/7/9）落在哪一級；\n   r=9 代表設計對應強度，不代表實測效果；沒有證據支撐的推論不得給高分。\n",
+ "inputs": {
+  "urs": [
+   {
+    "need_id": "UR01",
+    "text": "The room and body feel cool and comfortable when the air conditioner is in use",
+    "evidence_ids": [
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0038",
+     "E-SRC-INT01-0046",
+     "E-SRC-INT01-0063"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR02",
+    "text": "The room cools down quickly once the air conditioner is on",
+    "evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR03",
+    "text": "The air conditioner's operating sound does not disturb the user",
+    "evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR04",
+    "text": "Electricity use and the electricity bill stay low while the air conditioner is in use",
+    "evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0049"
+    ],
+    "experience_level": "reflective",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR05",
+    "text": "The home is already cool when the user arrives",
+    "evidence_ids": [
+     "E-SRC-INT01-0006",
+     "E-SRC-INT01-0025",
+     "E-SRC-INT01-0037",
+     "E-SRC-INT01-0041"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR06",
+    "text": "Starting the air conditioner is convenient for the user",
+    "evidence_ids": [
+     "E-SRC-INT01-0040",
+     "E-SRC-INT01-0043",
+     "E-SRC-INT01-0057"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR07",
+    "text": "The air conditioner's operation fits the user's own habits and preferred temperature",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0068"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR08",
+    "text": "Only the area where people are is cooled, not the whole space",
+    "evidence_ids": [
+     "E-SRC-INT01-0027"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR09",
+    "text": "In a shared space each occupant can get the temperature that suits their own body",
+    "evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR10",
+    "text": "Temperature is even across the room, without dead spots or hot and cold areas",
+    "evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR11",
+    "text": "The user does not get colder and colder while sleeping with the air conditioner on",
+    "evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0064"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR12",
+    "text": "The felt temperature suits the body, neither too cold nor too hot, also when time of day or weather changes",
+    "evidence_ids": [
+     "E-SRC-INT01-0031",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067",
+     "E-SRC-INT01-0068",
+     "E-SRC-INT01-0069"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR13",
+    "text": "Adjusting the temperature does not produce too large a difference between steps",
+    "evidence_ids": [
+     "E-SRC-INT01-0055"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR14",
+    "text": "The user's skin does not get drier the longer the air conditioner blows",
+    "evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR15",
+    "text": "The indoor air is clean, like fresh forest air",
+    "evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR16",
+    "text": "The air in the room feels circulating and breathable",
+    "evidence_ids": [
+     "E-SRC-INT01-0063",
+     "E-SRC-INT01-0069"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR17",
+    "text": "The user does not feel the wind blowing on the body while still being comfortable",
+    "evidence_ids": [
+     "E-SRC-INT01-0069"
+    ],
+    "experience_level": "visceral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR18",
+    "text": "Laundry can be dried indoors",
+    "evidence_ids": [
+     "E-SRC-INT01-0012"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR19",
+    "text": "Cleaning the filter and other parts of the unit is not a troublesome chore",
+    "evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0018",
+     "E-SRC-INT01-0025"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR20",
+    "text": "The user can tell in time when the unit needs maintenance, in particular when the filter must be cleaned",
+    "evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0058",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR21",
+    "text": "The remote control is not complex or unfamiliar to use",
+    "evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR22",
+    "text": "The user can operate the remote control correctly in the dark",
+    "evidence_ids": [
+     "E-SRC-INT01-0022"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR23",
+    "text": "The user can tell whether the air conditioner was actually switched off",
+    "evidence_ids": [
+     "E-SRC-INT01-0047"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR24",
+    "text": "The remote control's battery can be taken out easily",
+    "evidence_ids": [
+     "E-SRC-INT01-0039"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR25",
+    "text": "The user feels relieved and in a good mood because the room is cool (relief from stuffy heat and restlessness)",
+    "evidence_ids": [
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0030",
+     "E-SRC-INT01-0041"
+    ],
+    "experience_level": "reflective",
+    "design_category": "emotion"
+   },
+   {
+    "need_id": "UR26",
+    "text": "The user feels safe about the data the air conditioner collects and does not feel watched",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0017",
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "experience_level": "reflective",
+    "design_category": "emotion"
+   },
+   {
+    "need_id": "UR27",
+    "text": "The user can keep adjusting airflow, direction and temperature by themselves",
+    "evidence_ids": [
+     "E-SRC-INT01-0059"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR28",
+    "text": "The user is not required to use smart functions; a product with a single function is enough",
+    "evidence_ids": [
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034"
+    ],
+    "experience_level": "reflective",
+    "design_category": "function"
+   },
+   {
+    "need_id": "UR29",
+    "text": "The user can tell what an automatic function actually does for comfort",
+    "evidence_ids": [
+     "E-SRC-INT01-0065",
+     "E-SRC-INT01-0066"
+    ],
+    "experience_level": "reflective",
+    "design_category": "use"
+   },
+   {
+    "need_id": "UR30",
+    "text": "The air conditioner is light",
+    "evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "experience_level": "visceral",
+    "design_category": "form"
+   },
+   {
+    "need_id": "UR31",
+    "text": "The air conditioner is easy to install",
+    "evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "experience_level": "behavioral",
+    "design_category": "use"
+   }
+  ],
+  "drs": [
+   {
+    "requirement_id": "DR01",
+    "requirement_text": "The unit starts cooling on a start command sent from the user's phone while the user is away from home, so that the home can be cool on arrival. Lead time and target temperature at arrival are design-team decisions.",
+    "linked_need_ids": [
+     "UR05",
+     "UR06",
+     "UR25"
+    ],
+    "positive_relations": {
+     "UR05": 9,
+     "UR06": 7,
+     "UR25": 5
+    },
+    "core_name": "Phone remote start",
+    "functional_objective": "The user's home is already cool when the user arrives.",
+    "principal_requirement": "The unit shall start cooling on a command sent from the user's phone while the user is away from home.",
+    "verification_criteria": [
+     "A start command sent from outside the home makes the unit start cooling.",
+     "At the planned arrival time the room is at or below the target set by the design team.",
+     "The unit does not start without a command."
+    ],
+    "observable_result": "The unit is running and cooling before the user arrives.",
+    "design_assumptions": [
+     {
+      "assumption": "Users away from home want to start cooling before arriving.",
+      "evidence_ids": [
+       "E-SRC-INT01-0006",
+       "E-SRC-INT01-0037",
+       "E-SRC-INT01-0025"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P01's and P03's wishes to start or pre-cool before entering are read as the same purpose as P05's phone start; lead time and target are design decisions.",
+     "technical_assumptions": [
+      {
+       "assumption": "A reliable link between the phone and the unit while away from home",
+       "evidence_ids": [
+        "E-SRC-INT01-0037",
+        "E-SRC-INT01-0040"
+       ],
+       "status": "evidence_supported"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0006",
+      "E-SRC-INT01-0025",
+      "E-SRC-INT01-0037",
+      "E-SRC-INT01-0040",
+      "E-SRC-INT01-0041"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0037"
+      ],
+      "item": "Lead time between command and arrival",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0041"
+      ],
+      "item": "Target room temperature at arrival",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Lead time, target temperature and how a command leaves the home network (see conflict with DR25).",
+    "primary_need_ids": [
+     "UR05"
+    ],
+    "secondary_need_ids": [
+     "UR06",
+     "UR25"
+    ],
+    "trigger_context": "The user is away from home and will arrive later.",
+    "system_behavior": "The unit receives a start command from the user's phone and starts cooling."
+   },
+   {
+    "requirement_id": "DR02",
+    "requirement_text": "The unit starts cooling when it recognises a spoken start command, at any time the user is within range of the voice input. Recognition performance and range are design-team decisions.",
+    "linked_need_ids": [
+     "UR06"
+    ],
+    "positive_relations": {
+     "UR06": 7
+    },
+    "core_name": "Voice start command",
+    "functional_objective": "Starting the air conditioner is convenient for the user.",
+    "principal_requirement": "The unit shall start cooling when it recognises a spoken start command.",
+    "verification_criteria": [
+     "A spoken start command within range starts the unit.",
+     "Speech that is not a start command does not start it above the accepted false-start rate."
+    ],
+    "observable_result": "The unit starts without touching a remote or phone.",
+    "design_assumptions": [
+     {
+      "assumption": "Users want to start the unit by voice at any time.",
+      "evidence_ids": [
+       "E-SRC-INT01-0043"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P05 imagines voice control only; no participant used it.",
+     "technical_assumptions": [
+      {
+       "assumption": "Voice recognition of acceptable accuracy in a home",
+       "evidence_ids": [],
+       "status": "unverified"
+      },
+      {
+       "assumption": "A microphone in or near the unit",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0043"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0043"
+      ],
+      "item": "Voice input range",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Accepted false-start rate",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Voice handling and privacy (depends on DR25 and DR26).",
+    "primary_need_ids": [
+     "UR06"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The user is within range of the voice input and wants to start the unit.",
+    "system_behavior": "The unit starts cooling when it recognises a spoken start command."
+   },
+   {
+    "requirement_id": "DR03",
+    "requirement_text": "After the unit is started, the time for the room to reach the set temperature is no longer than that of a reference unit chosen by the design team (no-regression constraint on the present unit's cooling speed).",
+    "linked_need_ids": [
+     "UR01",
+     "UR02",
+     "UR25"
+    ],
+    "positive_relations": {
+     "UR01": 3,
+     "UR02": 7,
+     "UR25": 1
+    },
+    "core_name": "Cooling speed no-regression",
+    "functional_objective": "The room cools down quickly once the air conditioner is on.",
+    "principal_requirement": "The unit shall reach the set temperature no later than the reference unit under the same conditions.",
+    "verification_criteria": [
+     "Time to set temperature is not longer than the reference unit's under identical conditions."
+    ],
+    "observable_result": "Time to reach the set temperature is not longer than the reference.",
+    "design_assumptions": [
+     {
+      "assumption": "Retaining the present speed is enough for UR02; no one asks for more.",
+      "evidence_ids": [
+       "E-SRC-INT01-0003"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Cooling speed is treated as a property to retain; the link to coolness (UR01) and relief (UR25) is the designer's inference.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0003",
+      "E-SRC-INT01-0012",
+      "E-SRC-INT01-0021",
+      "E-SRC-INT01-0038"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0003"
+      ],
+      "item": "Reference unit",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Test room and start conditions",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Which unit is the reference; no participant asked for faster cooling.",
+    "primary_need_ids": [
+     "UR02"
+    ],
+    "secondary_need_ids": [
+     "UR01",
+     "UR25"
+    ],
+    "trigger_context": "The unit is started and the room is warmer than the set temperature.",
+    "system_behavior": "The unit lowers the room temperature to the set value at a speed no worse than the reference unit."
+   },
+   {
+    "requirement_id": "DR04",
+    "requirement_text": "The sound level at the user's position during operation is no higher than that of a reference unit chosen by the design team (no-regression constraint on the present unit's sound).",
+    "linked_need_ids": [
+     "UR03"
+    ],
+    "positive_relations": {
+     "UR03": 7
+    },
+    "core_name": "Operating sound no-regression",
+    "functional_objective": "The air conditioner's operating sound does not disturb the user.",
+    "principal_requirement": "The unit's operating sound at the user's position shall be no higher than the reference unit's.",
+    "verification_criteria": [
+     "Measured sound level at the user's position is not higher than the reference unit's in each tested mode."
+    ],
+    "observable_result": "Measured sound is not higher than the reference.",
+    "design_assumptions": [
+     {
+      "assumption": "Retaining the present sound level avoids disturbing the user.",
+      "evidence_ids": [
+       "E-SRC-INT01-0003"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Only P01 reports the sound; a relative limit is used because no absolute value is stated.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0003"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0003"
+      ],
+      "item": "Reference unit and operating modes tested",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Sound limit that does not disturb users is not stated by the evidence.",
+    "primary_need_ids": [
+     "UR03"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The unit is operating with the user nearby.",
+    "system_behavior": "The unit's sound at the user's position does not exceed the reference unit's."
+   },
+   {
+    "requirement_id": "DR05",
+    "requirement_text": "While the unit is in use, it automatically adjusts the temperature setting to lower energy use, never beyond comfort limits the user has set; the electricity price may be one trigger. Saving target and trigger rules are design-team decisions.",
+    "linked_need_ids": [
+     "UR04"
+    ],
+    "positive_relations": {
+     "UR04": 7
+    },
+    "core_name": "Energy-saving setpoint adjustment",
+    "functional_objective": "Electricity use and the bill stay low while the unit is in use.",
+    "principal_requirement": "The unit shall automatically adjust the temperature setting to lower energy use within comfort limits the user has set.",
+    "verification_criteria": [
+     "With the function on, measured energy in the test scenario is lower than with it off.",
+     "The set comfort limit is not crossed.",
+     "With smart functions switched off (DR24) no adjustment is made."
+    ],
+    "observable_result": "Lower measured energy use than unadjusted operation, with comfort limits respected.",
+    "design_assumptions": [
+     {
+      "assumption": "Users accept automatic temperature adjustment for saving.",
+      "evidence_ids": [
+       "E-SRC-INT01-0049",
+       "E-SRC-INT01-0009"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P01's price-based and P06's smart-temperature ideas are read as one purpose (lower consumption or cost).",
+     "technical_assumptions": [
+      {
+       "assumption": "Energy-saving algorithm that does not reduce comfort",
+       "evidence_ids": [],
+       "status": "unverified"
+      },
+      {
+       "assumption": "Access to electricity price data",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0009",
+      "E-SRC-INT01-0013",
+      "E-SRC-INT01-0049"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0049"
+      ],
+      "item": "Energy saving target",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0009"
+      ],
+      "item": "Price trigger rule",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Saving target, comfort limits and price trigger; arbitration with other automatic functions.",
+    "primary_need_ids": [
+     "UR04"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The unit is running with automatic functions on; optionally when the electricity price is high.",
+    "system_behavior": "The unit adjusts the temperature setting to use less energy, never beyond the user's comfort limits."
+   },
+   {
+    "requirement_id": "DR06",
+    "requirement_text": "The unit directs cooling to the area where people are, without bringing the remaining space to the same temperature. Zone size and temperature difference are design-team decisions.",
+    "linked_need_ids": [
+     "UR08"
+    ],
+    "positive_relations": {
+     "UR08": 7
+    },
+    "core_name": "Occupied-area targeted cooling",
+    "functional_objective": "Only the area where people are is cooled, not the whole space.",
+    "principal_requirement": "The unit shall direct cooling to the area where people are without cooling the rest of the space to the same temperature.",
+    "verification_criteria": [
+     "Occupied zone reaches the target temperature.",
+     "Unoccupied zone is warmer than the occupied zone by at least the design-team difference.",
+     "The cooled zone follows a moving person within the design-team time."
+    ],
+    "observable_result": "The occupied area reaches the target while unoccupied areas stay warmer.",
+    "design_assumptions": [
+     {
+      "assumption": "The user wants part of the space left warmer.",
+      "evidence_ids": [
+       "E-SRC-INT01-0027"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "The reason for the wish is not stated; no saving or comfort benefit is claimed.",
+     "technical_assumptions": [
+      {
+       "assumption": "Detecting where people are in a room",
+       "evidence_ids": [],
+       "status": "unverified"
+      },
+      {
+       "assumption": "Directed cooling of a small area",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0027"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0027"
+      ],
+      "item": "Minimum temperature difference to unoccupied area",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Time for the zone to follow a moving person",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Conflict with even temperature (DR08); presence-only detection as a privacy alternative.",
+    "primary_need_ids": [
+     "UR08"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "People are in part of a larger space.",
+    "system_behavior": "The unit directs cooling to the occupied area and does not bring the rest of the space to the same temperature."
+   },
+   {
+    "requirement_id": "DR07",
+    "requirement_text": "In a space shared by several occupants, the unit delivers air at a temperature set for each occupant's own preference. Temperature tolerance and how occupants are distinguished are design-team decisions.",
+    "linked_need_ids": [
+     "UR09"
+    ],
+    "positive_relations": {
+     "UR09": 7
+    },
+    "core_name": "Per-occupant air temperature",
+    "functional_objective": "In a shared space each occupant can get the temperature that suits their own body.",
+    "principal_requirement": "The unit shall deliver air at a temperature matching each occupant's own preference in a shared space.",
+    "verification_criteria": [
+     "Two occupants with different preferences receive air whose measured temperatures differ accordingly.",
+     "Each occupant's measured temperature is within the design-team tolerance of their preference."
+    ],
+    "observable_result": "Temperature at each occupant's location matches that occupant's preference.",
+    "design_assumptions": [
+     {
+      "assumption": "Occupants in a shared space differ in temperature preference.",
+      "evidence_ids": [
+       "E-SRC-INT01-0018"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Based on P02's imagined future feature only.",
+     "technical_assumptions": [
+      {
+       "assumption": "Distinguishing and locating individual occupants",
+       "evidence_ids": [],
+       "status": "unverified"
+      },
+      {
+       "assumption": "One unit supplying different air temperatures to different positions",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0018"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0018"
+      ],
+      "item": "Temperature tolerance per occupant",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Maximum number of occupants served",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "How occupants are distinguished; conflict with even temperature and no-wind condition.",
+    "primary_need_ids": [
+     "UR09"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "Several occupants share one space and prefer different temperatures.",
+    "system_behavior": "The unit delivers air at a temperature set for each occupant's preference."
+   },
+   {
+    "requirement_id": "DR08",
+    "requirement_text": "The unit distributes airflow so that temperature differences between measuring positions in the room stay within a tolerance set by the design team, with no persistent dead spots.",
+    "linked_need_ids": [
+     "UR10"
+    ],
+    "positive_relations": {
+     "UR10": 7
+    },
+    "core_name": "Even room temperature distribution",
+    "functional_objective": "Temperature is even across the room, without dead spots or hot and cold areas.",
+    "principal_requirement": "The unit shall keep temperature differences between positions in the room within a tolerance set by the design team.",
+    "verification_criteria": [
+     "Maximum difference between measuring positions at steady state is within the tolerance.",
+     "No measuring position stays outside the tolerance."
+    ],
+    "observable_result": "Temperature differences between positions are within tolerance.",
+    "design_assumptions": [
+     {
+      "assumption": "Airflow design can remove dead spots.",
+      "evidence_ids": [
+       "E-SRC-INT01-0013"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Only P02 reports the problem; no link to comfort or saving is claimed.",
+     "technical_assumptions": [
+      {
+       "assumption": "Airflow design that reaches all positions",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0013"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0013"
+      ],
+      "item": "Temperature difference tolerance between positions",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Measuring positions and test room",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Conflict with targeted cooling (DR06) and per-occupant air (DR07).",
+    "primary_need_ids": [
+     "UR10"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The unit is operating in a room at steady state.",
+    "system_behavior": "The unit distributes airflow so the room temperature is even across positions."
+   },
+   {
+    "requirement_id": "DR09",
+    "requirement_text": "The unit adjusts its start time and temperature setting to the user's own repeated usage pattern, after a learning period set by the design team, and never overrides a manual change or runs when smart functions are off.",
+    "linked_need_ids": [
+     "UR07",
+     "UR12"
+    ],
+    "positive_relations": {
+     "UR07": 7,
+     "UR12": 5
+    },
+    "core_name": "Usage-habit learning",
+    "functional_objective": "The air conditioner's operation fits the user's own habits and preferred temperature.",
+    "principal_requirement": "The unit shall adjust its start time and temperature setting to the user's own repeated usage pattern.",
+    "verification_criteria": [
+     "After the learning period the unit's start time and temperature match the user's repeated pattern.",
+     "A manual change is not overwritten.",
+     "With smart functions switched off the unit makes no adaptation."
+    ],
+    "observable_result": "Settings match the user's pattern after the learning period.",
+    "design_assumptions": [
+     {
+      "assumption": "Users want the unit to adapt to their habits.",
+      "counter_evidence_ids": [
+       "E-SRC-INT01-0033",
+       "E-SRC-INT01-0059"
+      ],
+      "evidence_ids": [
+       "E-SRC-INT01-0008",
+       "E-SRC-INT01-0009",
+       "E-SRC-INT01-0026",
+       "E-SRC-INT01-0068"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Counter-evidence (E-SRC-INT01-0033, E-SRC-INT01-0059) is used as a design decision to require manual priority and a switch-off; inspecting or correcting learned data is not in the evidence and is not required here.",
+     "technical_assumptions": [
+      {
+       "assumption": "Learning a user's pattern from usage data with acceptable accuracy",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0008",
+      "E-SRC-INT01-0009",
+      "E-SRC-INT01-0026",
+      "E-SRC-INT01-0068"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0009"
+      ],
+      "item": "Learning period",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Default on or off",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Default state, given that P04 and P07 do not want it; what is learned and stored.",
+    "primary_need_ids": [
+     "UR07"
+    ],
+    "secondary_need_ids": [
+     "UR12"
+    ],
+    "trigger_context": "The user has used the unit repeatedly with a regular pattern and smart functions are on.",
+    "system_behavior": "The unit adjusts its start time and temperature setting to the learned pattern, without overriding manual changes."
+   },
+   {
+    "requirement_id": "DR10",
+    "requirement_text": "The unit adjusts the temperature setting according to time of day and weather change, for example in a hot period or when the weather turns suddenly colder, within comfort limits the user has set. Magnitudes and weather source are design-team decisions.",
+    "linked_need_ids": [
+     "UR11",
+     "UR12"
+    ],
+    "positive_relations": {
+     "UR11": 3,
+     "UR12": 7
+    },
+    "core_name": "Time and weather adjustment",
+    "functional_objective": "The felt temperature suits the body also when time of day or weather changes.",
+    "principal_requirement": "The unit shall adjust the temperature setting according to time of day and weather change.",
+    "verification_criteria": [
+     "In the hot-period scenario the setting moves toward cooler by the design-team amount.",
+     "In the sudden cooler-weather scenario the setting moves toward warmer by the design-team amount.",
+     "A manual change or comfort limit is respected."
+    ],
+    "observable_result": "The setting changes in the direction that avoids being too hot or too cold in the test scenarios.",
+    "design_assumptions": [
+     {
+      "assumption": "Adjusting by time and weather makes the felt temperature suit the user.",
+      "evidence_ids": [
+       "E-SRC-INT01-0064",
+       "E-SRC-INT01-0067"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "The amounts are not stated; a link to P08's night coldness (UR11) is partial.",
+     "technical_assumptions": [
+      {
+       "assumption": "Weather data available to the unit",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0064",
+      "E-SRC-INT01-0067"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0067"
+      ],
+      "item": "Adjustment magnitude per scenario",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Source of weather information",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Weather source, location handling, arbitration with other automatic functions.",
+    "primary_need_ids": [
+     "UR12"
+    ],
+    "secondary_need_ids": [
+     "UR11"
+    ],
+    "trigger_context": "Time of day changes or the weather changes (for example a hot period or sudden rain).",
+    "system_behavior": "The unit adjusts the temperature setting for time of day and weather within the user's comfort limits."
+   },
+   {
+    "requirement_id": "DR11",
+    "requirement_text": "In a sleep operation the unit holds the room temperature constant at the set value instead of letting it keep falling. How the sleep operation is entered and the temperature tolerance are design-team decisions.",
+    "linked_need_ids": [
+     "UR11",
+     "UR12"
+    ],
+    "positive_relations": {
+     "UR11": 9,
+     "UR12": 3
+    },
+    "core_name": "Constant temperature while sleeping",
+    "functional_objective": "The user does not get colder and colder while sleeping with the air conditioner on.",
+    "principal_requirement": "In sleep operation the unit shall hold the room temperature constant at the set value.",
+    "verification_criteria": [
+     "Measured room temperature stays within the tolerance of the set value during the night.",
+     "No continuing decline in room temperature occurs."
+    ],
+    "observable_result": "Temperature stays at the set value during the night.",
+    "design_assumptions": [
+     {
+      "assumption": "Constant temperature prevents waking cold.",
+      "evidence_ids": [
+       "E-SRC-INT01-0016",
+       "E-SRC-INT01-0064"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P08 does not state the cause of waking cold.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0016",
+      "E-SRC-INT01-0064"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0016"
+      ],
+      "item": "Temperature tolerance during sleep",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "How sleep operation is entered",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Entry to sleep operation; interaction with saving and time-based adjustment.",
+    "primary_need_ids": [
+     "UR11"
+    ],
+    "secondary_need_ids": [
+     "UR12"
+    ],
+    "trigger_context": "The user sleeps with the unit on (how the sleep operation is entered is open).",
+    "system_behavior": "The unit holds the room temperature at the set value instead of letting it keep falling."
+   },
+   {
+    "requirement_id": "DR12",
+    "requirement_text": "Each temperature adjustment step is smaller than the present one-degree step. The step size is a design-team decision.",
+    "linked_need_ids": [
+     "UR13",
+     "UR27"
+    ],
+    "positive_relations": {
+     "UR13": 7,
+     "UR27": 3
+    },
+    "core_name": "Finer temperature adjustment step",
+    "functional_objective": "Adjusting the temperature does not produce too large a difference between steps.",
+    "principal_requirement": "Each temperature adjustment step shall be smaller than the present one-degree step.",
+    "verification_criteria": [
+     "One adjustment action changes the setting by the design-team step.",
+     "The step is smaller than one degree."
+    ],
+    "observable_result": "A single press changes the setting by the smaller step.",
+    "design_assumptions": [
+     {
+      "assumption": "A smaller step removes the problem P07 reports.",
+      "evidence_ids": [
+       "E-SRC-INT01-0055"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "No target step is stated by P07.",
+     "technical_assumptions": [
+      {
+       "assumption": "Control precision finer than one degree in the unit",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0055",
+      "E-SRC-INT01-0059"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0055"
+      ],
+      "item": "Adjustment step size",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Step size; whether the unit's control precision supports it.",
+    "primary_need_ids": [
+     "UR13"
+    ],
+    "secondary_need_ids": [
+     "UR27"
+    ],
+    "trigger_context": "The user changes the temperature setting.",
+    "system_behavior": "Each adjustment changes the setting by a step smaller than the present one-degree step."
+   },
+   {
+    "requirement_id": "DR13",
+    "requirement_text": "During continuous operation the unit limits the drying of room air so that relative humidity stays above a lower bound set by the design team. Negative-ion moisturising (P02's idea) is one candidate means, not a requirement.",
+    "linked_need_ids": [
+     "UR14"
+    ],
+    "positive_relations": {
+     "UR14": 7
+    },
+    "core_name": "Room-air dryness limit",
+    "functional_objective": "The user's skin does not get drier the longer the air conditioner blows.",
+    "principal_requirement": "During continuous operation the unit shall keep room relative humidity above a lower bound set by the design team.",
+    "verification_criteria": [
+     "After the extended run relative humidity is above the lower bound."
+    ],
+    "observable_result": "Humidity does not fall below the lower bound during a long run.",
+    "design_assumptions": [
+     {
+      "assumption": "Higher room humidity reduces the dryness the user feels on the skin.",
+      "evidence_ids": [
+       "E-SRC-INT01-0016"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P02 asks for negative-ion moisturising; the DR states the outcome (humidity) instead, as the means is a design choice.",
+     "technical_assumptions": [
+      {
+       "assumption": "Negative ions or another means can moisturise without raising other risks",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0016"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0016"
+      ],
+      "item": "Lower bound of relative humidity",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Run duration for the test",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Conflict with dehumidifying for laundry (DR16); P02's negative-ion idea is one candidate means.",
+    "primary_need_ids": [
+     "UR14"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "Extended operation with the user in the room.",
+    "system_behavior": "The unit limits the drying of room air so relative humidity stays above a lower bound."
+   },
+   {
+    "requirement_id": "DR15",
+    "requirement_text": "The unit provides an airflow condition in which occupants do not perceive direct wind on the body while room air keeps circulating and the temperature stays in the comfort range. Air-speed threshold and how the condition is activated (default or selectable) are design-team decisions; a selectable mode is a design hypothesis, not a participant request.",
+    "linked_need_ids": [
+     "UR12",
+     "UR16",
+     "UR17"
+    ],
+    "positive_relations": {
+     "UR12": 1,
+     "UR16": 3,
+     "UR17": 7
+    },
+    "core_name": "No-wind-feel airflow",
+    "functional_objective": "The user does not feel the wind on the body while still being comfortable.",
+    "principal_requirement": "The unit shall provide an airflow condition in which occupants do not perceive direct wind on the body while room air keeps circulating.",
+    "verification_criteria": [
+     "Air speed at occupant positions is below the design-team threshold.",
+     "Room air circulation meets the design-team measure.",
+     "Temperature at occupants is in the comfort range."
+    ],
+    "observable_result": "Air speed at occupants is below a threshold while circulation and temperature stay in range.",
+    "design_assumptions": [
+     {
+      "assumption": "Wind on the body can be avoided without losing comfort or circulation.",
+      "evidence_ids": [
+       "E-SRC-INT01-0069",
+       "E-SRC-INT01-0063"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Both statements are from P08 only; breathable (UR16-B) is not defined and is not addressed.",
+     "technical_assumptions": [
+      {
+       "assumption": "Indirect airflow that gives comfort without felt wind",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0063",
+      "E-SRC-INT01-0069"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0069"
+      ],
+      "item": "Air-speed threshold at occupants",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Activation of the condition (default or selectable)",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "A selectable mode is a design hypothesis, not a participant request; circulation measure undefined.",
+    "primary_need_ids": [
+     "UR17"
+    ],
+    "secondary_need_ids": [
+     "UR16",
+     "UR12"
+    ],
+    "trigger_context": "Occupants are in the room while the unit is operating.",
+    "system_behavior": "The unit provides an airflow condition in which occupants do not perceive direct wind, with circulation and temperature kept in the comfort range."
+   },
+   {
+    "requirement_id": "DR16",
+    "requirement_text": "The unit retains a dehumidifying function able to dry laundry hung indoors, with a drying outcome no worse than a reference unit chosen by the design team (no-regression constraint on the present unit's function).",
+    "linked_need_ids": [
+     "UR18"
+    ],
+    "positive_relations": {
+     "UR18": 7
+    },
+    "core_name": "Indoor laundry drying retention",
+    "functional_objective": "Laundry can be dried indoors.",
+    "principal_requirement": "The unit shall dry laundry hung indoors no more slowly than the reference unit.",
+    "verification_criteria": [
+     "Drying time of a standard load is not longer than the reference unit's under identical conditions."
+    ],
+    "observable_result": "A standard load dries within the reference time.",
+    "design_assumptions": [
+     {
+      "assumption": "Retaining the present dehumidifying function is enough for UR18.",
+      "evidence_ids": [
+       "E-SRC-INT01-0012"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Only P02 reports the use; no wish for more is stated.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0012"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0012"
+      ],
+      "item": "Reference unit, load and conditions",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Conflict with the dryness limit (DR13).",
+    "primary_need_ids": [
+     "UR18"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "Laundry is hung in the room and the user wants it dried.",
+    "system_behavior": "The unit retains its dehumidifying function so laundry dries no worse than with a reference unit."
+   },
+   {
+    "requirement_id": "DR17",
+    "requirement_text": "The unit cleans its filter and blades automatically, so the user does not have to remove or wash them. The operating period between cleanings and the dust limit are design-team decisions.",
+    "linked_need_ids": [
+     "UR19"
+    ],
+    "positive_relations": {
+     "UR19": 9
+    },
+    "core_name": "Automatic filter and blade cleaning",
+    "functional_objective": "Cleaning the filter and other parts of the unit is not a troublesome chore.",
+    "principal_requirement": "The unit shall clean its filter and blades automatically without user removal or washing.",
+    "verification_criteria": [
+     "Dust on filter and blades is below the limit after the operating period without user cleaning.",
+     "The user does not need to remove the filter."
+    ],
+    "observable_result": "Filter and blades are clean without user action.",
+    "design_assumptions": [
+     {
+      "assumption": "Automatic cleaning removes the chore users find troublesome.",
+      "evidence_ids": [
+       "E-SRC-INT01-0013",
+       "E-SRC-INT01-0016",
+       "E-SRC-INT01-0018",
+       "E-SRC-INT01-0025"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Automatic cleaning is asked for by P02 and P03; mechanism is a design choice.",
+     "technical_assumptions": [
+      {
+       "assumption": "A reliable automatic cleaning mechanism",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0013",
+      "E-SRC-INT01-0016",
+      "E-SRC-INT01-0018",
+      "E-SRC-INT01-0025"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0016"
+      ],
+      "item": "Operating period between cleanings",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Dust limit",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Other parts of the unit beyond filter and blades; relation to the reminder (DR18).",
+    "primary_need_ids": [
+     "UR19"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The unit has operated for a period and dust has collected.",
+    "system_behavior": "The unit cleans its filter and blades itself so the user need not remove or wash them."
+   },
+   {
+    "requirement_id": "DR18",
+    "requirement_text": "The unit notifies the user when the filter needs cleaning. The rule that decides when cleaning is needed and the way the notice reaches the user are design-team decisions.",
+    "linked_need_ids": [
+     "UR20"
+    ],
+    "positive_relations": {
+     "UR20": 9
+    },
+    "core_name": "Filter cleaning reminder",
+    "functional_objective": "The user can tell in time when the filter must be cleaned.",
+    "principal_requirement": "The unit shall notify the user when the filter needs cleaning.",
+    "verification_criteria": [
+     "A notice reaches the user when the cleaning condition is met.",
+     "No notice is given before it, above the false-notice limit."
+    ],
+    "observable_result": "The user receives a notice at the right time.",
+    "design_assumptions": [
+     {
+      "assumption": "Users clean the filter in time if they are told.",
+      "evidence_ids": [
+       "E-SRC-INT01-0007",
+       "E-SRC-INT01-0058",
+       "E-SRC-INT01-0064",
+       "E-SRC-INT01-0067"
+      ],
+      "status": "supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Trigger condition and channel are design decisions.",
+     "technical_assumptions": [
+      {
+       "assumption": "The unit can determine that the filter needs cleaning",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0007",
+      "E-SRC-INT01-0058",
+      "E-SRC-INT01-0064",
+      "E-SRC-INT01-0067"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0058"
+      ],
+      "item": "Condition that triggers the notice",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "How the notice reaches the user",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Fault notification (UR20-B) is not included; evidence insufficient.",
+    "primary_need_ids": [
+     "UR20"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The filter reaches the condition the design team defines as needing cleaning.",
+    "system_behavior": "The unit notifies the user that the filter needs cleaning."
+   },
+   {
+    "requirement_id": "DR19",
+    "requirement_text": "The remote control shows only the primary functions as direct keys, with fewer keys than the present remote, so that a first-time user can start, set the temperature and stop without help. Key count and success criterion are design-team decisions.",
+    "linked_need_ids": [
+     "UR21"
+    ],
+    "positive_relations": {
+     "UR21": 7
+    },
+    "core_name": "Fewer remote keys",
+    "functional_objective": "The remote control is not complex or unfamiliar to use.",
+    "principal_requirement": "The remote shall present only primary functions as direct keys, fewer than the present remote.",
+    "verification_criteria": [
+     "First-time users complete start, set temperature and stop unaided at the design-team success rate.",
+     "Key count is lower than the reference remote."
+    ],
+    "observable_result": "A first-time user completes basic tasks unaided.",
+    "design_assumptions": [
+     {
+      "assumption": "Primary functions are the few that users actually use.",
+      "evidence_ids": [
+       "E-SRC-INT01-0004"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Which functions are primary is derived from P01's statement that few functions are used.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0004",
+      "E-SRC-INT01-0013"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0004"
+      ],
+      "item": "Number of direct keys",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Task success rate for first-time users",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Which functions are primary; where rarely used functions go.",
+    "primary_need_ids": [
+     "UR21"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The user operates the unit with the remote.",
+    "system_behavior": "The remote shows only the primary functions as direct keys, with fewer keys than the present remote."
+   },
+   {
+    "requirement_id": "DR20",
+    "requirement_text": "The remote control lets the user identify its orientation and key positions without light, so that it is not held the wrong way round. The means (for example a tactile mark or a backlight) is a design hypothesis; the success criterion is a design-team decision.",
+    "linked_need_ids": [
+     "UR22"
+    ],
+    "positive_relations": {
+     "UR22": 7
+    },
+    "core_name": "Remote orientation cue for dark use",
+    "functional_objective": "The user can operate the remote control correctly in the dark.",
+    "principal_requirement": "The remote shall let the user identify its orientation and key positions without light.",
+    "verification_criteria": [
+     "In the dark test users hold the remote the right way.",
+     "Wrong-key rate is lower than the reference remote and within the design-team limit."
+    ],
+    "observable_result": "The remote is held the right way and the intended key is pressed.",
+    "design_assumptions": [
+     {
+      "assumption": "An orientation cue prevents the wrong-side press.",
+      "evidence_ids": [
+       "E-SRC-INT01-0022"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "The cause given by P03 is holding the remote the wrong way; cue types are design choices.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0022"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0022"
+      ],
+      "item": "Accepted wrong-key rate in the dark",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Means (tactile mark or backlight) is a design hypothesis.",
+    "primary_need_ids": [
+     "UR22"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The user adjusts the temperature at night without a light on.",
+    "system_behavior": "The remote lets the user identify orientation and key positions without light."
+   },
+   {
+    "requirement_id": "DR21",
+    "requirement_text": "After an off command, the system gives a distinct indication that identifies which unit is off, also when one remote serves two units. The form of the indication is a design-team decision.",
+    "linked_need_ids": [
+     "UR23"
+    ],
+    "positive_relations": {
+     "UR23": 7
+    },
+    "core_name": "Distinct off-state indication",
+    "functional_objective": "The user can tell whether the air conditioner was actually switched off.",
+    "principal_requirement": "After an off command the system shall give a distinct indication of which unit is off.",
+    "verification_criteria": [
+     "Observers correctly identify which unit is off in the two-unit test.",
+     "Off state is distinguishable from on state."
+    ],
+    "observable_result": "The off state is clearly shown for the right unit.",
+    "design_assumptions": [
+     {
+      "assumption": "A distinct indication resolves the unclear indicator light P06 reports.",
+      "evidence_ids": [
+       "E-SRC-INT01-0047"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Only P06 reports this.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0047"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0047"
+      ],
+      "item": "Form of the indication",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Form of the indication; whether it must be on the unit, the remote or both.",
+    "primary_need_ids": [
+     "UR23"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The user sends an off command, also when one remote serves two units.",
+    "system_behavior": "The system gives a distinct indication of which unit is off."
+   },
+   {
+    "requirement_id": "DR22",
+    "requirement_text": "The remote control's battery can be taken out with an effort no greater than a limit set by the design team.",
+    "linked_need_ids": [
+     "UR24"
+    ],
+    "positive_relations": {
+     "UR24": 7
+    },
+    "core_name": "Easier remote battery removal",
+    "functional_objective": "The remote control's battery can be taken out easily.",
+    "principal_requirement": "The battery shall be removable with an effort not above a limit set by the design team.",
+    "verification_criteria": [
+     "Test users remove the battery in one attempt.",
+     "Removal effort is not above the limit."
+    ],
+    "observable_result": "The battery comes out in one attempt.",
+    "design_assumptions": [
+     {
+      "assumption": "Compartment design can lower the removal effort.",
+      "evidence_ids": [
+       "E-SRC-INT01-0039"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Only P05 reports this.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0039"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0039"
+      ],
+      "item": "Maximum removal effort",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Cause (structure or handling) is not stated.",
+    "primary_need_ids": [
+     "UR24"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The user replaces the remote's battery.",
+    "system_behavior": "The battery compartment lets the battery be taken out with limited effort."
+   },
+   {
+    "requirement_id": "DR23",
+    "requirement_text": "When the user manually changes airflow, direction or temperature, automatic functions do not overwrite the change for a period set by the design team; the rule for when automation resumes is also a design-team decision.",
+    "linked_need_ids": [
+     "UR27"
+    ],
+    "positive_relations": {
+     "UR27": 7
+    },
+    "core_name": "Manual setting priority",
+    "functional_objective": "The user can keep adjusting airflow, direction and temperature by themselves.",
+    "principal_requirement": "Automatic functions shall not overwrite a manual change of airflow, direction or temperature during a period set by the design team.",
+    "verification_criteria": [
+     "A manual change remains in force for the period.",
+     "Automation resumes only by the agreed rule."
+    ],
+    "observable_result": "The manual setting stays.",
+    "design_assumptions": [
+     {
+      "assumption": "Users want manual changes respected by automation.",
+      "evidence_ids": [
+       "E-SRC-INT01-0059"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P07 does not say automation overrides the user; the rule is a design safeguard.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0059"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0059"
+      ],
+      "item": "Period during which manual setting is kept",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Rule for resuming automation",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Period and resume rule.",
+    "primary_need_ids": [
+     "UR27"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The user manually changes airflow, direction or temperature while automatic functions are on.",
+    "system_behavior": "Automatic functions do not overwrite the manual change for a period."
+   },
+   {
+    "requirement_id": "DR24",
+    "requirement_text": "The user can turn off all smart (automatic) functions and use the unit with manual operation only. Where and how the switch is offered is a design-team decision.",
+    "linked_need_ids": [
+     "UR27",
+     "UR28"
+    ],
+    "positive_relations": {
+     "UR27": 3,
+     "UR28": 7
+    },
+    "core_name": "Smart functions off switch",
+    "functional_objective": "The user is not required to use smart functions.",
+    "principal_requirement": "The user shall be able to turn off all smart functions and use the unit with manual operation only.",
+    "verification_criteria": [
+     "With smart functions off no automatic adjustment occurs.",
+     "Manual cooling and adjustment still work."
+    ],
+    "observable_result": "No automatic function runs; manual cooling works.",
+    "design_assumptions": [
+     {
+      "assumption": "Users who do not want smart functions will switch them off if allowed.",
+      "evidence_ids": [
+       "E-SRC-INT01-0033",
+       "E-SRC-INT01-0034"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Switching off is a design choice to serve P04 and P07 alongside users who want smart functions.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0033",
+      "E-SRC-INT01-0034",
+      "E-SRC-INT01-0059"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0033"
+      ],
+      "item": "Where and how the switch is offered",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Default state of smart functions.",
+    "primary_need_ids": [
+     "UR28"
+    ],
+    "secondary_need_ids": [
+     "UR27"
+    ],
+    "trigger_context": "The user does not want smart functions.",
+    "system_behavior": "The user turns off all automatic functions and operates the unit manually."
+   },
+   {
+    "requirement_id": "DR25",
+    "requirement_text": "By default, data collected by the unit stays on the device and is not passed on to others unless the user turns sharing on. How commands that must leave the home network (DR01, DR02) are handled is an open design-team decision.",
+    "linked_need_ids": [
+     "UR26"
+    ],
+    "positive_relations": {
+     "UR26": 5
+    },
+    "core_name": "On-device data by default",
+    "functional_objective": "The user feels safe about the data the unit collects.",
+    "principal_requirement": "By default data collected by the unit shall stay on the device and not be passed on unless the user turns sharing on.",
+    "verification_criteria": [
+     "Default-state traffic inspection shows no user data leaving the device.",
+     "With sharing turned on, data leaves only as the user chose."
+    ],
+    "observable_result": "No user data leaves the device in the default state.",
+    "design_assumptions": [
+     {
+      "assumption": "Keeping data on the device reduces fear of being watched.",
+      "evidence_ids": [
+       "E-SRC-INT01-0008",
+       "E-SRC-INT01-0042"
+      ],
+      "status": "partly_supported"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P05's fear is not specifically about transmission; DR25 addresses only the not-passed-on condition.",
+     "technical_assumptions": [
+      {
+       "assumption": "All needed processing can be done on the device",
+       "evidence_ids": [],
+       "status": "unverified"
+      }
+     ],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0008",
+      "E-SRC-INT01-0017",
+      "E-SRC-INT01-0042"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": "P01 does not mind data collection as long as it is not passed on.",
+      "evidence_ids": [
+       "E-SRC-INT01-0008"
+      ],
+      "item": "Default state of sharing",
+      "source": "user_statement",
+      "status": "candidate",
+      "value": "Not passed on"
+     },
+     {
+      "basis": null,
+      "evidence_ids": [],
+      "item": "Handling of commands that leave the home network",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Commands for remote or voice start (DR01, DR02); what counts as user data.",
+    "primary_need_ids": [
+     "UR26"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The unit collects data for any function.",
+    "system_behavior": "Data stays on the device and is not passed on unless the user turns sharing on."
+   },
+   {
+    "requirement_id": "DR26",
+    "requirement_text": "The user can find out which sensing devices the unit contains (for example whether it has a camera or a microphone) and whether each is active. The channel through which this is shown is a design-team decision; a settings screen is only one design hypothesis.",
+    "linked_need_ids": [
+     "UR26"
+    ],
+    "positive_relations": {
+     "UR26": 5
+    },
+    "core_name": "Sensor disclosure to the user",
+    "functional_objective": "The user does not feel watched by the unit.",
+    "principal_requirement": "The user shall be able to find out which sensing devices the unit contains and whether each is active.",
+    "verification_criteria": [
+     "Users correctly state the sensors the unit has.",
+     "Users correctly state which sensors are active."
+    ],
+    "observable_result": "The user can state the sensors and their active state.",
+    "design_assumptions": [
+     {
+      "assumption": "Knowing what is sensed reduces the feeling of being watched.",
+      "evidence_ids": [
+       "E-SRC-INT01-0042",
+       "E-SRC-INT01-0050"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P06 imagines a camera; disclosure as a remedy is the designer's inference.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0042",
+      "E-SRC-INT01-0050"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0050"
+      ],
+      "item": "Channel through which sensors are shown",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Channel; a settings screen is only one design hypothesis.",
+    "primary_need_ids": [
+     "UR26"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The user wonders whether the unit watches them.",
+    "system_behavior": "The user can find out which sensing devices the unit contains and whether each is active."
+   },
+   {
+    "requirement_id": "DR27",
+    "requirement_text": "When an automatic function changes a setting, the user can find out what was changed. Why it changed and before/after effects are not part of this DR because no evidence supports them. This DR is a design hypothesis derived from a researcher-inferred UR.",
+    "linked_need_ids": [
+     "UR29"
+    ],
+    "positive_relations": {
+     "UR29": 5
+    },
+    "core_name": "Automatic action notification",
+    "functional_objective": "The user can tell what an automatic function does.",
+    "principal_requirement": "When an automatic function changes a setting the user shall be able to find out what was changed.",
+    "verification_criteria": [
+     "A tester retrieves the changed setting and time after an automatic change."
+    ],
+    "observable_result": "The user can retrieve the changed item.",
+    "design_assumptions": [
+     {
+      "assumption": "Knowing what changed helps the user understand the function's effect.",
+      "evidence_ids": [
+       "E-SRC-INT01-0065",
+       "E-SRC-INT01-0066"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "P08 only says the effect is not known; whether users want to see changes is not stated.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0065",
+      "E-SRC-INT01-0066"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0065"
+      ],
+      "item": "Retention of change information",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Why it changed and before/after effect are not included (no evidence); UR29 is researcher-inferred.",
+    "primary_need_ids": [
+     "UR29"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "An automatic function changes a setting.",
+    "system_behavior": "The user can find out what was changed."
+   },
+   {
+    "requirement_id": "DR28",
+    "requirement_text": "The indoor unit's weight does not exceed a limit set by the design team. The evidence gives no value and no reference unit.",
+    "linked_need_ids": [
+     "UR30"
+    ],
+    "positive_relations": {
+     "UR30": 7
+    },
+    "core_name": "Indoor unit weight limit",
+    "functional_objective": "The air conditioner is light.",
+    "principal_requirement": "The indoor unit's weight shall not exceed a limit set by the design team.",
+    "verification_criteria": [
+     "Measured weight is not above the limit."
+    ],
+    "observable_result": "Measured weight is within the limit.",
+    "design_assumptions": [
+     {
+      "assumption": "A lower weight is wanted for its own sake.",
+      "evidence_ids": [
+       "E-SRC-INT01-0060"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Only an imagined attribute of P07.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0060"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0060"
+      ],
+      "item": "Weight limit",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "No value, reference unit or reason stated by P07.",
+    "primary_need_ids": [
+     "UR30"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The unit is handled, carried or mounted.",
+    "system_behavior": "The unit's weight does not exceed a limit set by the design team."
+   },
+   {
+    "requirement_id": "DR29",
+    "requirement_text": "Installing the unit can be completed within an effort, time and number of steps set by the design team. Who installs (user or installer) is not stated by the evidence and is a design-team decision.",
+    "linked_need_ids": [
+     "UR31"
+    ],
+    "positive_relations": {
+     "UR31": 7
+    },
+    "core_name": "Easy installation",
+    "functional_objective": "The air conditioner is easy to install.",
+    "principal_requirement": "Installation shall be completable within a time and step count set by the design team.",
+    "verification_criteria": [
+     "Installation is completed within the time limit.",
+     "Installation is completed within the step limit."
+    ],
+    "observable_result": "Installation is completed within the limits.",
+    "design_assumptions": [
+     {
+      "assumption": "Installation effort can be reduced by design.",
+      "evidence_ids": [
+       "E-SRC-INT01-0060"
+      ],
+      "status": "needs_evidence"
+     }
+    ],
+    "evidence_basis": {
+     "design_inference": "Only an imagined attribute of P07; no link to weight is claimed.",
+     "technical_assumptions": [],
+     "user_evidence_ids": [
+      "E-SRC-INT01-0060"
+     ]
+    },
+    "specification_items": [
+     {
+      "basis": null,
+      "evidence_ids": [
+       "E-SRC-INT01-0060"
+      ],
+      "item": "Installation time and step limits",
+      "source": "design_team_decision",
+      "status": "candidate",
+      "value": null
+     }
+    ],
+    "open_points": "Who installs; no reason or value stated by P07.",
+    "primary_need_ids": [
+     "UR31"
+    ],
+    "secondary_need_ids": [],
+    "trigger_context": "The unit is installed.",
+    "system_behavior": "Installation can be completed within an effort, time and number of steps set by the design team."
+   }
+  ],
+  "evidence": [
+   {
+    "evidence_id": "E-SRC-INT01-0003",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：冷房速度快，比較省電，聲音也不大。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0004",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器按鍵太多很複雜，常常只用到幾個功能、電費還是偏高、濾網清潔很麻煩。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0006",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：覺得應該很方便，像是下班回家前就可以先開好冷氣。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0007",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：希望能自動偵測房間有沒有人，沒人在就關掉；還有自動提醒清濾網或檢測故障。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0008",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：不會太在意，只要不外傳就好。AI 幫忙自動調整我覺得是便利的。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0009",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P01",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以學習我的習慣，像是我回家的時間、喜歡的溫度，自動幫我調整；也能根據電價高低幫我省錢。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0012",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼，除溼功能可以在室內曬衣服"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0013",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：1. 清潔濾網麻煩，冷氣位置很高，不好拆\n2. 冷氣送風有死角，各位置冷熱不均\n3. 電費好貴\n4. 對遙控器上的按鍵功能不熟悉"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0016",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：皮膚會越吹越乾，希望有負離子保濕\n睡覺時會越吹越冷，希望可以在睡眠時恆溫\n冷氣葉片冬天沒吹會長灰塵，希望冷氣濾網葉片可以自動清潔"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0017",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對品牌的信賴度會影響在意程度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0018",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P02",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：提供乾淨的空氣(像森林芬多精一般的感覺)\n當家中有多人時，可以依據不同用戶體溫喜好送適合溫度的風\n不想清洗冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0021",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽，緩解悶熱感和躁動情緒"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0022",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：晚上沒開燈拿遙控器調溫度時，會因為遙控器拿錯邊而按錯按鈕"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0025",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：進入室內前預冷\n雷射掃射偵測高溫優先降溫\n冷氣濾網自動清潔"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0026",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：便利而不會覺得危險的"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0027",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P03",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：希望能有不用讓整體空間降溫的冷氣，只針對有人的區域做定點小範圍的降溫"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0030",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：心情愉快～"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0031",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時候會太冷"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0033",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：我覺得不需要誒，比較喜歡單一化功能"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0034",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P04",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得不需要，我睡不睡得好我自己知道"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0037",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：2 您大概多久會使用冷氣？（例：每天、夏季限定、長時間/短時間）\n回答：日間不在家，晚上回家前會先通過手機操控開啟冷氣，回到家就會很涼"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0038",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：很涼啊"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0039",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：遙控器電池會很難拔出來"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0040",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有，手機遙控開啟冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0041",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：就是先讓家裡涼,因為之前舊的沒有，換了新的之後，每次回家就會覺得很涼很爽，心情很好,"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0042",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得會，還是會怕怕的"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0043",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P05",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：想到鋼鐵人助理那種：語音隨時控制開冷氣"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0046",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：主要是會讓身體搞到舒服"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0047",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：搞不清楚有沒有成功關掉冷氣,因為兩台冷氣我都會一個遙控器，所以我搞不清楚，到底那個燈號是有關還是沒關。"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0049",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：比如說，可以節能一點，就像智慧化調整溫度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0050",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P06",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我應該會覺得蠻怕的，好像冷氣會有攝影機在照我"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0055",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：溫度(一度)調節差異太大"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0057",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：飯店使用過進屋自行開啟的冷氣，個人覺得蠻方便"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0058",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：濾網清洗提醒"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0059",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：對我來說未必需要使用習慣設定的功能，可能出自個人使用的經驗，常常會自己變更風量、方向、溫度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0060",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P07",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：輕量化、安裝方便、依照室內溫差調整溫度濕度"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0063",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：3 您覺得目前冷氣在日常使用中最大的優點是什麼？\n回答：涼爽 空氣循環"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0064",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：4 您有遇過哪些不方便或不滿意的地方？\n回答：有時睡起來會很冷 有時會熱到流汗 突然下雨會很冷 常常不知道什麼時候要清濾網就容易滴水"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0065",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：5 您有沒有用過「智慧冷氣」或聽過相關功能？（如手機控制、語音助理、自動偵測）\n回答：有 自動調整風向"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0066",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：6 如果有，您的感受如何？有改善您之前遇到的不便嗎？\n回答：有感覺 但不知道實際效用"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0067",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：7 如果沒有，您希望冷氣具備哪些智慧化功能？（例如自動偵測室溫/人數、AI節能建議、自動保養提醒）\n回答：可以根據時間跟天氣調節 可以提醒換濾網"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0068",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：8 您會在意冷氣收集數據嗎？對「AI 根據使用習慣調整設定」這樣的功能，您覺得是便利還是隱私顧慮？\n回答：我覺得是會比較方便的可以更根據人體舒適的溫度調節"
+   },
+   {
+    "evidence_id": "E-SRC-INT01-0069",
+    "evidence_type": "survey_response",
+    "source_type": "interview",
+    "participant_id": "P08",
+    "context_id": "CTX01",
+    "text": "問題：9 如果未來有一台結合 AI 與智慧科技的冷氣，不受現有產品限制，您會怎麼想像它？您認為它可能具備哪些新的功能，或者會發展成什麼樣的型態，才能真正改善生活或創造新的價值呢？\n回答：可以不感受到風感但可以完全感受到透氣以及適合的溫度"
+   }
+  ],
+  "issues": [
+   {
+    "issue_id": "QI-G2-6155C8E6",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR02",
+    "requirement_id": "DR02",
+    "need_ids": [
+     "UR06"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR02: design assumption #1 [partly_supported] Users want to start the unit by voice at any time.",
+    "assumption_index": 1,
+    "assumption": "Users want to start the unit by voice at any time.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0043"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0043"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-F52D77E4",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR04",
+    "requirement_id": "DR04",
+    "need_ids": [
+     "UR03"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR04: design assumption #1 [partly_supported] Retaining the present sound level avoids disturbing the user.",
+    "assumption_index": 1,
+    "assumption": "Retaining the present sound level avoids disturbing the user.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-C6FB4470",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR05",
+    "requirement_id": "DR05",
+    "need_ids": [
+     "UR04"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR05: design assumption #1 [partly_supported] Users accept automatic temperature adjustment for saving.",
+    "assumption_index": 1,
+    "assumption": "Users accept automatic temperature adjustment for saving.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0049"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0049"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-145A0CDC",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR06",
+    "requirement_id": "DR06",
+    "need_ids": [
+     "UR08"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR06: design assumption #1 [partly_supported] The user wants part of the space left warmer.",
+    "assumption_index": 1,
+    "assumption": "The user wants part of the space left warmer.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0027"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0027"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-ECFDD90F",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR07",
+    "requirement_id": "DR07",
+    "need_ids": [
+     "UR09"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR07: design assumption #1 [partly_supported] Occupants in a shared space differ in temperature preference.",
+    "assumption_index": 1,
+    "assumption": "Occupants in a shared space differ in temperature preference.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-EE1795D0",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR08",
+    "requirement_id": "DR08",
+    "need_ids": [
+     "UR10"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR08: design assumption #1 [needs_evidence] Airflow design can remove dead spots.",
+    "assumption_index": 1,
+    "assumption": "Airflow design can remove dead spots.",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-A9CB9DB0",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR09",
+    "requirement_id": "DR09",
+    "need_ids": [
+     "UR07",
+     "UR12"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR09: design assumption #1 [partly_supported] Users want the unit to adapt to their habits.; counter-evidence E-SRC-INT01-0033, E-SRC-INT01-0059",
+    "assumption_index": 1,
+    "assumption": "Users want the unit to adapt to their habits.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0059",
+     "E-SRC-INT01-0068"
+    ],
+    "counter_evidence_ids": [
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0059"
+    ],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0068"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-A97EA509",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR10",
+    "requirement_id": "DR10",
+    "need_ids": [
+     "UR11",
+     "UR12"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR10: design assumption #1 [partly_supported] Adjusting by time and weather makes the felt temperature suit the user.",
+    "assumption_index": 1,
+    "assumption": "Adjusting by time and weather makes the felt temperature suit the user.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-28F3E527",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR12",
+    "requirement_id": "DR12",
+    "need_ids": [
+     "UR13",
+     "UR27"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR12: design assumption #1 [partly_supported] A smaller step removes the problem P07 reports.",
+    "assumption_index": 1,
+    "assumption": "A smaller step removes the problem P07 reports.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0055"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0055",
+     "E-SRC-INT01-0059"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-0074FFC7",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR13",
+    "requirement_id": "DR13",
+    "need_ids": [
+     "UR14"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR13: design assumption #1 [partly_supported] Higher room humidity reduces the dryness the user feels on the skin.",
+    "assumption_index": 1,
+    "assumption": "Higher room humidity reduces the dryness the user feels on the skin.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-EE37005E",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR15",
+    "requirement_id": "DR15",
+    "need_ids": [
+     "UR12",
+     "UR16",
+     "UR17"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR15: design assumption #1 [partly_supported] Wind on the body can be avoided without losing comfort or circulation.",
+    "assumption_index": 1,
+    "assumption": "Wind on the body can be avoided without losing comfort or circulation.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0063",
+     "E-SRC-INT01-0069"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0063",
+     "E-SRC-INT01-0069"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-F4549CEB",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR19",
+    "requirement_id": "DR19",
+    "need_ids": [
+     "UR21"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR19: design assumption #1 [partly_supported] Primary functions are the few that users actually use.",
+    "assumption_index": 1,
+    "assumption": "Primary functions are the few that users actually use.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0004"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-7FC89A99",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR20",
+    "requirement_id": "DR20",
+    "need_ids": [
+     "UR22"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR20: design assumption #1 [partly_supported] An orientation cue prevents the wrong-side press.",
+    "assumption_index": 1,
+    "assumption": "An orientation cue prevents the wrong-side press.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0022"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0022"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-7BDB2DE1",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR21",
+    "requirement_id": "DR21",
+    "need_ids": [
+     "UR23"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR21: design assumption #1 [partly_supported] A distinct indication resolves the unclear indicator light P06 reports.",
+    "assumption_index": 1,
+    "assumption": "A distinct indication resolves the unclear indicator light P06 reports.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0047"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0047"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-44F1DC83",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR22",
+    "requirement_id": "DR22",
+    "need_ids": [
+     "UR24"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR22: design assumption #1 [partly_supported] Compartment design can lower the removal effort.",
+    "assumption_index": 1,
+    "assumption": "Compartment design can lower the removal effort.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0039"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0039"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-53CAA7E4",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR23",
+    "requirement_id": "DR23",
+    "need_ids": [
+     "UR27"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR23: design assumption #1 [partly_supported] Users want manual changes respected by automation.",
+    "assumption_index": 1,
+    "assumption": "Users want manual changes respected by automation.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0059"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0059"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-6F88A43B",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR24",
+    "requirement_id": "DR24",
+    "need_ids": [
+     "UR27",
+     "UR28"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR24: design assumption #1 [partly_supported] Users who do not want smart functions will switch them off if allowed.",
+    "assumption_index": 1,
+    "assumption": "Users who do not want smart functions will switch them off if allowed.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0034",
+     "E-SRC-INT01-0059"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-0317829B",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR25",
+    "requirement_id": "DR25",
+    "need_ids": [
+     "UR26"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR25: design assumption #1 [partly_supported] Keeping data on the device reduces fear of being watched.",
+    "assumption_index": 1,
+    "assumption": "Keeping data on the device reduces fear of being watched.",
+    "assumption_status": "partly_supported",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0042"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0017",
+     "E-SRC-INT01-0042"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-A1D29C10",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR26",
+    "requirement_id": "DR26",
+    "need_ids": [
+     "UR26"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR26: design assumption #1 [needs_evidence] Knowing what is sensed reduces the feeling of being watched.",
+    "assumption_index": 1,
+    "assumption": "Knowing what is sensed reduces the feeling of being watched.",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-A080BE27",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR27",
+    "requirement_id": "DR27",
+    "need_ids": [
+     "UR29"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR27: design assumption #1 [needs_evidence] Knowing what changed helps the user understand the function's effect.",
+    "assumption_index": 1,
+    "assumption": "Knowing what changed helps the user understand the function's effect.",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0065",
+     "E-SRC-INT01-0066"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0065",
+     "E-SRC-INT01-0066"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-B9962A99",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR28",
+    "requirement_id": "DR28",
+    "need_ids": [
+     "UR30"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR28: design assumption #1 [needs_evidence] A lower weight is wanted for its own sake.",
+    "assumption_index": 1,
+    "assumption": "A lower weight is wanted for its own sake.",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   },
+   {
+    "issue_id": "QI-G2-8769CB73",
+    "code": "IC_DESIGN_ASSUMPTION_UNCONFIRMED",
+    "subject": "DR29",
+    "requirement_id": "DR29",
+    "need_ids": [
+     "UR31"
+    ],
+    "category": "unverified_design_assumption",
+    "stage": "stage2 (G2)",
+    "problem": "DR29: design assumption #1 [needs_evidence] Installation effort can be reduced by design.",
+    "assumption_index": 1,
+    "assumption": "Installation effort can be reduced by design.",
+    "assumption_status": "needs_evidence",
+    "evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "counter_evidence_ids": [],
+    "dr_user_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "history": {
+     "first_seen": null,
+     "occurrences": 1,
+     "human_decisions": 0
+    }
+   }
+  ],
+  "coverage": [
+   {
+    "need_id": "UR01",
+    "text": "The room and body feel cool and comfortable when the air conditioner is in use",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0038",
+     "E-SRC-INT01-0046",
+     "E-SRC-INT01-0063"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR03",
+      "strength": 3,
+      "core_name": "Cooling speed no-regression"
+     }
+    ],
+    "gap": "DR03 only protects the existing cooling speed; body comfort (P06) and air circulation (P08) have no DR above strength 3.",
+    "disposition_proposal": "Researcher decides whether the preserved-advantage UR needs further DRs or is covered by retention; no DR is added without evidence of a wish."
+   },
+   {
+    "need_id": "UR04",
+    "text": "Electricity use and the electricity bill stay low while the air conditioner is in use",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0003",
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0009",
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0049"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR05",
+      "strength": 7,
+      "core_name": "Energy-saving setpoint adjustment"
+     }
+    ],
+    "gap": "The need names an outcome level (low use, low bill) with no measure in the evidence; DR05 is testable only against a design-team saving target and its algorithm is unverified.",
+    "disposition_proposal": "Design team sets the saving target and metric."
+   },
+   {
+    "need_id": "UR12",
+    "text": "The felt temperature suits the body, neither too cold nor too hot, also when time of day or weather changes",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0031",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067",
+     "E-SRC-INT01-0068",
+     "E-SRC-INT01-0069"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR10",
+      "strength": 7,
+      "core_name": "Time and weather adjustment"
+     },
+     {
+      "requirement_id": "DR09",
+      "strength": 5,
+      "core_name": "Usage-habit learning"
+     },
+     {
+      "requirement_id": "DR11",
+      "strength": 3,
+      "core_name": "Constant temperature while sleeping"
+     },
+     {
+      "requirement_id": "DR15",
+      "strength": 1,
+      "core_name": "No-wind-feel airflow"
+     }
+    ],
+    "gap": "Time and weather changes are answered by DR10; P04's too-cold situation is not stated, and no DR measures that the felt temperature suits the individual body.",
+    "disposition_proposal": "Clarify P04's situation; the design team decides whether a body-comfort measure is needed."
+   },
+   {
+    "need_id": "UR15",
+    "text": "The indoor air is clean, like fresh forest air",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR14",
+      "strength": null,
+      "core_name": "Indoor air cleaning"
+     }
+    ],
+    "gap": "Forest-like freshness has no measurable meaning in the evidence; DR14 covers only air cleaning against a design-team target.",
+    "disposition_proposal": "Researcher or design team defines the air-quality target or defers."
+   },
+   {
+    "need_id": "UR16",
+    "text": "The air in the room feels circulating and breathable",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0063",
+     "E-SRC-INT01-0069"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR15",
+      "strength": 3,
+      "core_name": "No-wind-feel airflow"
+     }
+    ],
+    "gap": "Circulation is kept only as a side condition of DR15; the meaning of breathable is not stated and is not addressed.",
+    "disposition_proposal": "Clarify what breathable means before a DR is added."
+   },
+   {
+    "need_id": "UR20",
+    "text": "The user can tell in time when the unit needs maintenance, in particular when the filter must be cleaned",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0058",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR18",
+      "strength": 9,
+      "core_name": "Filter cleaning reminder"
+     }
+    ],
+    "gap": "The fault sub-aspect (UR20-B) has insufficient evidence and no DR.",
+    "disposition_proposal": "Do not add a DR without a stated reason; researcher decides whether to collect more evidence or defer."
+   },
+   {
+    "need_id": "UR25",
+    "text": "The user feels relieved and in a good mood because the room is cool (relief from stuffy heat and restlessness)",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0021",
+     "E-SRC-INT01-0030",
+     "E-SRC-INT01-0041"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR01",
+      "strength": 5,
+      "core_name": "Phone remote start"
+     },
+     {
+      "requirement_id": "DR03",
+      "strength": 1,
+      "core_name": "Cooling speed no-regression"
+     }
+    ],
+    "gap": "The relief and good mood is a derived outcome of a cool room; no DR is designed to support it directly and the strongest link is 5.",
+    "disposition_proposal": "Treat as a derived outcome of the cooling DRs, or the researcher decides on a direct DR."
+   },
+   {
+    "need_id": "UR26",
+    "text": "The user feels safe about the data the air conditioner collects and does not feel watched",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0017",
+     "E-SRC-INT01-0026",
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR25",
+      "strength": 5,
+      "core_name": "On-device data by default"
+     },
+     {
+      "requirement_id": "DR26",
+      "strength": 5,
+      "core_name": "Sensor disclosure to the user"
+     }
+    ],
+    "gap": "DR25 answers not passing data on and DR26 answers not feeling watched, each in part; attitudes differ among participants and the feeling of safety is not directly measurable.",
+    "disposition_proposal": "Design team decides defaults; researcher decides whether more evidence on acceptance conditions is needed."
+   },
+   {
+    "need_id": "UR29",
+    "text": "The user can tell what an automatic function actually does for comfort",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0065",
+     "E-SRC-INT01-0066"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR27",
+      "strength": 5,
+      "core_name": "Automatic action notification"
+     }
+    ],
+    "gap": "DR27 shows only what was changed; the actual effect on comfort, which P08 says is unknown, is not addressed. UR29 is a researcher-inferred need.",
+    "disposition_proposal": "Researcher confirms whether the need exists before more DRs are added."
+   },
+   {
+    "need_id": "UR30",
+    "text": "The air conditioner is light",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR28",
+      "strength": 7,
+      "core_name": "Indoor unit weight limit"
+     }
+    ],
+    "gap": "'Light' has no value or reference in the evidence; DR28 is testable only against a design-team limit.",
+    "disposition_proposal": "Design team sets the limit or defers."
+   },
+   {
+    "need_id": "UR31",
+    "text": "The air conditioner is easy to install",
+    "status": "partial",
+    "evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "supporting": [
+     {
+      "requirement_id": "DR29",
+      "strength": 7,
+      "core_name": "Easy installation"
+     }
+    ],
+    "gap": "'Easy' has no measure and the installer type is unknown; DR29 is testable only against design-team limits.",
+    "disposition_proposal": "Design team sets the limits or defers."
+   }
+  ],
+  "recheck_candidates": [
+   {
+    "requirement_id": "DR01",
+    "need_id": "UR19",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR03",
+    "need_id": "UR03",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR03",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR03",
+    "need_id": "UR18",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0012"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR04",
+    "need_id": "UR02",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR04",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR07",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0009"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR10",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR19",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR05",
+    "need_id": "UR21",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR07",
+    "need_id": "UR15",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR07",
+    "need_id": "UR19",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR08",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR08",
+    "need_id": "UR19",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR08",
+    "need_id": "UR21",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR09",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0009"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR09",
+    "need_id": "UR26",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0008",
+     "E-SRC-INT01-0026"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR10",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR11",
+    "need_id": "UR11",
+    "strength": 9,
+    "reasons": [
+     "special_review"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0064"
+    ],
+    "note": {
+     "dr_mechanism": "Room temperature held at the set value in sleep operation.",
+     "evidence_ids": [
+      "E-SRC-INT01-0016",
+      "E-SRC-INT01-0064"
+     ],
+     "need_id": "UR11",
+     "reason": "Holding a constant temperature during sleep is what P02 wishes and answers the cold P08 reports.",
+     "requirement_id": "DR11",
+     "strength_rationale": "9: two participants' evidence supports the mechanism and no sensing is needed; correspondence only, as the tolerance is undecided.",
+     "ur_objective": "The user does not get colder and colder while sleeping."
+    }
+   },
+   {
+    "requirement_id": "DR11",
+    "need_id": "UR14",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR11",
+    "need_id": "UR19",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR11",
+    "need_id": "UR20",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR13",
+    "need_id": "UR11",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR13",
+    "need_id": "UR19",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR15",
+    "need_id": "UR01",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0063"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR16",
+    "need_id": "UR01",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0012"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR05",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0025"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR09",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR10",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR11",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR14",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0016"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR15",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0018"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR19",
+    "strength": 9,
+    "reasons": [
+     "special_review"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0016",
+     "E-SRC-INT01-0018",
+     "E-SRC-INT01-0025"
+    ],
+    "note": {
+     "dr_mechanism": "Unit cleans its filter and blades without user action.",
+     "evidence_ids": [
+      "E-SRC-INT01-0013",
+      "E-SRC-INT01-0016",
+      "E-SRC-INT01-0018",
+      "E-SRC-INT01-0025"
+     ],
+     "need_id": "UR19",
+     "reason": "Automatic cleaning of filter and blades removes the chore of removing and washing them.",
+     "requirement_id": "DR17",
+     "strength_rationale": "9: two or more participants ask for this mechanism and it removes the chore itself; correspondence only, the mechanism is unverified.",
+     "ur_objective": "Cleaning the filter and other parts is not a troublesome chore."
+    }
+   },
+   {
+    "requirement_id": "DR17",
+    "need_id": "UR21",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR11",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR12",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR18",
+    "need_id": "UR20",
+    "strength": 9,
+    "reasons": [
+     "special_review"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0007",
+     "E-SRC-INT01-0058",
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0067"
+    ],
+    "note": {
+     "dr_mechanism": "Notice to the user when the cleaning condition is met.",
+     "evidence_ids": [
+      "E-SRC-INT01-0007",
+      "E-SRC-INT01-0058",
+      "E-SRC-INT01-0064",
+      "E-SRC-INT01-0067"
+     ],
+     "need_id": "UR20",
+     "reason": "A reminder lets the user know in time when the filter needs cleaning, as three participants ask.",
+     "requirement_id": "DR18",
+     "strength_rationale": "9 for the filter sub-aspect (UR20-A); the fault sub-aspect (UR20-B) is not addressed, so the UR is partial.",
+     "ur_objective": "The user can tell in time when the unit needs maintenance, in particular filter cleaning."
+    }
+   },
+   {
+    "requirement_id": "DR19",
+    "need_id": "UR04",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR19",
+    "need_id": "UR10",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR19",
+    "need_id": "UR19",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0004",
+     "E-SRC-INT01-0013"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR25",
+    "need_id": "UR07",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0008"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR28",
+    "need_id": "UR31",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   },
+   {
+    "requirement_id": "DR29",
+    "need_id": "UR30",
+    "strength": 0,
+    "reasons": [
+     "zero_with_shared_evidence"
+    ],
+    "shared_evidence_ids": [
+     "E-SRC-INT01-0060"
+    ],
+    "note": null
+   }
+  ],
+  "matrix_profile": {
+   "cells": 868,
+   "assessed": 868,
+   "not_assessed_null": 0,
+   "zero": 829,
+   "positive": 39,
+   "density_positive": 0.044931,
+   "values": {
+    "0": 829,
+    "1": 2,
+    "3": 6,
+    "5": 5,
+    "7": 22,
+    "9": 4
+   },
+   "drs_with_one_link": [
+    "DR02",
+    "DR04",
+    "DR05",
+    "DR06",
+    "DR07",
+    "DR08",
+    "DR13",
+    "DR16",
+    "DR17",
+    "DR18",
+    "DR19",
+    "DR20",
+    "DR21",
+    "DR22",
+    "DR23",
+    "DR25",
+    "DR26",
+    "DR27",
+    "DR28",
+    "DR29"
+   ],
+   "drs_without_link": [],
+   "urs_without_link": [
+    "UR15"
+   ],
+   "note": "0 = assessed, no positive relation; null = not assessed (never 0). Descriptive; no minimum quota"
+  },
+  "conflicts": [
+   {
+    "pair": "DR06~DR08",
+    "requirement_ids": [
+     "DR06",
+     "DR08"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "strong_negative",
+      "status": "needs_review",
+      "rationale": "Cooling only the occupied area contradicts an even temperature across the room. Cause, scenarios, alternatives and priority rule are in the conflict entry on DR06 and DR08; the design team decides."
+     },
+     {
+      "kind": "agent_conflict",
+      "text": "[other] DR06+DR08+UR08+UR10 | E-SRC-INT01-0027,E-SRC-INT01-0013 | DR06 (cool only where people are) versus DR08 (even temperature across the room). Cause: DR06 deliberately leaves unoccupied areas warmer while DR08 forbids hot and cold areas. Scenarios: one person in a large room; several people spread out; empty room. Competing objectives: P03 wishes not to cool the whole space; P02 complains of "
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0027"
+    ],
+    "engine_high_impact": true,
+    "engine_state": "confirmed"
+   },
+   {
+    "pair": "DR07~DR08",
+    "requirement_ids": [
+     "DR07",
+     "DR08"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "weak_negative",
+      "status": "needs_review",
+      "rationale": "Different air temperatures for different people versus an even temperature field; see the conflict entry on DR07, DR08 and DR15."
+     },
+     {
+      "kind": "agent_conflict",
+      "text": "[other] DR07+DR08+DR15+UR09+UR10+UR17 | E-SRC-INT01-0018,E-SRC-INT01-0013,E-SRC-INT01-0069 | DR07 (a different air temperature for each occupant) versus DR08 (even temperature) and DR15 (no wind felt on the body). Cause: sending different air to different people needs directed airflow and temperature differences between positions, which an even field and a no-direct-wind condition limit. Scenarios"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0013",
+     "E-SRC-INT01-0018"
+    ],
+    "engine_high_impact": false,
+    "engine_state": "confirmed"
+   },
+   {
+    "pair": "DR07~DR15",
+    "requirement_ids": [
+     "DR07",
+     "DR15"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "weak_negative",
+      "status": "needs_review",
+      "rationale": "Delivering air to each person may conflict with the no-direct-wind condition; see the conflict entry on DR07, DR08 and DR15."
+     },
+     {
+      "kind": "agent_conflict",
+      "text": "[other] DR07+DR08+DR15+UR09+UR10+UR17 | E-SRC-INT01-0018,E-SRC-INT01-0013,E-SRC-INT01-0069 | DR07 (a different air temperature for each occupant) versus DR08 (even temperature) and DR15 (no wind felt on the body). Cause: sending different air to different people needs directed airflow and temperature differences between positions, which an even field and a no-direct-wind condition limit. Scenarios"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0018",
+     "E-SRC-INT01-0069"
+    ],
+    "engine_high_impact": false,
+    "engine_state": "confirmed"
+   },
+   {
+    "pair": "DR13~DR16",
+    "requirement_ids": [
+     "DR13",
+     "DR16"
+    ],
+    "sources": [
+     {
+      "kind": "roof",
+      "correlation": "strong_negative",
+      "status": "needs_review",
+      "rationale": "Limiting drying of the air versus dehumidifying to dry laundry push humidity in opposite directions; see the conflict entry on DR13 and DR16."
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR18",
+      "risk": "Keeping humidity up works against laundry drying; the negative-ion means may produce by-products (hypothetical).",
+      "handling_proposal": "See the conflict entry on DR13 and DR16; engineering review of the means."
+     },
+     {
+      "kind": "negative_impact",
+      "affected": "UR14",
+      "risk": "Dehumidifying dries the air and may dry skin (P02 names both).",
+      "handling_proposal": "See the conflict entry on DR13 and DR16."
+     },
+     {
+      "kind": "agent_conflict",
+      "text": "[other] DR13+DR16+UR14+UR18 | E-SRC-INT01-0016,E-SRC-INT01-0012 | DR13 (limit drying of room air for skin) versus DR16 (dehumidify to dry laundry indoors). Cause: the two functions push indoor humidity in opposite directions. Scenarios: long operation with people present; laundry hung in the room. Competing objectives: P02 wants skin not to dry and also values dehumidifying for drying laundry. Alt"
+     }
+    ],
+    "evidence_ids": [
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0016"
+    ],
+    "engine_high_impact": true,
+    "engine_state": "confirmed"
+   }
+  ],
+  "mandatory_reviews": [
+   {
+    "requirement_id": "DR01",
+    "category": "privacy",
+    "tag_note": "Remote command channel; may involve network or cloud services and unauthorised remote start (hypothetical, not in evidence)."
+   },
+   {
+    "requirement_id": "DR02",
+    "category": "privacy",
+    "tag_note": "Microphone presence; P05 and P06 express fear of being watched (E-SRC-INT01-0042, E-SRC-INT01-0050); audio handling unknown."
+   },
+   {
+    "requirement_id": "DR06",
+    "category": "privacy",
+    "tag_note": "Detects where people are; presence-only detection should be examined as an alternative to identification."
+   },
+   {
+    "requirement_id": "DR07",
+    "category": "privacy",
+    "tag_note": "Distinguishing occupants and storing individual preferences; identification may not be avoidable; needs privacy review."
+   },
+   {
+    "requirement_id": "DR09",
+    "category": "privacy",
+    "tag_note": "Learns personal usage habits; data stays on device only if DR25 is adopted."
+   },
+   {
+    "requirement_id": "DR10",
+    "category": "privacy",
+    "tag_note": "Weather lookup may reveal approximate location; whether it is needed on device or externally is not known."
+   },
+   {
+    "requirement_id": "DR14",
+    "category": "safety",
+    "tag_note": "Air-cleaning methods may emit by-products; hypothetical, needs engineering review."
+   },
+   {
+    "requirement_id": "DR13",
+    "category": "safety",
+    "tag_note": "Negative-ion means (P02's idea) may emit by-products; hypothetical, needs engineering review."
+   },
+   {
+    "requirement_id": "DR17",
+    "category": "safety",
+    "tag_note": "Automatic cleaning with moving parts or water; hypothetical, needs engineering review."
+   },
+   {
+    "requirement_id": "DR19",
+    "category": "accessibility",
+    "tag_note": "Fewer keys and labels must remain usable by users with limited vision or dexterity."
+   },
+   {
+    "requirement_id": "DR20",
+    "category": "accessibility",
+    "tag_note": "Dark operation cues also serve users with low vision; hypothetical benefit."
+   },
+   {
+    "requirement_id": "DR22",
+    "category": "safety",
+    "tag_note": "Easier battery removal must not make the battery fall out or be reachable by children; hypothetical."
+   },
+   {
+    "requirement_id": "DR25",
+    "category": "privacy",
+    "tag_note": "Defines what leaves the device; deciding authority is the design team with privacy review."
+   },
+   {
+    "requirement_id": "DR26",
+    "category": "privacy",
+    "tag_note": "Disclosure content must be accurate; a false statement about sensors would harm trust."
+   },
+   {
+    "requirement_id": "DR28",
+    "category": "safety",
+    "tag_note": "Lower weight may affect wall mounting strength; hypothetical, needs engineering review."
+   },
+   {
+    "requirement_id": "DR29",
+    "category": "regulatory",
+    "tag_note": "Installation (electrical and refrigerant work) may be restricted to qualified installers; not stated by evidence."
+   }
+  ],
+  "negative_impacts": [
+   {
+    "affected": "UR26",
+    "evidence_ids": [
+     "E-SRC-INT01-0042"
+    ],
+    "handling_proposal": "Allow remote start only when the user has enabled it; commands only, no usage data (see conflict entry).",
+    "requirement_id": "DR01",
+    "risk": "A command channel from outside the home may pass data through a network service, and an unattended start could be triggered by an unauthorised party (hypothetical)."
+   },
+   {
+    "affected": "UR26",
+    "evidence_ids": [
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "handling_proposal": "Depend on DR25 and DR26; the design team decides local or external processing.",
+    "requirement_id": "DR02",
+    "risk": "A microphone may heighten the feeling of being watched; audio handling is unknown."
+   },
+   {
+    "affected": "UR03",
+    "evidence_ids": [
+     "E-SRC-INT01-0003"
+    ],
+    "handling_proposal": "Test sound and energy together with pull-down; no conflict is assumed.",
+    "requirement_id": "DR03",
+    "risk": "Fast pull-down may need more fan or compressor output and raise sound or energy use (hypothetical; P01 names fast cooling and low sound together)."
+   },
+   {
+    "affected": "UR12",
+    "evidence_ids": [
+     "E-SRC-INT01-0064",
+     "E-SRC-INT01-0049"
+    ],
+    "handling_proposal": "Comfort limits and manual priority (DR23).",
+    "requirement_id": "DR05",
+    "risk": "Raising the setpoint to save energy may make the user too hot (P08 reports being hot enough to sweat)."
+   },
+   {
+    "affected": "occupants outside the cooled zone and UR26",
+    "evidence_ids": [
+     "E-SRC-INT01-0027",
+     "E-SRC-INT01-0042"
+    ],
+    "handling_proposal": "Presence-only detection, data on the device (DR25), switch-off (DR24).",
+    "requirement_id": "DR06",
+    "risk": "People outside the targeted zone may be too warm, and detecting where people are is personal data (hypothetical for the former)."
+   },
+   {
+    "affected": "UR26 and other occupants",
+    "evidence_ids": [
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050"
+    ],
+    "handling_proposal": "Prefer zone settings over identification; privacy review before adoption.",
+    "requirement_id": "DR07",
+    "risk": "Distinguishing and locating individuals is personal data and could be seen as watching; the occupants with other preferences may be affected."
+   },
+   {
+    "affected": "UR26 and UR28",
+    "evidence_ids": [
+     "E-SRC-INT01-0042",
+     "E-SRC-INT01-0050",
+     "E-SRC-INT01-0033",
+     "E-SRC-INT01-0059"
+    ],
+    "handling_proposal": "DR23, DR24 and DR25 as dependencies; default state decided by the design team.",
+    "requirement_id": "DR09",
+    "risk": "Collecting habit data may increase the fear of being watched and may not be wanted by users like P04 and P07."
+   },
+   {
+    "affected": "UR26",
+    "evidence_ids": [],
+    "handling_proposal": "Prefer a lookup that needs no identifying data; privacy review.",
+    "requirement_id": "DR10",
+    "risk": "A weather lookup may reveal approximate location (hypothetical)."
+   },
+   {
+    "affected": "UR18",
+    "evidence_ids": [
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0016"
+    ],
+    "handling_proposal": "See the conflict entry on DR13 and DR16; engineering review of the means.",
+    "requirement_id": "DR13",
+    "risk": "Keeping humidity up works against laundry drying; the negative-ion means may produce by-products (hypothetical)."
+   },
+   {
+    "affected": "occupants' health",
+    "evidence_ids": [],
+    "handling_proposal": "Engineering and regulatory review before the means is chosen.",
+    "requirement_id": "DR14",
+    "risk": "Air-cleaning methods can emit by-products (hypothetical, not in evidence)."
+   },
+   {
+    "affected": "UR14",
+    "evidence_ids": [
+     "E-SRC-INT01-0012",
+     "E-SRC-INT01-0016"
+    ],
+    "handling_proposal": "See the conflict entry on DR13 and DR16.",
+    "requirement_id": "DR16",
+    "risk": "Dehumidifying dries the air and may dry skin (P02 names both)."
+   },
+   {
+    "affected": "users and unit safety",
+    "evidence_ids": [],
+    "handling_proposal": "Engineering safety review.",
+    "requirement_id": "DR17",
+    "risk": "Automatic cleaning with moving parts or water could cause injury or leaks (hypothetical)."
+   },
+   {
+    "affected": "remote users",
+    "evidence_ids": [],
+    "handling_proposal": "Safety review of the compartment design.",
+    "requirement_id": "DR22",
+    "risk": "Easier removal may let the battery fall out or be reachable by children (hypothetical)."
+   },
+   {
+    "affected": "users who install themselves",
+    "evidence_ids": [],
+    "handling_proposal": "Regulatory review of who may install.",
+    "requirement_id": "DR29",
+    "risk": "A simpler installation may tempt untrained installation of electrical or refrigerant parts (hypothetical)."
+   }
+  ],
+  "dr_count_policy": {
+   "active_drs": 28,
+   "rule_set": "v0.10.8",
+   "dr_limit": null,
+   "decision": "RD-V0108-DRLIMIT（研究者 2026-11-21 選「取消 v0.10.8 的 DR 上限並拆開」）",
+   "status_zh": "v0.10.8 起不設 DR 數量上限（研究者指示；手冊 v0.10.8 本身仍待研究者核定）。歷史 DR≤25 只適用 v0.10.7 Run，不得為了符合舊上限刪除有效 DR。"
+  },
+  "relation_rules": {
+   "directional_relationships": "positive score 1,3,5,7,9; separately review negative conflicts; do not add negative values into numeric QFD sum",
+   "historical_intermediate_2_4_6_8": "preserve historical values; NOT allowed in new MAS generation",
+   "importance_formula": "h_j=sum_i(k_i*r_ij)",
+   "missing_not_zero": true,
+   "normalization_denominator_zero": "STOP and human/quality review; do not silently assign 0 or 1",
+   "qfd_normalization": "(h_j - min(h_valid))/(max(h_valid) - min(h_valid))",
+   "qfd_normalization_reference": "only evaluated, active design requirements of same case",
+   "qfd_raw": "h_j=sum_i(k_i*r_ij)",
+   "rel_strength_nonnegative": true,
+   "relationship_scale": [
+    1,
+    3,
+    5,
+    7,
+    9
+   ],
+   "roof_excluded_from_h": true,
+   "unrelated_is_explicit_zero": true,
+   "user_need_importance_rating": {
+    "per_user_need": true,
+    "scale": "1–5"
+   }
+  },
+  "relation_scale": [
+   0,
+   1,
+   3,
+   5,
+   7,
+   9
+  ],
+  "risk_seed": {
+   "DR01": {},
+   "DR02": {},
+   "DR03": {},
+   "DR04": {},
+   "DR05": {},
+   "DR06": {},
+   "DR07": {},
+   "DR08": {},
+   "DR09": {},
+   "DR10": {},
+   "DR11": {},
+   "DR12": {},
+   "DR13": {},
+   "DR15": {},
+   "DR16": {},
+   "DR17": {},
+   "DR18": {},
+   "DR19": {},
+   "DR20": {},
+   "DR21": {},
+   "DR22": {},
+   "DR23": {},
+   "DR24": {},
+   "DR25": {},
+   "DR26": {},
+   "DR27": {},
+   "DR28": {},
+   "DR29": {}
+  },
+  "focus_urs": [
+   "UR01",
+   "UR02",
+   "UR03",
+   "UR04",
+   "UR05",
+   "UR06",
+   "UR07",
+   "UR12",
+   "UR13",
+   "UR15",
+   "UR16",
+   "UR19",
+   "UR20",
+   "UR22",
+   "UR24",
+   "UR25",
+   "UR26",
+   "UR28",
+   "UR29",
+   "UR30",
+   "UR31"
+  ],
+  "dr_field_gaps": {},
+  "stage_b_pairs": {
+   "DR01|UR19": [
+    "zero_with_shared_evidence"
+   ],
+   "DR03|UR03": [
+    "zero_with_shared_evidence"
+   ],
+   "DR03|UR04": [
+    "zero_with_shared_evidence"
+   ],
+   "DR03|UR18": [
+    "zero_with_shared_evidence"
+   ],
+   "DR04|UR02": [
+    "zero_with_shared_evidence"
+   ],
+   "DR04|UR04": [
+    "zero_with_shared_evidence"
+   ],
+   "DR05|UR07": [
+    "zero_with_shared_evidence"
+   ],
+   "DR05|UR10": [
+    "zero_with_shared_evidence"
+   ],
+   "DR05|UR19": [
+    "zero_with_shared_evidence"
+   ],
+   "DR05|UR21": [
+    "zero_with_shared_evidence"
+   ],
+   "DR07|UR15": [
+    "zero_with_shared_evidence"
+   ],
+   "DR07|UR19": [
+    "zero_with_shared_evidence"
+   ],
+   "DR08|UR04": [
+    "zero_with_shared_evidence"
+   ],
+   "DR08|UR19": [
+    "zero_with_shared_evidence"
+   ],
+   "DR08|UR21": [
+    "zero_with_shared_evidence"
+   ],
+   "DR09|UR04": [
+    "zero_with_shared_evidence"
+   ],
+   "DR09|UR26": [
+    "zero_with_shared_evidence"
+   ],
+   "DR10|UR20": [
+    "zero_with_shared_evidence"
+   ],
+   "DR11|UR11": [
+    "special_review"
+   ],
+   "DR11|UR14": [
+    "zero_with_shared_evidence"
+   ],
+   "DR11|UR19": [
+    "zero_with_shared_evidence"
+   ],
+   "DR11|UR20": [
+    "zero_with_shared_evidence"
+   ],
+   "DR13|UR11": [
+    "zero_with_shared_evidence"
+   ],
+   "DR13|UR19": [
+    "zero_with_shared_evidence"
+   ],
+   "DR15|UR01": [
+    "zero_with_shared_evidence"
+   ],
+   "DR16|UR01": [
+    "zero_with_shared_evidence"
+   ],
+   "DR17|UR04": [
+    "zero_with_shared_evidence"
+   ],
+   "DR17|UR05": [
+    "zero_with_shared_evidence"
+   ],
+   "DR17|UR09": [
+    "zero_with_shared_evidence"
+   ],
+   "DR17|UR10": [
+    "zero_with_shared_evidence"
+   ],
+   "DR17|UR11": [
+    "zero_with_shared_evidence"
+   ],
+   "DR17|UR14": [
+    "zero_with_shared_evidence"
+   ],
+   "DR17|UR15": [
+    "zero_with_shared_evidence"
+   ],
+   "DR17|UR19": [
+    "special_review"
+   ],
+   "DR17|UR21": [
+    "zero_with_shared_evidence"
+   ],
+   "DR18|UR11": [
+    "zero_with_shared_evidence"
+   ],
+   "DR18|UR12": [
+    "zero_with_shared_evidence"
+   ],
+   "DR18|UR20": [
+    "special_review"
+   ],
+   "DR19|UR04": [
+    "zero_with_shared_evidence"
+   ],
+   "DR19|UR10": [
+    "zero_with_shared_evidence"
+   ],
+   "DR19|UR19": [
+    "zero_with_shared_evidence"
+   ],
+   "DR25|UR07": [
+    "zero_with_shared_evidence"
+   ],
+   "DR28|UR31": [
+    "zero_with_shared_evidence"
+   ],
+   "DR29|UR30": [
+    "zero_with_shared_evidence"
+   ]
+  },
+  "risk_categories": [
+   "privacy",
+   "safety",
+   "accessibility",
+   "security",
+   "regulatory",
+   "other_significant"
+  ],
+  "risk_levels": [
+   "none",
+   "low",
+   "material",
+   "serious"
+  ],
+  "coverage_values": [
+   "FULL",
+   "PARTIAL",
+   "UNADDRESSED",
+   "UNCERTAIN"
+  ],
+  "special_cells": [
+   [
+    "DR11",
+    "UR11"
+   ],
+   [
+    "DR17",
+    "UR19"
+   ],
+   [
+    "DR18",
+    "UR20"
+   ]
+  ],
+  "known_open_issue_concept_note": "每個 issue 另需 assumption_concept（A–D）"
+ },
+ "inputs_hash": "24084650f97213e0e3581c0c9a1cd2640c0a0602b6998d26d6fd0b9411bafb69",
+ "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/DEV2-R9-20261123/variants/B2/rep01/runs/DEV2_AC_INTERVIEW8/B2/RUN-20261123T090200-0fbae5/agent_tasks/audit__qfd_translator__audit_g2__24084650/output.json",
+ "proposal_only": true
+}

@@ -1,6 +1,6 @@
 """Compact view of the fresh run: phase/status, pending packets, open human requests (issue codes summarised)."""
 import json, subprocess, sys, collections
-P = "/Users/adat/SMPF-MAS-v1/pilot_testing/DEV2-FRESH-R6B-20261122"
+P = "/Users/adat/SMPF-MAS-v1/pilot_testing/DEV2-FRESH-R6B2-20261123"
 PY = "/opt/miniconda3/bin/python"
 r = subprocess.run([PY, "-m", "smpf_mas", "pilot", "next", P], capture_output=True, text=True, cwd="/Users/adat/SMPF-MAS-v1")
 d = json.loads(r.stdout)
