@@ -29,3 +29,10 @@
 
 ## v0.10 最終對外交付（僅輸出規格變更）
 完成 G4 並取得設計團隊決策後，正式交付 `SMPF_Quality_House.pdf`（主頁依 `01_Project_Brief/SMPF_Quality_House_reference.png` 版型；附加三排序與團隊決策資料）及 `SMPF_Results.xlsx`（可編輯的完整計算與決策紀錄）。不得另把系統內部 JSON/Execution Log 當成第三份正式交付檔。參見 `01_Project_Brief/04_最終兩項交付文件規格.md`。其餘 v0.9 規範不得修改。
+
+## 開發測試中的缺資料處理（DEVELOPMENT 模式）
+- 在 DEVELOPMENT 模式的開發試行或沙盒中，研究者已授權：缺少的人工決定、重要度 k、SOC 格值，可由 Claude 以**明確標示 SIMULATED** 的模擬值補上，不需逐次詢問。
+- 模擬決定一律用引擎接受的 `simulated_*` reviewer 角色，並逐字引用研究者的授權原話；SOC 棄權格只用 `simulate-soc`（登記的產生器與種子）；k 只接受代理自己的 AI 候選，不改數字。
+- 模擬值**不是**任何人的決定、評分或核准；不得用於正式案例、正式評估或對外結論；強制審查標籤（安全、隱私、無障礙）的真人審查不得以模擬 accept 取代。
+- 此授權不涵蓋：改公式、量表、SOC 權重、排序政策、代理權限、放寬語意 QC；不涵蓋 DEV2 與正式案例的啟動；真實訪談資料不得上傳外部服務。
+- 同一時間只能有一個工作階段驅動同一個 pilot；派發前必須重讀 `pilot next`。
