@@ -735,6 +735,9 @@ class MASRun:
             agents = [ImportanceAssessor, QFDTranslator]
         tr = st.get("targeted_revision") or {}
         targeted = tr if tr and tr.get("stage", "stage1") == stage else {}
+        only = (st.get("retry_agents") or {}).get(stage)
+        if only and not tr:  # ENG-RC-RETRY-20261123: a G1 return that does not concern the context analysis
+            agents = [c for c in agents if c.AGENT_ID in only]
         if targeted:  # 05/02 step 5: only the responsible agent re-works the decided items
             agents = [NeedStructurer] if stage == "stage1" else [QFDTranslator]
         # v0.10.7 stage 2: the k assessment and the DR translation are independent; both packets go out together
@@ -768,9 +771,24 @@ class MASRun:
         st["stage_attempts"][stage] = attempt
         st.pop("execution_failure", None)
         st["revision_notes"].pop(stage, None)
+        (st.get("retry_agents") or {}).pop(stage, None)
         st["stage_progress"][stage] = []
         st["history"].append({"at": now_iso(), "event": f"{stage} run", "attempt": attempt})
         return True
+
+    @staticmethod
+    def _retry_agent_plan(gate: str, report: dict) -> list | None:
+        """ENG-RC-RETRY-20261123 (R2 pilot root cause). A G1 return used to re-run both stage-1 agents. When no open
+        return-severity issue concerns the context analysis (its issues carry the subject stage1/context_analysis)
+        only the need structurer is re-dispatched: a context analysis that already passes is not re-sampled (its
+        third R2 run added a new fabricated quotation that blocked G1). None = re-run everything (the old rule).
+        The coordinator decides from the Gate report only; no domain content is read or changed."""
+        if gate != "G1":
+            return None
+        open_return = [i for i in report["issues"] if i["severity"] == "return" and i["resolution"] == "open"]
+        if not open_return or any(i["subject"] == "stage1/context_analysis" for i in open_return):
+            return None
+        return [NeedStructurer.AGENT_ID]
 
     @staticmethod
     def _returns_without_qc(qc, gate: str) -> bool:
@@ -855,11 +873,18 @@ class MASRun:
                                                         for i in report["issues"]
                                                         if i["severity"] == "return" and i["resolution"] == "open"]
                 st["phase"] = STAGE_OF[gate]
+                plan = self._retry_agent_plan(gate, report)
+                retry = st.setdefault("retry_agents", {})
+                if plan:
+                    retry[STAGE_OF[gate]] = plan
+                else:
+                    retry.pop(STAGE_OF[gate], None)
                 self._l1_note_return(qc, gate, st, report)
                 self.ctx.log.event("return_to_domain_agent", gate_id=gate, agent_id="coordinator",
                                    status="return_to_domain_agent",
                                    details={"retry": st["domain_retries"][gate],
-                                            "notes": st["revision_notes"][STAGE_OF[gate]]})
+                                            "notes": st["revision_notes"][STAGE_OF[gate]],
+                                            **({"rerun_agents": plan} if plan else {})})
                 return
             self.coord.open_request(st, gate, report, retries_exhausted=True)
             return
@@ -1167,6 +1192,7 @@ class MASRun:
             target = dec.get("target_stage") or STAGE_OF[gate]
             notes = [f"reviewer: {dec['rationale']}"] + list((dec.get("payload") or {}).get("notes", []))
             st["revision_notes"][target] = notes
+            (st.get("retry_agents") or {}).pop(target, None)  # a full revision re-runs every agent of the stage
             coord.supersede_approvals(GATE_OF[target], reason=f"request_revision at {gate} returned the run to {target}",
                                       request_id=req["request_id"])
             st["phase"] = target

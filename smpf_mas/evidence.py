@@ -119,3 +119,47 @@ def usable_for_external_llm(item: dict, authorization: dict) -> tuple[bool, str]
 def is_primary_user_evidence(item: dict) -> bool:
     """Researcher inference is kept distinct and never counts as original user evidence."""
     return item.get("evidence_type") != "researcher_inference"
+
+
+def _statement_text(item: dict) -> str:
+    return re.sub(r"[\s\W_]+", "", (item.get("text") or "").lower())
+
+
+def support_profile(ids, evidence: dict) -> dict:
+    """ENG-RC-EVIDENCE-20261123 (R2 pilot root cause). How much independent support a UR's cited items really are.
+    Items of one participant with the same text (normalised: case, whitespace and punctuation ignored) are one
+    statement, not corroboration: R2's case has five participants who each repeat one sentence in four items
+    (20 items), which inflated a UR's support from 4 statements to 10 cited items. Presentation only: no
+    threshold, and nothing is dropped from `evidence_ids` (the evidence stays; it is just counted once).
+    `ids` may repeat; unknown ids are ignored (reported elsewhere as EVIDENCE_NOT_FOUND)."""
+    cited = sorted({i for i in ids or [] if i in evidence})
+    seen: dict = {}
+    for eid in cited:
+        item = evidence[eid]
+        pid, text = item.get("participant_id") or "", _statement_text(item)
+        # without a participant (pilot-case evidence) or without text, identical wording cannot be attributed to
+        # one person, so the item stays its own statement
+        seen.setdefault((pid, text) if pid and text else (pid, eid), []).append(eid)
+    repeated = sorted(e for group in seen.values() if len(group) > 1 for e in group[1:])
+    return {"cited_items": len(cited), "distinct_statements": len(seen),
+            "participants": len({k[0] for k in seen if k[0]}), "repeated_items": repeated}
+
+
+def _cjk_share(text: str) -> float:
+    body = re.sub(r"\s", "", text or "")
+    return sum(1 for c in body if "\u4e00" <= c <= "\u9fff") / len(body) if body else 0.0
+
+
+def output_language_mismatch(texts: list, evidence_items) -> dict | None:
+    """ENG-RC-LANG-20261123 (R2 pilot root cause). The packet gave no output language, and after a reviewer's
+    English revision note B1's last need structurer run wrote all 31 URs in English for Chinese interview evidence
+    (the three earlier runs were Chinese). Deterministic, script-level only: when the evidence is predominantly CJK
+    and most of the given texts are not, return the counts; otherwise None. No threshold on content or quality."""
+    ev_texts = [e.get("text") or "" for e in evidence_items if (e.get("text") or "").strip()]
+    texts = [t for t in texts if (t or "").strip()]
+    if not ev_texts or not texts:
+        return None
+    if sum(_cjk_share(t) for t in ev_texts) / len(ev_texts) < 0.5:
+        return None
+    off = [t for t in texts if _cjk_share(t) < 0.2]
+    return {"texts": len(texts), "not_in_evidence_language": len(off)} if len(off) * 2 > len(texts) else None

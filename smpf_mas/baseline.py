@@ -87,6 +87,18 @@ class BaselineRun:
             raise _Fail(key.split("/")[0], f"{key} failed hand-off validation")
         return payload
 
+    def _missing_k_reasons(self, missing) -> dict:
+        """{need_id: {candidate_status, note}} from the importance proposals (no score is read or returned)."""
+        entry = self.v.get_entry("stage2/importance")
+        by_id = {p.get("need_id"): p for p in ((entry or {}).get("payload") or {}).get("proposals") or []
+                 if isinstance(p, dict)}
+        out = {}
+        for nid in missing or []:
+            p = by_id.get(nid)
+            out[nid] = {"candidate_status": p.get("status") if p else "no_proposal",
+                        "note": ((p or {}).get("uncertainty_note") or "")[:300] or None}
+        return out
+
     def _step(self, step: str) -> None:
         ctx, v = self.ctx, self.v
         if step == "stage1_context":
@@ -116,8 +128,16 @@ class BaselineRun:
             ctx.log.event("calculation", stage="stage2", status=c2["status"], model_version="deterministic:smpf_scoring",
                           error=c2["error"], details={"step": "8-9"})
             if c2["status"] != "ok":
+                # ENG-RC-DIAG-20261123: say WHY each k is missing (the agent's own candidate status and reason, never
+                # its score) so a failed run is diagnosable without replaying it; nothing is filled or accepted.
+                why = self._missing_k_reasons(c2["importance_missing"])
+                ctx.log.event("importance_missing_detail", stage="stage2", status="failed", agent_id=AGENT,
+                              details={"missing_k": c2["importance_missing"], "reasons": why,
+                                       "policy": "condition A uses only `valid` candidates; needs_review, abstain and "
+                                                 "invalid ones are never turned into k (importance.py, OD-25/OD-28)"})
                 raise _Fail("stage2", f"QFD calculation: {c2['status']} {c2.get('error') or ''} "
-                                      f"missing_k={c2['importance_missing']} missing_rel={c2['relations_missing'][:5]}")
+                                      f"missing_k={c2['importance_missing']} missing_rel={c2['relations_missing'][:5]} "
+                                      f"candidate_status={ {u: r['candidate_status'] for u, r in why.items()} }")
         elif step == "stage3":
             SOCEvaluator(ctx, AGENT).run()
             self._checked("stage3/soc")

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import case_descriptors as cd
 from . import evidence as ev
 from .schema import validate_named
 from .util import read_json, sha256_obj
@@ -116,7 +117,8 @@ def load_pilot_case(folder: Path) -> CaseInput:
                      authorization=authorization, load_notes=notes, fixture_dir=str(folder))
 
 
-def load_bundle(path: Path) -> CaseInput:
+def load_bundle(path: Path, descriptor_registry=None) -> CaseInput:
+    """`descriptor_registry`: None = configs/case_descriptor_corrections.v1.json; [] = apply nothing (tests, audits)."""
     path = Path(path)
     bundle = read_json(path)
     errs = validate_named("standardized_research_bundle", bundle)
@@ -150,10 +152,19 @@ def load_bundle(path: Path) -> CaseInput:
             raise CaseLoadError(f"importance {r.get('need_id')}: {e}")
         importance.append(rec)
     auth = dict(bundle["integrity_authorization"])
+    title = (bundle.get("background_scope") or {}).get("topic") or case_id
+    contexts = list(bundle.get("contexts_behaviors", []))
+    try:  # ENG-RC-LABEL-20261123: registered, hash-bound corrections of the two descriptive fields agents see
+        registry = cd.load_registry() if descriptor_registry is None else descriptor_registry
+        if registry:
+            title, contexts, cnotes = cd.apply(case_id, cd.file_sha256(path), title, contexts, registry)
+            notes += cnotes
+    except cd.DescriptorCorrectionError as exc:
+        raise CaseLoadError(f"{path}: descriptor correction refused: {exc}") from exc
     return CaseInput(case_id=case_id, case_type="synthetic" if synthetic else "real",
-                     title=(bundle.get("background_scope") or {}).get("topic") or case_id,
+                     title=title,
                      source_format="bundle", source_path=str(path), evidence=items,
-                     contexts=list(bundle.get("contexts_behaviors", [])),
+                     contexts=contexts,
                      need_clues=list(bundle.get("pain_points_need_clues", [])),
                      importance_records=importance, proposed_weights={},
                      authorization=auth, load_notes=notes, fixture_dir=None)
