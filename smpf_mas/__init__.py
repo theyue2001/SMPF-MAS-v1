@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.20.5"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.20.6"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -270,6 +270,10 @@ ENGINE_VERSION = "0.20.5"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # base and lists the refused items as not adopted (it was bound to the refused output, so
                           # a later round passed with changes nobody authorised); (c) the R3 stage-1/2 rules tell a
                           # B1 agent what a revision scope means (only condition A had that text).
+                          # 0.20.6 R3 C, found by the live B1 run on 0.20.5 (G2): the base a scoped return or A's
+                          # self-revision gives as previous_output is in the output-contract form (conflict objects,
+                          # roof screening without engine fields); the agent copied the stored conflict strings and
+                          # its answer failed the output schema, which forced a whole-output return.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

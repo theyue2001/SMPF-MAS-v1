@@ -294,7 +294,7 @@ class NeedStructurer(Agent):
             # engine 0.20.2 (R3 C): the bound base itself, so the agent can keep every item outside the scope as it
             # is (the live need structurer declined a scoped revision it had no base for)
             ref = scope["base_ref"]
-            inputs["previous_output"] = _strip(self.mem.get(ref["key"], ref["version"]) or {})
+            inputs["previous_output"] = contract_form(self.mem.get(ref["key"], ref["version"]) or {})
         results, pending = [], []
         for r in range(1, self.replicates() + 1):
             try:
@@ -512,7 +512,7 @@ class QFDTranslator(Agent):
             # engine 0.20.2 (R3 C): the bound base itself, so the agent can keep every item outside the scope as it
             # is (the live need structurer declined a scoped revision it had no base for)
             ref = scope["base_ref"]
-            inputs["previous_output"] = _strip(self.mem.get(ref["key"], ref["version"]) or {})
+            inputs["previous_output"] = contract_form(self.mem.get(ref["key"], ref["version"]) or {})
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]
@@ -921,6 +921,23 @@ def _strip(env: dict) -> dict:
     return {k: v for k, v in (env or {}).items() if k not in STAMPS}
 
 
+def contract_form(env: dict) -> dict:
+    """A stored stage output as the agent's output contract writes it (engine 0.20.6, R3 C): engine stamps left out,
+    the stored conflict strings back to objects and the roof screening without the engine's screening fields, as the
+    targeted revisions already give their previous_output. A scoped return or A's self-revision tells the agent to
+    copy every other item exactly as in previous_output; with the stored forms the live QFD translator copied the
+    conflict strings and its answer failed the output schema (build6, G2)."""
+    from ..adjudication import conflict_object
+    prev = _strip(env)
+    if isinstance(prev.get("conflicts"), list):
+        prev["conflicts"] = [conflict_object(c) if isinstance(c, str) else c for c in prev["conflicts"]]
+    if isinstance(prev.get("roof_screening"), list):
+        prev["roof_screening"] = [{k: v for k, v in s.items() if k not in ("pair_id", "screen_rule_version",
+                                                                         "screened_at")}
+                                  for s in prev["roof_screening"] if isinstance(s, dict)]
+    return prev
+
+
 class SelfCheck(Agent):
     """Condition A only (A rule steps 3-4): the same single LLM checks its own stage output in a new packet, then
     revises it locally. The engine supplies the shared hard validation findings, the same checklist items B1's QC
@@ -988,7 +1005,7 @@ class SelfCheck(Agent):
             if r3 is not None:
                 inputs["r3"] = r3
         from .. import r3_lifecycle
-        inputs.update(previous_output=_strip(env), issues=issues, revision_scope=r3_lifecycle.packet_scope(scope))
+        inputs.update(previous_output=contract_form(env), issues=issues, revision_scope=r3_lifecycle.packet_scope(scope))
         result = self.invoke(task, SELF_STAGE_KEY[stage], inputs, round_no + 1, [])
         if stage == "stage1":
             new = normalize_needs_payload(result, self.ctx.case_id)

@@ -279,6 +279,52 @@ class PairRecordsAndNotAdoptedR04(unittest.TestCase):
         self.assertIn("PAIR:<DRa>~<DRb>", _rules_section("translate_qfd", "rules_r3.md"))
 
 
+class PreviousOutputInContractForm(Base):
+    """Engine 0.20.6 (live build6, G2): the base a scoped return or A's self-revision asks the agent to copy is in the
+    output-contract form, so copying it verbatim passes the output schema."""
+
+    def test_contract_form_turns_the_stored_forms_back(self):
+        from smpf_mas.agents.domain import contract_form
+        stored = {"conflicts": ["[evidence_contradiction] UR01+UR02 | E1,E3 | 兩人偏好相反"],
+                  "roof_screening": [{"pair": "DR01~DR02", "screen": "no_flag", "note": None, "pair_id": "x",
+                                      "screen_rule_version": "v", "screened_at": "t"}],
+                  "r3_revision_scope": {"allowed_items": ["DR01"]}, "requirements": []}
+        out = contract_form(stored)
+        self.assertEqual(out["conflicts"], [{"kind": "evidence_contradiction", "description": "兩人偏好相反",
+                                             "evidence_ids": ["E1", "E3"], "subjects": ["UR01", "UR02"]}])
+        self.assertEqual(out["roof_screening"], [{"pair": "DR01~DR02", "screen": "no_flag", "note": None}])
+        self.assertNotIn("r3_revision_scope", out)
+        self.assertEqual(stored["conflicts"][0][:4], "[evi")  # the stored output itself is untouched
+
+    def test_a_scoped_packet_carries_conflicts_as_objects(self):
+        state = {"n": 0}
+
+        def edit(task, out):
+            if task != "structure_needs":
+                return
+            state["n"] += 1
+            out.setdefault("conflicts", []).append({"kind": "evidence_contradiction", "description": "偏好相反",
+                                                     "evidence_ids": sorted({out["needs"][0]["evidence_ids"][0],
+                                                                             out["needs"][1]["evidence_ids"][0]}),
+                                                     "subjects": ["UR01", "UR02"]})
+            if state["n"] == 1:
+                for x in out["evidence_links"]:
+                    if x["target_id"] == "UR02":
+                        x["role"] = "counterevidence"
+        folder = self.folder()
+        case, b1 = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        self.pump_b1(b1, folder, edit=edit, rounds=3)
+        stored = b1.ctx.memory.get("human", case.case_id, "stage1/needs", 1)
+        self.assertTrue(stored["conflicts"] and all(isinstance(c, str) for c in stored["conflicts"]))
+        packets = [json.loads((p / "task.json").read_text(encoding="utf-8"))
+                   for p in (b1.run_dir / "agent_tasks").iterdir()]
+        scoped = [p for p in packets if p["task"] == "structure_needs" and "revision_scope" in p["inputs"]]
+        self.assertTrue(scoped)
+        prev = scoped[0]["inputs"]["previous_output"]
+        self.assertTrue(prev["conflicts"] and all(isinstance(c, dict) for c in prev["conflicts"]))
+        b1.close()
+
+
 class NotAdoptedLive(Base):
     def test_a_refused_change_handed_back_unchanged_is_refused_again(self):
         state = {"n": 0}
