@@ -1,15 +1,21 @@
-"""Engine 0.20.1, R3 C (acceptance): defects the live semantic acceptance run found, kept fixed.
+"""Engine 0.20.1 / 0.20.2, R3 C (acceptance): defects the live semantic acceptance run found, kept fixed.
 
 1. An R3 config without `semantic_qc` created a B1 run with no quality-checker round at all (R3_03 多代理系統操作規則:
    at least one independent QC round per stage, semantic QC recorded apart from the hard rules). The R3 test helper
    never answered a semantic_qc packet, so B3-B7 never exercised it.
 2. With semantic QC on, the G3 QC packet could be blocked by the outbound identifier check: the stage-3 note listed the
    consensus exchange IDs, whose hash digits can read as a long digit sequence (it depends on the hash).
+3. After a person's decision recorded with --no-advance, `next-actions` listed nothing for a running run, so a
+   dispatcher that follows the loop strictly stopped (it now lists `advance`).
+4. A person's request_revision re-ran the whole stage without an R04 scope: the live need structurer renumbered every
+   UR and changed a core status the decision had not named, and the Gate adopted it. Now a same-stage return that
+   names issue_ids is bound to their items, and the Gate refuses changes outside them.
 Everything runs the real engine on the synthetic case with the R3 engineering config.
 """
 import json
 import unittest
 
+from smpf_mas.agents.backends import ClaudeCodeTaskBackend
 from smpf_mas.evidence import pii_flags
 from smpf_mas.workflow import validate_config
 
@@ -59,6 +65,79 @@ class LiveDefectsStayFixed(Base):
         blocked = [e for e in self.events(a) if e["event_type"] == "backend_call"
                    and (e.get("details") or {}).get("provenance") == "blocked"]
         self.assertEqual(blocked, [])
+
+
+    def test_a_running_run_after_a_decision_lists_advance(self):
+        from smpf_mas.runs import next_actions
+
+        def flag(task, out):
+            if task == "structure_needs":
+                out["needs"][0]["status"] = "needs_review"
+        folder = self.folder()
+        case, b1 = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        st = self.pump_b1(b1, folder, edit=flag)
+        self.assertEqual((st["status"], st["phase"]), ("awaiting_human", "G1"), st)
+        req = b1.requests()[0]
+        b1.submit_decision({"request_id": req["request_id"], "decision": "accept", "reviewer_id": "t",
+                            "reviewer_role": "synthetic_test_reviewer", "rationale": "test", "channel": "test",
+                            "issue_ids": [i["issue_id"] for i in req["issues"] if i["waivable"]]})
+        run_dir = b1.run_dir
+        b1.close()
+        na = next_actions(run_dir)
+        self.assertEqual(na["status"], "running")
+        self.assertEqual([a["type"] for a in na["actions"]], ["advance"])
+
+
+    def test_a_persons_return_is_bound_to_the_issues_it_names(self):
+        state = {"n": 0}
+
+        def edit(task, out):
+            if task != "structure_needs":
+                return
+            state["n"] += 1
+            if state["n"] == 1:
+                out["needs"][1]["status"] = "needs_review"  # UR02: the person returns it
+            elif state["n"] == 2:  # the re-run also rewrites UR01: outside the person's scope
+                out["needs"][0]["text"] += "（改寫）"
+        folder = self.folder()
+        case, b1 = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        st = self.pump_b1(b1, folder, edit=edit)
+        self.assertEqual((st["status"], st["phase"]), ("awaiting_human", "G1"), st)
+        req = b1.requests()[0]
+        named = [i["issue_id"] for i in req["issues"] if i["subject"] == "UR02"]
+        self.assertTrue(named)
+        base = {"request_id": req["request_id"], "decision": "request_revision", "reviewer_id": "t",
+                "reviewer_role": "synthetic_test_reviewer", "rationale": "fix UR02 only", "channel": "test"}
+        with self.assertRaisesRegex(Exception, "not issues of request"):
+            b1.submit_decision(dict(base, issue_ids=["no-such-issue"]))
+        b1.submit_decision(dict(base, issue_ids=named))
+        bound = [e for e in self.events(b1, "r3_revision_scope_bound")]
+        self.assertEqual(bound[-1]["details"]["allowed_items"], ["UR02"])
+        st = self.pump_b1(b1, folder, edit=edit, rounds=4)
+        packets = [json.loads((p / "task.json").read_text(encoding="utf-8"))
+                   for p in (b1.run_dir / "agent_tasks").iterdir()]
+        scoped = [p for p in packets if p["task"] == "structure_needs" and "revision_scope" in p["inputs"]]
+        self.assertTrue(scoped)
+        self.assertEqual(scoped[0]["inputs"]["revision_scope"]["allowed_items"], ["UR02"])
+        self.assertFalse([p for p in packets if p["task"] == "context_analysis" and p["attempt"] > 1])
+        g1 = b1.ctx.memory.get("human", case.case_id, "gate/G1/report")
+        oos = [(i["subject"], i["severity"], i["waivable"]) for i in g1["issues"]
+               if i["code"] == "R3_REVISION_OUT_OF_SCOPE"]
+        self.assertEqual(oos, [("UR01", "return", False)])
+        b1.close()
+
+    def test_a_return_without_issue_ids_stays_a_whole_stage_revision(self):
+        def flag(task, out):
+            if task == "structure_needs":
+                out["needs"][1]["status"] = "needs_review"
+        folder = self.folder()
+        case, b1 = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        st = self.pump_b1(b1, folder, edit=flag)
+        req = b1.requests()[0]
+        b1.submit_decision({"request_id": req["request_id"], "decision": "request_revision", "reviewer_id": "t",
+                            "reviewer_role": "synthetic_test_reviewer", "rationale": "redo", "channel": "test"})
+        self.assertEqual(self.events(b1, "r3_revision_scope_bound"), [])
+        b1.close()
 
 
 if __name__ == "__main__":

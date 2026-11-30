@@ -159,6 +159,9 @@ def next_actions(run_dir) -> dict:
     if s.get("status") == "awaiting_agent" and pending and all(a["answered"] for a in actions
                                                                   if a["type"] == "dispatch_subagent"):
         actions.insert(0, {"type": "advance", "command": f"python -m smpf_mas advance {run_dir}"})
+    if s.get("status") == "running" and not actions:  # engine 0.20.1 (R3 C): e.g. a decision recorded --no-advance
+        actions.append({"type": "advance", "command": f"python -m smpf_mas advance {run_dir}",
+                        "why": "the run is running with nothing pending or open; advance builds the next step"})
     out = {"run_dir": str(run_dir), "case_id": s.get("case_id"), "condition": s.get("condition"),
            "status": s.get("status"), "phase": s.get("phase"), "actions": actions}
     exhausted = _technical_exhausted(run_dir, ctl) if ctl.get("protocol") else []

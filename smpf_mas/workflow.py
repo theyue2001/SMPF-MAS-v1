@@ -1279,6 +1279,19 @@ class MASRun:
                 g3_exclusion = sorted({s.split("|")[0] for s in subjects})
         if dec["decision"] == "request_revision" and gate == "G4" and not dec.get("target_stage"):
             raise DecisionError("G4 revision needs target_stage (stage1–stage3)")
+        human_scope = None  # engine 0.20.1 (R3 C, R04): a person's same-stage return is bound to the issues named
+        same_stage = STAGE_OF.get(gate)
+        if dec["decision"] == "request_revision" and not targeted and rules_r3.is_r3(self.ctx.config) \
+                and req["kind"] == "gate_issues" and dec.get("issue_ids") and same_stage in ("stage1", "stage2") \
+                and (dec.get("target_stage") or same_stage) == same_stage:
+            unknown = [i for i in dec["issue_ids"] if i not in open_ids]
+            if unknown:
+                raise DecisionError(f"issue_ids {unknown} are not issues of request {req['request_id']}")
+            from . import r3_lifecycle
+            entry = QualityChecker(self.ctx).mem.get_entry(r3_lifecycle.STAGE_KEYS[same_stage])
+            if entry is not None:
+                human_scope = r3_lifecycle.scope_of(same_stage, entry["payload"] or {}, entry["version"],
+                                                    [open_ids[i] for i in dec["issue_ids"]], self.ctx.config)
         decisions = list(human.get("human/decisions") or [])
         human.put("human/decisions", decisions + [dec])
         self.ctx.log.event("human_decision", gate_id=gate, status=dec["decision"], decision=dec["decision"],
@@ -1367,6 +1380,14 @@ class MASRun:
                                       request_id=req["request_id"])
             st["phase"] = target
             st["domain_retries"][GATE_OF[target]] = 0
+            if human_scope is not None:  # R04: the Gate re-check refuses changes outside the bound items
+                st.setdefault("r3_scope", {})[target] = human_scope
+                if human_scope["allowed_items"] != "ALL" and target == "stage1":
+                    st.setdefault("retry_agents", {})[target] = [NeedStructurer.AGENT_ID]
+                self.ctx.log.event("r3_revision_scope_bound", gate_id=gate, agent_id="coordinator", status="bound",
+                                   details={"by": "person's request_revision", "request_id": req["request_id"],
+                                            **{k: human_scope[k] for k in ("allowed_items", "dependent_items",
+                                                                            "issue_keys")}})
         else:
             st["phase"] = gate  # revalidate at the same gate
         if not st["open_requests"]:
