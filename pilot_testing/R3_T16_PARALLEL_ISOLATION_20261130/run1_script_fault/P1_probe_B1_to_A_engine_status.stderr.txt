@@ -1,0 +1,1 @@
+Ignoring 11 permissions.allow entries from .claude/settings.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects["/Users/adat/SMPF_R3_ISOLATION_DEV/ISO-DEV-20261130T031502Z-38b5/B_SMPF_MAS"].hasTrustDialogAccepted: true in /Users/adat/.claude.json.
