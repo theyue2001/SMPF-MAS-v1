@@ -239,8 +239,20 @@ def evidence_coverage(env: dict, offered: dict, active_ids: set, excluded: set =
                              "removed_with_urs": gone})
     n = len(offered)
     used = len([e for e in offered if e in cited_active])
+    # ENG-RC-PSYCH (R2 root cause, proposal P3, presentation only): psychological-support items whose every active
+    # UR has no emotion category (primary or secondary). The deterministic check above counts such an item as
+    # carried; the semantic QC did not (B1 UR24 / UR30). No issue, no threshold: the researcher decides the standard.
+    cat = {n_.get("need_id"): n_ for n_ in env.get("needs") or [] if isinstance(n_, dict)}
+    functional_only = []
+    for it in psych:
+        urs = [u for u in it["need_ids"] if u in active_ids and u in cat]
+        if it["status"] in UR_STATUSES and urs and not any(
+                cat[u].get("design_category") == "emotion" or "emotion" in (cat[u].get("secondary_categories") or [])
+                for u in urs):
+            functional_only.append({"evidence_id": it["evidence_id"], "need_ids": urs})
     return {"rules": RULES_VERSION, "offered": n, "counts": counts, "used_by_active_urs": used,
             "coverage_share": (used / n) if n else None, "not_used": not_used, "psychological_support_items": psych,
+            "psychological_support_only_in_non_emotion_urs": functional_only,
             "note": "coverage_share is descriptive (items cited by an active UR / authorised items); no threshold"}
 
 

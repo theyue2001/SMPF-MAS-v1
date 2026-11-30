@@ -40,6 +40,13 @@ LIMIT_CODE = "UR_LIMIT_EXCEEDED"  # never waived; the G1 re-check after the revi
 # 0.7.1: the tier rule adds UR_LIMIT_REVIEW_REQUIRED (21-25); like UR_LIMIT_EXCEEDED it is never waived and is
 # answered only after the other issues close (limit_review), so an adjudication payload need not cover it
 LIMIT_CODES = (LIMIT_CODE, "UR_LIMIT_REVIEW_REQUIRED", "UR_LIMIT_PILOT_REVIEW_STALE")
+# 0.11.3: SEMANTIC_QC_NOT_PERFORMED is not waivable and no payload can answer it. When the retry limit of the
+# deterministic G1 check is reached the engine has deliberately not spent a semantic review on the returned output
+# (0.4.9 P2a), so the gate request - and the adjudication request that copies its issues - lists it. A targeted
+# adjudication always makes the need structurer produce a NEW output and G1 passes only on a completed full-scope
+# semantic review of that output, so the issue is re-checked after the revision (like the limit codes). It is neither
+# waived nor completed here.
+QC_RECHECK_CODES = ("SEMANTIC_QC_NOT_PERFORMED",)
 CONFLICT_RESOLUTIONS = ("real_conflict_keep_both", "context_dependent_difference", "participant_difference",
                         "insufficient_evidence", "not_a_conflict")
 CHANGE_FIELDS = ("text", "experience_level", "design_category", "secondary_levels", "secondary_categories",
@@ -257,6 +264,8 @@ def uncovered(request: dict, payload: dict) -> list[dict]:
         if i["resolution"] != "open" or i["issue_id"] in covered:
             continue
         if i["code"] in LIMIT_CODES:  # 0.6.1: answered by the per-UR decisions; never waived, re-checked at G1
+            continue
+        if i["code"] in QC_RECHECK_CODES:  # 0.11.3: the revised output gets its own semantic review before G1 can pass
             continue
         urs = subject_urs(i["subject"])
         if urs and set(urs) <= decided:
@@ -1020,6 +1029,9 @@ def render_report(run, request: dict, progress=None) -> tuple[str, dict]:
         if i["code"] in LIMIT_CODES:
             L.append("  - 不可豁免、不能 accept：由逐項裁決（merge／exclude／split）回應，修訂後由 G1 重檢依實際 UR 數判定。"
                      "送出前可用 `python -m smpf_mas adjudication-check <run_dir> --payload <草稿.json>` 預檢數量。")
+        if i["code"] in QC_RECHECK_CODES:
+            L.append("  - 不可豁免、不能 accept，也不需要人工裁決：上一輪因確定性檢查未通過而尚未送語意 QC；"
+                     "修訂產生新輸出後，G1 重檢會對新輸出實際執行完整語意 QC，完成前 G1 不會通過。")
     if ctx_env.get("status"):
         L.append(f"- 情境分析狀態：`{ctx_env['status']}`（targeted 修訂不重跑情境分析）")
     L += ["", "## 5. 回覆方式", "",
@@ -1032,5 +1044,5 @@ def render_report(run, request: dict, progress=None) -> tuple[str, dict]:
         "needs": [{"need_id": u, "action": "keep", "rationale": ""} for u in disputed],
         "conflicts": [{"issue_id": c["issue_id"], "resolution": None, "rationale": ""} for c in conflicts],
         "other_issues": [{"issue_id": i["issue_id"], "response": "accept", "rationale": ""} for i in others
-                         if i["code"] not in LIMIT_CODES]}}
+                         if i["code"] not in LIMIT_CODES and i["code"] not in QC_RECHECK_CODES]}}
     return "\n".join(L), template

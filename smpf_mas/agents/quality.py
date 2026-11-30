@@ -519,19 +519,22 @@ class QualityChecker(Agent):
     QUOTE_SEVERITY = {"QUOTE_NOT_IN_EVIDENCE": ("return", False), "QUOTE_SOURCE_MISATTRIBUTED": ("escalate", True),
                       "QUOTE_UNATTRIBUTED_NOT_FOUND": ("info", False)}
 
-    def _csi_quote_issues(self, g, payload, *context) -> list:
+    def _csi_quote_issues(self, g, payload, *context, subject=None) -> list:
         """P0-3: quoted spans in an agent output's prose fields against the case evidence texts. `context` = other
-        outputs whose UR / DR wording a quoted span may repeat (a reference, not a participant quotation)."""
+        outputs whose UR / DR wording a quoted span may repeat (a reference, not a participant quotation).
+        `subject` (ENG-RC-RETRY-20261123) names the output the span was found in when the generic record name
+        ('output') would not say which agent must correct it."""
         out = []
         for code, subj, msg, eids, content in csi.quote_findings(payload, self.evidence,
                                                                  internal=csi.internal_texts(*context),
                                                                  attribution=csi.attribution_mode(self.ctx.config)):
             sev, waiv = self.QUOTE_SEVERITY[code]
-            out.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+            out.append(make_issue(g, code, sev, subject or subj, msg, waivable=waiv, content=content,
+                                  evidence_ids=eids))
         return out
 
     def _csi_g1(self, g, env, ctx_env, active) -> list:
-        issues = self._csi_quote_issues(g, ctx_env, env) if ctx_env else []
+        issues = self._csi_quote_issues(g, ctx_env, env, subject="stage1/context_analysis") if ctx_env else []
         issues += self._csi_quote_issues(g, env)
         details = {d.get("need_id"): d for d in env.get("ur_details") or [] if isinstance(d, dict)}
         for n in active:
@@ -786,6 +789,15 @@ class QualityChecker(Agent):
                                          "need structurer may not set importance", content=n))
             ids = n.get("evidence_ids") or []
             issues += self._evidence_issues(g, nid, ids, n)
+            prof = ev.support_profile(ids, self.evidence)  # ENG-RC-EVIDENCE-20261123: repeats count once
+            if prof["repeated_items"]:
+                issues.append(make_issue(
+                    g, "UR_SUPPORT_REPEATED_TEXT", "info", nid,
+                    f"{nid} cites {prof['cited_items']} evidence items that are {prof['distinct_statements']} distinct "
+                    f"statements from {prof['participants']} participant(s): {len(prof['repeated_items'])} item(s) repeat "
+                    "another cited item of the same participant word for word and are one statement, not corroboration "
+                    "(descriptive; the evidence stays cited and no threshold applies)",
+                    content=prof, evidence_ids=prof["repeated_items"]))
             known = [self.evidence[i] for i in ids if i in self.evidence]
             if known and not any(ev.is_primary_user_evidence(x) for x in known):
                 issues.append(make_issue(g, "INFERENCE_ONLY_SUPPORT", "escalate", nid,
@@ -800,6 +812,14 @@ class QualityChecker(Agent):
             if len(ids) > 1:
                 issues.append(make_issue(g, "DUPLICATE_NEED_TEXT", "escalate", "+".join(ids),
                                          f"identical need text in {ids}", waivable=True, content=ids))
+        lang = ev.output_language_mismatch([n.get("text") for n in active], self.evidence.values())
+        if lang:  # ENG-RC-LANG-20261123: escalate (waivable), not a return: the content may be sound
+            issues.append(make_issue(
+                g, "OUTPUT_LANGUAGE_DIFFERS", "escalate", "stage1/needs",
+                f"{lang['not_in_evidence_language']} of {lang['texts']} need texts are not in the language of the "
+                "evidence (predominantly Chinese); a reviewer cannot compare them with the evidence or the other "
+                "outputs of this case without translating. Common cause: reviewer notes in another language",
+                waivable=True, content=lang))
         dedup = env.get("dedup_review") or {}
         if not dedup.get("performed"):
             issues.append(make_issue(g, "DEDUP_REVIEW_NOT_DOCUMENTED", "escalate", "dedup_review",

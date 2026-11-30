@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.12.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.12.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -186,6 +186,17 @@ ENGINE_VERSION = "0.12.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.12.1 version marker only (D-20, researcher's choice 2026-11-22): runs made after the Round 6 labelling
                           # fixes (SIMULATED provenance, k placeholders, legacy 'verified_resolved' wording, entries_fingerprint) are
                           # distinguishable from earlier 0.12.0 runs. No methodology, formula or calculation change.
+                          # 0.11.3 workflow correction (no methodology change): a targeted G1 adjudication request no longer
+                          # demands a human answer to SEMANTIC_QC_NOT_PERFORMED when the retry limit was reached before any
+                          # semantic review was spent (0.4.9 P2a). The issue stays open and non-waivable; the revised output
+                          # is reviewed by a full semantic QC and G1 passes only on that completed review.
+                          # 0.11.4 R2-pilot root-cause corrections (development branch; no formula, ranking, QC or Gate rule
+                          # changed; see docs/ROOTCAUSE_R2_20261123.md): a G1 return that does not concern the context analysis
+                          # re-runs only the need structurer (ENG-RC-RETRY); items one participant repeats word for word are
+                          # reported as one statement per UR, info only (ENG-RC-EVIDENCE); condition A's failure record names
+                          # why each k is missing (ENG-RC-DIAG); output language follows the evidence, with an escalate-level
+                          # G1 check (ENG-RC-LANG); registered hash-bound correction of the two descriptive case fields agents
+                          # see (ENG-RC-LABEL); the pilot report counts simulated decisions and SOC cells apart from evidence.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

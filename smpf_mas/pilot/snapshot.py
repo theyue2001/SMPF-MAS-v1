@@ -195,6 +195,22 @@ def _models_prompts(r: RunReader) -> list[dict]:
             for (a, t, m, p), n in sorted(seen.items(), key=lambda kv: tuple(str(x) for x in kv[0]))]
 
 
+def _development_labels(r: RunReader) -> dict:
+    """ENG-RC-LABEL-20261123: what in this run is SIMULATED, kept apart from the interview evidence. A simulated
+    reviewer decision (reviewer_role simulated_*) is never a person's decision; a simulated SOC cell is never evidence.
+    Counts only; the values and the decisions themselves stay in the run."""
+    from .. import evaluation_mode as em, soc_provenance
+    decisions = r.get("human/decisions") or []
+    try:
+        cells = [f"{rid}:{dim}" for rid, dim in soc_provenance.for_view(r)["simulated"]]
+    except Exception:  # noqa: BLE001 - a run without SOC provenance (condition A before stage 3) has none
+        cells = []
+    return {"simulated_decisions": sum(1 for d in decisions if em.is_simulated_decision(d)),
+            "human_decisions": len(decisions), "simulated_soc_cells": cells,
+            "note": "simulated decisions and SOC cells only exercise the technical workflow; they are not interview "
+                    "data, not a researcher approval and not an evidence-based rating"}
+
+
 def snapshot(run_dir, usage_by_task: dict | None = None, binding: dict | None = None) -> dict:
     usage_by_task = usage_by_task or {}
     with RunReader(run_dir) as r:
@@ -218,6 +234,7 @@ def snapshot(run_dir, usage_by_task: dict | None = None, binding: dict | None = 
             "stage_outputs_latest": latest,
             "delivered": _delivered(r, latest),
             "governance": _governance(r, latest),
+            "development_labels": _development_labels(r),
             "errors": _errors(r),
             "timing": _timing(r),
             "tasks": tasks,
@@ -302,11 +319,15 @@ def table_rows(snap: dict, ctx: dict) -> dict[str, list[dict]]:
                                                                         "channel", "provenance", "decided_at",
                                                                         "rationale")}})
     for t in snap["tasks"]:
-        rows["tasks"].append({**ctx, **{k: t.get(k) for k in ("task_id", "agent_id", "task", "attempt", "replicate",
+        # ENG-R3-COLLECT: the packet's own `replicate` is the engine-level id (always 1 inside one run) and used to
+        # overwrite the pilot replicate from `ctx`, which merged every replicate of a variant onto rep 1. The pilot
+        # replicate now stays in `replicate`; the packet's value is kept as `packet_replicate`.
+        rows["tasks"].append({**ctx, **{k: t.get(k) for k in ("task_id", "agent_id", "task", "attempt",
                                                              "created_at", "answered_at", "packet_to_output_ms",
                                                              "prompt_version", "declared_model", "usage_total_tokens",
                                                              "usage_tool_uses", "usage_duration_ms",
-                                                             "usage_model_declared", "usage_source")}})
+                                                             "usage_model_declared", "usage_source")},
+                              "packet_replicate": t.get("replicate")})
     for e in snap["errors"]:
         rows["errors"].append({**ctx, **e})
     return rows
