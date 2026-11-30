@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.20.3"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.20.4"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -260,6 +260,9 @@ ENGINE_VERSION = "0.20.3"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.20.3 R3 C, found by the live B1 run on 0.20.2: a scoped revision packet (a person's or
                           # an automatic R04 return) carries the bound base output as previous_output (stamps
                           # stripped); without it the need structurer could not keep the other items and wrote nothing.
+                          # 0.20.4 R3 C, found by the live B1 run on 0.20.3: the audit mirror path recorded at run
+                          # creation is used by every later caller (a consensus import run with another engine copy
+                          # opened a second mirror and the next check marked an intact run PROVENANCE_COMPROMISED).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

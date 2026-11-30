@@ -1,4 +1,4 @@
-"""Engine 0.20.1-0.20.3, R3 C (acceptance): defects the live semantic acceptance run found, kept fixed.
+"""Engine 0.20.1-0.20.4, R3 C (acceptance): defects the live semantic acceptance run found, kept fixed.
 
 1. An R3 config without `semantic_qc` created a B1 run with no quality-checker round at all (R3_03 多代理系統操作規則:
    at least one independent QC round per stage, semantic QC recorded apart from the hard rules). The R3 test helper
@@ -12,10 +12,14 @@
    names issue_ids is bound to their items, and the Gate refuses changes outside them.
 5. A scoped revision packet (person's or automatic return) carried the scope but not the bound base output, so the live
    need structurer could not keep the other items unchanged and wrote nothing; the base now travels as previous_output.
+6. The audit mirror path was recomputed from the calling engine copy's environment: the person-side consensus import
+   ran with the repository engine on a run created inside a package, opened a second mirror elsewhere, and the next
+   check marked the run PROVENANCE_COMPROMISED although no output had changed. The path recorded at creation is used.
 Everything runs the real engine on the synthetic case with the R3 engineering config.
 """
 import json
 import unittest
+from pathlib import Path
 
 from smpf_mas.agents.backends import ClaudeCodeTaskBackend
 from smpf_mas.evidence import pii_flags
@@ -146,6 +150,50 @@ class LiveDefectsStayFixed(Base):
                             "reviewer_role": "synthetic_test_reviewer", "rationale": "redo", "channel": "test"})
         self.assertEqual(self.events(b1, "r3_revision_scope_bound"), [])
         b1.close()
+
+
+    def test_the_mirror_recorded_at_creation_is_used_whoever_calls(self):
+        import os
+        import tempfile
+        from smpf_mas import control
+        from smpf_mas.runs import open_run
+        folder = self.folder()
+        case, b1 = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        st = self.pump_b1(b1, folder, rounds=3)  # some packets consumed under the first audit root
+        run_dir = b1.run_dir
+        with control.RunControl(run_dir, read_only=True) as rc:
+            first = rc.mirror().path
+        b1.close()
+        self.assertTrue(first.is_file())
+        old = os.environ.get("SMPF_AUDIT_ROOT")
+        other = tempfile.mkdtemp(prefix="smpf_other_audit_")
+        os.environ["SMPF_AUDIT_ROOT"] = other  # another engine copy / terminal with a different audit root
+        try:
+            run = open_run(run_dir)
+            for _ in range(10):
+                st = run.advance()
+                if st["status"] == "waiting_user_rating":
+                    from tests.r3_helpers import fill_consensus
+                    fill_consensus(run)
+                    continue
+                if st["status"] != "awaiting_agent":
+                    break
+                for t in st["pending_tasks"]:
+                    from tests.helpers import submit_output
+                    from tests.r3_helpers import answer
+                    pk = json.loads(open(t["packet_path"], encoding="utf-8").read())
+                    submit_output(pk, json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
+            run.close()
+            res = control.verify_run(run_dir)
+            self.assertEqual(res["problems"], [], res)
+            self.assertFalse(any(Path(other).rglob("*_mirror.jsonl")))  # nothing written to the other root
+            with control.RunControl(run_dir, read_only=True) as rc:
+                self.assertEqual(rc.mirror().path, first)
+        finally:
+            if old is None:
+                os.environ.pop("SMPF_AUDIT_ROOT", None)
+            else:
+                os.environ["SMPF_AUDIT_ROOT"] = old
 
 
 if __name__ == "__main__":

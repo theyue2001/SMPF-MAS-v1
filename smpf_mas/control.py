@@ -283,7 +283,11 @@ class RunControl:
         self.db.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, json.dumps(value, ensure_ascii=False)))
 
     def mirror(self) -> AuditMirror:
-        return AuditMirror(self.meta("run_id"), self.meta("control_id"))
+        m = AuditMirror(self.meta("run_id"), self.meta("control_id"))
+        recorded = self.meta("audit_mirror")
+        if recorded:  # engine 0.20.4 (R3 C): the place recorded at creation, whichever engine copy or caller asks
+            m.path = Path(recorded)
+        return m
 
     def _location_problem(self, act: dict | None) -> str | None:
         """Inside a write transaction. A run dir copied elsewhere carries the original's control id: writing in the
