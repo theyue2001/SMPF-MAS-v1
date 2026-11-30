@@ -17,3 +17,7 @@ pass/return/blocked/escalate 與差異報告。以相關 JSON Schema 為準，�
 
 ## 系統層日誌
 紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。
+
+
+## R3 角色增補
+R01–R10：獨立語意檢核及硬性驗證分開，核對授權差異、原議題、修訂證據及例外；能阻擋不能改答案。 詳見共同分析規則及現行閘門。
