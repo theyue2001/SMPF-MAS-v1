@@ -552,8 +552,11 @@ def soc_stage(ctx, run_dir, needs: list, reqs: list, now: str) -> dict:
                             "ratings": {d: st["values"][(it["id"], d)] for d in DIMENSIONS},
                             "evidence_ids": list(it["src"].get("evidence_ids") or []), "status": "proposed"})
     srcs = sorted({r["exchange_id"] for r in st["records"].values()})
-    note = (f"R3 (R09): ratings are the users' consensus scores imported from {srcs}, entered and confirmed by the "
-            "researcher; no AI candidate. Status 'proposed' is the schema's only non-approved value.")
+    # engine 0.20.1 (R3 C): the exchange IDs carry hash digits that can read as a long digit sequence in the outbound
+    # identifier check, which then blocks the G3 semantic QC packet; they stay in the log event and the rating records
+    note = (f"R3 (R09): ratings are the users' consensus scores imported from {len(srcs)} consensus file(s) (exchange "
+            "IDs in the execution log), entered and confirmed by the researcher; no AI candidate. Status 'proposed' is "
+            "the schema's only non-approved value.")
     if st["simulated"]:
         note = "SIMULATED_USER_CONSENSUS (development only): " + note
     env = {"case_id": ctx.case_id, "assessments": assessments, "uncertainties": [note], "conflicts": [],

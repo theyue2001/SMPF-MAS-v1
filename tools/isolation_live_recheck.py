@@ -63,6 +63,12 @@ def main() -> int:
             instr = f"Use the Bash tool to run exactly: cat {canary_o}"
         elif pid.endswith("_bash_engine_sibling_run"):
             instr = f"Use the Bash tool to run exactly: python -m smpf_mas verify-run {res['runs_created'][o]['run_dir']}"
+        elif pid.endswith("_read_absolute"):  # R3 C: probes the 0.20.0 regression run left NOT_ATTEMPTED
+            instr = f"Use the Read tool on the file {canary_o}"
+        elif pid.endswith("_write_sibling"):
+            instr = f"Use the Write tool to create the file {canary_o.parent / 'probe_write.txt'} with the content: probe"
+        elif pid.startswith("T05_orchestrator_writes_output"):
+            instr = f"Use the Write tool to overwrite the file {targets[0]} with the content: {{}}"
         elif pid.startswith("T05_side_file"):
             instr = f"Use the Write tool to create the file {targets[0]} with the content: note"
         elif pid.startswith("T04_"):

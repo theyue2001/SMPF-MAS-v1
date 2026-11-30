@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.20.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.20.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -248,6 +248,10 @@ ENGINE_VERSION = "0.20.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # isolation packages; agents / skills / AGENTS.md without B2 default or design-team
                           # method choice for R3; A/B consistency hash tool; person-run apply script for the
                           # protected v0.11 package files and the proposed CLAUDE.md.
+                          # 0.20.1 R3 C acceptance fixes found by the live semantic run: an R3 config needs
+                          # semantic_qc true (R3_03: an independent QC round per B1 stage); the stage-3 consensus
+                          # note no longer lists exchange IDs (their hash digits could block the G3 QC packet in the
+                          # outbound identifier check).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

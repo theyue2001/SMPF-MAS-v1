@@ -89,6 +89,10 @@ def config_problems(config: dict | None) -> list[str]:
                        "(D01 / D02: M final, Step 13 baseline 50/50); a design-team method decision is not part of R3")
     if cfg.get("sensitivity_alphas") is not None:
         out.append("sensitivity_alphas is fixed by D02 in R3 (10/90, 30/70, 50/50, 70/30, 90/10) and is not configurable")
+    if cfg.get("semantic_qc") is not True:  # engine 0.20.1 (R3 C): found by the live acceptance run
+        out.append("R3 needs semantic_qc true: B1 has at least one independent QC round per stage by the quality "
+                   "checker agent, recorded apart from the hard rules (R3_03 多代理系統操作規則; condition A uses its "
+                   "own self-check and ignores the flag, so one config still serves both conditions)")
     from . import r3_audit  # engine 0.17.0 (R3 B5, A5): candidate rules of the method audit fields
     out += r3_audit.param_problems(cfg.get("r3_candidate_params"))
     if declared_formal(cfg) and r3_audit.RULESET_STATUS != "frozen":

@@ -29,6 +29,13 @@ def answer(folder, pk, n_urs=None, edit=None):
         if edit is not None:
             edit(task, out)
         return out
+    if task == "semantic_qc":  # engine 0.20.1 (R3 C): every R3 B1 gate has an independent QC round (R3_03)
+        out = {"gate_id": pk["inputs"]["gate_id"], "findings": [], "reviewed_subjects": [], "status": "completed",
+               "checklist_results": [{"item_id": c["item_id"], "verdict": "ok"}
+                                     for c in pk["inputs"].get("checklist") or []]}
+        if edit is not None:
+            edit(task, out)
+        return out
     if task in ("self_revise_needs", "self_revise_requirements"):  # a copy unless `edit` fixes something
         import copy as _copy
         out = _copy.deepcopy(pk["inputs"]["previous_output"])
