@@ -59,10 +59,10 @@
 ## 3. 已知限制（未在 B1 解決，未標 PASS）
 
 1. **T01、T02、T04、T16 屬 B2（工具與作業系統層隔離）**：子代理的 Write 仍不受路徑限制。B1 只能在事後偵測、拒絕消耗，屬第二道防線，不能宣稱事前阻擋。
-2. **沙盒副本中未回覆 packet 的 `output_path`**（0.7.0 起就存在）：`task.json` 與工作流程狀態仍指向 parent 的絕對路徑。在 parent 有未回覆 packet 時 fork，子代理可能寫進 parent。parent 會因為該輸出未經認領而拒絕消耗，不會靜默採用。
-3. **Shared Memory 讀取時仍寫入 `access` 稽核表**，`memory.sqlite` 的檔案雜湊因此會變動。驗證改比對每筆 entry 的內容雜湊，不受影響；把稽核表與封存資料分開仍待後續處理。
+2. **〔已於 0.14.0 處理，commit `e4f2b52`：有控制面的 run，在仍有 pending 或 claimed packet 時拒絕 fork；舊 run 維持原狀〕** **沙盒副本中未回覆 packet 的 `output_path`**（0.7.0 起就存在）：`task.json` 與工作流程狀態仍指向 parent 的絕對路徑。在 parent 有未回覆 packet 時 fork，子代理可能寫進 parent。parent 會因為該輸出未經認領而拒絕消耗，不會靜默採用。
+3. **〔已於 0.14.0 處理，commit `1632c5b`：存取稽核改寫入 `memory_access.sqlite`，以雜湊鏈串接，`verify-run` 會檢查；讀取不再改動 `memory.sqlite`〕** **Shared Memory 讀取時仍寫入 `access` 稽核表**，`memory.sqlite` 的檔案雜湊因此會變動。驗證改比對每筆 entry 的內容雜湊，不受影響；把稽核表與封存資料分開仍待後續處理。
 4. **`tools/codex_dispatch.py` 仍以 `codex exec --sandbox workspace-write` 執行**（整個 repo 可寫），只有事後比對；屬開發工具，不得用於正式執行。
-5. **技術重試用盡時以例外停止**，run 狀態維持 `awaiting_agent`，`next-actions` 不會顯示專屬的動作類型，需看指令的錯誤輸出。
-6. **畸形輸出 `{"needs": "not-a-list"}` 會讓 `normalize_needs_payload` 拋出 ValueError**（既有的健壯性問題），未在 B1 修正。
+5. **〔已於 0.14.0 處理，commit `d5ac9d0`：`next-actions` 顯示 `technical_retries_exhausted` 這個 STOP 動作，附本人可用的指令，不再提供 advance；smpf-step skill 也會停下〕** **技術重試用盡時以例外停止**，run 狀態維持 `awaiting_agent`，`next-actions` 不會顯示專屬的動作類型，需看指令的錯誤輸出。
+6. **〔已於 0.14.0 處理，commit `5111d09`：形狀錯誤記為 `format_errors`，第 1–3 階段的 QC 以 SCHEMA_INVALID 退回原代理，A 組的交接檢查則判定失敗〕** **畸形輸出 `{"needs": "not-a-list"}` 會讓 `normalize_needs_payload` 拋出 ValueError**（既有的健壯性問題），未在 B1 修正。
 7. **外部鏡像預設在 `~/.smpf_mas/audit`**。B2 的 sandbox 設定必須允許引擎寫入這裡，同時拒絕子代理寫入。
 8. **語意層行為（真實子代理）只做了單一 packet 的現場煙霧測試**：合成案例，`smpf-context-analyst` 依序經過認領、派送、消耗、快照、`verify-run ok`；重複認領被拒；沒有雜檔。證據在 `pilot_testing/R3_B1_LIVE_SMOKE_20261130/`。RG 系列與 T10–T15 不在 B1 範圍。
