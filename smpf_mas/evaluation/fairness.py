@@ -120,6 +120,8 @@ def run_profile(r: RunReader) -> dict:
         "human_importance_entries": len(r.get("human/importance") or []),
         # 0.5.0 (RD-G2IMP-20261113): where each k_i that entered QFD came from (user rating / AI candidate / human)
         "importance_k_provenance": _k_provenance(r.get("stage2/qfd_calc")),
+        # fix branch: SOC cells of condition A filled by the engine in a DEVELOPMENT pilot sandbox (labelled SIMULATED)
+        "simulated_soc_fill_cells": len(((r.get("stage3/soc_calc") or {}).get("simulated_soc_fill") or {}).get("cells") or []),
         "reviewer_roles": sorted({e.get("reviewer_role") for e in r.events("human_decision", "preregistered_human_record")
                                   if e.get("reviewer_role")}),
     }
@@ -341,6 +343,20 @@ def fairness_from_profiles(profiles: dict, formal: bool = False) -> dict:
         checks.add("importance_k_sources", "flag", "the k_i that entered QFD come from different sources across "
                    "conditions (e.g. AI candidates accepted by a person in B vs used unreviewed in A, or user "
                    "ratings in only some runs); the comparison is not like-for-like on importance", kprov)
+    simsoc = {c: p.get("simulated_soc_fill_cells", 0) for c, p in profiles.items()}
+    if any(simsoc.values()):
+        checks.add("simulated_soc_in_A", "flag", "some SOC cells are SIMULATED fills (seeded generator, RD-V0109-20261122) "
+                   "that the engine entered for the cells the condition-A evaluator abstained on, in a DEVELOPMENT pilot "
+                   "sandbox; not evidence, not a person's rating and not what condition A produces on its own", simsoc)
+    if any(k == "random_simulated_fill" for v in kprov.values() for k in v):
+        checks.add("simulated_random_importance_in_A", "flag", "some k_i are SIMULATED seeded random draws (uniform integer "
+                   "1-5, explicit seed) entered by the engine in a DEVELOPMENT pilot sandbox of condition A for URs that had "
+                   "no usable AI candidate; carries no evidence, is not an AI estimate or a person's rating, and is not "
+                   "what condition A produces on its own (OD-12)", kprov)
+    if any(k == "ai_candidate_simulated_fill" for v in kprov.values() for k in v):
+        checks.add("simulated_importance_in_A", "flag", "some k_i are SIMULATED fills (the agent's own AI candidate "
+                   "score taken unchanged) entered by the engine in a DEVELOPMENT pilot sandbox of condition A; not a "
+                   "person's rating and not what condition A produces on its own (OD-12)", kprov)
     if any(k and str(k).startswith("ai_candidate") for v in kprov.values() for k in v):
         checks.add("ai_importance_unvalidated", "flag", "some k_i are AI candidates from an unratified rubric; "
                    "their validity against real research data has not been tested (RD-G2IMP-20261113)", kprov)

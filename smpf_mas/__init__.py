@@ -197,6 +197,8 @@ ENGINE_VERSION = "0.12.2"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # why each k is missing (ENG-RC-DIAG); output language follows the evidence, with an escalate-level
                           # G1 check (ENG-RC-LANG); registered hash-bound correction of the two descriptive case fields agents
                           # see (ENG-RC-LABEL); the pilot report counts simulated decisions and SOC cells apart from evidence.
+                          # fix-branch addition (no methodology change; pilot SANDBOX of condition A, DEVELOPMENT only): pilot-simulate-k / pilot-simulate-soc,
+                          # k fallback RD-SIMK-FALLBACK-20261130 (see docs/DECISION_REGISTER_SUPPLEMENT.md).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
