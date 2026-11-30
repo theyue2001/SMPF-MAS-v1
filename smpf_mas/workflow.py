@@ -715,7 +715,7 @@ class MASRun:
         st.setdefault("pending_tasks", [])
         self.reconcile_approvals(st)
         self.invalidate_stale_approvals(st)
-        if st["status"] == "waiting_user_rating":  # engine 0.16.0 (R3 B4): re-check after an import
+        if st["status"] in ("waiting_user_rating", "waiting_safety_review"):  # re-check after an import / a review
             st["status"] = "running"
         if st["status"] == "execution_failed":  # 0.9.2: one new try per advance(); a failure stops it again
             self.ctx.log.event("execution_retry", stage=(st.get("execution_failure") or {}).get("stage"),
@@ -723,7 +723,8 @@ class MASRun:
                                details={"previous": st.get("execution_failure")})
             st["status"] = "running"
         for _ in range(max_steps):
-            if st["status"] in ("completed", "failed", "awaiting_human", "execution_failed", "waiting_user_rating"):
+            if st["status"] in ("completed", "failed", "awaiting_human", "execution_failed", "waiting_user_rating",
+                                "waiting_safety_review", "stopped"):
                 break
             if st["status"] == "awaiting_agent":
                 missing = [t for t in st["pending_tasks"] if not Path(t["output_path"]).exists()]
@@ -845,6 +846,8 @@ class MASRun:
                     cls(self.ctx).run_targeted(attempt, notes, targeted["revision_version"])
                 elif targeted:
                     cls(self.ctx).run_targeted(attempt, notes, targeted["adjudication_version"])
+                elif cls in (NeedStructurer, QFDTranslator) and (st.get("r3_scope") or {}).get(stage):
+                    cls(self.ctx).run(attempt, notes, scope=st["r3_scope"][stage])  # engine 0.18.0 (R3 B6, R04)
                 else:
                     cls(self.ctx).run(attempt, notes)
             except AgentTaskPending as pending:
@@ -864,6 +867,7 @@ class MASRun:
         st.pop("execution_failure", None)
         st["revision_notes"].pop(stage, None)
         (st.get("retry_agents") or {}).pop(stage, None)
+        (st.get("r3_scope") or {}).pop(stage, None)
         st["stage_progress"][stage] = []
         st["history"].append({"at": now_iso(), "event": f"{stage} run", "attempt": attempt})
         return True
@@ -903,6 +907,18 @@ class MASRun:
                 self._await_user_rating(st, waiting)
                 return
             st.pop("waiting_user_rating", None)
+        if gate == "G4" and rules_r3.is_r3(self.ctx.config):  # engine 0.18.0 (R3 B6, A6): the shared safety review
+            from . import safety_review
+            try:
+                safety_review.ready(self.ctx.memory.view("deterministic_calculator"), "B1")
+            except safety_review.SafetyReviewWaiting as waiting:
+                prev = st.get("waiting_safety_review") or {}
+                st["status"], st["waiting_safety_review"] = "waiting_safety_review", waiting.info
+                if prev.get("pending") != waiting.info.get("pending"):
+                    self.ctx.log.event("waiting_safety_review", gate_id="G4", agent_id="coordinator",
+                                       status="waiting_safety_review", details=waiting.info)
+                return
+            st.pop("waiting_safety_review", None)
         if gate == "G2":
             run_stage2_calc(self.ctx)
         elif gate == "G3":
@@ -967,6 +983,13 @@ class MASRun:
             if gate == "G4":
                 st["phase"] = "completed"
             return
+        if decision == "return_to_domain_agent" and rules_r3.is_r3(self.ctx.config) and gate in ("G1", "G2"):
+            # engine 0.18.0 (R3 B6, D04 / R04): no fixed number of returns; stop on stagnation, a cycle or the
+            # development cap, otherwise return again with the scope the engine binds
+            if self._r3_return(gate, st, report, qc):
+                return
+            self.coord.open_request(st, gate, report, retries_exhausted=True)
+            return
         if decision == "return_to_domain_agent":
             if st["domain_retries"][gate] < int(self.ctx.config.get("max_domain_retries", 2)):
                 st["domain_retries"][gate] += 1
@@ -992,6 +1015,50 @@ class MASRun:
         if self._auto_retry_semantic_qc(qc, gate, st, report):
             return
         self.coord.open_request(st, gate, report, retries_exhausted=False)
+
+    def _r3_return(self, gate: str, st: dict, report: dict, qc) -> bool:
+        """R3 (engine 0.18.0): D04 decides whether the gate returns the output to its agent again. True = returned
+        (with a revision scope, R04); False = D04 stopped the automatic revision and governance escalates to a person."""
+        from . import r3_lifecycle
+        stage = STAGE_OF[gate]
+        key = r3_lifecycle.STAGE_KEYS[stage]
+        entry = qc.mem.get_entry(key)
+        env, ver = (entry or {}).get("payload") or {}, (entry or {}).get("version")
+        ret = [i for i in report["issues"] if i["severity"] == "return" and i["resolution"] == "open"]
+        hist = st.setdefault("d04", {}).setdefault(gate, [])
+        hist.append({"round": len(hist), "version": ver, "content_sha": r3_lifecycle.content_sha(env),
+                     "open": sorted({r3_lifecycle.issue_key(stage, i) for i in ret}),
+                     "subjects": {r3_lifecycle.issue_key(stage, i): r3_lifecycle.subject_hash(stage, i["subject"], env)
+                                  for i in ret}})
+        dec = r3_lifecycle.d04(hist, self.ctx.config)
+        self.ctx.log.event("d04_round", gate_id=gate, agent_id="coordinator", status=dec["decision"],
+                           details={"round": hist[-1]["round"], "version": ver, "open": hist[-1]["open"][:40],
+                                    "reason": dec["reason"]})
+        if dec["decision"] in r3_lifecycle.STOP_OF:
+            for i in ret:  # governance judges; a person decides (D04 T02 / T03 for B1)
+                i["message"] += f" (D04 {dec['decision']}: {dec['reason']})"
+            st["d04"][gate] = []  # a later automatic revision starts a new history after the person's decision
+            st.setdefault("d04_stops", []).append({"gate": gate, "at": now_iso(), **dec})
+            return False
+        scope = r3_lifecycle.scope_of(stage, env, ver, ret, self.ctx.config)
+        st.setdefault("r3_scope", {})[stage] = scope
+        st["domain_retries"][gate] += 1
+        st["revision_notes"][stage] = [f"{i['code']} {i['subject']}: {i['message']}" for i in ret]
+        st["phase"] = stage
+        plan = self._retry_agent_plan(gate, report)
+        retry = st.setdefault("retry_agents", {})
+        if plan:
+            retry[stage] = plan
+        else:
+            retry.pop(stage, None)
+        self._l1_note_return(qc, gate, st, report)
+        self.ctx.log.event("return_to_domain_agent", gate_id=gate, agent_id="coordinator",
+                           status="return_to_domain_agent",
+                           details={"retry": st["domain_retries"][gate], "notes": st["revision_notes"][stage],
+                                    "revision_scope": {k: scope[k] for k in ("allowed_items", "dependent_items",
+                                                                              "issue_keys")},
+                                    "rule": "D04 continue / R04 scope", **({"rerun_agents": plan} if plan else {})})
+        return True
 
     def _l1_note_return(self, qc, gate: str, st: dict, report: dict) -> None:
         """P2c: remember the output version and the returning issues of a return-to-domain-agent retry so the
@@ -2045,6 +2112,8 @@ class MASRun:
                 "phase": st["phase"], "status": st["status"], "gate_attempts": st["gate_attempts"],
                 "pending_agent_tasks": st.get("pending_tasks", []),
                 "waiting_user_rating": st.get("waiting_user_rating") if st["status"] == "waiting_user_rating" else None,
+                "waiting_safety_review": st.get("waiting_safety_review") if st["status"] == "waiting_safety_review"
+                else None, "stop": st.get("stop"), "legal_stages": st.get("legal_stages"),
                 "execution_failure": st.get("execution_failure"),
                 "open_requests": [{"request_id": r["request_id"], "gate": r["gate_id"], "kind": r["kind"],
                                    "issues": [f"{i['code']}:{i['subject']}" for i in r["issues"]],

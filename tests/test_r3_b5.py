@@ -506,8 +506,9 @@ class Flows(TmpCase):
             if g1:
                 break
         run_a, res = self.run_a(folder, edit=misplaced_role)
-        self.assertEqual((res["status"], res["failed_stage"]), ("failed", "stage1"))
-        self.assertIn("R3 shared check", res["error"])
+        # engine 0.18.0 (B6): A revises itself; an unchanged answer stagnates (D04 T02) and A stops, legal results kept
+        self.assertEqual((res["status"], res["stop"]["stage"], res["stop"]["reason"]),
+                         ("stopped", "stage1", "d04_stagnation"))
         self.assertEqual(self.b1_codes(g1), self.a_codes(run_a))
         self.assertIn(("R3_SUPPORT_ROLE_MISMATCH", "UR02"), self.a_codes(run_a))
         issue = next(i for i in g1["issues"] if i["code"] == "R3_SUPPORT_ROLE_MISMATCH")
@@ -527,7 +528,9 @@ class Flows(TmpCase):
         self.assertFalse(mat["waivable"])                  # confirming is not resolving; never accepted away
         g2r = run.ctx.memory.get("human", case.case_id, "gate/G2/report")
         run_a, res = self.run_a(folder, edit=tag_dr02)
-        self.assertEqual((res["status"], res["failed_stage"]), ("failed", "stage2"))
+        self.assertEqual((res["status"], res["stop"]["stage"], res["stop"]["reason"]),
+                         ("stopped", "stage2", "d04_stagnation"))
+        self.assertEqual(res["legal_stages"], ["stage1"])
         self.assertEqual(self.b1_codes(g2r), self.a_codes(run_a))
         self.assertEqual(self.a_codes(run_a), [("R3_ASSUMPTION_MATERIAL_UNRESOLVED", "DR02")])
 

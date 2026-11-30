@@ -46,6 +46,16 @@ def steps_for(config: dict | None) -> tuple:
     from . import rules_r3
     if rules_r3.is_r3(config):
         steps = tuple("r3_k_export" if s == "stage2_importance" else s for s in steps)
+        # engine 0.18.0 (R3 B6): self-check and local self-revision after each analysis stage (A rule steps 2-5), and
+        # the shared mandatory safety review before completion (A6)
+        out = []
+        for s in steps:
+            out.append(s)
+            if s == "stage1_needs":
+                out.append("stage1_selfcheck")
+            elif s == "stage2":
+                out.append("stage2_selfcheck")
+        steps = tuple(out) + ("r3_safety_review",)
     return steps
 
 
@@ -58,6 +68,22 @@ class _Fail(Exception):
     def __init__(self, stage, reason):
         super().__init__(reason)
         self.stage, self.reason = stage, reason
+
+
+class _Stop(Exception):
+    """Engine 0.18.0 (R3 B6): a conditional stop (D04 T02 / T03 / development cap, or a safety review that blocks):
+    the legal results so far are kept and the release is partial or blocked; nothing is filled in."""
+    def __init__(self, stage, reason, detail, keys=()):
+        super().__init__(detail)
+        self.stage, self.reason, self.detail, self.keys = stage, reason, detail, list(keys)
+
+
+LEGAL_AFTER = (("stage1", "stage1_handoff"), ("stage2", "stage2_calc"), ("stage3", "stage3_calc"),
+               ("stage4", "stage4_checks"))
+
+
+def legal_stages(done) -> list:
+    return [stage for stage, step in LEGAL_AFTER if step in (done or [])]
 
 
 class BaselineRun:
@@ -121,11 +147,20 @@ class BaselineRun:
             NeedStructurer(ctx, AGENT).run()
         elif step == "stage1_handoff":
             self._checked("stage1/context_analysis")
-            env1 = self._checked("stage1/needs")
-            if _r3(ctx):  # engine 0.17.0 (R3 B5): the same R01-R03 / R06 functions B1's G1 uses (shared validation)
-                from . import r3_audit
-                active = [n for n in env1.get("needs") or [] if n.get("status") != "abstain"]
-                self._r3_shared_check("stage1", r3_audit.g1_findings(env1, active, self._offered(), ctx.config))
+            self._checked("stage1/needs")
+        elif step in ("stage1_selfcheck", "stage2_selfcheck"):  # engine 0.18.0 (R3 B6)
+            self._self_check_loop(step.split("_")[0])
+        elif step == "r3_safety_review":  # engine 0.18.0 (R3 B6, A6): the shared mandatory safety review
+            from . import safety_review
+            rows = safety_review.ready(ctx.memory.view("deterministic_calculator"), "A")  # raises SafetyReviewWaiting
+            blocked = [r for r in rows if r["status"] == "block"]
+            ctx.log.event("safety_review_check", stage="stage4", agent_id="deterministic_check",
+                          status="blocked" if blocked else "ok",
+                          details={"reviews": [{k: r[k] for k in ("requirement_id", "category", "status")} for r in rows]})
+            if blocked:
+                raise _Stop("stage4", "safety_review_block",
+                            "mandatory safety review outcome 'block' for " + ", ".join(
+                                f"{r['requirement_id']}:{r['category']}" for r in blocked))
         elif step == "stage2_importance":  # 0.10.1 (v0.10.7 G2-01 in B): k candidates in their own task
             ImportanceAssessor(ctx, AGENT).run()
         elif step == "r3_k_export":  # engine 0.16.0 (R3 B4, A3): the Step-5 list goes out; DRs form meanwhile
@@ -156,13 +191,8 @@ class BaselineRun:
             self._checked("stage3/soc")
         elif step == "stage2":
             QFDTranslator(ctx, AGENT).run()
-            env2 = self._checked("stage2/requirements")
-            if _r3(ctx):  # engine 0.17.0 (R3 B5): R01 (DRs), R05, R06, R08 - the function B1's G2 uses
-                from . import r3_audit
-                needs = {n["need_id"]: n for n in QFDTranslator(ctx, AGENT)._needs()}
-                act = {r["requirement_id"] for r in env2.get("requirements") or []}
-                self._r3_shared_check("stage2", r3_audit.g2_findings(
-                    env2, needs, act, set(), self._offered(), ctx.config, r3_audit.core_map(v.get("stage1/needs"))))
+            if not _r3(ctx):  # R3: the self-check loop validates and revises (engine 0.18.0)
+                self._checked("stage2/requirements")
         elif step == "stage2_calc":
             env2 = v.get("stage2/requirements")
             # Same resolution path as B. human/importance stays empty in A because the
@@ -241,23 +271,109 @@ class BaselineRun:
         usable, _ = Agent(self.ctx, AGENT).usable_evidence()
         return {e["evidence_id"]: e for e in usable}
 
-    def _r3_shared_check(self, stage: str, findings: list) -> None:
-        """Engine 0.17.0 (R3 B5): R3 candidate rules as condition A's shared hard validation. A has no Gate, no QC and
-        no person, so every finding that is not informational stops the stage (a B1 human can accept a waivable gap;
-        A has no analysis exception, RD-R3 R10). The self-check revision loop of A is work package B6."""
+    def _hard_findings(self, stage: str) -> list:
+        """The shared hard validation of A's current stage output: hand-off schema and the R3 candidate rules (the
+        same functions B1's G1 / G2 run). Every non-informational finding is an issue A must revise (engine 0.18.0;
+        0.17.0 stopped the run instead)."""
         from . import r3_audit
-        rec = r3_audit.ruleset_record(self.ctx.config)
+        from .agents.domain import SELF_STAGE_KEY
+        ctx, v = self.ctx, self.v
+        key = SELF_STAGE_KEY[stage]
+        env = v.get(key) or {}
+        out = [{"code": "SCHEMA_INVALID", "severity": "return", "subject": key, "message": e, "evidence_ids": []}
+               for e in handoff.validate(key, env) + list(env.get("format_errors") or [])]
+        if stage == "stage1":
+            active = [n for n in env.get("needs") or [] if n.get("status") != "abstain"]
+            found = r3_audit.g1_findings(env, active, self._offered(), ctx.config)
+        else:
+            needs = {n["need_id"]: n for n in QFDTranslator(ctx, AGENT)._needs()}
+            act = {r["requirement_id"] for r in env.get("requirements") or []}
+            found = r3_audit.g2_findings(env, needs, act, set(), self._offered(), ctx.config,
+                                         r3_audit.core_map(v.get("stage1/needs")))
+        rec = r3_audit.ruleset_record(ctx.config)
         rows = [{"code": c, "severity": sev, "subject": subj, "rule": r3_audit.RULE_OF_CODE.get(c), "message": m[:300]}
-                for c, sev, subj, m, _w, _c, _e in findings]
-        blocking = [r for r in rows if r["severity"] != "info"]
-        self.ctx.log.event("r3_shared_check", stage=stage, agent_id="deterministic_check",
-                           status="ok" if not blocking else "blocked",
-                           details={"ruleset_id": rec["ruleset_id"], "ruleset_status": rec["status"],
-                                    "params_sha256": rec["params_sha256"], "findings": rows[:60],
-                                    "blocking": len(blocking)})
-        if blocking:
-            raise _Fail(stage, "R3 shared check (" + rec["ruleset_id"] + ", candidate): "
-                        + "; ".join(f"{r['code']} {r['subject']}" for r in blocking[:12]))
+                for c, sev, subj, m, _w, _c, _e in found]
+        ctx.log.event("r3_shared_check", stage=stage, agent_id="deterministic_check",
+                      status="ok" if not [r for r in rows if r["severity"] != "info"] and not out else "issues",
+                      details={"ruleset_id": rec["ruleset_id"], "ruleset_status": rec["status"],
+                               "params_sha256": rec["params_sha256"], "findings": rows[:60],
+                               "schema_errors": len(out)})
+        out += [{"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e)}
+                for c, sev, subj, m, _w, _c, e in found if sev != "info"]
+        for i in out:
+            i["issue_key"] = f"{stage}:{i['code']}:{i['subject']}"
+            i["source"] = "shared_validation"
+        return out
+
+    def _self_check_loop(self, stage: str) -> None:
+        """A rule steps 2-5 with D04 (engine 0.18.0, R3 B6). The initial version v1 stays stored; each round the same
+        agent checks the current version (shared validation findings in hand), then revises locally within the R04
+        scope the engine binds; a change outside the scope that A did not record as an expansion is refused and never
+        becomes the stage output. T01 hands over; T02 / T03 / the development cap stop with the legal results kept."""
+        from . import r3_lifecycle
+        from .agents.domain import SELF_STAGE_KEY, SelfCheck, SelfCheckInvalid
+        from .util import now_iso
+        ctx, v = self.ctx, self.v
+        st = self._st
+        sc = st.setdefault("self_check", {}).setdefault(stage, {"round": 0, "phase": "check", "history": [],
+                                                                "issues": {}, "expansions": [], "refused": []})
+        key = SELF_STAGE_KEY[stage]
+        agent = SelfCheck(ctx, AGENT)
+        while sc["phase"] != "done":
+            env, ver = v.get(key) or {}, v.latest_version(key)
+            if sc["phase"] == "check":
+                hard = self._hard_findings(stage)
+                try:
+                    rec = agent.check(stage, env, ver, [{k: h[k] for k in ("issue_key", "code", "subject", "message")}
+                                                        for h in hard], sc["round"])
+                except SelfCheckInvalid as exc:
+                    raise _Fail(stage, str(exc)) from exc
+                own = [{"code": f["code"], "severity": "return", "subject": f["subject"], "message": f["message"],
+                        "evidence_ids": list(f.get("evidence_ids") or []), "source": "self_check",
+                        "issue_key": f"{stage}:{f['code']}:{f['subject']}"} for f in rec["findings"]]
+                issues = list({i["issue_key"]: i for i in hard + own}.values())
+                sc["history"].append({"round": sc["round"], "version": ver, "content_sha": r3_lifecycle.content_sha(env),
+                                      "open": sorted(i["issue_key"] for i in issues),
+                                      "subjects": {i["issue_key"]: r3_lifecycle.subject_hash(stage, i["subject"], env)
+                                                   for i in issues}})
+                for i in issues:
+                    sc["issues"].setdefault(i["issue_key"], {k: i.get(k) for k in ("code", "subject", "message",
+                                                                                   "severity", "evidence_ids", "source")})
+                dec = r3_lifecycle.d04(sc["history"], ctx.config)
+                ctx.log.event("d04_round", stage=stage, agent_id="revision_control", status=dec["decision"],
+                              details={"round": sc["round"], "version": ver, "open": sc["history"][-1]["open"][:40],
+                                       "reason": dec["reason"]})
+                if dec["decision"] == "T01":
+                    sc["phase"] = "done"
+                    break
+                if dec["decision"] in r3_lifecycle.STOP_OF:
+                    raise _Stop(stage, r3_lifecycle.STOP_OF[dec["decision"]], dec["reason"], dec["keys"])
+                sc["pending_issues"] = issues
+                sc["phase"] = "revise"
+            issues = sc["pending_issues"]
+            scope = r3_lifecycle.scope_of(stage, env, ver, issues, ctx.config)
+            new, result = agent.revise(stage, env, ver, [{k: i.get(k) for k in ("issue_key", "code", "subject",
+                                                                                 "message", "evidence_ids", "source")}
+                                                         for i in issues], scope, sc["round"])
+            sc["round"] += 1
+            requested = r3_lifecycle.expansion_requests(new)
+            if requested:  # A records its own scope expansion (R04: no governance agent, no person in A)
+                sc["expansions"].append({"round": sc["round"], "items": sorted({x["item_id"] for x in requested}),
+                                         "requests": requested})
+                ctx.log.event("r3_scope_expansion_recorded", stage=stage, agent_id=AGENT, status="recorded",
+                              details={"round": sc["round"], "requests": requested[:20]})
+            viol = r3_lifecycle.scope_violations(stage, env, new, scope, {x["item_id"] for x in requested})
+            if viol:
+                ref = self.run_dir / "revision_refused" / f"{stage}_round{sc['round']}.json"
+                ref.parent.mkdir(exist_ok=True)
+                write_json(ref, new)
+                sc["refused"].append({"round": sc["round"], "items": viol, "file": str(ref.relative_to(self.run_dir))})
+                ctx.log.event("r3_revision_refused", stage=stage, agent_id="revision_control", status="refused",
+                              details={"round": sc["round"], "out_of_scope_items": viol, "base_version": ver,
+                                       "kept_version": ver, "file": sc["refused"][-1]["file"], "at": now_iso()})
+            else:
+                agent.store(stage, new, result, sc["round"])
+            sc["phase"] = "check"
 
     def _simulated_soc(self):
         try:
@@ -295,10 +411,12 @@ class BaselineRun:
     # ------------------------------------------------------------ driving
     def advance(self) -> dict:
         from .consensus import ConsensusWaiting
+        from .safety_review import SafetyReviewWaiting
         st = self._load()
-        if st["status"] in ("completed", "failed"):
+        self._st = st  # engine 0.18.0: the self-check loop keeps its round state in the run state
+        if st["status"] in ("completed", "failed", "stopped"):
             return self.result()
-        if st["status"] == "waiting_user_rating":  # engine 0.16.0 (R3 B4): re-check after an import
+        if st["status"] in ("waiting_user_rating", "waiting_safety_review"):  # re-check after an import / a review
             st["status"] = "running"
         if st["status"] == "awaiting_agent":
             if not all(Path(t["output_path"]).exists() for t in st["pending_tasks"]):
@@ -322,6 +440,22 @@ class BaselineRun:
                                        details=waiting.info)
                 self._save(st)
                 return self.result()
+            except SafetyReviewWaiting as waiting:  # engine 0.18.0 (A6): shared with B1; not an analysis review
+                prev = st.get("waiting_safety_review") or {}
+                st["status"], st["waiting_safety_review"] = "waiting_safety_review", waiting.info
+                if prev.get("pending") != waiting.info.get("pending"):
+                    self.ctx.log.event("waiting_safety_review", agent_id=AGENT, status="waiting_safety_review",
+                                       details=waiting.info)
+                self._save(st)
+                return self.result()
+            except _Stop as s:  # engine 0.18.0 (R3 B6, D04 / R10): partial or blocked, the legal results kept
+                st.update(status="stopped", stop={"reason": s.reason, "stage": s.stage, "detail": s.detail,
+                                                  "open_issue_keys": s.keys[:40]},
+                          legal_stages=legal_stages(st["done"]))
+                self.ctx.log.event("run_stopped", stage=s.stage, agent_id="revision_control", status="stopped",
+                                   details=st["stop"] | {"legal_stages": st["legal_stages"]})
+                self._save(st)
+                return self.result()
             except _Fail as f:
                 self.ctx.log.event("run_failed", stage=f.stage, agent_id=AGENT, status="failed", error=f.reason)
                 st.update(status="failed", failed_stage=f.stage, error=f.reason)
@@ -343,10 +477,12 @@ class BaselineRun:
                "pending_agent_tasks": st.get("pending_tasks", []),
                "failed_stage": st.get("failed_stage"), "error": st.get("error"),
                "waiting_user_rating": st.get("waiting_user_rating") if st["status"] == "waiting_user_rating" else None,
+               "waiting_safety_review": st.get("waiting_safety_review") if st["status"] == "waiting_safety_review"
+               else None, "stop": st.get("stop"), "legal_stages": st.get("legal_stages"),
                "final_method": pri["final_method"] if pri else None,
                "final_order": final["ordered_requirement_ids"] if final else None,
                "rankings": pri["requirements"] if pri else None}
-        if st["status"] in ("completed", "failed"):
+        if st["status"] in ("completed", "failed", "stopped"):
             write_json(self.run_dir / "result.json", res)
         return res
 

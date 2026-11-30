@@ -31,12 +31,15 @@ from ..util import PKG, ROOT, SPEC_DIRS, now_iso, read_json, sha256_obj, sha256_
 from .roles import role_spec_text
 
 TASKS = ("context_analysis", "structure_needs", "revise_needs", "translate_qfd", "revise_requirements", "evaluate_soc",
-         "semantic_qc", "assess_importance")  # assess_importance: v0.10.7 runs only (need structurer, G2-01)
+         "semantic_qc", "assess_importance",  # assess_importance: v0.10.7 runs only (need structurer, G2-01)
+         "self_check", "self_revise_needs", "self_revise_requirements")  # engine 0.18.0: R3 condition A only
 TASK_SOP = {
     "structure_needs": "01_雙層需求分類SOP.md",
     "revise_needs": "01_雙層需求分類SOP.md",
+    "self_revise_needs": "01_雙層需求分類SOP.md",
     "translate_qfd": "02_QFD需求轉譯SOP.md",
     "revise_requirements": "02_QFD需求轉譯SOP.md",
+    "self_revise_requirements": "02_QFD需求轉譯SOP.md",
     "evaluate_soc": "03_SOC心理支持評估SOP.md",
 }
 SUBAGENTS = {
@@ -202,6 +205,9 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
     Version = sha of the composed text, so any wording change is traceable."""
     parts = [(PKG / "prompts" / "common.md").read_text(encoding="utf-8"),
              f"# Task: {task}\n{_task_section(task)}"]
+    if task in SELF_REVISE_STAGE_TASK:  # the stage task's own instructions, then the self-revision rules
+        parts[1] = f"# Task: {task}\n{_task_section(task)}\n\n# Stage task being revised: " \
+                   f"{SELF_REVISE_STAGE_TASK[task]}\n{_task_section(SELF_REVISE_STAGE_TASK[task])}"
     role = role_spec_text(agent_id)
     if role:
         parts.append(f"# Role specification (04_Agent_Roles_and_Permissions)\n{role}")
@@ -210,6 +216,8 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                      + (SPEC_DIRS["method"] / TASK_SOP[task]).read_text(encoding="utf-8"))
     label = TASK_PROMPT_LABEL.get(task, "v3")
     base_rules = (rules_version or "v0.10").split("+")[0]
+    stage_task = task  # engine 0.18.0: A's self-revision / self-check take the rule sections of RULES_TASK
+    task = RULES_TASK.get(task, task)
     if base_rules in ("v0.10.7", "v0.10.8"):
         extra = _rules_section(task)
         if extra and base_rules == "v0.10.8":
@@ -234,6 +242,10 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
             label = f"{label}+r01010"
     if r3_packet(rules_version):  # engine 0.17.0 (R3 B5): R3-R01..R08 method audit fields, both conditions alike
         extra = _rules_section(task, "rules_r3.md")
+        if stage_task == "self_check":
+            own = re.search(r"^## self_check\n(.*?)(?=^## |\Z)", (PKG / "prompts" / "rules_r3.md").read_text(
+                encoding="utf-8"), flags=re.S | re.M)
+            extra = "\n\n".join(x for x in (extra, own.group(1).strip() if own else "") if x)
         if extra:
             parts.append("# R3 common analysis rules R01-R03, R05-R08 (experiment 2 control v0.5-R3 / handbook v0.11 R3, "
                          "RD-R3-SHEET-20261130). They add to the rules above and take precedence where they differ; no "
@@ -251,7 +263,7 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "It adds to the rules above.\n" + _amendment_section(task))
             label = f"{label}+amd02"
     text = "\n\n".join(parts)
-    return text, f"{agent_id}/{task}@{label}+{sha256_text(text)[:10]}"
+    return text, f"{agent_id}/{stage_task}@{label}+{sha256_text(text)[:10]}"
 
 
 # prompt label per task; the suffix after '+' is the hash of the composed text either way.
@@ -343,8 +355,14 @@ R3_UR_DETAIL_KEYS = ("core_need",)
 R3_DR_DETAIL_KEYS = ("r3_assumption",)
 R3_COVERAGE_KEYS = ("improvement",)
 R3_NEGATIVE_KEYS = ("need_id",)
-R3_STAGE1_KEYS = ("evidence_links",)
-R3_STAGE2_KEYS = ("evidence_links", "dr_conflicts")
+R3_STAGE1_KEYS = ("evidence_links", "scope_expansion_requests")
+R3_STAGE2_KEYS = ("evidence_links", "dr_conflicts", "scope_expansion_requests")
+# engine 0.18.0 (R3 B6): condition A's self-check and self-revision tasks (same single LLM, new packets; A rule ①-⑤)
+SELF_REVISE_STAGE_TASK = {"self_revise_needs": "structure_needs", "self_revise_requirements": "translate_qfd"}
+# the rule sections a task gets: a self-revision those of the stage task it revises; the self-check the checking
+# criteria every rule set states for the semantic check (the same criteria text; A differs from B1 in independence,
+# not in criteria)
+RULES_TASK = dict(SELF_REVISE_STAGE_TASK, self_check="semantic_qc")
 
 
 def r3_packet(rules_version: str | None) -> bool:
@@ -406,6 +424,11 @@ def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = Fa
     return out
 
 
+_SELF_REVISION_LOG = {"type": "array", "items": {"type": "object", "properties": {
+    "issue_key": {"type": "string"}, "applied": {"type": "boolean"}, "note": {"type": "string"}},
+    "required": ["issue_key", "applied", "note"]}}
+
+
 def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
     base = (rules_version or "v0.10").split("+")[0]
     v0107 = base in ("v0.10.7", "v0.10.8")
@@ -421,7 +444,7 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
         sch = _envelope(None, None, {
             "context_summaries": base["properties"]["context_summaries"],
             "risks": {"type": "array", "items": {"type": "string"}}})
-    elif task in ("structure_needs", "revise_needs"):
+    elif task in ("structure_needs", "revise_needs", "self_revise_needs"):
         change = {"type": "object", "properties": {"from": {"type": "array", "items": {"type": "string"}},
                                                    "into": {"type": "array", "items": {"type": "string"}},
                                                    "note": {"type": "string"}},
@@ -445,12 +468,15 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             for k, v in _v0107_props("stage1_output", keys, v0108=v0108, r3=r3).items():
                 sch["properties"][k] = v
                 sch["required"].append(k)
+        if task == "self_revise_needs":  # engine 0.18.0 (R3 B6): A's own revision of its stage-1 output
+            sch["properties"]["revision_log"] = _SELF_REVISION_LOG
+            sch["required"].append("revision_log")
         if task == "revise_needs":  # targeted revision after a G1 human adjudication
             sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
                 "need_id": {"type": "string"}, "applied": {"type": "boolean"}, "note": {"type": "string"}},
                 "required": ["need_id", "applied", "note"]}}
             sch["required"].append("revision_log")
-    elif task in ("translate_qfd", "revise_requirements"):
+    elif task in ("translate_qfd", "revise_requirements", "self_revise_requirements"):
         extra = {"roof": {"type": "array", "items": get_schema("roof_correlation")},
                  "mandatory_review_tags": {"type": "array", "items": get_schema("mandatory_review_tag")}}
         if task == "translate_qfd" and not v0107:  # 0.5.0 (RD-G2IMP-20261113); v0.10.7: the need structurer proposes k
@@ -460,6 +486,9 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
                                                         "negative_impacts", "roof_screening")
                                       + (R3_STAGE2_KEYS if r3 else ()), csi=csi, v0108=v0108, r3=r3))
         sch = _envelope("requirements", get_schema("qfd_requirement"), extra)
+        if task == "self_revise_requirements":  # engine 0.18.0 (R3 B6): A's own revision of its stage-2 output
+            sch["properties"]["revision_log"] = _SELF_REVISION_LOG
+            sch["required"].append("revision_log")
         if task == "revise_requirements":  # targeted revision after a G2 human decision (E-1)
             sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
                 "subject": {"type": "string"}, "applied": {"type": "boolean"}, "note": {"type": "string"}},
@@ -471,6 +500,18 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             props = get_schema("stage3_output")["properties"]
             extra = {k: copy.deepcopy(props[k]) for k in ("dimension_rationales", "abstain_diagnoses")}
         sch = _envelope("assessments", get_schema("soc_assessment"), extra)
+    elif task == "self_check":  # engine 0.18.0 (R3 B6): A checks its own stage output (not a QC, not a Gate)
+        finding = {"type": "object", "properties": {
+            "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES},
+            "message": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}},
+            "required": ["subject", "code", "message", "evidence_ids"]}
+        verdict = {"type": "object", "properties": {
+            "item_id": {"type": "string"}, "verdict": {"enum": ["ok", "finding", "not_applicable"]},
+            "note": {"type": "string"}}, "required": ["item_id", "verdict"]}
+        sch = {"type": "object", "properties": {
+            "stage": {"enum": ["stage1", "stage2"]}, "findings": {"type": "array", "items": finding},
+            "checklist_results": {"type": "array", "items": verdict}, "status": {"enum": ["completed", "abstain"]}},
+            "required": ["stage", "findings", "checklist_results", "status"]}
     elif task == "semantic_qc":
         finding = {"type": "object", "properties": {
             "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES},

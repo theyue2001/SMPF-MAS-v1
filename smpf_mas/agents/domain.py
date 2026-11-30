@@ -285,9 +285,12 @@ class NeedStructurer(Agent):
                         revision_note=f"targeted revision applying human adjudication {adj['request_id']}")
         return version
 
-    def run(self, attempt: int = 1, notes: list | None = None) -> int:
+    def run(self, attempt: int = 1, notes: list | None = None, scope: dict | None = None) -> int:
         started = now_iso()
         inputs = self.build_inputs()
+        if scope:  # engine 0.18.0 (R3 B6, R04): a return to this agent is bound to its revision scope
+            from .. import r3_lifecycle
+            inputs["revision_scope"] = r3_lifecycle.packet_scope(scope)
         results, pending = [], []
         for r in range(1, self.replicates() + 1):
             try:
@@ -301,6 +304,8 @@ class NeedStructurer(Agent):
         if len(results) > 1:
             env["replicate_check"] = compare_replicates(
                 [env] + [normalize_needs_payload(r, self.ctx.case_id) for r in results[1:]])
+        if scope:
+            env["r3_revision_scope"] = scope  # engine stamp: G1 checks the change against it (R04)
         ids = sorted({e for n in env["needs"] for e in n.get("evidence_ids", [])})
         version = self.mem.put(self.KEY, env, evidence_ids=ids)
         self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
@@ -465,7 +470,7 @@ class QFDTranslator(Agent):
                 env["r3_deep_review"] = r3_audit.deep_review_selection_with_needs(env, needs, self.ctx.config)
         return env
 
-    def run(self, attempt: int = 1, notes: list | None = None) -> int:
+    def run(self, attempt: int = 1, notes: list | None = None, scope: dict | None = None) -> int:
         started = now_iso()
         needs = self._needs()
         ev_ids = sorted({e for n in needs for e in n["evidence_ids"]})
@@ -497,6 +502,9 @@ class QFDTranslator(Agent):
         r3 = self.r3_inputs() if v0107 else None
         if r3 is not None:
             inputs["r3"] = r3
+        if scope:  # engine 0.18.0 (R3 B6, R04): a return to this agent is bound to its revision scope
+            from .. import r3_lifecycle
+            inputs["revision_scope"] = r3_lifecycle.packet_scope(scope)
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]
@@ -505,6 +513,8 @@ class QFDTranslator(Agent):
                                       extra={"roof": [], "mandatory_review_tags": []},
                                       keep=rules_v0107.V0107_STAGE2_KEYS + R3_STAGE2_KEYS if v0107 else ())
         self._finish_v0107(env)
+        if scope:
+            env["r3_revision_scope"] = scope  # engine stamp: G2 checks the change against it (R04)
         ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
         version = self.mem.put(self.KEY, env, evidence_ids=ids)
         if not v0107:
@@ -885,3 +895,111 @@ def build_prioritization(case_id: str, q: dict, s: dict, ab: dict, decision: dic
                  "method": decision["method"], "ordered_requirement_ids": [r["requirement_id"] for r in ordered],
                  "rows": ordered}
     return {"prioritization": pri, "final_selection": final}
+
+
+# ---------------------------------------------------------------- engine 0.18.0 (R3 B6): condition A self-check
+class SelfCheckInvalid(Exception):
+    """A's self-check answer does not have one verdict per checklist item or a valid finding list."""
+
+
+SELF_CHECK_GATE = {"stage1": "G1", "stage2": "G2"}  # only to reuse the same checklist items as B1 (A has no Gate)
+SELF_STAGE_KEY = {"stage1": "stage1/needs", "stage2": "stage2/requirements"}
+SELF_REVISE_TASK = {"stage1": "self_revise_needs", "stage2": "self_revise_requirements"}
+STAMPS = ("r3_deep_review", "r3_revision_scope", "targeted_revision", "format_errors")
+
+
+def _strip(env: dict) -> dict:
+    return {k: v for k, v in (env or {}).items() if k not in STAMPS}
+
+
+class SelfCheck(Agent):
+    """Condition A only (A rule steps 3-4): the same single LLM checks its own stage output in a new packet, then
+    revises it locally. The engine supplies the shared hard validation findings, the same checklist items B1's QC
+    reviews, and the revision scope (R04); it never analyses for A."""
+    AGENT_ID = "single_llm"
+
+    def _evidence(self, stage: str, env: dict) -> list:
+        usable, _ = self.usable_evidence()
+        if stage == "stage1":
+            return [slim_evidence(e) for e in usable]
+        needs = QFDTranslator(self.ctx, self.agent_id)._needs()
+        cited = {e for n in needs for e in n.get("evidence_ids") or []}
+        cited |= {e for r in env.get("requirements") or [] for e in r.get("evidence_ids") or []}
+        return [slim_evidence(e) for e in usable if e["evidence_id"] in cited]
+
+    def check(self, stage: str, env: dict, version: int, engine_findings: list, round_no: int) -> dict:
+        from .. import qc_scope
+        from .backends import SEMANTIC_QC_CODES
+        key = SELF_STAGE_KEY[stage]
+        checklist = qc_scope.checklist_items(SELF_CHECK_GATE[stage], env)
+        inputs = {"stage": stage, "round": round_no, "output_ref": {"key": key, "version": version},
+                  "stage_output": _strip(env), "evidence": self._evidence(stage, env),
+                  "engine_findings": engine_findings, "checklist": checklist}
+        if stage == "stage2":
+            inputs["approved_needs"] = QFDTranslator(self.ctx, self.agent_id)._needs()
+        result = self.invoke("self_check", key, inputs, round_no + 1, [])
+        p = result.payload if isinstance(result.payload, dict) else {}
+        findings = [f for f in p.get("findings") or [] if isinstance(f, dict)]
+        bad = [f for f in findings if f.get("code") not in SEMANTIC_QC_CODES or not isinstance(f.get("subject"), str)
+               or not str(f.get("message") or "").strip()]
+        cov = qc_scope.validate_coverage(SELF_CHECK_GATE[stage], env, p.get("checklist_results"), findings)
+        if not isinstance(result.payload, dict) or bad or not cov["complete"]:
+            raise SelfCheckInvalid(f"{stage} self-check round {round_no}: invalid answer (findings invalid "
+                                   f"{len(bad)}, checklist missing {cov['missing'][:5]}, unbacked "
+                                   f"{cov['finding_without_finding'][:5]})")
+        rec = {"stage": stage, "round": round_no, "output_ref": inputs["output_ref"], "findings": findings,
+               "checklist_coverage": {k: cov[k] for k in ("required", "covered", "complete", "verdicts",
+                                                          "verdict_by_item")},
+               "engine_findings": engine_findings, "prompt_version": result.prompt_version,
+               "model_version": result.model_version, "provenance": result.provenance}
+        self.mem.put(f"selfcheck/{stage}", rec)
+        self.ctx.log.event("self_check", stage=stage, agent_id=self.agent_id, status="findings" if findings else "ok",
+                           prompt_version=result.prompt_version, model_version=result.model_version,
+                           details={"round": round_no, "version": version, "findings": len(findings),
+                                    "engine_findings": len(engine_findings),
+                                    "codes": sorted({f["code"] for f in findings})})
+        return rec
+
+    def revise(self, stage: str, env: dict, version: int, issues: list, scope: dict, round_no: int):
+        """One self-revision. Returns (normalised env, result); the caller checks the scope before storing it."""
+        task = SELF_REVISE_TASK[stage]
+        if stage == "stage1":
+            inputs = NeedStructurer(self.ctx, self.agent_id).build_inputs()
+        else:
+            qt = QFDTranslator(self.ctx, self.agent_id)
+            needs = qt._needs()
+            ev_ids = sorted({e for n in needs for e in n["evidence_ids"]})
+            usable, _ = self.usable_evidence()
+            inputs = {"approved_needs": needs, "evidence": [slim_evidence(e) for e in usable
+                                                            if e["evidence_id"] in ev_ids],
+                      "relation_scale": [0, 1, 3, 5, 7, 9],
+                      "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {}),
+                      "handbook_v0107": qt._v0107_inputs(rules_v0108.is_v0108(self.ctx.config))}
+            r3 = qt.r3_inputs()
+            if r3 is not None:
+                inputs["r3"] = r3
+        from .. import r3_lifecycle
+        inputs.update(previous_output=_strip(env), issues=issues, revision_scope=r3_lifecycle.packet_scope(scope))
+        result = self.invoke(task, SELF_STAGE_KEY[stage], inputs, round_no + 1, [])
+        if stage == "stage1":
+            new = normalize_needs_payload(result, self.ctx.case_id)
+        else:
+            new = normalize_stage_payload(result, self.ctx.case_id, "requirements",
+                                          extra={"roof": [], "mandatory_review_tags": []},
+                                          keep=rules_v0107.V0107_STAGE2_KEYS + R3_STAGE2_KEYS)
+            QFDTranslator(self.ctx, self.agent_id)._finish_v0107(new)
+        if isinstance(result.payload, dict) and isinstance(result.payload.get("revision_log"), list):
+            new["revision_log"] = result.payload["revision_log"]
+        new["r3_revision_scope"] = scope
+        return new, result
+
+    def store(self, stage: str, new: dict, result, round_no: int) -> int:
+        key = SELF_STAGE_KEY[stage]
+        items = new.get("needs") if stage == "stage1" else new.get("requirements")
+        ids = sorted({e for x in items or [] for e in x.get("evidence_ids", [])})
+        version = self.mem.put(key, new, evidence_ids=ids)
+        self.record_run(key, new.get("status", "proposed"), ids, model_version=result.model_version,
+                        prompt_version=result.prompt_version, uncertainties=new.get("uncertainties") or [],
+                        conflicts=new.get("conflicts") or [], output_ref=f"{key}@v{version}", attempt=round_no + 1,
+                        provenance=result.provenance, revision_note=f"self-revision round {round_no} (R3 B6)")
+        return version

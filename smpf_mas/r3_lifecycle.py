@@ -1,0 +1,368 @@
+"""R3 revision scope, conditional termination, issue labels and release status (engine 0.18.0, R3 B6,
+RD-R3-SHEET-20261130: D1-1 B6, A2, A5).
+
+Specification: common analysis rules R04 (revision scope and authority) and R10 (issue lifecycle and release), D04
+conditional termination T01-T08 (02_實驗控制/02), the A rule (self-check, local revision, initial v1 never overwritten)
+and the B1 rule (R04 authorisation by governance, independent QC of the difference). Acceptance T12, RG04, RG10.
+
+ONE set of functions for both conditions:
+  scope             the items a revision may change: the subjects of its issues, their listed dependencies, and the
+                    expansions that were requested (A records its own; B1 authorises dependencies by rule, a person the
+                    rest). A change outside it is refused (A: never stored as the stage output; B1: the Gate returns
+                    it, non-waivable, and it is never approved).
+  d04               T01 pass / continue / T02 stagnation / T03 cycle / development safety stop, from the round history.
+  r3_status         the eight R3 issue labels from the engine's lifecycle states (A2 mapping).
+  release           complete / partial / blocked, with product validation and formal eligibility kept apart (R10).
+All thresholds are candidate parameters of R3-CANDIDATE-RULES-v0 (r3_audit.DEFAULT_PARAMS); none is frozen.
+"""
+from __future__ import annotations
+
+from . import r3_audit
+from .util import sha256_obj
+
+STAGE_KEYS = {"stage1": "stage1/needs", "stage2": "stage2/requirements"}
+ENGINE_STAMPS = ("r3_deep_review", "r3_revision_scope", "targeted_revision", "format_errors", "post_run_correction",
+                 "roof_screening_stamp")
+R3_STATUSES = ("pending_revision", "revision_pending_verification", "verified_corrected", "approved_exception",
+               "waiting_human", "pending_prototype", "unresolved", "disappeared_unverified")
+R3_STATUS_ZH = {"pending_revision": "待修訂", "revision_pending_verification": "已修訂待驗證",
+                "verified_corrected": "已修正並驗證", "approved_exception": "核准例外", "waiting_human": "待人工介入",
+                "pending_prototype": "待原型驗證", "unresolved": "未解決",
+                "disappeared_unverified": "不再出現但修正未證實"}
+# A2 (RD-R3-SHEET-20261130): the engine's nine lifecycle states -> the R3 labels
+LIFECYCLE_TO_R3 = {"VERIFIED_RESOLVED": "verified_corrected", "REVISION_APPLIED": "revision_pending_verification",
+                   "REVALIDATION_PENDING": "revision_pending_verification", "RESOLUTION_PROPOSED": "pending_revision",
+                   "NEEDS_EVIDENCE": "pending_revision", "ACCEPTED_LIMITATION": "approved_exception",
+                   "ESCALATED": "waiting_human", "OPEN": "unresolved", "SIMULATED_RESOLUTION": "unresolved"}
+STOP_REASONS = ("no_consensus", "resource_limit", "researcher_stop", "d04_stagnation", "d04_cycle", "d04_dev_cap",
+                "safety_review_block")
+TERMINAL = ("completed", "failed", "stopped")
+
+
+# ---------------------------------------------------------------- items of a stage output (R04)
+def _rows(env, key, match):
+    return [x for x in env.get(key) or [] if isinstance(x, dict) and match(x)]
+
+
+def item_records(stage: str, env: dict | None) -> dict:
+    """{item_id: content hash} of one stage output. Stage 1: each UR with its detail, evidence roles and candidate
+    trace. Stage 2: each DR with its relations, details, evidence roles, notes, negative impacts, conflicts, roof and
+    tags; and each UR's coverage entry as COV:<UR>."""
+    env = env or {}
+    out = {}
+    if stage == "stage1":
+        for n in env.get("needs") or []:
+            if not isinstance(n, dict):
+                continue
+            u = n.get("need_id")
+            out[u] = sha256_obj({"need": n, "detail": _rows(env, "ur_details", lambda x: x.get("need_id") == u),
+                                 "links": _rows(env, "evidence_links", lambda x: x.get("target_id") == u),
+                                 "candidates": _rows(env, "candidate_needs",
+                                                     lambda x: u in (x.get("formal_need_ids") or []))})
+        return out
+    for r in env.get("requirements") or []:
+        if not isinstance(r, dict):
+            continue
+        d = r.get("requirement_id")
+        pair = lambda x, d=d: d in (x.get("requirement_a"), x.get("requirement_b"))  # noqa: E731
+        out[d] = sha256_obj({"dr": r, "detail": _rows(env, "dr_details", lambda x: x.get("requirement_id") == d),
+                             "links": _rows(env, "evidence_links", lambda x: x.get("target_id") == d),
+                             "notes": _rows(env, "relation_notes", lambda x: x.get("requirement_id") == d),
+                             "negative": _rows(env, "negative_impacts", lambda x: x.get("requirement_id") == d),
+                             "conflicts": _rows(env, "dr_conflicts", pair), "roof": _rows(env, "roof", pair),
+                             "tags": _rows(env, "mandatory_review_tags", lambda x: x.get("requirement_id") == d)})
+    for c in env.get("coverage") or []:
+        if isinstance(c, dict):
+            out[f"COV:{c.get('need_id')}"] = sha256_obj(c)
+    return out
+
+
+def content_sha(env: dict | None) -> str:
+    """Substantive content of a stage output (engine stamps and bookkeeping left out)."""
+    return sha256_obj({k: v for k, v in (env or {}).items() if k not in ENGINE_STAMPS + ("uncertainties",
+                                                                                          "revision_log", "_meta")})
+
+
+def subject_items(stage: str, subject: str, env: dict | None) -> set | None:
+    """Items an issue subject names; None = not localisable (the revision may touch the whole output)."""
+    s = str(subject or "")
+    env = env or {}
+    if s.startswith("roof:") and "~" in s:
+        a, _, b = s[5:].partition("~")
+        return {a, b}
+    if "|" in s:
+        return {s.split("|")[0]}
+    if s.startswith("DR") and s[2:].isdigit():
+        return {s}
+    if s.startswith("UR") and s[2:].isdigit():
+        return {s} if stage == "stage1" else {f"COV:{s}"}
+    cand = next((c for c in env.get("candidate_needs") or [] if isinstance(c, dict) and c.get("candidate_id") == s),
+                None)
+    if stage == "stage1" and cand is not None:
+        return set(cand.get("formal_need_ids") or []) or None
+    return None
+
+
+def dependencies(stage: str, items: set, env: dict | None) -> set:
+    """R04-DEPENDENCY (candidate): the items a change of `items` can reach. Stage 2: a DR's coverage entries for the
+    URs it serves (r > 0); a UR coverage entry's serving DRs. Stage 1 URs have no cross-UR dependency."""
+    if stage != "stage2":
+        return set()
+    env = env or {}
+    pos: dict = {}
+    for r in env.get("requirements") or []:
+        for rel in (r or {}).get("relations") or []:
+            s = (rel or {}).get("strength")
+            if isinstance(s, int) and not isinstance(s, bool) and s > 0:
+                pos.setdefault(r.get("requirement_id"), set()).add(rel.get("need_id"))
+    out = set()
+    for it in items:
+        if it.startswith("COV:"):
+            u = it[4:]
+            out |= {d for d, us in pos.items() if u in us}
+        else:
+            out |= {f"COV:{u}" for u in pos.get(it, ())}
+    return out - set(items)
+
+
+def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config: dict | None) -> dict:
+    """The R04 revision scope the engine binds to a revision: base version and hash, issue keys, allowed items and
+    their dependencies. `issues` = [{code, subject, ...}]."""
+    allowed: set = set()
+    whole = False
+    for i in issues:
+        its = subject_items(stage, i.get("subject"), base_env)
+        if its is None:
+            whole = True
+        else:
+            allowed |= its
+    p = r3_audit.params(config)
+    dep = dependencies(stage, allowed, base_env) if p["scope_dependency_authorised"] and not whole else set()
+    return {"stage": stage, "base_ref": {"key": STAGE_KEYS[stage], "version": base_version,
+                                         "content_sha256": content_sha(base_env)},
+            "issue_keys": sorted({issue_key(stage, i) for i in issues}),
+            "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
+            "rule": "R04-SCOPE / R04-DEPENDENCY (" + r3_audit.RULESET_ID + ", candidate)"}
+
+
+def subject_hash(stage: str, subject: str, env: dict | None) -> str:
+    """Content of what an issue is about: its items, or the whole output when it cannot be localised."""
+    items = subject_items(stage, subject, env)
+    if items is None:
+        return content_sha(env)
+    recs = item_records(stage, env)
+    return sha256_obj({i: recs.get(i) for i in sorted(items)})
+
+
+def packet_scope(scope: dict) -> dict:
+    """What the agent sees of its scope: the items and issues, never the bound hash (a hex digest can look like a
+    long digit sequence to the transfer guard, and the agent does not need it; the engine keeps it)."""
+    return {"stage": scope["stage"], "base_ref": {k: v for k, v in scope["base_ref"].items() if k != "content_sha256"},
+            "issue_keys": scope["issue_keys"], "allowed_items": scope["allowed_items"],
+            "dependent_items": scope["dependent_items"], "rule": scope["rule"]}
+
+
+def issue_key(stage: str, issue: dict) -> str:
+    return f"{stage}:{issue.get('code')}:{issue.get('subject')}"
+
+
+def changed_items(stage: str, base_env: dict, new_env: dict) -> list:
+    a, b = item_records(stage, base_env), item_records(stage, new_env)
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def scope_violations(stage: str, base_env: dict, new_env: dict, scope: dict, authorised: set = frozenset()) -> list:
+    """Changed items outside the scope (allowed + dependent + authorised expansions)."""
+    if scope.get("allowed_items") == "ALL":
+        return []
+    ok = set(scope.get("allowed_items") or []) | set(scope.get("dependent_items") or []) | set(authorised)
+    return [k for k in changed_items(stage, base_env, new_env) if k not in ok]
+
+
+def expansion_requests(env: dict | None) -> list:
+    return [x for x in (env or {}).get("scope_expansion_requests") or [] if isinstance(x, dict)
+            and isinstance(x.get("item_id"), str)]
+
+
+def scope_findings(stage: str, base_env: dict | None, env: dict, scope: dict) -> list:
+    """B1 Gate findings for an output produced under a revision scope (R04): the base must be the bound version,
+    a change outside the scope is never adopted (non-waivable return), and an expansion outside the dependencies
+    waits for a person's authorisation (escalate). (code, severity, subject, message, waivable, content, eids)"""
+    f = []
+    base_sha = (scope.get("base_ref") or {}).get("content_sha256")
+    if base_env is None or content_sha(base_env) != base_sha:
+        return [("R3_REVISION_BASE_MISMATCH", "blocked", scope["base_ref"]["key"],
+                 f"the revision was bound to {scope['base_ref']['key']}@v{scope['base_ref']['version']} "
+                 "whose content no longer matches the bound hash (T08: stop and isolate)", False, scope, [])]
+    ok = set(scope.get("dependent_items") or [])
+    allowed = scope.get("allowed_items")
+    for item in scope_violations(stage, base_env, env, scope):
+        f.append(("R3_REVISION_OUT_OF_SCOPE", "return", item, f"{item} changed although the revision of "
+                  f"{scope['base_ref']['key']}@v{scope['base_ref']['version']} was bound to {allowed} (+ dependencies "
+                  f"{sorted(ok)}); the change is not adopted: request the expansion first", False,
+                  {"item": item, "scope": scope}, []))
+    if allowed != "ALL":
+        inside = set(allowed or []) | ok
+        changed = set(changed_items(stage, base_env, env))
+        for x in expansion_requests(env):
+            it = x["item_id"]
+            if it in inside:
+                continue
+            if it not in changed:
+                f.append(("R3_SCOPE_EXPANSION_REQUEST", "escalate", it, f"the agent asks to extend the revision to "
+                          f"{it}: {x.get('reason')} (impact: {x.get('dependency_impact')}). Not a dependency of the "
+                          "allowed items: a person authorises it (request_revision) or not", False, x, []))
+    return f
+
+
+# ---------------------------------------------------------------- D04 conditional termination
+def d04(history: list, config: dict | None) -> dict:
+    """history = [{round, content_sha, open: [issue keys]}] oldest first (round 0 = the initial version's check).
+    T01 pass when nothing is open; T03 when the content returns to a state older than the previous round; T02 when
+    one error stays open over `stagnation_rounds` consecutive revisions and (by default) no other error was resolved;
+    the development safety stop after `dev_round_cap` revisions. Otherwise continue."""
+    p = r3_audit.params(config)
+    last = history[-1]
+    if not last["open"]:
+        return {"decision": "T01", "keys": [], "reason": "every necessary condition passes"}
+    if p["cycle_detection"] and len(history) >= 3 and last["content_sha"] != history[-2]["content_sha"] and \
+            last["content_sha"] in {h["content_sha"] for h in history[:-2]}:
+        back = next(h["round"] for h in history[:-2] if h["content_sha"] == last["content_sha"])
+        return {"decision": "T03", "keys": list(last["open"]),
+                "reason": f"round {last['round']} returns to the content of round {back} (version cycle)"}
+    n = p["stagnation_rounds"]
+    if len(history) >= n + 1:
+        window = history[-(n + 1):]
+        stuck = set(window[0]["open"])
+        for h in window[1:]:
+            stuck &= set(h["open"])
+        progress = set(window[-1]["open"]) < set(window[0]["open"])
+        if stuck and not (p["stagnation_requires_no_other_progress"] and progress):
+            return {"decision": "T02", "keys": sorted(stuck),
+                    "reason": f"{sorted(stuck)} unresolved over {n} consecutive revision rounds without other progress"}
+    if len(history) - 1 >= p["dev_round_cap"]:
+        return {"decision": "T07_dev_cap", "keys": list(last["open"]),
+                "reason": f"development safety stop after {p['dev_round_cap']} revision rounds (not the R-2 limit)"}
+    return {"decision": "continue", "keys": list(last["open"]), "reason": "open issues; the last revision progressed"}
+
+
+STOP_OF = {"T02": "d04_stagnation", "T03": "d04_cycle", "T07_dev_cap": "d04_dev_cap"}
+
+
+# ---------------------------------------------------------------- A2 labels
+def r3_status(item: dict) -> str:
+    """The R3 label of one issue-registry item (A2). A disappeared warning is never a verified fix."""
+    if item.get("status") == "closure_unverified":
+        return "disappeared_unverified"
+    if item.get("status") == "resolved_verified" and item.get("lifecycle_state") == "VERIFIED_RESOLVED":
+        return "verified_corrected"
+    if ((item.get("triage") or {}).get("triage")) == "design_assumption" and item.get("status") == "unresolved":
+        return "pending_prototype"
+    st = LIFECYCLE_TO_R3.get(item.get("lifecycle_state") or "OPEN", "unresolved")
+    if st == "unresolved" and item.get("status") == "unresolved":
+        return "waiting_human" if item.get("open_request") else ("pending_revision" if item.get("severity") == "return"
+                                                                 else "unresolved")
+    return st
+
+
+def ledger_records(ledger: dict, final_state: str) -> list[dict]:
+    """X05 issue_records from condition A's self-check ledger {stage: {history, issues}}: an issue fixed by a changed
+    subject and absent at the next self-check plus hard validation is verified; one that vanished while its subject
+    stayed the same is a disappearance, never a fix (R10)."""
+    rows = []
+    for stage, led in sorted((ledger or {}).items()):
+        hist = led.get("history") or []
+        meta = led.get("issues") or {}
+        for key in sorted({k for h in hist for k in h["open"]}):
+            rounds = [h for h in hist if key in h["open"]]
+            first, last_open = rounds[0], rounds[-1]
+            later = [h for h in hist if h["round"] > last_open["round"]]
+            m = meta.get(key) or {}
+            if not later:
+                status = "unresolved" if final_state in TERMINAL else "pending_revision"
+                rv, vref, res = None, None, None
+            else:
+                nxt = later[0]
+                subj_before = (last_open.get("subjects") or {}).get(key)
+                subj_after = (nxt.get("subjects") or {}).get(key)
+                fixed = subj_before is None or subj_before != subj_after or last_open["content_sha"] != nxt["content_sha"]
+                status = "verified_corrected" if fixed else "disappeared_unverified"
+                rv, vref = f"{STAGE_KEYS[stage]}@v{nxt['version']}", f"self_check round {nxt['round']}"
+                res = "not detected by the self-check and the shared validation after the revision" if fixed else \
+                    "no longer reported although the subject is unchanged"
+            rows.append({"issue_id": sha256_obj(key)[:16], "status": status,
+                         "original_version": f"{STAGE_KEYS[stage]}@v{first['version']}", "revised_version": rv,
+                         "verification_ref": vref, "blocking": m.get("severity") != "info",
+                         "reason": (m.get("message") or key)[:500], "original_problem": m.get("message"),
+                         "evidence_ids": list(m.get("evidence_ids") or []), "affected_ids": [m.get("subject")] if
+                         m.get("subject") else [], "severity": m.get("severity"),
+                         "responsible_role": "single_llm", "authorized_scope": "self-check revision (R04, A)",
+                         "verified_by": "single_llm self-check + shared validation" if status == "verified_corrected"
+                         else None, "verification_result": res, "exception_basis": None})
+    return rows
+
+
+def registry_records(registry: dict) -> list[dict]:
+    """X05 issue_records from the engine's issue registry of a B1 run (A2 labels)."""
+    rows = []
+    for it in registry.get("items") or []:
+        st = r3_status(it)
+        rows.append({"issue_id": str(it.get("issue_id")), "status": st,
+                     "original_version": str(it.get("gate") or "?") + ":" + str(it.get("first_seen") or "?"),
+                     "revised_version": None, "verification_ref": (it.get("revalidation") or {}).get("ref"),
+                     "blocking": bool(it.get("blocking")), "reason": str(it.get("problem") or it.get("message")
+                                                                         or it.get("code"))[:500],
+                     "original_problem": it.get("problem") or it.get("message"),
+                     "evidence_ids": list(it.get("evidence_ids") or []),
+                     "affected_ids": list(it.get("affected_ids") or []), "severity": it.get("severity"),
+                     "responsible_role": it.get("responsible_role"), "authorized_scope": None,
+                     "verified_by": "quality_checker" if st == "verified_corrected" else None,
+                     "verification_result": (it.get("lifecycle") or {}).get("reason"),
+                     "exception_basis": "human decision" if st == "approved_exception" else None})
+    return rows
+
+
+# ---------------------------------------------------------------- R10 release status
+def release(condition: str, state: dict, reviews: list, config: dict | None, simulated: bool,
+            calc_verified: bool | None) -> dict:
+    """Release record of one run (R10). `state` = the run's status, phase, done steps and stop record; `reviews` =
+    safety_review.states(); analysis completeness, product validation and formal eligibility are kept apart."""
+    status = state.get("status")
+    stop = state.get("stop") or {}
+    blocking = [r for r in reviews if r["status"] == "block"]
+    pending = [r for r in reviews if r["status"] in ("pending", "stale")]
+    reasons = []
+    if status == "completed":
+        if blocking:
+            analysis = "blocked"
+            reasons.append("mandatory safety review outcome 'block'")
+        elif pending:
+            analysis = "blocked"
+            reasons.append("mandatory safety review not completed")
+        elif calc_verified is False:
+            analysis = "blocked"
+            reasons.append("independent calculation verification failed")
+        else:
+            analysis = "complete"
+    elif status == "stopped":
+        legal = bool(state.get("legal_stages"))
+        analysis = "partial" if legal and stop.get("reason") != "safety_review_block" else "blocked"
+        reasons.append(f"stopped: {stop.get('reason')} ({stop.get('detail') or ''})".strip())
+    elif status == "failed":
+        analysis = "blocked"
+        reasons.append(f"failed: {state.get('error') or state.get('failed_stage')}")
+    else:
+        analysis = "in_progress"
+        reasons.append(f"run is {status}")
+    formal = ["evaluation_mode DEVELOPMENT"] if (config or {}).get("evaluation_mode") != "FORMAL" else []
+    formal.append(f"candidate rules {r3_audit.RULESET_ID} not frozen")
+    if simulated:
+        formal.append("contains SIMULATED_USER_CONSENSUS values")
+    return {"condition": condition, "analysis_status": analysis, "reasons": reasons,
+            "ranks_publishable": analysis == "complete",
+            "legal_stages": list(state.get("legal_stages") or []), "stop": stop or None,
+            "product_validation": "not_validated",
+            "formal_eligibility": {"eligible": False, "reasons": formal},
+            "mandatory_reviews": reviews,
+            "note": "analysis completeness, product validation and formal eligibility are separate (R10); a "
+                    "partial or blocked run shows no ranking as complete"}

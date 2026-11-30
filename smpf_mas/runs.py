@@ -138,6 +138,20 @@ def next_actions(run_dir) -> dict:
                                             "generator (RD-R3-SHEET-20261130 A7): `python -m smpf_mas consensus-simulate "
                                             f"{run_dir} --step {w.get('step')} --seed <N>`, then consensus-import; "
                                             "labelled SIMULATED_USER_CONSENSUS, refused in FORMAL"})
+    if s.get("status") == "waiting_safety_review":  # engine 0.18.0 (R3 B6, A6): shared by A and B1
+        w = s.get("waiting_safety_review") or {}
+        actions.append({"type": "waiting_safety_review", "pending": w.get("pending"),
+                        "how": "STOP. A named, qualified reviewer records each mandatory safety / privacy / "
+                               "accessibility / regulatory review; the PERSON runs `python -m smpf_mas safety-review "
+                               f"{run_dir} --requirement <DR> --category <c> --outcome pass|conditional|block "
+                               "--reviewer-id <id> --reviewer-role <role> --rationale <text>`, then advance. Claude "
+                               "Code never records, simulates or decides a review; it answers safety only and gives "
+                               "no analysis instruction."})
+    if s.get("status") == "stopped":  # engine 0.18.0 (R3 B6, R10 / D04)
+        actions.append({"type": "stopped", "stop": s.get("stop"),
+                        "how": "STOP. The run ended without a complete analysis (D04 or the researcher's stop); the "
+                               "legal results are kept and nothing is filled in. Read the release record: "
+                               f"`python -m smpf_mas r3-release {run_dir}`."})
     if s.get("status") == "completed":
         actions.append({"type": "export", "command": f"python -m smpf_mas export {run_dir}"})
     if s.get("status") == "awaiting_agent" and pending and all(a["answered"] for a in actions

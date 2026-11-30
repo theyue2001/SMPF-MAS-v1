@@ -56,6 +56,12 @@ DEFAULT_PARAMS = {
     "deep_review_strengths": [7, 9],              # R07-DEEP: priority deep review
     "suspicious_zero_shared_evidence": True,      # R07-DEEP-ZERO: r = 0 although the UR and DR share evidence
     "severity_floor_untreated_tag": True,         # R08-SEVERITY-FLOOR: untreated conflict on a tagged DR is high
+    # engine 0.18.0 (R3 B6): R04 revision scope and D04 conditional termination (candidate thresholds, A5)
+    "scope_dependency_authorised": True,          # R04-DEPENDENCY: a listed dependency of an allowed item is authorised
+    "stagnation_rounds": 2,                       # D04-T02: the same error unresolved for N consecutive revision rounds
+    "stagnation_requires_no_other_progress": True,  # D04-T02: ... and no other error was resolved meanwhile
+    "cycle_detection": True,                      # D04-T03: a revision returns to an earlier content state (A->B->A)
+    "dev_round_cap": 6,                           # D04-T07 placeholder: development safety stop, NOT the R-2 limit
 }
 PARAM_TYPES = {k: type(v) for k, v in DEFAULT_PARAMS.items()}
 RULES = {
@@ -87,10 +93,20 @@ RULES = {
     "R08-HIGH": ("R08", "高度衝突阻擋；B1 升級適格真人；A 只適用共同必要安全覆核", ()),
     "R08-MEDIUM": ("R08", "中度衝突必須提出替代方案或緩解", ()),
     "R08-NEGATIVE-UR": ("R08", "負向 UR–DR 影響另列並指明受影響的 UR", ()),
+    "R04-SCOPE": ("R04", "修訂封包綁定原版本／hash、議題與允許項目；範圍外的改動不採用", ()),
+    "R04-DEPENDENCY": ("R04", "允許項目的相依項目（DR 連到的 UR 覆蓋、UR 覆蓋相關的 DR）經申請即授權；其他擴大範圍需治理或真人授權",
+                       ("scope_dependency_authorised",)),
+    "D04-T02": ("D04", "同一錯誤連續 N 輪修訂仍未解決且無其他實質改善：停止自動修訂",
+                ("stagnation_rounds", "stagnation_requires_no_other_progress")),
+    "D04-T03": ("D04", "修訂回到先前的內容狀態（A→B→A）：停止", ("cycle_detection",)),
+    "D04-T07-DEV": ("D04", "開發用安全停止輪數（不是 R-2 的正式資源上限，R-2 待正式凍結時定）", ("dev_round_cap",)),
 }
 NON_WAIVABLE = frozenset({"R3_EVIDENCE_ROLE_MIXED", "R3_SUPPORT_ROLE_MISMATCH", "R3_MERGE_EVIDENCE_LOST",
                           "R3_ASSUMPTION_NO_NEED_BASIS", "R3_ASSUMPTION_MATERIAL_UNRESOLVED", "R3_COVERAGE_CORE_GAP",
-                          "R3_CORE_UNDETERMINED", "R3_CONFLICT_HIGH", "R3_CONFLICT_SEVERITY_FLOOR", "ROOF_HIGH_RISK"})
+                          "R3_CORE_UNDETERMINED", "R3_CONFLICT_HIGH", "R3_CONFLICT_SEVERITY_FLOOR", "ROOF_HIGH_RISK",
+                          # engine 0.18.0 (R3 B6): R04 scope, the shared safety review
+                          "R3_REVISION_OUT_OF_SCOPE", "R3_REVISION_BASE_MISMATCH", "R3_SCOPE_EXPANSION_REQUEST",
+                          "R3_SAFETY_REVIEW_BLOCK", "R3_SAFETY_REVIEW_PENDING"})
 RULE_OF_CODE = {
     "R3_EVIDENCE_LINK_INVALID": "R01-ROLE", "R3_EVIDENCE_ROLE_MISSING": "R01-ROLE", "R3_EVIDENCE_ROLE_MIXED": "R01-ROLE",
     "R3_SUPPORT_ROLE_MISMATCH": "R01-ROLE", "R3_COUNTEREVIDENCE_UNHANDLED": "R01-COUNTER",
@@ -107,6 +123,8 @@ RULE_OF_CODE = {
     "R3_CONFLICT_SEVERITY_FLOOR": "R08-SEVERITY-FLOOR", "R3_CONFLICT_HIGH": "R08-HIGH",
     "R3_CONFLICT_MEDIUM_NO_PLAN": "R08-MEDIUM", "R3_CONFLICT_LOW": "R08-RECORD",
     "R3_NEGATIVE_IMPACT_NEED": "R08-NEGATIVE-UR",
+    "R3_REVISION_OUT_OF_SCOPE": "R04-SCOPE", "R3_REVISION_BASE_MISMATCH": "R04-SCOPE",
+    "R3_SCOPE_EXPANSION_REQUEST": "R04-DEPENDENCY",
 }
 
 
@@ -133,6 +151,8 @@ def param_problems(raw) -> list[str]:
         elif isinstance(v, list) and k == "material_tag_categories" and \
                 not set(v) <= {"safety", "privacy", "accessibility", "regulatory"}:
             out.append("r3_candidate_params.material_tag_categories must be mandatory-review categories")
+        elif isinstance(v, int) and not isinstance(v, bool) and v < 1:
+            out.append(f"r3_candidate_params.{k} must be at least 1")
     return out
 
 
@@ -791,7 +811,7 @@ def section_errors(audit: dict) -> list[str]:
     from .schema import get_schema, validate
     props = get_schema("r3x05_r3_audit")["properties"]
     errs = []
-    for k in AUDIT_SECTIONS:
+    for k in AUDIT_SECTIONS + (("issue_records",) if "issue_records" in audit else ()):
         errs += [f"{k}: {e}" for e in validate(audit.get(k), props[k])]
     return errs
 

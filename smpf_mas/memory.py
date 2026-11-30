@@ -163,7 +163,9 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                                        # engine 0.11.0: the decision that re-validates a stale G3 / G4 in order
                                        "human/revalidation",
                                        # engine 0.16.0 (R3 B4, R09): imported user-consensus ratings
-                                       "human/consensus"),
+                                       "human/consensus",
+                                       # engine 0.18.0 (R3 B6, A6): the shared mandatory safety review records
+                                       "human/safety_reviews"),
               "retrieve": ()},
     # engine 0.16.0 (R3 B4): exports pending ratings (X01 / X03) and assembles stage3/soc from the confirmed user
     # consensus - the SOC evaluator's R3 import role, deterministic and identical for conditions A and B1
@@ -174,7 +176,9 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                             "human/importance", "rules/"),
                    "write": ("stage1/context_analysis", "stage1/needs", "stage2/requirements",
                              "stage2/qfd_calc", "stage2/importance", "stage3/soc", "stage3/soc_calc", "stage4/prioritization",
-                             "stage4/final_selection"),
+                             "stage4/final_selection",
+                             # engine 0.18.0 (R3 B6): A's own self-check records (A rule step 3)
+                             "selfcheck/"),
                    "retrieve": ("stage1/context_analysis", "input/contexts", "input/need_clues")},
 }
 

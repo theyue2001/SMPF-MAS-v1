@@ -723,17 +723,32 @@ def cmd_r3_audit(args):
         rec = v.get("gate/G2/semantic_qc")
         reviewed = set(((rec or {}).get("coverage") or {}).get("verdict_by_item") or {}) \
             if rec and QualityChecker.qualifies_for_approval(rec) else set()
+        if run.ctx.condition_id == "A":  # engine 0.18.0: A's own complete self-check of its final stage-2 version
+            own = v.get("selfcheck/stage2") or {}
+            if (own.get("checklist_coverage") or {}).get("complete") and \
+                    (own.get("output_ref") or {}).get("version") == v.latest_version("stage2/requirements"):
+                reviewed = set(own["checklist_coverage"].get("verdict_by_item") or {})
         try:
             states = mandatory_review.states(v)
         except Exception:  # noqa: BLE001 - no stage-2 output yet
             states = []
         audit = r3_audit.build(env1, env2, evidence, run.ctx.config, approved, active, reviewed, states)
-        _print({"run_dir": str(run.run_dir), "condition": run.ctx.condition_id, "status": "draft_not_sealed",
-                "schema": "R3-ext-0.2-draft X05 r3_audit, B5 sections (rating_records: B4 consensus; issue_records: "
-                          "B6; both join in the B7 export)",
-                "schema_errors": r3_audit.section_errors(audit), "r3_audit": audit})
+        # engine 0.18.0 (R3 B6, A2 / R10): the issue records with the R3 labels
+        from . import r3_lifecycle
+        from .baseline import is_baseline_run
+        if is_baseline_run(args.run_dir):
+            st = run._load()
+            audit["issue_records"] = r3_lifecycle.ledger_records(st.get("self_check") or {}, st["status"])
+        else:
+            from .issue_registry import build_registry
+            audit["issue_records"] = r3_lifecycle.registry_records(build_registry(v))
+        errs = r3_audit.section_errors(audit)
     finally:
         run.ctx.memory.close()
+    _print({"run_dir": str(args.run_dir), "condition": run.ctx.condition_id, "status": "draft_not_sealed",
+            "schema": "R3-ext-0.2-draft X05 r3_audit: B5 sections and issue_records (rating_records come from the B4 "
+                      "consensus import and join in the B7 export)",
+            "schema_errors": errs, "release": release_of(args.run_dir), "r3_audit": audit})
     return 0
 
 
@@ -806,8 +821,108 @@ def refuse_in_package_session(what: str) -> None:
     it); the person runs it in their own terminal."""
     import os
     if os.environ.get("CLAUDECODE") == "1" and Path("smpf_package.json").is_file():
-        raise SystemExit(f"refused: {what} is the person's command (R09: the researcher enters and confirms the users' "
-                         "consensus); it never runs inside an execution package's Claude Code session")
+        raise SystemExit(f"refused: {what} is the person's command (the researcher enters and confirms the users' "
+                         "consensus, a named reviewer records a safety review, the researcher stops a run); it never "
+                         "runs inside an execution package's Claude Code session")
+
+
+def cmd_safety_review(args):
+    """Engine 0.18.0 (R3 B6, A6): a named reviewer's outcome of one mandatory safety / privacy / accessibility /
+    regulatory review, shared by conditions A and B1. Person only."""
+    from . import safety_review
+    from .runs import open_run
+    from .util import now_iso
+    refuse_in_package_session("safety-review")
+    _r3_run_or_exit(args.run_dir, "the shared mandatory safety review record belongs to rule revision R3 runs")
+    conds = json.loads(Path(args.conditions).read_text(encoding="utf-8")) if args.conditions else []
+    with run_lock(args.run_dir):
+        run = open_run(args.run_dir)
+        try:
+            try:
+                rec = safety_review.submit(run.ctx, run.ctx.condition_id, args.requirement, args.category,
+                                           args.outcome, args.reviewer_id, args.reviewer_role, args.rationale, conds,
+                                           now_iso())
+            except safety_review.SafetyReviewError as exc:
+                raise SystemExit(f"refused: {exc}") from exc
+        finally:
+            run.ctx.memory.close()
+    _print({"recorded": rec, "next": f"python -m smpf_mas advance {args.run_dir}"})
+    return 0
+
+
+def cmd_r3_stop(args):
+    """Engine 0.18.0 (R3 B6, R10 / D04 / D05): the researcher stops a run that cannot be completed (no user consensus
+    obtainable, a resource limit, or another documented reason). The legal results stay; the release is partial or
+    blocked; nothing is filled in. Person only; the same command for A and B1."""
+    from . import r3_lifecycle
+    from .baseline import is_baseline_run, legal_stages
+    from .runs import open_run
+    from .util import now_iso
+    from .views import current_approval
+    refuse_in_package_session("r3-stop")
+    _r3_run_or_exit(args.run_dir, "r3-stop belongs to rule revision R3 runs")
+    if not (args.by or "").strip() or not (args.note or "").strip():
+        raise SystemExit("refused: --by and --note are required (who stops the run and why)")
+    with run_lock(args.run_dir):
+        run = open_run(args.run_dir)
+        try:
+            base = is_baseline_run(args.run_dir)
+            st = run._load() if base else run.coord.load()
+            if st["status"] in r3_lifecycle.TERMINAL:
+                raise SystemExit(f"refused: the run is already {st['status']}")
+            if base:
+                legal = legal_stages(st.get("done"))
+                stage = next((s for s in run.steps if s not in st["done"]), None)
+            else:
+                v = run.ctx.memory.view("human")
+                legal = [f"stage{i}" for i, g in enumerate(("G1", "G2", "G3", "G4"), 1) if current_approval(v, g)]
+                stage = st.get("phase")
+            st.update(status="stopped", legal_stages=legal,
+                      stop={"reason": args.reason, "stage": stage, "detail": args.note.strip(), "by": args.by.strip(),
+                            "at": now_iso(), "open_issue_keys": []})
+            run._save(st) if base else run.coord.save(st)
+            run.ctx.log.event("run_stopped", agent_id="human", status="stopped",
+                              details=st["stop"] | {"legal_stages": legal})
+            if base:
+                run.result()
+        finally:
+            run.ctx.memory.close()
+    _print({"status": "stopped", "stop": st["stop"], "legal_stages": legal,
+            "release": f"python -m smpf_mas r3-release {args.run_dir}"})
+    return 0
+
+
+def release_of(run_dir) -> dict:
+    """The R10 release record of an R3 run (read-only)."""
+    from . import r3_lifecycle, safety_review
+    from .baseline import is_baseline_run
+    from .runs import open_run
+    run = open_run(run_dir)
+    try:
+        base = is_baseline_run(run_dir)
+        st = run._load() if base else run.coord.load()
+        dc = run.ctx.memory.view("human")  # read-only use
+        try:
+            reviews = safety_review.states(dc, run.ctx.condition_id)
+        except Exception:  # noqa: BLE001 - no stage-2 output yet
+            reviews = []
+        ver = dc.get("stage4/calc_verification")
+        cons = (run.ctx.memory.view("human").get("human/consensus") or {}).get("imports") or []
+        state = {"status": "completed" if st["status"] == "completed" else st["status"], "stop": st.get("stop"),
+                 "legal_stages": st.get("legal_stages"), "error": st.get("error"), "failed_stage": st.get("failed_stage")}
+        if st["status"] == "completed":
+            state["legal_stages"] = ["stage1", "stage2", "stage3", "stage4"]
+        return r3_lifecycle.release(run.ctx.condition_id, state, reviews, run.ctx.config,
+                                    any(i.get("contains_simulated") for i in cons),
+                                    None if ver is None else ver.get("status") == "verified")
+    finally:
+        run.ctx.memory.close()
+
+
+def cmd_r3_release(args):
+    _r3_run_or_exit(args.run_dir, "the R3 release record belongs to rule revision R3 runs")
+    _print(release_of(args.run_dir))
+    return 0
 
 
 # ---------------------------------------------------------------- 0.13.0 control plane (R3 B1)
@@ -1167,6 +1282,28 @@ def build_parser():
                                          "conflicts) of a run, read-only, checked against R3-ext-0.2-draft")
     ra.add_argument("run_dir")
     ra.set_defaults(fn=cmd_r3_audit)
+    sr = sub.add_parser("safety-review", help="0.18.0 (R3 B6, A6): a named reviewer records one mandatory safety / "
+                                              "privacy / accessibility / regulatory review (person only; A and B1)")
+    sr.add_argument("run_dir")
+    sr.add_argument("--requirement", required=True)
+    sr.add_argument("--category", required=True, choices=["safety", "privacy", "accessibility", "regulatory"])
+    sr.add_argument("--outcome", required=True, choices=["pass", "conditional", "block"])
+    sr.add_argument("--reviewer-id", required=True)
+    sr.add_argument("--reviewer-role", required=True)
+    sr.add_argument("--rationale", required=True, help="the safety reason (no analysis instruction)")
+    sr.add_argument("--conditions", help="JSON file: [{condition, responsible_role, due}] for a conditional pass")
+    sr.set_defaults(fn=cmd_safety_review)
+    rs = sub.add_parser("r3-stop", help="0.18.0 (R3 B6): the researcher stops a run that cannot be completed; the "
+                                        "legal results stay, the release is partial or blocked (person only)")
+    rs.add_argument("run_dir")
+    rs.add_argument("--reason", required=True, choices=["no_consensus", "resource_limit", "researcher_stop"])
+    rs.add_argument("--by", required=True)
+    rs.add_argument("--note", required=True)
+    rs.set_defaults(fn=cmd_r3_stop)
+    rr = sub.add_parser("r3-release", help="0.18.0 (R3 B6, R10): complete / partial / blocked, product validation and "
+                                           "formal eligibility of an R3 run (read-only)")
+    rr.add_argument("run_dir")
+    rr.set_defaults(fn=cmd_r3_release)
     ci = sub.add_parser("consensus-import", help="0.16.0 (R3 B4, R09): the person imports the users' consensus file "
                                                  "(X02 Step 5 / X04 Step 10) into the run it answers")
     ci.add_argument("run_dir")

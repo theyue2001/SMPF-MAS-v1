@@ -215,7 +215,7 @@ class QualityChecker(Agent):
         from ..views import slim_evidence
         # engine bookkeeping (targeted_revision: request IDs with timestamps) is not review
         # content; the reviewer gets the human decisions themselves below (0.3.5)
-        stage_output = {k: v for k, v in payload.items() if k != "targeted_revision"}
+        stage_output = {k: v for k, v in payload.items() if k not in ("targeted_revision", "r3_revision_scope")}
         if isinstance(stage_output.get("uncertainties"), list):  # 0.4.6: same rule for [engine] notes (request IDs)
             stage_output["uncertainties"] = [g2_targeted.review_safe(u) for u in stage_output["uncertainties"]]
         inputs = {"gate_id": gate, "stage_output": stage_output,
@@ -407,6 +407,15 @@ class QualityChecker(Agent):
                            details={"attempt": attempt, "report_ref": f"gate/{gate}/report@v{v}",
                                     "open_issue_codes": sorted({i["code"] for i in active})})
         return report
+
+    def _r3_scope(self, stage: str, env: dict) -> list:
+        """Engine 0.18.0 (R3 B6, R04): an output produced under a revision scope is checked against its bound base."""
+        from .. import r3_lifecycle
+        scope = env.get("r3_revision_scope")
+        if not scope:
+            return []
+        ref = scope["base_ref"]
+        return r3_lifecycle.scope_findings(stage, self.mem.get(ref["key"], ref["version"]), env, scope)
 
     def _r3_summary(self, issues: list) -> dict:
         """Engine 0.17.0 (R3 B5, A5): the candidate rule set the check applied and what each rule found."""
@@ -936,7 +945,7 @@ class QualityChecker(Agent):
         if rules_r3.is_r3(self.ctx.config):  # engine 0.17.0 (R3 B5): R01-R03 and the R06 core status (A runs the same)
             usable, _ = self.usable_evidence()
             for code, sev, subj, msg, waiv, content, eids in r3_audit.g1_findings(
-                    env, active, {e["evidence_id"]: e for e in usable}, self.ctx.config):
+                    env, active, {e["evidence_id"]: e for e in usable}, self.ctx.config) + self._r3_scope("stage1", env):
                 issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
             r3_summary = self._r3_summary(issues)
         summary = {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)}
@@ -1126,7 +1135,7 @@ class QualityChecker(Agent):
                 env1 = self.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {}
                 for code, sev, subj, msg, waiv, content, eids in r3_audit.g2_findings(
                         env, needs, act, excluded, {e["evidence_id"]: e for e in usable}, self.ctx.config,
-                        r3_audit.core_map(env1)):
+                        r3_audit.core_map(env1)) + self._r3_scope("stage2", env):
                     issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content,
                                              evidence_ids=eids))
             if csi.is_csi(self.ctx.config):
@@ -1508,10 +1517,28 @@ class QualityChecker(Agent):
         tags = self.mem.get(ap2["requirements_ref"]["key"], ap2["requirements_ref"]["version"]).get(
             "mandatory_review_tags", [])
         tags = [t for t in tags if t["requirement_id"] in set(calc2["q"])]
-        issues.append(make_issue(g, "MANDATORY_REVIEW_ACK", "escalate", "mandatory_review_list",
-                                 "confirm the separate safety / privacy / accessibility / regulatory review "
-                                 f"(tagged: {[(t['requirement_id'], t['category']) for t in tags] or 'none'}); "
-                                 "low rank never removes a mandatory requirement", waivable=True, content=tags))
+        if rules_r3.is_r3(self.ctx.config):  # engine 0.18.0 (R3 B6, A6): the recorded shared review, not an ack
+            from .. import safety_review
+            for r in safety_review.states(self.mem, "B1"):
+                subj = f"{r['requirement_id']}:{r['category']}"
+                if r["status"] == "block":
+                    issues.append(make_issue(g, "R3_SAFETY_REVIEW_BLOCK", "escalate", subj,
+                                             f"the named reviewer {r['reviewer_id']} blocked {subj} (review "
+                                             f"{r['review_id']}); the release cannot be complete; a low rank never "
+                                             "removes it", content=r))
+                elif r["status"] in ("pending", "stale"):
+                    issues.append(make_issue(g, "R3_SAFETY_REVIEW_PENDING", "blocked", subj,
+                                             f"{subj} has no current mandatory safety review", content=r))
+                else:
+                    issues.append(make_issue(g, "R3_SAFETY_REVIEW_RECORDED", "info", subj,
+                                             f"{subj}: {r['status']} by {r['reviewer_id']} (review {r['review_id']})"
+                                             + (f"; conditions {r['conditions']}" if r.get("conditions") else ""),
+                                             content=r))
+        else:
+            issues.append(make_issue(g, "MANDATORY_REVIEW_ACK", "escalate", "mandatory_review_list",
+                                     "confirm the separate safety / privacy / accessibility / regulatory review "
+                                     f"(tagged: {[(t['requirement_id'], t['category']) for t in tags] or 'none'}); "
+                                     "low rank never removes a mandatory requirement", waivable=True, content=tags))
         decision = self.mem.get("human/method_decision")
         v0107 = ranking_policy.applies(self.ctx.config)  # handbook v0.10.7+ or formal evaluation (RD-RANKING-STAGE-20261122)
         if decision is None:
