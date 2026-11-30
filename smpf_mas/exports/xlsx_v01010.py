@@ -31,7 +31,9 @@ def v01010_sheets(wb, m, header, row, widths, review_fill) -> None:
     ws = wb.create_sheet("R01-R14規則狀態", 1)
     ws["A1"] = f"手冊 v0.10.10-dev｜規則 R01–R14 在本 Run 的狀態（{m['v0109']['label']}）"
     ws["A1"].font = RED if m["v0109"]["mode"]["mode"] == "DEVELOPMENT" else Font(bold=True)
-    ws["A2"] = "狀態是從 Run 的資料算出的事實；提案不是決定，模擬決定不是人的決定。公式未更動。"
+    ws["A2"] = "狀態是從 Run 的資料算出的事實；提案不是決定，模擬決定不是人的決定。公式未更動。" + (
+        "｜R3 run：本表是 v0.10.10 覆蓋層的舊編號 R01–R14；R3 規則 R01–R10（同名不同義）的紀錄見各「R3」工作表"
+        if m.get("r3") else "")
     header(ws, 4, ["規則", "內容", "本 Run 狀態"])
     for i, r in enumerate(rule_rows(x), 5):
         row(ws, i, r)
@@ -39,7 +41,8 @@ def v01010_sheets(wb, m, header, row, widths, review_fill) -> None:
     hq = f.get("hoq_scope") or {}
     row(ws, i, ["R10", "整合品質屋範圍", hq.get("note_zh")])
     pol = f.get("k_policy") or {}
-    row(ws, i + 1, ["R06", "k 審查政策", pol.get("note_zh") + f"（模式 {pol.get('mode')}）"])
+    row(ws, i + 1, ["R06", "k 審查政策", ("R3：k 只來自使用者共識（R09）；本列的舊 k 審查政策不適用" if m.get("r3") else
+                                         (pol.get("note_zh") or "未記錄")) + f"（模式 {pol.get('mode')}）"])
     fr = x.get("freeze") or {}
     row(ws, i + 2, ["R14", "技術版本凍結", fr.get("note_zh")])
     widths(ws, [8, 70, 90])

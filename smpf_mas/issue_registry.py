@@ -440,7 +440,8 @@ def relabel_unverified(items: dict) -> dict:
     governance_zh = dict(GOVERNANCE_ZH)
     overclaimed = [x for x in items.values() if x.get("governance_class") == "verified_resolved"
                    and x.get("lifecycle_state") != "VERIFIED_RESOLVED"]
-    if overclaimed:
+    any_class = any(x.get("governance_class") == "verified_resolved" for x in items.values())
+    if overclaimed or not any_class:  # engine 0.19.0: an empty class is shown with the strict wording too
         governance_zh["verified_resolved"] = LEGACY_VERIFIED_ZH
         for x in overclaimed:
             x["governance_zh"] = LEGACY_VERIFIED_ZH

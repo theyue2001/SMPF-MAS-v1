@@ -151,6 +151,8 @@ def check_exports(model: dict, pdf_path, xlsx_path, pdf_info: dict) -> dict:
         _v0109_checks(model, pdf_path, xlsx_path, add)
     if model.get("v01010"):  # engine 0.12.0 (v0.10.10-dev)
         _v01010_checks(model, pdf_path, xlsx_path, add)
+    if model.get("r3"):  # engine 0.19.0 (R3 B7)
+        _r3_checks(model, pdf_path, xlsx_path, add)
     # ---------------------------------------------------------------- summary
     fails = [c for c in checks if c["result"] == "fail"]
     warns = [c for c in checks if c["result"] == "warn"]
@@ -547,3 +549,59 @@ def _v0108_checks(model, pdf_path, xlsx_path, add) -> None:
             f"這些頁沒有 SIMULATED 標示：{unmarked}", kind="consistency")
     if model["status"] != "FINAL":
         add("PDF_NOT_FINAL", "DRAFT" in flat, "PDF 標示 DRAFT（非正式最終結果）", kind="consistency")
+
+
+# engine 0.19.0 (R3 B7, D01): wording that frames the final method as a design-team choice; an R3 deliverable never
+# carries it (the method comes from the researcher's pre-registered ranking policy)
+TEAM_FRAMING = ("設計團隊選", "團隊選定", "尚無設計團隊決策", "設計團隊已決策", "設計團隊決策紀錄", "方法決策：見決策紀錄",
+                "待設計團隊核准", "設計團隊方法", "待設計團隊選擇方法", "依設計團隊決策")
+
+
+def workbook_text(xlsx_path) -> tuple[list, str]:
+    from openpyxl import load_workbook
+    wb = load_workbook(xlsx_path, read_only=True, data_only=True)
+    names = wb.sheetnames
+    cells = [str(c) for ws in wb.worksheets for r in ws.iter_rows(values_only=True) for c in r if c is not None]
+    wb.close()
+    return names, "\n".join(names + cells)
+
+
+def pdf_text(pdf_path) -> str:
+    try:
+        import pymupdf as fitz
+    except ImportError:  # older PyMuPDF
+        import fitz
+    doc = fitz.open(str(pdf_path))
+    try:
+        return "\n".join(pg.get_text() for pg in doc)
+    finally:
+        doc.close()
+
+
+def r3_findings(data: dict, sheets: list, xtext: str, ptext: str) -> list[tuple[str, bool, str]]:
+    """The R3 deliverable checks shared by the complete and the partial / blocked export."""
+    from .. import r3_export as rx
+    from .xlsx_r3 import SHEETS
+    rel = data["release"]
+    flat_x, flat_p = re.sub(r"\s+", "", xtext), re.sub(r"\s+", "", ptext)
+    label = re.sub(r"\s+", "", rx.ANALYSIS_ZH[rel["analysis_status"]])
+    framing = sorted({t for t in TEAM_FRAMING if t in xtext or t in ptext or t in flat_p})
+    out = [("R3_SHEETS", all(x in sheets for x in SHEETS), f"R3 工作表：{[x for x in SHEETS if x not in sheets] or '齊全'}"),
+           ("R3_RELEASE_BOTH", label in flat_x and label in flat_p, f"兩份檔案都標示發布狀態 {rx.ANALYSIS_ZH[rel['analysis_status']]}"),
+           ("R3_NO_TEAM_METHOD_FRAMING", not framing,
+            "沒有「設計團隊選擇方法」的敘述（最終方法來自預登錄排序政策）" if not framing else f"仍有：{framing}"),
+           ("R3_POLICY_SHOWN", re.sub(r"\s+", "", rx.POLICY_ZH)[:30] in flat_x and "預登錄排序政策" in flat_p,
+            "兩份檔案都說明預登錄排序政策（M 主要且最終）"),
+           ("R3_NO_AI_RATING_SOURCE", "AI候選（G3已核准）" not in flat_x and "AI候選（G3已核准）" not in flat_p,
+            "評分來源沒有標成 AI 候選（R09：只來自使用者共識）")]
+    if not rel["ranks_publishable"]:
+        out.append(("R3_NO_RANK_WHEN_NOT_COMPLETE", "團隊決策" not in sheets and "三種排序" not in sheets
+                    and "排序摘要" not in sheets and re.sub(r"\s+", "", rx.NO_RANK_ZH) in flat_x,
+                    "發布狀態不是 complete：沒有排序工作表，並明示名次不公開"))
+    return out
+
+
+def _r3_checks(model, pdf_path, xlsx_path, add) -> None:
+    sheets, xtext = workbook_text(xlsx_path)
+    for cid, ok, detail in r3_findings(model["r3"], sheets, xtext, pdf_text(pdf_path)):
+        add(cid, ok, detail, kind="consistency")

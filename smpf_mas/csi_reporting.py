@@ -156,7 +156,8 @@ def result_status(model: dict, ledger: dict, cov: dict, g3_no_basis: list, info:
     data = ("formal_evaluation" if cfg.get("formal_evaluation") and cfg.get("frozen") else
             "synthetic_test" if model["case"]["case_type"] == "synthetic" else "development_test")
     zh = {"formal_evaluation": "正式評估", "synthetic_test": "合成工程測試", "development_test": "開發測試（非正式評估）"}
-    label = "｜".join([zh[data], "設計團隊已決策" if final else "暫定（尚無設計團隊決策）",
+    label = "｜".join([zh[data], "最終排序：研究者預登錄排序政策（乘法式 M）" if model.get("r3") else
+                      ("設計團隊已決策" if final else "暫定（尚無設計團隊決策）"),
                       "完整結果" if complete else "部分結果"])
     return {"completeness": "complete" if complete else "partial", "decision": "final_decision" if final else "provisional",
             "data": data, "label_zh": label, "partial_reasons": reasons,

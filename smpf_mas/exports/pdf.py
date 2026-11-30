@@ -23,7 +23,7 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, ROOF_SYMBOL, human_reviewed_dims, simulated_dims
+from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, ROOF_SYMBOL, consensus_dims, human_reviewed_dims, simulated_dims
 from .review import (REVIEW_STATE_ZH, STATEMENT_SENS, dr_trace_rows, findings_text, ranking_rows, roof_summary,
                      top_k_overlap, ur_trace_rows)
 
@@ -211,7 +211,7 @@ class Painter:
             self.text(W - 30, H - 39, self.m["status"], size=11, bold=True, align="right",
                       color=(0.75, 0.1, 0.1) if self.m["status"] == "DRAFT" else (0.1, 0.45, 0.1))
         foot = (f"case_id {ids['case_id']} ｜ run_id {ids['run_id']} ｜ 條件 {ids['condition']} ｜ "
-                f"{ids['method_version']} ｜ 決策 {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'} ｜ "
+                f"{ids['method_version']} ｜ {'排序政策登錄' if self.m.get('r3') else '決策'} {ids['decision_id'] or '未決定'} v{ids['decision_version'] or '-'} ｜ "
                 + (f"revision {ids['revision_id']} ｜ export {ids.get('export_id') or '-'} ｜ " if an else "")
                 + f"計算模組 sha256 {ids['scoring_sha256'][:12]}… ｜ 手冊 {str(ids.get('manual_label') or '-').split('（')[0]} ｜ 引擎 {ids['engine_version']} ｜ "
                 + f"{'沙盒分支' if ids.get('execution_kind') == 'sandbox_branch' else '新執行'} ｜ 第 {self.page} 頁")
@@ -516,9 +516,12 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     prov = m["soc"].get("rating_provenance")
     if prov is not None:  # 0.4.4 P1: which ratings a person gave (H) — the rest are agent candidates
         def _src(r):
-            h, sm = human_reviewed_dims(prov, r), simulated_dims(prov, r)
-            return "；".join(x for x in (("H: " + "/".join(h)) if h else "", ("S: " + "/".join(sm)) if sm else "") if x) or "—"
-        rows2.insert(3, ("", "Rating source（H＝人工審查 P1；S＝SIMULATED 模擬值；—＝代理候選）", {r: _src(r) for r in dr_ids}))
+            h, sm, u = human_reviewed_dims(prov, r), simulated_dims(prov, r), consensus_dims(prov, r)
+            return "；".join(x for x in (("H: " + "/".join(h)) if h else "", ("U: " + "/".join(u)) if u else "",
+                                         ("S: " + "/".join(sm)) if sm else "") if x) or "—"
+        legend = ("Rating source（U＝使用者共識 R09；S＝SIMULATED_USER_CONSENSUS 模擬；—＝等待共識）" if m.get("r3") else
+                  "Rating source（H＝人工審查 P1；S＝SIMULATED 模擬值；—＝代理候選）")
+        rows2.insert(3, ("", legend, {r: _src(r) for r in dr_ids}))
     y2 = _section_table(p, g, dr_ids, y, "Requirement-Level SOC Appraisal", "Aligned to Design Requirements (HOWs)",
                         rows2, 15 * f)
     w = m["soc"]["weights"]
@@ -536,7 +539,9 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     final = m["final"]
     final_label = (f"Final Design Requirement Ranking (by {METHOD_ZH[final['method']]})" if final
                    else "Final Ranking：未決定（待設計團隊選擇方法）")
-    if m.get("v0107") or (m.get("ranking_policy") or {}).get("enforced"):  # M primary, P sensitivity (v0.10.7+/formal)
+    if m.get("r3") and final:  # engine 0.19.0 (R3 B7, D01): pre-registered, M primary and final
+        final_label = f"Primary & Final Ranking 主要且最終排序（{METHOD_ZH[final['method']]}；研究者預登錄排序政策）"
+    elif m.get("v0107") or (m.get("ranking_policy") or {}).get("enforced"):  # M primary, P sensitivity (v0.10.7+/formal)
         final_label = (f"Primary Ranking 主要排序（{METHOD_ZH[final['method']]}；P＝敏感度分析）" if final
                        else "Primary Ranking 主要排序：待設計團隊核准（M 為主要、P 為敏感度分析）")
     rows3 = [("12", "Multiplicative Joint Appraisal (M_j)［名次］",
@@ -573,8 +578,10 @@ def _main_page(p: Painter, dr_ids: list, part: str):
         out_lines += [f"方法：{METHOD_ZH[final['method']]}"]
         ranked = [f"{final['rank'][rid]}. {rid}  SOC {fmt(m['soc']['s'][rid], 2)}"
                   + ("（並列）" if final["tied"].get(rid) else "") for rid in final["ordered"]]
-        tail = ["", f"決策 {m['decision']['decision_id']} v{m['decision']['decision_version']}",
-                f"核准：{m['decision']['approved_by_role']}"]
+        tail = (["", f"排序政策登錄 {m['decision']['decision_id']}", f"登錄：{m['decision']['approved_by_role']}"]
+                if m.get("r3") else
+                ["", f"決策 {m['decision']['decision_id']} v{m['decision']['decision_version']}",
+                 f"核准：{m['decision']['approved_by_role']}"])
         # keep the Output box inside the page (B-3): list what fits, point to Appendix A for the rest
         room = int((p.H - 2 * PAGE_MARGIN - 40 * f) / lead) - 4 - len(out_lines) - len(tail) - 1
         if len(ranked) > room:
@@ -661,7 +668,7 @@ def _final_cell(final: dict, rid: str) -> str:
 # ---------------------------------------------------------------- appendix pages
 def _appendix(p: Painter):
     m = p.m
-    title = "附頁 A｜三種排序比較與設計團隊決策"
+    title = "附頁 A｜三種排序比較與" + ("預登錄排序政策" if m.get("r3") else "設計團隊決策")
     p.frame(title)
     rk = {r["requirement_id"]: r for r in m["rankings"]}
     final = m["final"]
@@ -678,7 +685,7 @@ def _appendix(p: Painter):
     widths = [40, 300, 70, 45, 50, 50, 60, 60, 55, 55, 55, 55, 70]
     y = p.table(24, p.H - 62, widths,
                 ["DR", "設計要求", "必備覆核", "h_j", "Q_j", "SOC_j", "M_j", "P_j", "QFD-only 名次", "M 名次", "P 名次",
-                 "名次差 M-P", "團隊選定方法位置"], rows, title)
+                 "名次差 M-P", "最終排序（M）位置" if m.get("r3") else "團隊選定方法位置"], rows, title)
     d = m["decision"]
     y -= 16
     if d:
@@ -695,7 +702,9 @@ def _appendix(p: Painter):
                 ["α / β", f"{d['integration_weights']['alpha']} / {d['integration_weights']['beta']}"],
                 ["方法版本", d["method_version"]], ["決策時間", d["decided_at"]],
                 ["預先登錄", "是" if d["preregistered"] else "否"],
-                ["性質", "合成工程測試決策（非研究核准）" if d.get("synthetic_test_only") else "設計團隊決策紀錄"]]
+                ["性質", ("合成工程測試登錄（非研究核准）" if d.get("synthetic_test_only") else "研究者預登錄排序政策")
+                 if m.get("r3") else
+                 ("合成工程測試決策（非研究核准）" if d.get("synthetic_test_only") else "設計團隊決策紀錄")]]
         rec = m.get("method_decision_record") or {}
         prov = rec.get("provenance") or {}
         how = {"human_via_ui": "本機介面由人輸入", "human_via_terminal": "人於終端機輸入",
@@ -711,7 +720,7 @@ def _appendix(p: Painter):
         if wa:
             info.append([k, f"{wa['decision_id']}｜{wa['approved_by_role']}｜{wa['approved_at']}｜{wa['provenance']}"
                     + ("｜開發測試參數（非正式案例權重）" if wa.get("parameter_status") == "development_test" else "")])
-    y = p.table(24, y, [140, 700], ["設計團隊決策紀錄", "內容"], info, title)
+    y = p.table(24, y, [140, 700], ["預登錄排序政策紀錄" if m.get("r3") else "設計團隊決策紀錄", "內容"], info, title)
     y -= 16
     gate_rows = [[g["gate"], g["attempt"], g["decision"], ", ".join(g["open"]) or "—", ", ".join(g["waived"]) or "—"]
                  for g in m["gate_history"]]
@@ -802,6 +811,9 @@ def write_pdf(model: dict, path) -> dict:
     if model.get("v01010"):  # engine 0.12.0 (v0.10.10-dev)
         from .pdf_v01010 import v01010_pages
         v01010_pages(p)
+    if model.get("r3"):  # engine 0.19.0 (R3 B7)
+        from .pdf_r3 import r3_pages
+        r3_pages(p, model["r3"])
     p.c.save()
     names = {landscape(A3): "A3", landscape(A2): "A2", landscape(A1): "A1"}
     return {"page_size": names.get(size, f"custom {size[0]:.0f}x{size[1]:.0f}pt") + " landscape", "main_pages": len(chunks), "pages": p.page, "font": font,
@@ -814,7 +826,7 @@ def _review_pages(p: Painter):
     fin = m.get("final")
     title = "附頁 C｜排序摘要與 QFD-only／乘法 M／加權加法 P 比較"
     p.frame(title)
-    head = (("依設計團隊選定方法排列：" + METHOD_ZH[fin["method"]]) if fin else
+    head = ((("依研究者預登錄排序政策排列：" if m.get("r3") else "依設計團隊選定方法排列：") + METHOD_ZH[fin["method"]]) if fin else
             "尚無設計團隊決策：依 QFD-only 名次列出，不代表最終方法") + \
         "。Q_j 為案例內 Min–Max；M_j＝Q_j×S_j；P_j＝αQ_j＋βS_j；名次差＝QFD-only 名次 − 該方法名次（正數＝前移）。只排列已保存的系統值。"
     y = p.table(24, p.H - 62, [p.W - 48], ["說明"], [[head]], title)
@@ -880,7 +892,8 @@ def _review_pages(p: Painter):
         title = "附頁 E｜α 敏感度（補充比較，非正式結果）"
         p.frame(title)
         head = (STATEMENT_SENS + f" 已核准 α/β＝{sv['approved_integration_weights']['alpha']}/"
-                f"{sv['approved_integration_weights']['beta']}；設計團隊方法：{METHOD_ZH.get(sv['final_method'], '未決定')}。"
+                f"{sv['approved_integration_weights']['beta']}；" + ("最終方法（預登錄排序政策）：" if m.get("r3") else "設計團隊方法：")
+                + f"{METHOD_ZH.get(sv['final_method'], '未決定')}。"
                 + ("乘法式 M 不含 α/β，本頁不影響最終排序。" if sv["final_method"] == "multiplicative_step12" else ""))
         y = p.table(24, p.H - 62, [p.W - 48], ["說明"], [[head]], title)
         alphas = [x["alpha"] for x in sv["per_alpha"]]

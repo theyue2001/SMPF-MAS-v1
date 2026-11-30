@@ -37,6 +37,8 @@ def collect(v, info: dict, model: dict) -> dict:
     mode = el["mode"]
     prov = soc_provenance.for_view(v, participant=evaluation_mode.participant_ratings_required(
         info.get("config"), mode["source"] == "pilot_sandbox"))
+    from .. import rules_r3
+    prov = soc_provenance.r3_relabel(v, prov, rules_r3.is_r3(info.get("config")))  # engine 0.19.0 (R3 B7)
     by_source = {}
     for rid, row in prov["cells"].items():
         for d, c in row.items():
@@ -44,7 +46,8 @@ def collect(v, info: dict, model: dict) -> dict:
     source_counts = {"simulated": by_source.get("simulated", 0), "participant": by_source.get("participant", 0),
                      "participant_missing": by_source.get("participant_missing", 0),
                      "ai_candidate": by_source.get("approved_candidate", 0) + by_source.get("candidate", 0),
-                     "human_reviewed": by_source.get("human_reviewed", 0), "abstain": by_source.get("abstain", 0)}
+                     "human_reviewed": by_source.get("human_reviewed", 0), "abstain": by_source.get("abstain", 0),
+                     "user_consensus": by_source.get("user_consensus", 0)}
     audit = None
     try:
         audit = g2_audit.report(v, info)
@@ -87,6 +90,7 @@ def collect(v, info: dict, model: dict) -> dict:
             "governance_counts": reg.get("governance_counts") or {}, "governance_zh": reg.get("governance_zh") or {},
             "robustness_extra": extra, "method_decision_simulated": _method_decision_simulated(v),
             "decision_states": decision_states, "pending_requests": len(pending),
+            "r3": bool(model.get("r3")),  # engine 0.19.0 (R3 B7): pre-registered ranking policy, no method decision
             "simulated_records": len(evaluation_mode.simulated_decisions(v)),  # Round 6B (D): gate decisions + simulated corrections / re-validations
             "matrix_blocks": [model["dr_ids"][i:i + MATRIX_BLOCK] for i in range(0, len(model["dr_ids"]), MATRIX_BLOCK)]}
 
@@ -97,7 +101,8 @@ def status_label(x: dict, an_label: str) -> str:
     el = x["eligibility"]
     if x["mode"]["mode"] == evaluation_mode.DEVELOPMENT:
         tech = "開發技術流程完成（非實證結果）" if el["development_completion"]["complete"] else "開發技術流程未完成"
-        dec = "方法決策：模擬（非設計團隊決策）" if x["method_decision_simulated"] else "方法決策：見決策紀錄"
+        dec = ("最終排序：研究者預登錄排序政策（乘法式 M）" if x.get("r3") else
+               "方法決策：模擬（非設計團隊決策）" if x["method_decision_simulated"] else "方法決策：見決策紀錄")
         prov = ["PROVISIONAL（G2 有阻擋議題，僅診斷用）"] if el.get("provisional") else []
         return "｜".join([x["label"], tech, dec, an_label, *prov, "非正式結果"])
     return "｜".join([x["label"], "正式資格：" + ("符合" if el["formal_eligibility"]["eligible"] else "不符合"), an_label])

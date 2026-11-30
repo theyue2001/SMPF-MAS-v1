@@ -28,6 +28,9 @@ ROOF_SYMBOL = {"strong_positive": "◎", "weak_positive": "○", "strong_negativ
                "none": "", None: ""}
 
 
+R3_FINAL_ZH = "最終排序：研究者預登錄排序政策（乘法式 M）"  # engine 0.19.0 (R3 B7, D01): no design-team method choice under R3
+
+
 class ExportNotReady(RuntimeError):
     pass
 
@@ -67,6 +70,24 @@ def mark_simulated_provenance(prov: dict | None, reviews: dict | None) -> dict |
     return out
 
 
+def consensus_dims(prov: dict | None, rid: str) -> list[str]:
+    """R3 (engine 0.19.0): abbreviations of the dimensions whose value is the users' consensus (R09)."""
+    p = (prov or {}).get(rid) or {}
+    return [ab for d, ab in SOC_ABBR if (p.get(d) or {}).get("source") == "user_consensus"]
+
+
+def r3_rating_provenance(r3: dict, dr_ids: list) -> dict:
+    """R3 (engine 0.19.0, R09): per DR x dimension, the consensus import that supplied the value; SIMULATED when the
+    import was a SIMULATED_USER_CONSENSUS file. Replaces the legacy candidate / human-review provenance in exports."""
+    sim = {i["exchange_id"]: i["contains_simulated"] for i in r3["ratings"]["imports"]}
+    out = {rid: {} for rid in dr_ids}
+    for x in r3["audit"].get("rating_records") or []:
+        if x["step"] == 10 and x["rating_status"] == "confirmed" and x["item_id"] in out:
+            out[x["item_id"]][x["dimension"]] = {"source": "simulated" if sim.get(x["source_exchange_id"])
+                                                 else "user_consensus", "exchange_id": x["source_exchange_id"]}
+    return out
+
+
 def simulated_dims(prov: dict | None, rid: str) -> list[str]:
     """Abbreviations of the dimensions of this DR whose value is SIMULATED (never a person's rating)."""
     p = (prov or {}).get(rid) or {}
@@ -85,7 +106,9 @@ def rating_source_text(prov: dict | None, rid: str) -> str:
             ref = x.get("review_ref") or {}
             parts.append(f"{ab} 人工審查（{ref.get('key')} v{ref.get('version')}）")
         elif x.get("source") == "simulated":  # Round 6: a SIMULATED value is never labelled a researcher review
-            parts.append(f"{ab} 模擬 SIMULATED（非研究結果）")
+            parts.append(f"{ab} 模擬 SIMULATED（非研究結果）" + (f"｜{x['exchange_id']}" if x.get("exchange_id") else ""))
+        elif x.get("source") == "user_consensus":  # R3 (engine 0.19.0, R09)
+            parts.append(f"{ab} 使用者共識（{x.get('exchange_id')}）")
         elif x.get("source") == "candidate":
             parts.append(f"{ab} 代理候選")
         else:
@@ -100,7 +123,8 @@ def display_order(ordered: list, rank: dict) -> list:
     return sorted(ordered, key=lambda rid: (rank[rid], rid))
 
 
-def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -> dict:
+def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False, r3: dict | None = None) -> dict:
+    """r3 (engine 0.19.0, R3 B7): the R3 records of an R3 run (r3_export.gather); None for every other run."""
     run_dir = Path(run_dir)
     info = read_json(run_dir / "run.json")
     info["_run_dir"] = str(run_dir.resolve())  # 0.11.0: evaluation mode / sandbox resolution
@@ -195,6 +219,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     soc_w = latest_weight_approval(v, "soc_weights")
     ab_w = latest_weight_approval(v, "integration_weights")
     model = {
+        "r3": r3,  # engine 0.19.0 (R3 B7): R3 sheets / pages and the pre-registered ranking-policy wording
         "sandbox": ({"banner": sandbox_rec["banner"], "parent_run_id": sandbox_rec["parent_run_id"],
                      "decision_id": sandbox_rec["decision_id"], "approved_by": sandbox_rec["approved_by"],
                      "forked_at": sandbox_rec["forked_at"]} if sandbox_rec is not None else None),
@@ -292,6 +317,9 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False) -
     model["layout"] = "decision" if csi.is_csi(info.get("config")) else "legacy"
     model["supp_sensitivity"] = None  # filled by export_run (supp_sensitivity.analyse)
     add_quality(model, v, info, run_dir=run_dir)
+    if r3 is not None:  # engine 0.19.0 (R3 B7, R10): the R3 release decides completeness, for A and B1 alike
+        r3_analysis(model, r3)
+        model["soc"]["rating_provenance"] = r3_rating_provenance(r3, dr_ids)  # R09: consensus, never a candidate
     # engine 0.10.0 (handbook v0.10.8): historical gate passes vs current validity, SOC provenance (simulations),
     # independent verification, robustness; v0.10.8 records. A result is labelled FINAL only when it qualifies.
     from . import v0108 as x0108
@@ -382,8 +410,32 @@ def add_quality(model: dict, v, info: dict, run_dir=None) -> None:
         rs.update(analysis_status=an["analysis_status"],
                   completeness={"complete": "complete", "partial": "partial", "blocked_diagnostic": "blocked"}[
                       an["analysis_status"]],
-                  label_zh="｜".join([data_zh, "設計團隊已決策" if an["decided"] else "尚無設計團隊決策", an["label_zh"]]),
+                  label_zh="｜".join([data_zh, R3_FINAL_ZH if model.get("r3") else
+                                     ("設計團隊已決策" if an["decided"] else "尚無設計團隊決策"), an["label_zh"]]),
                   partial_reasons=an["blocked_reasons"] + an["partial_reasons"])
+
+
+def r3_analysis(model: dict, r3: dict) -> None:
+    """R3 (R10): the analysis status of the deliverables is the R3 release status. The legacy status (gate-based,
+    written for condition B; it calls every condition-A run "blocked / diagnostic") is kept under `legacy`."""
+    from .. import r3_export as rx
+    rel = r3["release"]
+    a = rel["analysis_status"]
+    an = model["analysis"]
+    model["analysis"] = dict(an, analysis_status={"complete": "complete", "partial": "partial"}.get(a, "blocked_diagnostic"),
+                             label_zh="R3 發布狀態：" + rx.ANALYSIS_ZH[a], short_zh=rx.ANALYSIS_ZH[a],
+                             blocked_reasons=list(rel["reasons"]), partial_reasons=[], completed=a == "complete",
+                             rule="r3_release", rule_zh="R3 R10 發布狀態（分析完整度、產品驗證、正式資格分開記錄）",
+                             legacy={k: an.get(k) for k in ("analysis_status", "label_zh", "blocked_reasons",
+                                                            "partial_reasons")})
+    rs = (model.get("csi_report") or {}).get("result_status")
+    if rs is not None:
+        data_zh = {"formal_evaluation": "正式評估", "synthetic_test": "合成工程測試",
+                   "development_test": "開發測試（非正式評估）"}[rs["data"]]
+        rs.update(analysis_status=model["analysis"]["analysis_status"],
+                  completeness={"complete": "complete", "partial": "partial"}.get(a, "blocked"),
+                  label_zh="｜".join([data_zh, R3_FINAL_ZH, model["analysis"]["label_zh"]]),
+                  partial_reasons=list(rel["reasons"]))
 
 
 def _g1_adjudication_removals(v) -> list[dict]:

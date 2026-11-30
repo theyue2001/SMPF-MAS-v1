@@ -19,7 +19,8 @@ STATE_ZH = dependency.STATE_ZH
 
 
 def collect_governance(v, info: dict, model: dict, sandbox: bool) -> dict:
-    prov = soc_provenance.for_view(v)
+    from .. import rules_r3
+    prov = soc_provenance.r3_relabel(v, soc_provenance.for_view(v), rules_r3.is_r3(info.get("config")))
     fin = dependency.final_status(v, model.get("integrity"), sandbox=sandbox, simulated=bool(prov["simulated"]))
     ap2, ap3 = current_approval(v, "G2"), current_approval(v, "G3")
     calc2 = v.get(ap2["calc_ref"]["key"], ap2["calc_ref"]["version"]) if ap2 else None
@@ -99,7 +100,11 @@ def summary_rows(m) -> list:
         rows.append(("Gate 目前有效性", "；".join(f"{r['gate']} {'歷史通過' if r['historical_passed'] else '未通過'}→"
                                               f"{r['state_zh']}" for r in gov["validity"])))
         fin = gov["final"]
-        rows.append(("正式最終結果資格", "符合" if fin["final_eligible"] else "不符合：" + "；".join(fin["blocking_reasons"])))
+        if m.get("r3"):  # engine 0.19.0 (R3 B7, R10): the R3 formal eligibility, kept apart from completeness
+            fe = m["r3"]["release"]["formal_eligibility"]
+            rows.append(("正式最終結果資格", "符合" if fe["eligible"] else "不符合：" + "；".join(fe["reasons"])))
+        else:
+            rows.append(("正式最終結果資格", "符合" if fin["final_eligible"] else "不符合：" + "；".join(fin["blocking_reasons"])))
         c = gov["soc_provenance"]["counts"]
         rows.append(("SOC 來源", "、".join(f"{soc_provenance.STATE_ZH[k]} {n}" for k, n in c.items() if n) or "無 SOC 評分"))
         if gov["simulated"]:

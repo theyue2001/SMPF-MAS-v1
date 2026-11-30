@@ -21,7 +21,23 @@ def export_run(run_dir, out_dir=None, draft: bool = False, include_excerpts: boo
     layout (0.8.0, CSI-0.1 P2-6): "decision" = quality house + the eight-part design-decision pages; "legacy" = the
     earlier appendix pages; None = "decision" for a CSI run, "legacy" otherwise."""
     from ..workflow import open_context
+    from .. import r3_export as rx
     run_dir = Path(run_dir)
+    r3 = None
+    if rx.is_r3_run(run_dir):  # engine 0.19.0 (R3 B7): R10 release status decides which deliverables exist
+        r3 = rx.gather(run_dir)
+        a = r3["release"]["analysis_status"]
+        if a != "complete":
+            if a == "in_progress" and not diagnostic:
+                raise ExportNotReady(f"R3 run in progress ({r3['run_status']}): the deliverables and the X05 seal "
+                                     "come when the run completes or is stopped (r3-stop); use the diagnostic option "
+                                     "for a labelled in-progress copy")
+            from .r3_status import export_r3_status
+            ctx = open_context(run_dir, NullBackend())
+            try:
+                return export_r3_status(ctx, run_dir, r3, out_dir)
+            finally:
+                ctx.memory.close()
     sens = None
     if sensitivity_alphas is not None:
         from ..sensitivity import analyze
@@ -29,7 +45,7 @@ def export_run(run_dir, out_dir=None, draft: bool = False, include_excerpts: boo
     ctx = open_context(run_dir, NullBackend())
     try:
         try:
-            model = collect(ctx, run_dir, draft=draft, include_excerpts=include_excerpts)
+            model = collect(ctx, run_dir, draft=draft or r3 is not None, include_excerpts=include_excerpts, r3=r3)
         except ExportNotReady:
             if not diagnostic:
                 raise
@@ -104,6 +120,14 @@ def export_run(run_dir, out_dir=None, draft: bool = False, include_excerpts: boo
                                   "failed": [c["id"] for c in chk["checks"] if c["result"] == "fail"],
                                   "warned": [c["id"] for c in chk["checks"] if c["result"] == "warn"]}
         result.pop("axis_labels", None)
+        if r3 is not None:  # engine 0.19.0 (R3 B7): the X05 sealed results next to the two deliverables
+            doc = rx.sealed_results(r3, [{"kind": "quality_house_pdf", "file_name": pdf_path.name,
+                                          "sha256": result["sha256"][pdf_path.name]},
+                                         {"kind": "results_xlsx", "file_name": xlsx_path.name,
+                                          "sha256": result["sha256"][xlsx_path.name]}], ids.get("export_id"))
+            result["x05"] = rx.seal(ctx, run_dir, doc)
+            result["analysis_status_r3"] = r3["release"]["analysis_status"]
+            result["ranks_publishable"] = r3["release"]["ranks_publishable"]
         ctx.log.event("export", status=model["status"], output_hash=result["sha256"][pdf_path.name],
                       details={k: v for k, v in result.items() if k not in ("pdf", "xlsx")})
         ctx.log.event("export_check", status=chk["status"], details=result["export_check"])

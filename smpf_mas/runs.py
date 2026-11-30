@@ -151,7 +151,9 @@ def next_actions(run_dir) -> dict:
         actions.append({"type": "stopped", "stop": s.get("stop"),
                         "how": "STOP. The run ended without a complete analysis (D04 or the researcher's stop); the "
                                "legal results are kept and nothing is filled in. Read the release record: "
-                               f"`python -m smpf_mas r3-release {run_dir}`."})
+                               f"`python -m smpf_mas r3-release {run_dir}`. The person may export the legal results "
+                               f"(SMPF_Results_PARTIAL / _BLOCKED, no ranks, X05 sealed): "
+                               f"`python -m smpf_mas export {run_dir}`."})
     if s.get("status") == "completed":
         actions.append({"type": "export", "command": f"python -m smpf_mas export {run_dir}"})
     if s.get("status") == "awaiting_agent" and pending and all(a["answered"] for a in actions

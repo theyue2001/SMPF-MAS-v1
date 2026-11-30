@@ -31,7 +31,8 @@ def csi_sheets(wb, model, header, row, widths, review_fill) -> None:
             ("判定規則", an.get("rule_zh") or "現行規則"),
             *[(lay["label_zh"], lay.get("status_zh")) for lay in
               ((model.get("release_criteria") or {}).get("layers") or {}).values()],
-            ("決策", "設計團隊已決策" if rs["decision"] == "final_decision" else "暫定（尚無設計團隊決策）"),
+            ("決策", "最終排序：研究者預登錄排序政策（乘法式 M）" if model.get("r3") else
+             ("設計團隊已決策" if rs["decision"] == "final_decision" else "暫定（尚無設計團隊決策）")),
             ("資料性質", {"formal_evaluation": "正式評估", "synthetic_test": "合成工程測試",
                       "development_test": "開發測試（非正式評估）"}[rs["data"]]),
             ("實證地位", "本結果不構成正式實證驗證"),

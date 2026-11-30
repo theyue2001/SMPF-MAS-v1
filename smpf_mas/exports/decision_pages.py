@@ -36,6 +36,8 @@ TITLES = {2: "2｜設計決策摘要", 3: "3｜優先設計要求與說明", 4: 
 def _order(m) -> tuple[list, str]:
     """Display order: the team's recorded method; before a decision the primary multiplicative M (provisional)."""
     rk = {r["requirement_id"]: r for r in m["rankings"]}
+    if m.get("final") and m.get("r3"):
+        return m["final"]["ordered"], "依研究者預登錄排序政策（{}）".format(METHOD_ZH[m['final']['method']])
     if m.get("final"):
         return m["final"]["ordered"], f"依設計團隊決策（{METHOD_ZH[m['final']['method']]}）"
     return sorted(m["dr_ids"], key=lambda d: (rk[d]["multiplicative_rank"], d)), "暫定：依主要排序乘法 M（尚無設計團隊決策）"

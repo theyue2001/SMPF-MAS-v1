@@ -18,12 +18,14 @@ from . import rules_v0108, scoring, soc_review
 from .views import current_approval
 
 STATES = ("abstain", "candidate", "approved_candidate", "human_reviewed", "simulated", "participant",
-          "participant_missing")
+          "participant_missing", "user_consensus")
 STATE_ZH = {"abstain": "棄權（未評估）", "candidate": "候選（未核准）", "approved_candidate": "候選（G3 已核准）",
             "human_reviewed": "人工評分", "simulated": "模擬值 SIMULATED（非研究結果）",
-            "participant": "受測者評分（FORMAL）", "participant_missing": "缺受測者評分（不補值）"}
+            "participant": "受測者評分（FORMAL）", "participant_missing": "缺受測者評分（不補值）",
+            "user_consensus": "使用者共識（R09）"}
 SOURCE_ZH = {"abstain": "無", "candidate": "AI 候選", "approved_candidate": "AI 候選（G3 已核准）", "human_reviewed": "研究者人工評分",
-             "simulated": "SIMULATED（模擬）", "participant": "受測者 PARTICIPANT", "participant_missing": "缺受測者評分"}
+             "simulated": "SIMULATED（模擬）", "participant": "受測者 PARTICIPANT", "participant_missing": "缺受測者評分",
+             "user_consensus": "使用者共識（R09）"}
 
 
 def cells(view, soc_env: dict | None, soc_ref: dict | None, active, approved: bool) -> dict:
@@ -85,3 +87,39 @@ def for_view(view, participant: bool = False) -> dict:
     counts = {s: sum(1 for row in c.values() for x in row.values() if x["state"] == s) for s in STATES}
     return {"basis": "approved" if approved else ("proposal" if env else None), "soc_ref": ref, "cells": c,
             "simulated": sim, "counts": counts}
+
+
+def r3_relabel(view, prov: dict, is_r3: bool) -> dict:
+    """Engine 0.19.0 (R3 B7), export layer only: in an R3 run every SOC value is the users' consensus (R09), imported
+    and confirmed by the researcher; the run's own provenance calls the approved stage-3 values candidates. Relabel each
+    assessed cell `user_consensus`, or `simulated` when it came from a SIMULATED_USER_CONSENSUS import. Condition A has
+    no gate approvals, so its cells are taken from its own calculation basis. The run is not changed."""
+    if not is_r3:
+        return prov
+    from . import consensus
+    src = {}
+    for imp in consensus._imports(view):
+        if imp["step"] == 10:
+            for r in imp["records"]:
+                if r.get("rating_status") == "confirmed":
+                    src[(r.get("requirement_id"), r.get("dimension"), r.get("consensus_score"))] = imp
+    cells = {rid: {d: dict(c) for d, c in row.items()} for rid, row in (prov.get("cells") or {}).items()}
+    if not cells:
+        env, calc = view.get("stage3/soc") or {}, view.get("stage3/soc_calc") or {}
+        act = set(calc.get("active_requirement_ids") or [])
+        for a in env.get("assessments") or []:
+            if a.get("requirement_id") in act:
+                cells[a["requirement_id"]] = {d: {"state": "abstain" if (a.get("ratings") or {}).get(d) is None
+                                                  else "candidate", "value": (a.get("ratings") or {}).get(d),
+                                                  "evidence_ids": [], "basis": None} for d in scoring.SOC_DIMS}
+    for rid, row in cells.items():
+        for d, c in row.items():
+            if c.get("value") is None:
+                continue
+            imp = src.get((rid, d, c["value"]))
+            if imp is not None:
+                c.update(state="simulated" if imp.get("contains_simulated") else "user_consensus",
+                         basis="user_consensus", source_exchange_id=imp["exchange_id"])
+    sim = sorted((rid, d) for rid, row in cells.items() for d, x in row.items() if x["state"] == "simulated")
+    counts = {s_: sum(1 for row in cells.values() for x in row.values() if x["state"] == s_) for s_ in STATES}
+    return dict(prov, cells=cells, simulated=sim, counts=counts)

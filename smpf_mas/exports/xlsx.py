@@ -71,10 +71,13 @@ def write_xlsx(model: dict, path) -> None:
     quality = model.get("layout") == "decision" and model.get("analysis") is not None
     # 0.9.0: in the decision layout no bare FINAL label (this row only says whether a decision is recorded); the
     # legacy layout keeps the v0.10 row unchanged
-    rows = [("狀態", (("已有設計團隊決策紀錄（是否為完整結果見「分析狀態」）" if model["status"] == "FINAL" else
-                     "DRAFT：尚無設計團隊決策，不可作為最終成果") if quality else
-                    model["status"] + ("（尚無設計團隊決策，不可作為最終成果）" if model["status"] == "DRAFT" else ""))
-                    + ("（開發測試結果：模擬資料，非正式研究證據）" if model.get("dev_test") else "")),
+    _state = ((("已有設計團隊決策紀錄（是否為完整結果見「分析狀態」）" if model["status"] == "FINAL" else
+                "DRAFT：尚無設計團隊決策，不可作為最終成果") if quality else
+               model["status"] + ("（尚無設計團隊決策，不可作為最終成果）" if model["status"] == "DRAFT" else ""))
+              + ("（開發測試結果：模擬資料，非正式研究證據）" if model.get("dev_test") else ""))
+    if model.get("r3"):  # engine 0.19.0 (R3 B7, D01)
+        _state = model["status"] + "｜最終排序：研究者預登錄排序政策（乘法式 M）"
+    rows = [("狀態", _state),
             ("case_id", ids["case_id"]), ("run_id", ids["run_id"]), ("實驗條件", ids["condition"]),
             ("method_version", ids["method_version"]), ("formula_version", ids["formula_version"]),
             ("計算模組 SHA-256", ids["scoring_sha256"]), ("引擎版本", ids["engine_version"]),
@@ -109,6 +112,15 @@ def write_xlsx(model: dict, path) -> None:
     rows += summary_rows(model)
     if model.get("not_final_reasons"):
         rows.insert(0, ("非正式最終結果", "；".join(model["not_final_reasons"])))
+    if model.get("r3"):  # engine 0.19.0 (R3 B7, R10 / R09 / D01): the R3 release, rating source and ranking policy
+        from .. import r3_export as _rx
+        _rel = model["r3"]["release"]
+        rows[0:0] = [("R3 發布狀態", _rx.ANALYSIS_ZH[_rel["analysis_status"]] + "｜產品驗證 not_validated｜正式資格："
+                      + ("符合" if _rel["formal_eligibility"]["eligible"] else "不符合（見「R3發布狀態」）")),
+                     ("評分來源", "k 與 SOC＝使用者共識（R09），由研究者錄入並確認；沒有 AI 候選"
+                      + ("｜含 SIMULATED_USER_CONSENSUS 模擬值（開發產生器，不是使用者評分）"
+                         if model["r3"]["ratings"]["simulated"] else "")),
+                     ("排序政策", _rx.POLICY_ZH)]
     for i, (k, v) in enumerate(rows, 3):
         _row(ws, i, [k, v])
         if k in ("非正式最終結果", "SOC 模擬值"):
@@ -116,12 +128,15 @@ def write_xlsx(model: dict, path) -> None:
         if quality and str(k).startswith("議題標記") and model["registry"]["open_red"]:
             ws.cell(row=i, column=2).font = Font(color="C00000", bold=True)  # 0.9.4: same red as the PDF
     notes = ["綠底「系統值」＝固定 Python 計算模組在本次執行產生的正式值（權威值）。",
-             "黃底欄位＝可編輯輸入；「公式重算」欄位以相同公式即時重算，供設計團隊試算。",
+             "黃底欄位＝可編輯輸入；「公式重算」欄位以相同公式即時重算，" + ("供研究者試算（不改變正式值）。" if model.get("r3")
+                                                              else "供設計團隊試算。"),
              "空白＝未評估，公式回傳「未評估」，不會當成 0；Min–Max 兩端相等時回傳「STOP: max=min」。",
-             "QFD-only、乘法式 M、加權加法式 P 三種排序全部保留；最終方法只由設計團隊決策紀錄決定。",
+             "QFD-only、乘法式 M、加權加法式 P 三種排序全部保留；" + ("最終方法由研究者預登錄排序政策決定：乘法式 M（D01）。"
+                                                         if model.get("r3") else "最終方法只由設計團隊決策紀錄決定。"),
              "本檔與 SMPF_Quality_House.pdf 以相同 case_id、run_id、method_version 與決策版本對照。",
              "系統內部 JSON 與 Execution Log 留存於執行目錄，不屬正式交付成果。",
-             "「排序摘要」＝依設計團隊選定方法排列的精簡清單，並列 QFD-only／M／P 名次與名次差（0.5.2）。",
+             "「排序摘要」＝依" + ("預登錄排序政策（乘法式 M）" if model.get("r3") else "設計團隊選定方法")
+             + "排列的精簡清單，並列 QFD-only／M／P 名次與名次差（0.5.2）。",
              "「追溯鏈DR」「追溯鏈UR」＝原始證據 → UR → DR → SOC → 排序的追溯與審查狀態；"
              "標【原始證據】者為受訪者資料，標【代理詮釋】者為代理產生的敘述或理由（0.5.2）。"]
     notes.append((model.get("ranking_policy") or {}).get("label_zh") or "")  # 0.11.1 RD-RANKING-STAGE-20261122
@@ -286,7 +301,10 @@ def write_xlsx(model: dict, path) -> None:
            "SOC_j 公式重算", "SOC_j 系統值", "一致性", "Evidence ID", "系統層級理由", "評分來源（C／M／Me）"]
     _header(s, 5, hdr)
     prov = model["soc"].get("rating_provenance")
-    s["E1"] = ("評分來源：「人工審查」＝研究者以 P1（RD-P1-20261109）逐項給的 1–7 分，附審查紀錄版本；"
+    s["E1"] = ("評分來源（R3，R09）：「使用者共識」＝使用者小組的共識分數，由研究者錄入並確認，附交換檔編號；"
+               "「模擬 SIMULATED」＝SIMULATED_USER_CONSENSUS 開發產生器的值，不是使用者評分。沒有 AI 候選；缺分保持空白，不補分。"
+               if model.get("r3") else
+               "評分來源：「人工審查」＝研究者以 P1（RD-P1-20261109）逐項給的 1–7 分，附審查紀錄版本；"
                "「模擬 SIMULATED」＝開發測試的模擬值，不是研究者或受測者評分；「代理候選」＝SOC 評估代理的候選值。缺分保持空白，不補分。" if prov is not None else
                "評分來源：此執行未記錄（引擎 0.4.4 前計算，或單一 LLM 條件 A）。")
     for i, rid in enumerate(drs, 6):
@@ -316,8 +334,8 @@ def write_xlsx(model: dict, path) -> None:
         r[c].fill, r[c].border = INPUT, BOX
     r["C1"] = '=IF(ABS(B1+B2-1)<1E-9,"α+β=1","α+β≠1：不可計算")'
     hdr = ["DR", "Q_j 系統值", "SOC_j 系統值", "M_j 系統值", "P_j 系統值", "QFD-only 名次", "乘法 M 名次", "加權加法 P 名次",
-           "團隊選定方法下位置", "Q_j 公式", "SOC_j 公式", "M_j 公式 (Q×S)", "P_j 公式 (αQ+βS)", "M 名次公式", "P 名次公式", "一致性",
-           "團隊選定方法並列標示"]
+           "最終排序（M）位置" if model.get("r3") else "團隊選定方法下位置", "Q_j 公式", "SOC_j 公式", "M_j 公式 (Q×S)", "P_j 公式 (αQ+βS)", "M 名次公式", "P 名次公式", "一致性",
+           "最終排序並列標示" if model.get("r3") else "團隊選定方法並列標示"]
     _header(r, 4, hdr)
     f0, f1 = 5, 4 + n
     qrow_f = {rid: rq_f for rid in drs}
@@ -346,7 +364,7 @@ def write_xlsx(model: dict, path) -> None:
             tie = f"並列第 {fin['rank'][rid]} 名（{'、'.join(mates)}）"
         _row(r, i, [tie], col=17)
     note = ("並列採競賽名次（1,1,3），與系統計算模組相同；「位置」只為顯示而以 DR 編號排開並列，並列者不代表名次差異。"
-            "公式欄供試算；正式名次以系統值與設計團隊決策紀錄為準。")
+            "公式欄供試算；正式名次以系統值與" + ("預登錄排序政策" if model.get("r3") else "設計團隊決策紀錄") + "為準。")
     r.cell(row=f1 + 2, column=1, value=note)
     _widths(r, [8, 11, 11, 11, 11, 11, 11, 13, 14, 10, 10, 13, 15, 11, 11, 10, 24])
     r.freeze_panes = "B5"
@@ -354,28 +372,31 @@ def write_xlsx(model: dict, path) -> None:
     _trace_sheets(wb, model)
 
     # ---------------------------------------------------------------- Decision
-    ws = wb.create_sheet("團隊決策")
-    d = model["decision"]
-    _header(ws, 1, ["欄位", "內容"])
-    if d:
-        items = [("決策編號", d["decision_id"]), ("決策版本", d["decision_version"]),
-                 ("採用方法", METHOD_ZH[d["method"]]), ("核准角色", d["approved_by_role"]),
-                 ("核准人（匿名代號）", d["approved_by"]), ("設計目標", d["design_goal"]), ("理由", d["reason"]),
-                 ("方法版本", d["method_version"]), ("SOC 權重", str(d["soc_weights"])),
-                 ("α/β", str(d["integration_weights"])), ("決策時間", d["decided_at"]),
-                 ("預先登錄（預註冊）", "是" if d["preregistered"] else "否"),
-                 ("合成測試決策", "是（非研究核准）" if d.get("synthetic_test_only") else "否"),
-                 ("最終排序", " > ".join(model["final"]["ordered"]))]
-    else:
-        items = [("狀態", "尚無設計團隊決策：三種排序已計算，最終方法未選定（DRAFT）")]
-    for k, wa in (("SOC 權重核准", model["weight_approvals"]["soc"]),
-                  ("α/β 核准", model["weight_approvals"]["integration"])):
-        if wa:
-            items.append((k, f"{wa['decision_id']} / {wa['approved_by_role']} / {wa['approved_at']} / {wa['provenance']}"
-                     + (" / 開發測試參數（非正式案例權重）" if wa.get("parameter_status") == "development_test" else "")))
-    for i, (k, v_) in enumerate(items, 2):
-        _row(ws, i, [k, v_])
-    _widths(ws, [20, 90])
+    # engine 0.19.0 (R3 B7, D01): an R3 run has no design-team method decision; its pre-registered ranking policy is
+    # the R3 sheet 「排序政策」, so this legacy sheet is not written
+    if not model.get("r3"):
+        ws = wb.create_sheet("團隊決策")
+        d = model["decision"]
+        _header(ws, 1, ["欄位", "內容"])
+        if d:
+            items = [("決策編號", d["decision_id"]), ("決策版本", d["decision_version"]),
+                     ("採用方法", METHOD_ZH[d["method"]]), ("核准角色", d["approved_by_role"]),
+                     ("核准人（匿名代號）", d["approved_by"]), ("設計目標", d["design_goal"]), ("理由", d["reason"]),
+                     ("方法版本", d["method_version"]), ("SOC 權重", str(d["soc_weights"])),
+                     ("α/β", str(d["integration_weights"])), ("決策時間", d["decided_at"]),
+                     ("預先登錄（預註冊）", "是" if d["preregistered"] else "否"),
+                     ("合成測試決策", "是（非研究核准）" if d.get("synthetic_test_only") else "否"),
+                     ("最終排序", " > ".join(model["final"]["ordered"]))]
+        else:
+            items = [("狀態", "尚無設計團隊決策：三種排序已計算，最終方法未選定（DRAFT）")]
+        for k, wa in (("SOC 權重核准", model["weight_approvals"]["soc"]),
+                      ("α/β 核准", model["weight_approvals"]["integration"])):
+            if wa:
+                items.append((k, f"{wa['decision_id']} / {wa['approved_by_role']} / {wa['approved_at']} / {wa['provenance']}"
+                         + (" / 開發測試參數（非正式案例權重）" if wa.get("parameter_status") == "development_test" else "")))
+        for i, (k, v_) in enumerate(items, 2):
+            _row(ws, i, [k, v_])
+        _widths(ws, [20, 90])
 
     # ---------------------------------------------------------------- Gates & human decisions
     ws = wb.create_sheet("閘門與人工審查")
@@ -426,6 +447,10 @@ def write_xlsx(model: dict, path) -> None:
         from .xlsx_v01010 import v01010_sheets
         v01010_sheets(wb, model, _header, _row, _widths, REVIEW)
 
+    if model.get("r3"):  # engine 0.19.0 (R3 B7): the R3 sheets (same writer for A / B1 and complete / partial)
+        from .xlsx_r3 import r3_sheets, r3_wording
+        r3_sheets(wb, model["r3"], front=0)
+        r3_wording(wb)
     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
     wb.properties.subject = model["analysis"]["label_zh"] if quality else model["status"]
     wb.save(path)
@@ -452,7 +477,8 @@ def _findings_text(findings) -> str:
 def _ranking_summary_sheet(wb, model):
     ws = wb.create_sheet("排序摘要")
     fin = model.get("final")
-    ws["A1"] = ("排序摘要｜依設計團隊選定方法：" + METHOD_ZH[fin["method"]]) if fin else \
+    ws["A1"] = ("排序摘要｜依" + ("研究者預登錄排序政策（最終）：" if model.get("r3") else "設計團隊選定方法：")
+                + METHOD_ZH[fin["method"]]) if fin else \
         "排序摘要｜尚無設計團隊決策：依 QFD-only 名次列出，三種排序皆保留，不代表最終方法"
     ws["A1"].font = Font(bold=True, size=12)
     ws["A2"] = ("Q_j＝案例內 Min–Max 正規化（03/01 第 9 步）；M_j＝Q_j×S_j；P_j＝αQ_j＋βS_j。名次為競賽名次（1,1,3）。"
@@ -460,6 +486,8 @@ def _ranking_summary_sheet(wb, model):
     if model.get("v0107"):  # 0.6.0 handbook v0.10.7: M primary, P sensitivity
         ws["A3"] = "手冊 v0.10.7：" + ("主要排序＝" + METHOD_ZH[fin["method"]] + "；P 為敏感度分析" if fin
                                        else "主要排序（M）待設計團隊核准；P 為敏感度分析")
+    if model.get("r3"):  # engine 0.19.0 (R3 B7, D01 / D02)
+        ws["A3"] = "排序政策（預登錄，D01／D02）：主要且最終＝乘法式 M；P 為補充（基準 0.5/0.5 與五組敏感度）；QFD-only 為比較"
     elif (model.get("ranking_policy") or {}).get("enforced"):  # formal evaluation without the v0.10.7 rule set
         ws["A3"] = "排序政策：" + ("主要排序＝" + METHOD_ZH[fin["method"]] + "；P 為補充敏感度分析；QFD-only 為比較" if fin
                                    else "主要排序（M）待核准；P 為補充敏感度分析；QFD-only 為比較")
@@ -551,7 +579,8 @@ def _sensitivity_sheet(wb, model):
     ws.merge_cells("A1:L1")
     ws.row_dimensions[1].height = 30
     ws["A2"] = (f"已核准 α/β＝{sv['approved_integration_weights']['alpha']}/{sv['approved_integration_weights']['beta']}；"
-                f"設計團隊方法：{METHOD_ZH.get(sv['final_method'], '未決定')}。"
+                + ("最終方法（預登錄排序政策）：" if model.get("r3") else "設計團隊方法：")
+                + f"{METHOD_ZH.get(sv['final_method'], '未決定')}。"
                 + ("乘法式 M 不含 α/β，本表不影響最終排序。" if sv["final_method"] == "multiplicative_step12" else ""))
     alphas = [x["alpha"] for x in sv["per_alpha"]]
     _header(ws, 4, ["DR", "QFD-only 名次", "M 名次"] + [f"P 名次 α={a:g}" for a in alphas])

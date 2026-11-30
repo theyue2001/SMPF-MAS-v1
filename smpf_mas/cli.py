@@ -700,54 +700,20 @@ def _r3_run_or_exit(run_dir, why: str = "user-consensus exchange files belong to
 def cmd_r3_audit(args):
     """Engine 0.17.0 (R3 B5): the R3 method audit records of a run (R01-R03, R05-R08), derived read-only from its stored
     outputs with the run's candidate rules, and checked against the X05 `r3_audit` item schemas of R3-ext-0.2-draft.
-    A draft for review and acceptance tests, not a sealed X05 (B7)."""
-    from . import mandatory_review, r3_audit
-    from .agents.quality import QualityChecker
+    A draft for review and acceptance tests; the sealed X05 is written by the export (engine 0.19.0, B7)."""
+    from . import r3_audit, r3_export
+    from .baseline import is_baseline_run
     from .runs import open_run
-    from .views import current_approval
     _r3_run_or_exit(args.run_dir, "the R3 method audit belongs to rule revision R3 runs")
     run = open_run(args.run_dir)
     try:
-        v = run.ctx.memory.view("human")
-        approved = active = None
-        env1, env2 = v.get("stage1/needs"), v.get("stage2/requirements")
-        if run.ctx.condition_id != "A":  # B1: the gate-approved versions when they exist
-            ap1, ap2 = current_approval(v, "G1"), current_approval(v, "G2")
-            if ap1:
-                env1 = v.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"])
-                approved = set(ap1.get("approved_need_ids") or [])
-            if ap2:
-                env2 = v.get(ap2["requirements_ref"]["key"], ap2["requirements_ref"]["version"])
-                active = set(ap2.get("active_requirement_ids") or [])
-        evidence = {e["evidence_id"]: e for e in v.get("input/evidence") or []}
-        rec = v.get("gate/G2/semantic_qc")
-        reviewed = set(((rec or {}).get("coverage") or {}).get("verdict_by_item") or {}) \
-            if rec and QualityChecker.qualifies_for_approval(rec) else set()
-        if run.ctx.condition_id == "A":  # engine 0.18.0: A's own complete self-check of its final stage-2 version
-            own = v.get("selfcheck/stage2") or {}
-            if (own.get("checklist_coverage") or {}).get("complete") and \
-                    (own.get("output_ref") or {}).get("version") == v.latest_version("stage2/requirements"):
-                reviewed = set(own["checklist_coverage"].get("verdict_by_item") or {})
-        try:
-            states = mandatory_review.states(v)
-        except Exception:  # noqa: BLE001 - no stage-2 output yet
-            states = []
-        audit = r3_audit.build(env1, env2, evidence, run.ctx.config, approved, active, reviewed, states)
-        # engine 0.18.0 (R3 B6, A2 / R10): the issue records with the R3 labels
-        from . import r3_lifecycle
-        from .baseline import is_baseline_run
-        if is_baseline_run(args.run_dir):
-            st = run._load()
-            audit["issue_records"] = r3_lifecycle.ledger_records(st.get("self_check") or {}, st["status"])
-        else:
-            from .issue_registry import build_registry
-            audit["issue_records"] = r3_lifecycle.registry_records(build_registry(v))
+        audit = r3_export.audit_for(run, is_baseline_run(args.run_dir))
         errs = r3_audit.section_errors(audit)
     finally:
         run.ctx.memory.close()
     _print({"run_dir": str(args.run_dir), "condition": run.ctx.condition_id, "status": "draft_not_sealed",
-            "schema": "R3-ext-0.2-draft X05 r3_audit: B5 sections and issue_records (rating_records come from the B4 "
-                      "consensus import and join in the B7 export)",
+            "schema": "R3-ext-0.2-draft X05 r3_audit: B5 sections, issue_records (B6) and rating_records (B4); the "
+                      "sealed X05 comes with `export` (B7)",
             "schema_errors": errs, "release": release_of(args.run_dir), "r3_audit": audit})
     return 0
 
@@ -894,27 +860,12 @@ def cmd_r3_stop(args):
 
 def release_of(run_dir) -> dict:
     """The R10 release record of an R3 run (read-only)."""
-    from . import r3_lifecycle, safety_review
+    from . import r3_export
     from .baseline import is_baseline_run
     from .runs import open_run
     run = open_run(run_dir)
     try:
-        base = is_baseline_run(run_dir)
-        st = run._load() if base else run.coord.load()
-        dc = run.ctx.memory.view("human")  # read-only use
-        try:
-            reviews = safety_review.states(dc, run.ctx.condition_id)
-        except Exception:  # noqa: BLE001 - no stage-2 output yet
-            reviews = []
-        ver = dc.get("stage4/calc_verification")
-        cons = (run.ctx.memory.view("human").get("human/consensus") or {}).get("imports") or []
-        state = {"status": "completed" if st["status"] == "completed" else st["status"], "stop": st.get("stop"),
-                 "legal_stages": st.get("legal_stages"), "error": st.get("error"), "failed_stage": st.get("failed_stage")}
-        if st["status"] == "completed":
-            state["legal_stages"] = ["stage1", "stage2", "stage3", "stage4"]
-        return r3_lifecycle.release(run.ctx.condition_id, state, reviews, run.ctx.config,
-                                    any(i.get("contains_simulated") for i in cons),
-                                    None if ver is None else ver.get("status") == "verified")
+        return r3_export.release_for(run, is_baseline_run(run_dir))
     finally:
         run.ctx.memory.close()
 

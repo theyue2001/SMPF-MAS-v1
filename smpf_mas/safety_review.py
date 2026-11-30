@@ -73,6 +73,8 @@ def states(view, condition: str) -> list[dict]:
         st = last["outcome"] if last else ("stale" if mine else "pending")
         out.append(dict(s, status=st, review_id=last["review_id"] if last else None,
                         reviewer_id=last["reviewer_id"] if last else None,
+                        reviewer_role=last["reviewer_role"] if last else None,
+                        reviewed_at=last["recorded_at"] if last else None,
                         conditions=last.get("conditions") if last else None))
     return out
 

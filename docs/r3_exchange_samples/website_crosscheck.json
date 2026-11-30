@@ -1,0 +1,63 @@
+{
+  "what": "Read-only cross-check of the engine's X05 samples with the evaluation website's own validator (no import, no database access, no file written in the website project).",
+  "date": "2026-11-30",
+  "website": {
+    "project": "smpf-eval-web (local Docker, 127.0.0.1:8088)",
+    "commit": "089bc51",
+    "x05_schema_sha256": "1aa1702d4bbd993d5e3a72fd5e4b926de21e7bdce847298806749c01fe32d03b"
+  },
+  "engine_x05_schema_sha256": "1aa1702d4bbd993d5e3a72fd5e4b926de21e7bdce847298806749c01fe32d03b",
+  "method": "docker compose exec -T web php -r <SchemaValidator::validate + Importer::integrity (via reflection) + Recompute::check> < x05_sealed_results.json",
+  "checks_run": [
+    "schema (R3-ext-0.2-draft X05)",
+    "V-08 references",
+    "V-09 sensitivity rows",
+    "V-10 SOC weights",
+    "V-12 no ranks unless complete",
+    "V-11 website-side recomputation (warnings)"
+  ],
+  "not_run": [
+    "V-01 duplicate exchange_id",
+    "V-04 run / anonymous-version registry",
+    "V-22 common-need baseline",
+    "V-24 formal mode switch",
+    "the database import itself"
+  ],
+  "results": {
+    "A_complete": {
+      "schema": [],
+      "integrity": [],
+      "recompute_warnings": [],
+      "exchange_id": "X05-756D89BCA2C1"
+    },
+    "B1_complete": {
+      "schema": [],
+      "integrity": [],
+      "recompute_warnings": [],
+      "exchange_id": "X05-42E8110CE519"
+    },
+    "A_partial": {
+      "schema": [],
+      "integrity": [],
+      "recompute_warnings": [],
+      "exchange_id": "X05-B9D6ADA5217C"
+    },
+    "A_blocked": {
+      "schema": [],
+      "integrity": [],
+      "recompute_warnings": [],
+      "exchange_id": "X05-B4178D403B18"
+    },
+    "B1_partial": {
+      "schema": [],
+      "integrity": [],
+      "recompute_warnings": [],
+      "exchange_id": "X05-C8EFEF64B1F0"
+    }
+  },
+  "negative_control": {
+    "input": "A_complete with release.analysis_status set to partial (ranks kept)",
+    "result": "refused: V-12 for DR01, DR02, DR03"
+  },
+  "checked_files": "the x05_sealed_results.json files listed in SHA256SUMS.txt (regenerated after the final engine change)"
+}

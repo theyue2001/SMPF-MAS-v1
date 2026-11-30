@@ -59,7 +59,8 @@ def v0109_pages(p) -> None:
                        f"模擬／沙盒決定（非實際人工）{sum(1 for d in x['decision_states'] if d['kind'] == 'simulated')} 筆 Gate 決定"
                        f"（含模擬更正與重驗紀錄共 {x.get('simulated_records')} 筆，與評估模式頁同一統計）｜"
                        f"待決請求 {x['pending_requests']}"],
-            ["方法決策", "模擬（非設計團隊決策）" if x["method_decision_simulated"] else "見決策紀錄"]]
+            (["最終方法", "最終排序：研究者預登錄排序政策（乘法式 M）"] if x.get("r3") else
+             ["方法決策", "模擬（非設計團隊決策）" if x["method_decision_simulated"] else "見決策紀錄"])]
     p.table(24, y - 12, [150, p.W - 198], ["項目", "內容"], rows, title)
     # ------------------------------------------------------------ readable matrix continuation
     needs = m["needs"]

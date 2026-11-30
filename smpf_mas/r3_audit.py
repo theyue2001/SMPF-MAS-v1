@@ -811,7 +811,7 @@ def section_errors(audit: dict) -> list[str]:
     from .schema import get_schema, validate
     props = get_schema("r3x05_r3_audit")["properties"]
     errs = []
-    for k in AUDIT_SECTIONS + (("issue_records",) if "issue_records" in audit else ()):
+    for k in AUDIT_SECTIONS + tuple(x for x in ("issue_records", "rating_records") if x in audit):
         errs += [f"{k}: {e}" for e in validate(audit.get(k), props[k])]
     return errs
 

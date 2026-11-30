@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.18.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.19.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -236,6 +236,12 @@ ENGINE_VERSION = "0.18.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # D04 stagnation / cycle / development cap instead of a fixed retry count; condition A
                           # self-checks and revises locally (v1 kept); the shared safety review pause (A and B1);
                           # researcher stop; complete / partial / blocked release; the R3 issue labels (A2).
+                          # 0.19.0 R3 B7 export and exchange (development; RD-R3-SHEET-20261130 B7/A1; field mapping
+                          # 06/04, R09, R10, D01; see smpf_mas/r3_export.py, exports/xlsx_r3.py, pdf_r3.py,
+                          # r3_status.py): R3 sheets and pages (release status, ranking policy, UR evidence trace,
+                          # assumptions, coverage, relations, conflicts, consensus rating sources, issue ledger, ranks
+                          # and the five sets); no design-team method wording; a partial / blocked run exports its
+                          # legal results only, without ranks; the X05 sealed-results file (R3-ext-0.2-draft).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

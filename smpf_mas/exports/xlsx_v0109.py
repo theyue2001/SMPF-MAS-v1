@@ -75,9 +75,9 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     i += 2
     sc = x["soc_source_counts"]
     header(ws, i, ["SOC 評分來源（DR×構面格數）", "SIMULATED 模擬", "受測者 PARTICIPANT", "缺受測者評分", "AI 候選",
-                   "研究者人工評分", "棄權（未評估）"])
+                   "研究者人工評分", "棄權（未評估）"] + (["使用者共識（R09）"] if x.get("r3") else []))
     row(ws, i + 1, ["格數", sc["simulated"], sc["participant"], sc["participant_missing"], sc["ai_candidate"],
-                    sc["human_reviewed"], sc["abstain"]])
+                    sc["human_reviewed"], sc["abstain"]] + ([sc.get("user_consensus", 0)] if x.get("r3") else []))
     i += 3
     header(ws, i, ["議題治理分類", "件數"])
     for g, n in (x.get("governance_counts") or {}).items():
@@ -96,7 +96,8 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     # ------------------------------------------------------------ SOC sources per cell
     ws = wb.create_sheet("SOC評分來源（模式）")
     ws["A1"] = ("每格 SOC 分數的來源：SIMULATED（開發模擬，非證據、非受測者）／受測者 PARTICIPANT（正式）／AI 候選／研究者人工評分／"
-                "棄權。公式與量尺兩種模式相同。")
+                "棄權。公式與量尺兩種模式相同。" + ("R3：分數只來自使用者共識（R09），由研究者錄入並確認；SIMULATED＝"
+                                         "SIMULATED_USER_CONSENSUS 開發產生器，不是使用者評分。" if x.get("r3") else ""))
     ws["A1"].font = Font(bold=True)
     header(ws, 2, ["DR", "構面", "分數", "來源", "受測者人數", "AI 候選（參考）"])
     i = 3
@@ -155,7 +156,9 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
                    "獨立覆核", "套用狀態"])
     ip = {p.get("need_id"): p for p in audit.get("importance") or []}
     src_zh = {"ai_candidate_accepted": "AI 候選（人工接受）", "researcher_rule_placeholder": "研究者佔位規則（非證據）",
-              "human_override": "人工覆寫"}
+              "human_override": "人工覆寫", "user_consensus": "使用者共識（R09）"}
+    if x.get("r3"):  # engine 0.19.0 (R3 B7, R09): no AI k proposal exists; the proposal / applied columns do not apply
+        ws["A1"] = ws["A1"].value + "｜R3：k 只來自使用者共識（R09），沒有 AI 提案；「提案 k」「套用狀態」不適用"
     for i, (nid, s) in enumerate(sorted((imp.get("by_need") or {}).items()), 3):
         p = ip.get(nid) or {}
         cons = p.get("consequences") or {}
@@ -163,7 +166,8 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
                     p.get("proposed_k") if p.get("proposed_k") is not None else ("棄權：" + str(p.get("abstain_reason"))
                                                                                 if p else "—"),
                     cons.get("functional") or "—", cons.get("operational") or "—", cons.get("psychological_support") or "—",
-                    _j(p.get("evidence_ids")), p.get("rationale") or "—", _verdict(audit, nid), _applied(x, nid)],
+                    _j(p.get("evidence_ids")), p.get("rationale") or "—", _verdict(audit, nid),
+                    "不適用（R3）" if x.get("r3") else _applied(x, nid)],
             fill=review_fill if s["source"] == "researcher_rule_placeholder" else None)
     widths(ws, [7, 8, 22, 10, 30, 30, 30, 26, 40, 36, 30])
     # ------------------------------------------------------------ relation audit
