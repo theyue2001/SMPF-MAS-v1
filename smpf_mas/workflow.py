@@ -13,7 +13,7 @@ from pathlib import Path
 from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
                limit_policy, limit_review, sandbox, scoring, soc_review)
 from . import evidence as ev
-from . import evaluation_mode, ranking_policy, rules_v01010, rules_v0107, rules_v0108, runguard
+from . import evaluation_mode, ranking_policy, rules_r3, rules_v01010, rules_v0107, rules_v0108, runguard
 from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
                             RunContext, SOCEvaluator)
@@ -63,6 +63,9 @@ def validate_config(config: dict) -> dict:
         limit_policy.check_config(cfg)
     except limit_policy.PolicyError as exc:
         raise ValueError(f"experiment config invalid: {exc}") from exc
+    r3 = rules_r3.config_problems(cfg)  # engine 0.15.0 (R3 B3): conditions and pre-registered ranking policy
+    if r3:
+        raise ValueError("experiment config invalid (rule revision R3, D01 / D02): " + "; ".join(r3))
     problem = ranking_policy.config_problem(cfg)  # engine 0.11.1 (RD-RANKING-STAGE-20261122): same for A, B1, B2
     if problem:
         raise ValueError(f"experiment config invalid: {problem}")
@@ -119,6 +122,16 @@ def _check_formal_config(cfg: dict) -> None:
         problems.append("frozen must be true")
     if cfg.get("synthetic_test_only") is not False:
         problems.append("synthetic_test_only must be false")
+    if rules_r3.is_r3(cfg):  # engine 0.15.0: R3 derives alpha/beta and the final method from the registration
+        if cfg.get("soc_weights_approval"):
+            try:
+                _validate_weight_approval(cfg["soc_weights_approval"], "soc_weights")
+            except DecisionError as exc:
+                problems.append(str(exc))
+        if problems:
+            raise ValueError("RD-OD21-20261109 / R3: a formal R3 config must be frozen, not synthetic, and carry a "
+                             "valid soc_weights_approval; refused: " + "; ".join(problems))
+        return
     for kind, key in (("soc_weights", "soc_weights_approval"), ("integration_weights", "integration_weights_approval")):
         if not cfg.get(key):
             problems.append(f"{key} is missing")
@@ -185,6 +198,9 @@ def check_path_budget(run_dir: Path) -> None:
 
 def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir) -> tuple[Path, RunContext]:
     cfg = _bind_ur_limit_policy(validate_config(config), case.case_id)
+    cond_problem = rules_r3.condition_problem(cfg, condition_id)  # engine 0.15.0 (R3 B3, T13): before anything exists
+    if cond_problem:
+        raise ValueError(f"refused: {cond_problem}")
     # engine 0.14.0 (R3 B2, C01): inside an execution package only its own condition, only its own runs folder
     from .isolation.package import check_run_creation
     package_info = check_run_creation(condition_id, runs_dir)
@@ -251,6 +267,18 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
         log.event("preregistered_human_record", reviewer_role=dec["approved_by_role"], decision=dec["method"],
                   details={"kind": "method_decision", "decision_id": dec["decision_id"],
                            "preregistered": dec["preregistered"]})
+    if rules_r3.is_r3(cfg):  # engine 0.15.0 (R3 B3, D01 / D02): the researcher's pre-registered ranking policy
+        derived = rules_r3.derived_records(cfg, METHOD_VERSION)
+        w = _validate_weight_approval(derived["integration_weights"], "integration_weights")
+        human.put(WEIGHT_KEYS["integration_weights"], w)
+        dec = _validate_method_decision(derived["method_decision"])
+        human.put("human/method_decision", dec)
+        log.event("preregistered_human_record", reviewer_role=dec["approved_by_role"], decision=dec["method"],
+                  details={"kind": "ranking_policy_registration", "policy_id": rules_r3.POLICY_ID,
+                           "decision_id": dec["decision_id"], "provenance": w["provenance"],
+                           "step13_baseline": w["weights"], "sensitivity_alphas": list(rules_r3.SENSITIVITY_ALPHAS),
+                           "derived": [WEIGHT_KEYS["integration_weights"], "human/method_decision"],
+                           "note": "pre-registered by the researcher (D01 / D02); not a design-team decision"})
     ctx = RunContext(case.case_id, run_id, condition_id, mem, log, backend, cfg, case.authorization)
     return run_dir, ctx
 
@@ -369,7 +397,7 @@ def run_stage4_checks(ctx: RunContext) -> dict | None:
     sim = soc_provenance.for_view(ctx.memory.view("dependency_tracker"))["simulated"]
     rob = None
     if pri.get("status", "ok") == "ok" and calc2 and calc3 and calc3.get("s") is not None:
-        rob = robustness.analyse(calc2, calc3, pri, ctx.config.get("sensitivity_alphas"),
+        rob = robustness.analyse(calc2, calc3, pri, rules_r3.sensitivity_alphas(ctx.config),
                                  simulated_drs={r for r, _ in sim})
         rob["prioritization_ref"] = ver["prioritization_ref"]
         v.put("stage4/robustness", rob)
@@ -398,7 +426,7 @@ class Coordinator(Agent):
             anticipated.append("soc_weights_approval (needed at G3)")
         if latest_weight_approval(self.mem, "integration_weights") is None:
             anticipated.append("integration_weights_approval (needed at G4)")
-        if self.mem.get("human/method_decision") is None:
+        if self.mem.get("human/method_decision") is None and not rules_r3.is_r3(self.ctx.config):
             anticipated.append("method_decision by the design team (needed after G4 computation)")
         anticipated.append("SOC candidate approval per DR (policy "
                            f"{self.ctx.config.get('soc_human_approval_policy')}; D3 pending)")
@@ -1787,6 +1815,10 @@ class MASRun:
         unknown = set(payload) - allowed
         if unknown or not payload:
             raise DecisionError(f"provide_input payload keys must be among {sorted(allowed)}")
+        for key in payload:  # engine 0.15.0 (R3 B3): pre-registered, never supplied during an R3 run
+            problem = rules_r3.input_problem(self.ctx.config, key)
+            if problem:
+                raise DecisionError(problem)
         if "limit_review" in payload:
             if len(payload) != 1:
                 raise DecisionError("limit_review is sent on its own (one decision answers one request)")

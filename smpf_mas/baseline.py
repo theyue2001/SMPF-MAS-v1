@@ -210,7 +210,8 @@ class BaselineRun:
         if pri.get("status", "ok") == "ok" and c2 and c3 and c3.get("s") is not None:
             # simulated SOC values exist only in a pilot sandbox of a MAS run; condition A never has any
             sim_doc = self._simulated_soc()  # simulated SOC cells exist only in a sandbox fill of A (labelled, never a result)
-            rob = robustness.analyse(c2, c3, pri, ctx.config.get("sensitivity_alphas"),
+            from . import rules_r3  # engine 0.15.0: R3 has the fixed D02 sets, others the config's explicit list
+            rob = robustness.analyse(c2, c3, pri, rules_r3.sensitivity_alphas(ctx.config),
                                      simulated_drs=set() if sim_doc is None else set(sim_doc["requirement_ids"]))
             rob["prioritization_ref"] = ver["prioritization_ref"]
             dc.put("stage4/robustness", rob)

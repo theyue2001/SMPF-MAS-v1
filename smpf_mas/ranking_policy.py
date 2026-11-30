@@ -18,6 +18,9 @@ under earlier rule sets keep their recorded behaviour (the design team chose bet
 their reports are labelled as such.
 
 QFD-only is never selectable as the final method (unchanged since OD-1).
+
+Rule revision R3 (engine 0.15.0, D01 / D02): the policy applies, and the method record is the researcher's
+pre-registered ranking policy (rules_r3), not a design-team decision; `describe` returns the R3 record.
 """
 from __future__ import annotations
 
@@ -50,9 +53,11 @@ LEGACY_ZH = ("排序政策：本 run 建立於 v0.10.7 之前的規則版本（�
 
 
 def applies(config: dict | None) -> bool:
-    """True when this run is under the M-primary policy: handbook v0.10.7 / v0.10.8, or a formal-evaluation config."""
+    """True when this run is under the M-primary policy: handbook v0.10.7 / v0.10.8, a formal-evaluation config, or
+    rule revision R3 (D01, engine 0.15.0)."""
+    from . import rules_r3
     cfg = config or {}
-    return bool(rules_v0107.is_v0107(cfg) or cfg.get("formal_evaluation"))
+    return bool(rules_v0107.is_v0107(cfg) or cfg.get("formal_evaluation") or rules_r3.is_r3(cfg))
 
 
 def method_problem(config: dict | None, method) -> str | None:
@@ -76,6 +81,9 @@ def config_problem(config: dict | None) -> str | None:
 
 def describe(config: dict | None) -> dict:
     """Policy record carried in logs, manifests and reports (never used to compute anything)."""
+    from . import rules_r3
+    if rules_r3.is_r3(config):  # engine 0.15.0: the researcher's pre-registered R3 policy (D01 / D02)
+        return rules_r3.describe(config)
     if applies(config):
         st = STAGES["smpf_mas_evaluation"]
         return {"policy_id": POLICY_ID, "decision_id": DECISION_ID, "enforced": True, "stage": "smpf_mas_evaluation",

@@ -129,6 +129,11 @@ def _archive_info(path: Path, intake_dir: Path | None) -> dict:
 
 
 def _preregistration(cfg: dict) -> dict:
+    from .. import rules_r3
+    if rules_r3.is_r3(cfg):  # engine 0.15.0: R3 derives alpha/beta and the final method from the registration
+        reg = bool(cfg.get("ranking_policy_registration"))
+        return {"soc_weights_approval": bool(cfg.get("soc_weights_approval")),
+                "integration_weights_approval": reg, "method_decision": reg}
     return {"soc_weights_approval": bool(cfg.get("soc_weights_approval")),
             "integration_weights_approval": bool(cfg.get("integration_weights_approval")),
             "method_decision": bool(cfg.get("method_decision"))}
@@ -220,7 +225,7 @@ def _run_dir(pdir: Path, b: dict) -> Path:
 
 
 # ------------------------------------------------------------------ init
-def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2"), root=None,
+def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1"), root=None,
                exploratory: dict | None = None, orchestrator_model: str | None = None, purpose: str = "",
                initiated_by: str | None = None, source_archives=(), allow_incomplete_preregistration: str | None = None,
                dry_run: bool = False) -> dict:
@@ -258,6 +263,11 @@ def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2")
         specs = mechanisms.build_variants(cfg, variants, exploratory, case.case_type)
     except mechanisms.VariantError as exc:
         raise PilotError(str(exc)) from exc
+    from .. import rules_r3  # engine 0.15.0 (R3 B3, T13): B2 refused for R3 / formal before the pilot exists
+    for sp in specs:
+        why = rules_r3.condition_problem(cfg, sp["engine_condition"])
+        if why:
+            raise PilotError(f"variant {sp['variant_id']}: {why}")
     prereg = _preregistration(cfg)
     flags = []
     if "A" in variants and not all(prereg.values()):
@@ -413,7 +423,8 @@ def _write_expert_slot(pdir: Path, pilot_id: str) -> None:
         "schema": "smpf-pilot-expert-evaluation-slot-0.1", "pilot_id": pilot_id,
         "status": "awaiting_expert_assessment", "filled_by_system": False,
         "blind_review_08_02": {"package_dir": None, "blinding_key": None, "ratings_import": None, "scores": None},
-        "interaction_review_ess": {"records": None, "scores": None},
+        # engine 0.15.0: Experiment 3 (expert operation tasks, ESS) is cancelled (v0.5 scope decision); its empty
+        # `interaction_review_ess` slot is no longer created. Slots of earlier pilots stay as they are.
         "note": "Expert scores come only from actual expert assessment (08/02). The engine, the pilot tool and Claude "
                 "never fill this file; `pilot collect` never reads it into the objective metrics. When the experts "
                 "have rated, use `python -m smpf_mas eval blind-export` / `eval blind-import` and keep their files "

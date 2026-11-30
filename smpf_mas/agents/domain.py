@@ -842,9 +842,11 @@ def build_prioritization(case_id: str, q: dict, s: dict, ab: dict, decision: dic
            "system_status": "awaiting_design_team_method_selection"}
     final = None
     if decision:
+        from .. import rules_r3
         ordered = calc.apply_method_decision(rows, decision)
         pri.update(final_method=decision["method"], method_selection_decision=decision,
-                   system_status="final_method_selected_by_design_team")
+                   system_status=("final_method_from_preregistered_ranking_policy"  # engine 0.15.0, R3 D01
+                                  if rules_r3.is_policy_record(decision) else "final_method_selected_by_design_team"))
         final = {"decision_id": decision["decision_id"], "decision_version": decision["decision_version"],
                  "method": decision["method"], "ordered_requirement_ids": [r["requirement_id"] for r in ordered],
                  "rows": ordered}

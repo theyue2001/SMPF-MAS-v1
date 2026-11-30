@@ -1146,7 +1146,8 @@ def build_parser():
     e = sub.add_parser("experiment", help="run A / B1 / B2 on one case with one frozen config")
     e.add_argument("--case", required=True)
     e.add_argument("--config", required=True)
-    e.add_argument("--conditions", default="A,B1,B2")
+    e.add_argument("--conditions", default="A,B1",
+                   help="default A,B1 (Experiment 2 v0.5-R3: no B2 formal condition); B2 only for legacy configs")
     e.add_argument("--synthetic-review", action="store_true", help="use the scripted reviewer (synthetic cases only)")
     backend_args(e)
     e.set_defaults(fn=cmd_experiment)

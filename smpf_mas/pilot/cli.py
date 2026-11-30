@@ -116,7 +116,8 @@ def register(subparsers) -> None:
     sp.add_argument("--pilot-id", required=True)
     sp.add_argument("--case", required=True, help="confirmed case bundle (.bundle.json) or pilot case folder")
     sp.add_argument("--config", required=True, help="the base (B1) run config; A and B2 use it unchanged")
-    sp.add_argument("--variants", default="A,B1,B2", help="primary variants (default A,B1,B2)")
+    sp.add_argument("--variants", default="A,B1", help="primary variants (default A,B1; Experiment 2 v0.5-R3 has no "
+                                                        "B2 formal condition - B2 only on request for legacy configs)")
     sp.add_argument("--exploratory", action="append", metavar="MECHANISM=DECISION_ID",
                     help="also run B1 with ONE existing mechanism switched off (repeatable; see `pilot mechanisms`)")
     sp.add_argument("--root", help="pilot root folder (default <repo>/pilot_testing)")

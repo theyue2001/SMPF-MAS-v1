@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.14.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.15.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -215,11 +215,17 @@ ENGINE_VERSION = "0.14.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # package session lock as well as the pair lock, and the tool guard (smpf-tool-guard/2) refuses every
                           # call of a session whose process ancestry does not hold them (a `claude` started directly in a
                           # package, or a second session beside a launched one, gets nothing done).
+                          # 0.15.0 R3 B3 conditions and ranking policy (development; RD-R3-SHEET-20261130; D01, D02, T13; no
+                          # formula or weight value changed; see smpf_mas/rules_r3.py): config rule_revision "R3" (layered on
+                          # v0.10.8 + v0.10.10 overlay); A and B1 only, B2 refused for R3 and declared formal runs; defaults A,B1;
+                          # no Experiment-3 ESS slot; the researcher's pre-registered ranking_policy_registration replaces the
+                          # design team's method decision (M final, Step 13 baseline 50/50, fixed sensitivity 10/90..90/10).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
 SCHEMA_VERSION = "spec-v0.10+eng-0.2"
 
+# B2 stays for runs of earlier rule sets (LEGACY); R3 and declared formal runs use A and B1 only (rules_r3.CONDITIONS)
 CONDITIONS = {
     "A": "single_llm_baseline",
     "B1": "full_mas",

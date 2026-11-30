@@ -1514,7 +1514,9 @@ class QualityChecker(Agent):
         n = self.mem.latest_version("approved/G4") or 0
         inval = [self.mem.get("approved/G4", x) for x in range(1, n + 1)]
         inval = [x for x in inval if x and x.get("superseded") and str(x.get("reason") or "").startswith("dependency changed")]
-        if dec and inval and str(dec.get("created_at") or "") < str(inval[-1].get("superseded_at") or ""):
+        from .. import rules_r3  # engine 0.15.0: a pre-registered R3 ranking policy never goes stale (it names no ranking)
+        if dec and inval and str(dec.get("created_at") or "") < str(inval[-1].get("superseded_at") or "") and \
+                not rules_r3.is_registration_record(self.ctx.config, dec.get("payload")):
             issues.append(make_issue(g, "METHOD_DECISION_STALE", "blocked", "method_decision",
                                      "the recorded design-team decision predates a dependency change that superseded G4 "
                                      f"({inval[-1].get('reason')}); the team re-confirms the method on the recomputed "
