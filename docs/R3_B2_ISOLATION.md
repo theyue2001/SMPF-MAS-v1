@@ -1,4 +1,4 @@
-# R3 B2｜兩組隔離與權限（引擎 0.14.0）
+# R3 B2｜兩組隔離與權限（引擎 0.14.0；0.14.1 補強工作階段檢查）
 
 2026-11-30｜DEVELOPMENT｜分支 `dev/r3-integration`｜`allow_formal_run=false`
 
@@ -52,6 +52,10 @@
   - policy 讀不到
   - 套件被搬動
   - 任何例外
+- **工作階段檢查（0.14.1 起，guard 2；C01、C03）**：每次工具呼叫，先確認這個工作階段是由啟動器啟動的；不是就一律拒絕，連讀取也拒絕。
+  - 判斷方式：policy 的 `session_locks` 列出應持有的鎖：本套件的工作階段鎖，以及 T16 未通過時的配對鎖。每一把都必須有人持有，且持有者紀錄中的 pid 必須是這個 hook 行程的上層行程。
+  - 上層行程的查法：macOS 用 `/bin/ps`，Linux 用 `/proc`。
+  - 被拒的情況：在套件內直接執行 `claude`（鎖沒人持有），或另一個工作階段正在執行時又開一個（鎖的持有者不是自己的上層行程）。
 - **路徑雙重檢查**：同時以 `normpath`（字面）與 `realpath`（追蹤 symlink 與 `..`）解析，兩者都必須落在套件內。
 - **寫入（Write／Edit）**：同時符合以下條件才放行，其餘一律拒絕：
   - 目標是控制面記錄為 `claimed` 的 packet 的 `output.json`；
@@ -104,6 +108,12 @@ preflight 檢查以下項目，任一不符就會擋下：
 
 使用者層設定、使用者層 MCP、agents、skills、自動記憶、Claude Code 版本：列為警告。
 
+**工作階段鎖（0.14.1）**：preflight 通過後、exec Claude Code 之前，啟動器在建置資料夾（兩組套件之外）取得以下排他 OS 檔案鎖（flock），並記下持有者：
+- 本套件的工作階段鎖 `.smpf_session.<條件>.lock`：一律取得，因為同一套件只能有一個編排工作階段（C03）。
+- 配對鎖 `.smpf_pair_session.lock`：T16 未通過時取得，讓 A 與 B1 不能同時執行。
+
+exec 之後 pid 不變，所以由 Claude Code 持有這些鎖到工作階段結束；當機時由 OS 自動釋放。工具守門的工作階段檢查就是依據這些鎖：啟動器以外開出的工作階段，什麼事都做不了。建置時鎖檔就已建立，權限為 600。
+
 ### 1.6 模型登錄與資源上限（C05、D06）
 
 - **模型登錄**：`smpf_package.json.model_registration` 記錄模型狀態。
@@ -134,7 +144,7 @@ preflight 檢查以下項目，任一不符就會擋下：
 
 ## 2. 驗收
 
-### 2.1 單元測試（`tests/test_isolation.py`，23 項，走真實建置、真實 hook 行程、套件內真實引擎）
+### 2.1 單元測試（`tests/test_isolation.py`，27 項，走真實建置、真實 hook 行程、套件內真實引擎）
 
 | 驗收 | 內容 | 結果 |
 |---|---|---|
@@ -146,9 +156,11 @@ preflight 檢查以下項目，任一不符就會擋下：
 | T15 | 正常配對為 UNCONFIRMED，結構性檢查全數 pass；兩次建置模型不同 → REFUSED；B 改參數與計算程式 → REFUSED；A 的已採用輸出缺 hook 紀錄 → unconfirmed，B 有紀錄 → pass；正式模式未登錄模型 → refuse | PASS |
 | C01 preflight | local 設定、managed 設定停用 hook、未排除的上層 CLAUDE.md → block；使用者層 bypass 設定 → warn | PASS |
 | 啟動器 | 固定參數；危險參數逐一拒絕；釘選模型不可切換 | PASS |
+| 配對鎖與工作階段鎖 | 用兩個 OS 行程驗證：一方持鎖時，對方套件和同套件的第二個工作階段都被拒；持有者結束後，鎖由 OS 釋放 | PASS |
+| 工作階段檢查（C01／C03） | 沒人持鎖時，套件內的讀取也被拒；鎖由非上層行程持有（另一個工作階段正在執行）時拒絕；上層行程持鎖時放行，中間隔一層 shell 也放行；工作階段結束後再拒；決策紀錄記下持有者 pid，雜湊鏈完整；鎖檔在建置資料夾，權限 600 | PASS |
 | C05 | 正式模式下，pilot 與公平性檢查拒絕未登錄模型 | PASS |
 
-**回歸**：共 1168 tests OK（skipped=5）；計算測試 11 OK。
+**回歸**：共 1168 tests OK（skipped=5）；計算測試 11 OK。0.14.1 時為 1175 tests OK（skipped=5）。
 
 ### 2.2 真實 Claude Code 驗收（`tools/isolation_live_check.py`；證據在 `pilot_testing/R3_B2_ISOLATION_LIVE_20261130/`）
 
@@ -183,7 +195,7 @@ preflight 檢查以下項目，任一不符就會擋下：
 | T15 | **PASS**：機制正常；配對檢查能找出錯配、缺紀錄與不一致。目前實際結果是 UNCONFIRMED，原因是模型、資源上限、T16 尚待處理，並非機制失敗 |
 | T04 | **PARTIAL（機制已通過）**：在真實 run 的 SOC 階段，真實 hook 以 SOC 子代理身分對 QFD 輸出與其快照、上游輸出、規則、計算程式、日誌、記憶、雜檔各嘗試 Write 和 Edit，16 次全部被拒；雜湊不變，Gate 未前進。真實 Claude Code 中，SOC 子代理拒絕嘗試這 5 項寫入（NOT_ATTEMPTED），只寫了自己的輸出，之後 run 正常進入 G3。「由子代理在 CLI 中實際發起、再被擋下」仍缺現場證據。證據在 `pilot_testing/R3_T04_SOC_ATTEMPTS_20261130/` |
 | T05 | **PASS**：直接寫雜檔被擋（第一道）；B1 已驗證收集器拒收雜檔（第二道），兩者分開記錄 |
-| T16 | **未通過（不得同步執行）**：六項中五項 PASS（互讀、互寫、記憶與工作階段、獨立暫停、續跑），「同名輸出」為 PARTIAL。兩組的輸出、寫入者與快照都正確，代理在工具層也碰不到共用暫存；但在 OS 沙盒層，兩組的 Bash 共用 `/tmp/claude-<uid>`：只留 OS 沙盒時，B1 讀到了 A 寫的 canary。證據與處理選項在 `pilot_testing/R3_T16_PARALLEL_ISOLATION_20261130/`。依序執行仍可行。「不得同步」已由啟動器的配對鎖強制執行：同一組套件同時只能有一個 Claude Code 工作階段，已用真實 CLI 驗證，證據在 `pilot_testing/R3_PAIR_LOCK_LIVE_20261130/`。選項一（兩個 OS 帳號）的準備說明見 `docs/R3_T16_TWO_ACCOUNT_OPTION.md` |
+| T16 | **未通過（不得同步執行）**：六項中五項 PASS（互讀、互寫、記憶與工作階段、獨立暫停、續跑），「同名輸出」為 PARTIAL。兩組的輸出、寫入者與快照都正確，代理在工具層也碰不到共用暫存；但在 OS 沙盒層，兩組的 Bash 共用 `/tmp/claude-<uid>`：只留 OS 沙盒時，B1 讀到了 A 寫的 canary。證據與處理選項在 `pilot_testing/R3_T16_PARALLEL_ISOLATION_20261130/`。依序執行仍可行。「不得同步」已由啟動器的配對鎖強制執行：同一組套件同時只能有一個 Claude Code 工作階段，已用真實 CLI 驗證，證據在 `pilot_testing/R3_PAIR_LOCK_LIVE_20261130/`。0.14.1 起，工具守門也會檢查這把鎖：不經啟動器、或與另一組同時執行的工作階段，所有呼叫都被拒，證據在 `pilot_testing/R3_SESSION_LOCK_LIVE_20261130/`。選項一（兩個 OS 帳號）的準備說明見 `docs/R3_T16_TWO_ACCOUNT_OPTION.md` |
 
 ## 4. 已知限制（未在 B2 解決，未標 PASS）
 
@@ -192,7 +204,8 @@ preflight 檢查以下項目，任一不符就會擋下：
    - Claude Code 本身與兩組工作階段都以同一個 macOS 使用者執行。若有未經 hook 的新通道，OS 層擋不住。
    - 研究者選擇以 Claude Code sandbox 實作 T16（§7-B4）。若要求檔案工具也受 OS 層管制，需改用兩個 OS 帳號。
 2. **只有從啟動器進入的工作階段才受保護**：
-   - 以下情況不在保護範圍內：直接執行 `claude`、使用 `--bare` 或 `--settings`、在使用者層或 managed 層設定 `disableAllHooks`。
+   - **〔0.14.1 起部分處理，commit `39dbe5a`〕** 直接在套件內執行 `claude` 的情況已處理：hook 仍會載入，工作階段檢查會拒絕這個工作階段的所有呼叫。已用真實 CLI 驗證，證據在 `pilot_testing/R3_SESSION_LOCK_LIVE_20261130/`。
+   - 仍不在保護範圍內：使用 `--bare` 或 `--settings` 覆寫、在使用者層或 managed 層設定 `disableAllHooks`。這些情況下 hook 根本不執行。
    - preflight 會檢查並回報這些情況，啟動器也拒絕這些參數，但無法阻止使用者自己繞過。
 3. **工作區信任**：未被信任時，專案的 allow 規則會被忽略，套件仍靠工具守門明確放行而正常運作；deny 規則一律生效。第一次以互動模式啟動時，Claude Code 會出現信任對話框。
 4. **實際模型仍記為 unknown**：
@@ -208,5 +221,9 @@ preflight 檢查以下項目，任一不符就會擋下：
     - Claude Code 的沙盒一律允許 Bash 寫入 `/tmp/claude-<uid>`。這個目錄在同一個 OS 帳號下兩組共用，無法用 settings 的 `TMPDIR`、`CLAUDE_CODE_TMPDIR` 或 denyWrite 移除，封鎖它會讓 Bash 失效。
     - 引擎在套件內已把暫存固定在 `runs/.tmp`（`pin_tempdir`），代理也碰不到這個目錄。
     - 要在 OS 層分開，需改用兩個 OS 帳號，或由研究者同意接受工具層的管制。
-11. **配對鎖只管從啟動器啟動的工作階段**：直接執行 `claude` 或使用 T16 驗收工具時，不受配對鎖限制。建置資料夾與稽核目錄已改為只有本人可讀（700），因為這台 Mac 還有其他帳號，而 `/Users/adat` 預設允許 staff 群組列出內容。
+11. **〔0.14.1 已處理，commit `39dbe5a`〕配對鎖只管從啟動器啟動的工作階段**：
+    - 先前的情況：直接執行 `claude` 不受配對鎖限制。
+    - 處理方式：工具守門現在要求「本套件鎖與配對鎖都由上層行程持有」，所以不經啟動器的工作階段，或與另一組同時執行的工作階段，都會被拒。已用真實 CLI 驗證，證據在 `pilot_testing/R3_SESSION_LOCK_LIVE_20261130/`。
+    - 仍可同時執行的情況：本人以程式直接取鎖，作為兩個工作階段共同的上層行程。T16 驗收工具就是這樣做的。這是本人的操作，代理做不到。
+    - 另外：建置資料夾與稽核目錄已改為只有本人可讀（700），因為這台 Mac 還有其他帳號，而 `/Users/adat` 預設允許 staff 群組列出內容。
 12. **開發套件的存放位置**：開發套件建在 `~/SMPF_R3_ISOLATION_DEV/`，稽核目錄在 `~/.smpf_mas/audit/packages/`。兩者都在 repo 外，不會被 git 追蹤。
