@@ -59,9 +59,10 @@ def fixture_answer(folder: Path, packet: dict, findings=None) -> dict:
 
 
 class Driver:
-    def __init__(self, folder, findings=None, bad_json_once=False, schema_invalid_once=False):
+    def __init__(self, folder, findings=None, bad_json_once=False, schema_invalid_once=False, malformed_once=None):
         self.folder, self.findings, self.bad = folder, findings, bad_json_once
         self.schema_invalid = schema_invalid_once
+        self.malformed = malformed_once  # a readable JSON answer whose `needs` has the wrong shape
         self.packets = []
 
     def answer_pending(self, pending):
@@ -71,6 +72,10 @@ class Driver:
             if self.bad and pk["task"] == "structure_needs":
                 self.bad = False
                 submit_output(pk, "{not json")  # unreadable: a technical failure (0.13.0, D07)
+                continue
+            if self.malformed is not None and pk["task"] == "structure_needs":
+                bad, self.malformed = self.malformed, None
+                submit_output(pk, json.dumps({"case_id": pk["case_id"], "needs": bad, "status": "proposed"}))
                 continue
             if self.schema_invalid and pk["task"] == "structure_needs":
                 self.schema_invalid = False  # readable JSON that misses required fields: returns to the agent
@@ -175,6 +180,40 @@ class TestClaudeCodeWorkflow(TmpCase):
         attempts = [p["attempt"] for p in drv.packets if p["task"] == "structure_needs"]
         self.assertEqual(attempts, [1, 2])
         self.assertEqual(len(log_events(run, "return_to_domain_agent")), 1)
+
+    def test_wrongly_shaped_needs_return_to_the_agent_instead_of_crashing(self):
+        """0.14.0 (B1 known limitation 6): `needs` that is not an array, or holds non-objects, is a SCHEMA_INVALID
+        return with a new packet - never a crash and never a silent empty (abstaining) needs list."""
+        for bad in ("not-a-list", ["x", 5], {"UR01": {}}):
+            with self.subTest(bad=bad):
+                folder = SYN[0]
+                case, run = self.mas(folder, backend=ClaudeCodeTaskBackend())
+                drv = Driver(folder, malformed_once=bad)
+                for _ in range(12):
+                    st = run.advance()
+                    if st["status"] != "awaiting_agent":
+                        break
+                    drv.answer_pending(st["pending_tasks"])
+                attempts = [p["attempt"] for p in drv.packets if p["task"] == "structure_needs"]
+                self.assertEqual(attempts, [1, 2])
+                self.assertEqual(len(log_events(run, "return_to_domain_agent")), 1)
+                run.close()
+
+    def test_condition_a_wrongly_shaped_needs_fail_the_hand_off_not_the_engine(self):
+        from smpf_mas.baseline import BaselineRun, run_single_llm
+        case = load_case(SYN[0])
+        st = run_single_llm(case, ClaudeCodeTaskBackend(), {}, self.runs)
+        rd = Path(st["run_dir"])
+        drv = Driver(SYN[0], malformed_once="not-a-list")
+        for _ in range(6):
+            if st["status"] != "awaiting_agent":
+                break
+            drv.answer_pending(st["pending_agent_tasks"])
+            st = BaselineRun.open(rd).advance()
+        self.assertNotEqual(st["status"], "awaiting_agent")
+        ev = [e for e in BaselineRun.open(rd).ctx.log.read()
+              if e["event_type"] == "handoff_validation" and e["status"] == "invalid"]
+        self.assertTrue(any("needs must be an array" in " ".join(e["details"]["errors"]) for e in ev))
 
     def test_unauthorised_case_writes_no_packet(self):
         case = load_case(SYN[0])

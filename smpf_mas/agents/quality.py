@@ -767,7 +767,7 @@ class QualityChecker(Agent):
         if env is None:
             issues.append(make_issue(g, "NO_STAGE_OUTPUT", "return", "stage1/needs", "need structurer output missing"))
             return self._finish(g, attempt, issues, refs)
-        for e in handoff.validate("stage1/needs", env):
+        for e in handoff.validate("stage1/needs", env) + list(env.get("format_errors") or []):
             issues.append(make_issue(g, "SCHEMA_INVALID", "return", "stage1/needs", e))
         excluded = self._exclusions(g)
         seen, texts = set(), {}
@@ -981,7 +981,7 @@ class QualityChecker(Agent):
                     and not [x for x in r.get("linked_need_ids") or [] if x in needs]}
         expected_schema = {f"requirements[{i}] $.linked_need_ids: fewer than 1 items"
                            for i, r in enumerate(env.get("requirements", [])) if r.get("requirement_id") in unlinked}
-        for e in handoff.validate("stage2/requirements", env):
+        for e in (handoff.validate("stage2/requirements", env) + list(env.get("format_errors") or [])):
             if e not in expected_schema:
                 issues.append(make_issue(g, "SCHEMA_INVALID", "return", "stage2/requirements", e))
         issues += self._invalid_output_issues(g, "stage2/requirements", env)
@@ -1295,7 +1295,7 @@ class QualityChecker(Agent):
         if env is None:
             issues.append(make_issue(g, "NO_STAGE_OUTPUT", "return", "stage3/soc", "SOC output missing"))
             return self._finish(g, attempt, issues, refs)
-        for e in handoff.validate("stage3/soc", env):
+        for e in (handoff.validate("stage3/soc", env) + list(env.get("format_errors") or [])):
             issues.append(make_issue(g, "SCHEMA_INVALID", "return", "stage3/soc", e))
         issues += self._invalid_output_issues(g, "stage3/soc", env)
         reqs, _ = approved_requirements(self.mem)

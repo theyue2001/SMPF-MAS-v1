@@ -82,6 +82,8 @@ class BaselineRun:
     def _checked(self, key: str) -> dict:
         payload = self.v.get(key)
         errs = handoff.validate(key, payload)
+        if isinstance(payload, dict):  # 0.14.0: a wrongly shaped answer (normalize_needs_payload) is a hand-off error
+            errs += list(payload.get("format_errors") or [])
         self.ctx.log.event("handoff_validation", stage=key.split("/")[0], agent_id=AGENT,
                            status="ok" if not errs else "invalid", details={"key": key, "errors": errs[:20]})
         if errs:

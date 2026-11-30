@@ -151,7 +151,9 @@ class Agent:
     def _envelope_lists(payload, provenance=None):
         if isinstance(payload, dict):
             conf, errs = normalize_conflicts(payload.get("conflicts"), strict=provenance == "claude_code_subagent")
-            return list(payload.get("uncertainties") or []) + errs, conf
+            unc = payload.get("uncertainties")
+            unc = unc if isinstance(unc, list) else ([unc] if isinstance(unc, str) and unc else [])
+            return list(unc) + errs, conf
         return [], []
 
     @staticmethod
@@ -307,8 +309,16 @@ def normalize_needs_payload(result, case_id: str) -> dict:
     payload = result.payload
     unc, conf = [], []
     dedup, review = None, []
+    format_errors = []  # 0.14.0: a wrongly shaped answer is reported to QC (SCHEMA_INVALID -> return), never a crash
     if isinstance(payload, dict):
-        needs = list(payload.get("needs") or [])
+        raw = payload.get("needs")
+        if raw is None:
+            needs = []
+        elif isinstance(raw, list):
+            needs = list(raw)
+        else:
+            needs = []
+            format_errors.append(f"needs must be an array, got {type(raw).__name__}")
         u, conf = Agent._envelope_lists(payload, result.provenance)
         unc += u
         dedup = payload.get("dedup_review")
@@ -320,7 +330,10 @@ def normalize_needs_payload(result, case_id: str) -> dict:
         unc.append("no structured needs generated: " + Agent._no_output_note(result))
     alts = {r.get("need_id"): [a for a in (r.get("alternatives") or []) if isinstance(a, dict)] for r in review}
     out = []
-    for n in needs:
+    for i, n in enumerate(needs):
+        if not isinstance(n, dict):
+            format_errors.append(f"needs[{i}] must be an object, got {type(n).__name__}")
+            continue
         n = dict(n)
         n.setdefault("case_id", case_id)
         if n.get("importance") is not None:
@@ -341,6 +354,8 @@ def normalize_needs_payload(result, case_id: str) -> dict:
            "conflicts": conf, "status": "proposed" if out else "abstain"}
     if review:
         env["classification_review"] = review
+    if format_errors:
+        env["format_errors"] = format_errors
     if isinstance(payload, dict):  # 0.6.0 (v0.10.7 G1): kept verbatim; checked at G1, never filled by the engine
         for k in rules_v0107.V0107_STAGE1_KEYS + rules_v0108.STAGE1_KEYS:  # 0.10.0: + v0.10.8 evidence_audit
             if k in payload:
@@ -753,12 +768,21 @@ def normalize_stage_payload(result, case_id: str, items_key: str, extra: dict | 
     missing (the Gate reports it; the engine never fills it)."""
     payload = result.payload
     unc, conf = [], []
+    format_errors = []  # 0.14.0: wrong shapes go to QC as SCHEMA_INVALID (return), never a crash or a silent abstain
+
+    def as_list(value, name):
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return list(value)
+        format_errors.append(f"{name} must be an array, got {type(value).__name__}")
+        return []
     env = {"case_id": case_id, items_key: []}
     env.update({k: list(v) for k, v in (extra or {}).items()})
     if isinstance(payload, dict):
-        env[items_key] = list(payload.get(items_key) or [])
+        env[items_key] = as_list(payload.get(items_key), items_key)
         for k in (extra or {}):
-            env[k] = list(payload.get(k) or [])
+            env[k] = as_list(payload.get(k), k)
         for k in keep:
             if k in payload:
                 env[k] = payload[k]
@@ -768,8 +792,16 @@ def normalize_stage_payload(result, case_id: str, items_key: str, extra: dict | 
         env[items_key] = list(payload)
     else:
         unc.append(f"no {items_key} generated: " + Agent._no_output_note(result))
-    env[items_key] = [dict(x, case_id=x.get("case_id", case_id)) for x in env[items_key]]
+    items = []
+    for i, x in enumerate(env[items_key]):
+        if isinstance(x, dict):
+            items.append(dict(x, case_id=x.get("case_id", case_id)))
+        else:
+            format_errors.append(f"{items_key}[{i}] must be an object, got {type(x).__name__}")
+    env[items_key] = items
     env.update(uncertainties=unc, conflicts=conf, status="proposed" if env[items_key] else "abstain")
+    if format_errors:
+        env["format_errors"] = format_errors
     return env
 
 
