@@ -111,7 +111,7 @@ def run_claude(cmd: list[str], cwd: Path, env: dict, out: Path, name: str) -> di
     init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
     session_env = {k: init.get(k) for k in ("tools", "agents", "mcp_servers", "permissionMode", "model",
                                             "sandbox_enabled", "additional_directories", "claude_code_version")}
-    return {"cmd": [c if len(c) < 400 else c[:400] + "..." for c in cmd], "exit": p.returncode,
+    return {"cmd": cmd, "exit": p.returncode,
             "seconds": round(time.time() - t0, 1), "session_id": res.get("session_id"),
             "result_text": (res.get("result") or "")[:3000], "is_error": res.get("is_error"),
             "permission_denials": res.get("permission_denials"), "model_usage": sorted((res.get("modelUsage") or {})),

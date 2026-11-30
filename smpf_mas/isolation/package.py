@@ -259,11 +259,16 @@ def _git_state() -> dict:
 
 
 def _claude_version() -> str | None:
-    try:
-        from ..pilot.environment import claude_code_version
-        return claude_code_version()
-    except Exception:  # pragma: no cover
+    """The version of the `claude` on PATH - the one start_claude.sh runs (not CLAUDE_CODE_EXECPATH, which names
+    the binary of the session that happens to call the engine)."""
+    exe = shutil.which("claude")
+    if not exe:
         return None
+    try:
+        p = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):  # pragma: no cover
+        return None
+    return p.stdout.strip() or None if p.returncode == 0 else None
 
 
 def _ancestor_claude_md(path: Path) -> list[str]:
