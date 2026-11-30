@@ -186,6 +186,12 @@ ENGINE_VERSION = "0.12.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.12.1 version marker only (D-20, researcher's choice 2026-11-22): runs made after the Round 6 labelling
                           # fixes (SIMULATED provenance, k placeholders, legacy 'verified_resolved' wording, entries_fingerprint) are
                           # distinguishable from earlier 0.12.0 runs. No methodology, formula or calculation change.
+                          # 0.11.3 workflow correction (no methodology change; merged into the 0.12.1 line, ENGINE_VERSION unchanged): a targeted G1 adjudication request no longer
+                          # demands a human answer to SEMANTIC_QC_NOT_PERFORMED when the retry limit was reached before any
+                          # semantic review was spent (0.4.9 P2a). The issue stays open and non-waivable; the revised output
+                          # is reviewed by a full semantic QC and G1 passes only on that completed review.
+                          # fix-branch addition (no methodology change; pilot SANDBOX of condition A, DEVELOPMENT only): pilot-simulate-k / pilot-simulate-soc,
+                          # k fallback RD-SIMK-FALLBACK-20261130 (see docs/DECISION_REGISTER_SUPPLEMENT.md).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
