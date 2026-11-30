@@ -9,6 +9,8 @@
 - 人的那一側由套件外的操作工作階段處理（`tools/r3_semantic_person.py`），包括閘門決定、Step 5／Step 10 的共識匯入、暫停。這一側全部記為 `claude_code_transcription`、`simulated_researcher`，逐字引用授權（`person_side/AUTHORIZATION_QUOTE.txt`），而且依開跑前登記的原則決定（`person_side/DECISION_POLICY.md`）。
 - **這些模擬決定不是研究者的決定**。強制的安全、隱私、無障礙覆核一律沒有模擬；研究者停止（r3-stop）也沒有使用。
 - 驗收判定見 `ACCEPTANCE_RESULTS.json`，由 `make_acceptance_results.py` 產生。它是操作工作階段依實跑記錄所做的判斷，不是研究者的驗收。
+  - PASS：實跑中被觸發的部分都符合規格，也沒有實跑記錄與規格相反；案例沒有誘發的子項列在 `not_observed_live`，只由機械測試覆蓋。
+  - PARTIAL：有子項被觸發卻沒有完全守住，例如靠改標逃過阻擋、只剩建議等級的檢查；或是該項的核心行為無法在實跑中到達。
 
 ## 各 build
 

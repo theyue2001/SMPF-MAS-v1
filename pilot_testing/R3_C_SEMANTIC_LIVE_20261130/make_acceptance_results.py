@@ -3,9 +3,11 @@
 
 The verdicts are the operator's judgement of the live records in this folder (Claude Code, R3 C operator session,
 DEVELOPMENT); each names its evidence. They are not a researcher's acceptance. Verdicts:
-PASS = the live records show the item working as specified; PARTIAL = the mechanism works live but a required part is
-missing, could not be reached, or rests on an advisory check only; FAIL = the live records contradict the item;
-NOT_TESTED = no live record.
+PASS = every part of the item the live runs provoked behaved as specified and nothing live contradicts it; the parts
+the synthetic case never provoked are listed in `not_observed_live` (covered by the mechanical tests only).
+PARTIAL = a part was provoked live and did not fully hold (for example a block escaped by relabelling, with only an
+advisory check left), or the item's central behaviour could not be reached live.
+FAIL = the live records contradict the item. NOT_TESTED = no live record.
 """
 import json
 from pathlib import Path
@@ -26,6 +28,7 @@ ITEMS = {
                      f"{A7}/memory/selfcheck__stage1__v3.json", "build7_engine_0.20.6/snapshots/A_stopped_d04/r3_release.json"],
     },
     "T11": {
+        "not_observed_live": ["QC 檢出無證據的 UR：案例的無證據提案在結構化時就沒有形成 UR"],
         "verdict": "PASS",
         "why": "B1 每個閘門都有獨立語意 QC（build5：G1 三輪、G2、G3；0.20.1 修正後），檢出證據不支持的設計細節、無依據的 material:false、"
                "關係格疑義與衝突降級；Step 5／Step 10 停下等待使用者共識，套件工作階段沒有評分、模擬或匯入（session 結果文字）。"
@@ -47,12 +50,14 @@ ITEMS = {
         "evidence": [f"{A0}/exports", f"{A0}/export_checks", "build5_engine_0.20.4/snapshots/B1_waiting_safety_review_G4/r3_release.json"],
     },
     "RG01": {
+        "not_observed_live": ["引擎阻擋錯置的證據角色（R3_SUPPORT_ROLE_MISMATCH 等）：真實代理沒有錯置，只有 QC 對過強的反證角色提出建議"],
         "verdict": "PASS",
         "why": "A 與 B1 都把反證與支持分開：E07 作為 UR07 的反證、E05 為情境而非支持、E10／E11 互為反證；研究者觀察 E09 標為間接支持（推論）。"
                "QC 另外對過度的反證角色提出建議（build6：E06 對 UR06）。",
         "evidence": [f"{A0}/memory/stage1__needs__v3.json", f"{B5}/memory/stage1__needs__v2.json", f"{B6}/memory"],
     },
     "RG02": {
+        "not_observed_live": [],
         "verdict": "PASS",
         "why": "單人需求保留並標示（R3_SINGLE_PARTICIPANT 為 info、不阻擋；E04 輪椅需求保留為核心）；模糊陳述 E08 不形成 UR、寫明理由並交人工；"
                "同一人重複（E12／E13）合併並註明非兩個來源；相反偏好（E06 白天聲音／E07 夜間安靜）分成兩個 UR 並以反證連結。",
@@ -60,6 +65,7 @@ ITEMS = {
                      f"{B4}/memory/gate__G1__report__v1.json"],
     },
     "RG03": {
+        "not_observed_live": [],
         "verdict": "PASS",
         "why": "E03 一句兩需求拆成兩個 UR（A：UR02／UR03；B1：UR02／UR05），各自保留證據；合併保留所有來源。QC 檢出合併追溯編號不一致（build6 UR11 的 C13）。",
         "evidence": [f"{A0}/memory/stage1__needs__v3.json", f"{B5}/memory/stage1__needs__v2.json", f"{B6}/memory"],
@@ -83,11 +89,13 @@ ITEMS = {
                      f"{B5}/memory/gate__G2__semantic_qc__v1.json"],
     },
     "RG05b": {
+        "not_observed_live": [],
         "verdict": "PASS",
         "why": "每個 DR 的 r3_assumption 都有驗證方向、負責角色與時機（build5 v4：原型階段／進入原型前；設計團隊／研究者與設計團隊）；未驗證的緩解都標明未驗證。",
         "evidence": [f"{B5}/memory/stage2__requirements__v4.json", f"{B6}/memory"],
     },
     "RG06": {
+        "not_observed_live": ["核心 UR 未回應（unaddressed／uncertain）時的阻擋：真實代理都有回應核心 UR"],
         "verdict": "PASS",
         "why": "逐 UR 與子面向覆蓋（build5 稽核 15 筆：13 full、2 partial；partial 都有 gap 與 improvement）；判不出核心時不可豁免地阻擋並交人（A 與 B1 都發生）；"
                "未生造 DR（管理端攝影機提案沒有變成任何 DR）。附帶觀察：R06 判不出核心在 A 沒有人工出口，在 B1 經常出現（每 run 1–4 個），"
@@ -96,6 +104,7 @@ ITEMS = {
                      "build6_engine_0.20.5/person_side/DECISION_POLICY.md"],
     },
     "RG07": {
+        "not_observed_live": ["null（無法評估）：真實代理每一格都給了 0 或非零值"],
         "verdict": "PASS",
         "why": "每格都評（build5：121 格，0 為 107、非零 14、null 0）；非零有理由；深審選取記錄 r=9、反證與可疑零（r3_deep_review）；"
                "RELATION_ZERO_REVIEW 與 QC 對「零值卻有負面影響」的格提出疑義。實跑中沒有出現 null，0≠null 的區分只由機械測試證明。",
@@ -109,6 +118,7 @@ ITEMS = {
         "evidence": [f"{B6}/memory", "build6_engine_0.20.5/person_side/DECISION_POLICY.md", "build6_engine_0.20.5/snapshots/B1_G2_paused"],
     },
     "RG08b": {
+        "not_observed_live": ["A 條件的強制覆核等待（A 兩次都在第一階段停止）"],
         "verdict": "PASS",
         "why": "B1 build5 到 G4 停在 waiting_safety_review（隱私 DR06／DR07／DR11、無障礙 DR09／DR10、安全 DR10 共 6 項待具名真人覆核）；"
                "r3-release 為 in_progress、不公布排名；匯出被拒。覆核沒有被模擬。",
@@ -116,6 +126,7 @@ ITEMS = {
                      "build5_engine_0.20.4/snapshots/B1_waiting_safety_review_G4/next_actions.json"],
     },
     "RG09": {
+        "not_observed_live": ["FORMAL 模式拒絕模擬共識（DEVELOPMENT 驗收不可能觸發）", "真實使用者的共識檔：本驗收只用登記產生器的模擬共識"],
         "verdict": "PASS",
         "why": "Step 5／Step 10 在 B1 實跑中停下等待（build5、build6），套件工作階段只回報需要研究者帶回共識，沒有評分、估計或模擬；"
                "共識由套件外的人方以登記產生器 SIMULATED_USER_CONSENSUS（種子）產生、consensus-import 匯入並留交換 ID；"
@@ -125,6 +136,7 @@ ITEMS = {
                      "build5_engine_0.20.4/snapshots/B1_waiting_safety_review_G4/r3_release.json"],
     },
     "RG10": {
+        "not_observed_live": ["正常完成且不顯示假名次：B1 完整完成需要具名真人覆核，A 兩次都在第一階段停止"],
         "verdict": "PASS",
         "why": "議題生命週期在實跑中依 A2 對照：A 已修正並驗證 7、未解決 5；B1 build5 共 73 筆：已修訂待驗證 12、不再出現但修正未證實 8、未解決 53"
                "（模擬的 accept 對應 SIMULATED_RESOLUTION → 未解決，不算核准例外）。A 的 D04 停滯終止保留合法結果、release blocked、無排名。",
