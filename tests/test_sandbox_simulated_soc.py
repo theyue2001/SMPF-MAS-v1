@@ -12,7 +12,7 @@ from smpf_mas import sandbox_simulated_soc as sims
 from smpf_mas.baseline import BaselineRun
 from smpf_mas.util import read_json, write_json
 
-from tests.helpers import SYN
+from tests.helpers import SYN, submit_output
 from tests.test_rules_v0107 import answer
 from tests.test_sandbox_simulated_importance import SimKBase
 
@@ -44,7 +44,7 @@ class SimSocBase(SimKBase):
                             a["ratings"][d] = None
                         if (null_dims or {}).get(a["requirement_id"]):
                             a["status"] = null_dims[a["requirement_id"]]
-                Path(pk["output_path"]).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(out, ensure_ascii=False), encoding="utf-8")
         return folder, run, res
 
 

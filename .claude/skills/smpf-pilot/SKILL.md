@@ -16,9 +16,13 @@ A pilot lives in its own folder (default `pilot_testing/<PILOT_ID>/`). Every run
 
 ## 2. Drive (repeat; at most 40 iterations per call)
 1. `python -m smpf_mas pilot next <pilot_dir>` and read the JSON.
-2. For each `dispatch_subagent` action with `answered: false` (any run): call the Agent tool with `subagent_type` = the action's `subagent` and the prompt
+2. For each `dispatch_subagent` action with `answered: false` (any run): if it has a `claim_command` (engine 0.13 control
+   plane), run it FIRST and dispatch only if it succeeded; a refused claim (exit code 3) means another session owns the run
+   or already dispatched the packet: STOP and report it. Then call the Agent tool with `subagent_type` = the action's `subagent` and the prompt
    `Task packet: <packet_path>. Read it and write your JSON output to the output_path it names. Do nothing else.`
    One fresh subagent per packet. Never pass anything from one run's packet or output into another's.
+   Any engine refusal (`PROVENANCE_COMPROMISED`, `TECHNICAL_RETRIES_EXHAUSTED`, `RUN_BUSY`, ...) is a STOP; never delete,
+   move or rewrite files under a run dir.
 3. Right after each subagent returns, transcribe the usage the harness reported for that call (total tokens, tool uses, duration in ms) exactly as shown — never estimate or round:
    `python -m smpf_mas pilot record-usage <pilot_dir> --packet <packet_path> --total-tokens N --tool-uses N --duration-ms N --orchestrator-model <model ID>`
    If the harness showed no usage, skip this step and say so in the report (the gap stays visible; OD-17).

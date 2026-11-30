@@ -16,7 +16,7 @@ from smpf_mas.agents.backends import ClaudeCodeTaskBackend
 from smpf_mas.util import read_json
 from smpf_mas.workflow import DecisionError
 
-from tests.helpers import SYN, TmpCase, decide, log_events
+from tests.helpers import SYN, TmpCase, decide, log_events, submit_output
 from tests.test_phase3_claude_code import fixture_answer
 
 NULL_CELL = ("DR01", "UR03")
@@ -77,7 +77,7 @@ class G2Driver:
                                         "correlation": "weak_positive", "status": self.roof_status,
                                         "evidence_ids": ans["requirements"][0]["evidence_ids"][:1],
                                         "rationale": "the evidence shows the user could not find it (overstated)"}]
-            Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+            submit_output(pk, json.dumps(ans, ensure_ascii=False), encoding="utf-8")
 
 
 def revision(**over):
@@ -332,7 +332,7 @@ class TestG2TargetedRevision(TmpCase):
         nqc = [i for i in run.requests()[-1]["issues"] if i["code"] == "SEMANTIC_QC_NOT_PERFORMED"]
         self.assertTrue(nqc and all(not i["waivable"] for i in nqc))
         # an output written later for the withdrawn task is never ingested
-        Path(orphan[0]["output_path"]).write_text(json.dumps({"status": "completed", "findings": []}), encoding="utf-8")
+        submit_output(orphan[0], json.dumps({"status": "completed", "findings": []}), encoding="utf-8")
         n_recs = len(qc._qc_records("G2"))
         run.advance()
         self.assertEqual(len(qc._qc_records("G2")), n_recs)

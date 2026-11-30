@@ -6,7 +6,7 @@ from pathlib import Path
 from smpf_mas.agents.backends import ClaudeCodeTaskBackend
 from smpf_mas.util import read_json
 
-from tests.helpers import SYN, TmpCase, log_events
+from tests.helpers import SYN, TmpCase, log_events, submit_output
 from tests.test_phase3_claude_code import Driver, fixture_answer
 
 
@@ -22,7 +22,7 @@ class TestAutoRetry(TmpCase):
                     seen["qc"] += 1
                     if seen["qc"] <= bad_qc_runs:
                         ans["checklist_results"] = ans["checklist_results"][:-1]  # incomplete ledger
-                Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(ans, ensure_ascii=False), encoding="utf-8")
             st = run.advance()
         return case, run, st, seen
 

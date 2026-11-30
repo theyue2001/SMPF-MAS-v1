@@ -18,7 +18,7 @@ from smpf_mas.reviewer import review_until_blocked
 from smpf_mas.util import read_json
 from smpf_mas.workflow import DecisionError, validate_config, _bind_ur_limit_policy
 
-from tests.helpers import SYN, SYN_CONFIG, TmpCase, test_decision
+from tests.helpers import SYN, SYN_CONFIG, TmpCase, test_decision, submit_output
 from tests.test_rules_v0107 import answer as answer_v0107
 
 V8 = "v0.10.8"
@@ -609,7 +609,7 @@ class TestV0108Run(TmpCase):
                 for t in st["pending_tasks"]:
                     pk = read_json(t["packet_path"])
                     packets.append(pk)
-                    Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk, n_urs=n_urs), ensure_ascii=False),
+                    submit_output(pk, json.dumps(answer(folder, pk, n_urs=n_urs), ensure_ascii=False),
                                                        encoding="utf-8")
             return run.state()
         st = pump()
@@ -680,7 +680,7 @@ class TestV0108Run(TmpCase):
             for pk in pks:
                 if pk["task"] == "structure_needs":
                     audited = set(pk["inputs"]["handbook_v0108"]["audit_every_evidence_id"])
-                Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
         self.assertIsNotNone(qc1)
         self.assertEqual(qc1["inputs"]["gate_id"], "G1")
         cited = {e for n in qc1["inputs"]["stage_output"]["needs"] for e in n["evidence_ids"]}
@@ -767,7 +767,7 @@ class TestV0108Run(TmpCase):
             for t in res["pending_agent_tasks"]:
                 pk = read_json(t["packet_path"])
                 packets.append(pk)
-                Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
         self.assertEqual(res["status"], "completed", res)
         needs_pk = next(pk for pk in packets if pk["task"] == "structure_needs")
         self.assertIn("handbook_v0108", needs_pk["inputs"])
@@ -807,7 +807,7 @@ class TestV0108Run(TmpCase):
                     break
                 for t in res["pending_agent_tasks"]:
                     pk = read_json(t["packet_path"])
-                    Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
+                    submit_output(pk, json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
         finally:
             vc.verify = real
         self.assertEqual(res["status"], "failed")

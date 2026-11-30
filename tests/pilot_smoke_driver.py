@@ -16,6 +16,7 @@ from smpf_mas.reviewer import ROLE, review_until_blocked
 from smpf_mas.runlock import run_lock
 from smpf_mas.util import ROOT, read_json, write_json
 from smpf_mas.workflow import MASRun
+from tests.helpers import submit_output
 
 SYN01 = ROOT / "07_Pilot_Cases" / "synthetic_01"
 SYN_CONFIG = ROOT / "configs" / "synthetic_engineering_test.json"
@@ -103,7 +104,7 @@ def drive(pdir: Path, folder: Path, max_loops: int = 80) -> dict:
             for a in run["actions"]:
                 if a["type"] == "dispatch_subagent" and not a["answered"]:
                     pk = read_json(a["packet_path"])
-                    Path(a["output_path"]).write_text(json.dumps(answer_packet(folder, pk), ensure_ascii=False),
+                    submit_output(a, json.dumps(answer_packet(folder, pk), ensure_ascii=False),
                                                       encoding="utf-8")
                     core.record_usage(pdir, a["packet_path"], 0, 0, 0, source=SMOKE_USAGE_SOURCE)
                     answered += 1

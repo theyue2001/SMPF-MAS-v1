@@ -29,7 +29,7 @@ from smpf_mas.agents.backends import ClaudeCodeTaskBackend
 from smpf_mas.reviewer import review_until_blocked
 from smpf_mas.util import read_json
 
-from tests.helpers import SYN, SYN_CONFIG, TmpCase, test_decision
+from tests.helpers import SYN, SYN_CONFIG, TmpCase, test_decision, submit_output
 from tests.test_v0108 import answer
 from tests.test_v0109 import FakeView
 
@@ -304,7 +304,7 @@ class TestDevRun(TmpCase):
                     return st
                 for t in st["pending_tasks"]:
                     pk = read_json(t["packet_path"])
-                    Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
+                    submit_output(pk, json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
             return run.state()
         pump()
         req = run.requests()[0]

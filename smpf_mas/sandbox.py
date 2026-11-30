@@ -28,7 +28,7 @@ SANDBOX_SCHEMA = "smpf-pilot-sandbox/1"
 CORE_FILES = ("run.json", "execution_log.jsonl", "memory.sqlite")
 SANDBOX_DIRNAME = "PILOT_SANDBOX"
 SANDBOX_BANNER = "PILOT SANDBOX - NOT A G1 APPROVAL / 非 G1 核准結果（試行用途，不是正式評估）"
-SKIP_ON_COPY = (".lock", runguard.OWNER_FILE, SANDBOX_FILE)
+SKIP_ON_COPY = (".lock", ".run.lock", runguard.OWNER_FILE, SANDBOX_FILE)
 
 
 class SandboxError(RuntimeError):
@@ -66,10 +66,15 @@ def core_hashes(run_dir) -> dict:
     return {n: (_sha256(run_dir / n) if (run_dir / n).exists() else None) for n in CORE_FILES}
 
 
+LOCK_FILES = (".lock", ".run.lock")  # coordination files (0.13.0 OS lock), not run content
+
+
 def tree_hashes(run_dir) -> dict:
-    """SHA-256 of every file under run_dir (relative posix path -> hash); used to prove isolation."""
+    """SHA-256 of every file under run_dir (relative posix path -> hash); used to prove isolation. The run's lock
+    files are coordination state, not content, and are left out (they are not copied into a sandbox either)."""
     run_dir = Path(run_dir)
-    return {p.relative_to(run_dir).as_posix(): _sha256(p) for p in sorted(run_dir.rglob("*")) if p.is_file()}
+    return {p.relative_to(run_dir).as_posix(): _sha256(p) for p in sorted(run_dir.rglob("*"))
+            if p.is_file() and not (p.parent == run_dir and p.name in LOCK_FILES)}
 
 
 def read(run_dir) -> dict | None:
@@ -128,6 +133,22 @@ def fork(parent_dir, *, purpose: str, decision_id: str, approved_by: str, approv
     ok, problems = verify_log(parent)
     if not ok:
         raise SandboxError(f"refused: the parent's execution log does not verify: {problems[:3]}")
+    # 0.13.0: hold the parent's OS write lock while copying (a writer holds it for every write; `.run.lock` itself
+    # always exists, so its presence says nothing - only acquiring it does). The parent is still only read.
+    from . import control
+    parent_lock = control.file_lock(parent / control.LOCK_NAME, timeout=1.0, describe={"cmd": "sandbox fork (read)"})
+    try:
+        parent_lock.__enter__()
+    except control.LockTimeout as exc:
+        raise SandboxError(f"refused: {parent} is being written by another process ({exc})") from exc
+    try:
+        return _fork_locked(parent, dest, info, purpose, decision_id, approved_by, approver_role, label)
+    finally:
+        parent_lock.__exit__(None, None, None)
+
+
+def _fork_locked(parent: Path, dest: Path, info: dict, purpose: str, decision_id: str, approved_by: str,
+                 approver_role: str, label: str) -> dict:
     before = core_hashes(parent)
     records = ExecutionLog(parent / "execution_log.jsonl", info["run_id"], info["condition_id"], info["case_id"]).read()
     head = records[-1] if records else {}
@@ -137,6 +158,9 @@ def fork(parent_dir, *, purpose: str, decision_id: str, approved_by: str, approv
         created = True
         if core_hashes(parent) != before:
             raise SandboxError("aborted: the parent run changed while it was being copied; nothing was kept")
+        from . import control
+        if control.enabled(dest):  # 0.13.0: own control id + audit mirror, parent's lease not inherited
+            control.rekey_copy(dest, reason=f"sandbox fork of {info['run_id']} ({decision_id})")
         copied = core_hashes(dest)
         if copied != before:
             raise SandboxError(f"aborted: the copy differs from the parent: {sorted(k for k in before if before[k] != copied[k])}")

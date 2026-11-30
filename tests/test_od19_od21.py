@@ -23,7 +23,7 @@ from smpf_mas.util import ROOT, read_json
 from smpf_mas.views import approved_needs, current_approval
 from smpf_mas.workflow import DecisionError, MASRun, validate_config
 
-from tests.helpers import SYN, SYN_CONFIG, TmpCase, decide, log_events, open_codes, test_decision
+from tests.helpers import SYN, SYN_CONFIG, TmpCase, decide, log_events, open_codes, test_decision, submit_output
 from tests.test_g1_adjudication import apply_decisions
 from tests.test_g2_targeted import apply_revision
 from tests.test_phase3_claude_code import fixture_answer
@@ -89,7 +89,7 @@ class OD19Driver:
                          "score_source": "ai_estimate", "status": "abstain",
                          "uncertainty_note": "synthetic stand-in: no importance judgement", "rubric_anchor": None}
                         for n in pk["inputs"]["importance_needed_for"]]
-            Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+            submit_output(pk, json.dumps(ans, ensure_ascii=False), encoding="utf-8")
 
     def tasks(self, name):
         return [p for p in self.packets if p["task"] == name]

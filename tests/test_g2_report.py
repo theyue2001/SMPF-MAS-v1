@@ -16,7 +16,7 @@ from smpf_mas.cases import load_case
 from smpf_mas.util import read_json
 from smpf_mas.workflow import MASRun
 
-from tests.helpers import SYN, TmpCase
+from tests.helpers import SYN, TmpCase, submit_output
 from tests.test_phase3_claude_code import fixture_answer
 
 QC_FINDING = {"subject": "DR01", "code": "RELATION_DOUBT", "evidence_ids": ["E002"],
@@ -57,7 +57,7 @@ class G2Driver:
                                 "status": "needs_review"}]
                 ans["conflicts"] = [CONFLICT]
                 ans["uncertainties"] = ["DR02 x UR03 left null: synthetic uncertainty"]
-            Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+            submit_output(pk, json.dumps(ans, ensure_ascii=False), encoding="utf-8")
 
 
 def state_digest(run_dir: Path) -> dict:

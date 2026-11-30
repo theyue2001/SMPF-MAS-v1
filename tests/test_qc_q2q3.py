@@ -17,7 +17,7 @@ from smpf_mas.agents.quality import QualityChecker
 from smpf_mas.util import read_json
 
 from tests import test_g2_targeted as e1
-from tests.helpers import SYN, TmpCase, decide
+from tests.helpers import SYN, TmpCase, decide, submit_output
 from tests.test_phase3_claude_code import fixture_answer
 
 IMPACT_FINDING = {"subject": "DR02", "code": "VAGUE_REQUIREMENT", "evidence_ids": [],
@@ -39,7 +39,7 @@ class QCDriver(e1.G2Driver):
                 self.packets.append(pk)
                 ans = fixture_answer(SYN[0], pk, {"G2": self.impact_findings})
                 self.impact_findings = None
-                Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(ans, ensure_ascii=False), encoding="utf-8")
             else:
                 rest.append(t)
         super().answer(rest)
@@ -105,7 +105,7 @@ class TestChecklistQC(Base):
                 if pk["task"] == "semantic_qc" and cut["n"] == 0:
                     cut["n"] += 1
                     ans["checklist_results"] = ans["checklist_results"][:-1]  # one item left unchecked
-                Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(ans, ensure_ascii=False), encoding="utf-8")
             st = run.advance()
         self.assertEqual((st["phase"], st["status"]), ("G1", "awaiting_human"))
         rec = self.qc(run, "G1")
@@ -118,7 +118,7 @@ class TestChecklistQC(Base):
         st = run.advance()
         pk = read_json(st["pending_tasks"][0]["packet_path"])
         self.assertEqual((pk["task"], pk["inputs"]["review_run"]), ("semantic_qc", 2))
-        Path(pk["output_path"]).write_text(json.dumps(fixture_answer(SYN[0], pk), ensure_ascii=False), encoding="utf-8")
+        submit_output(pk, json.dumps(fixture_answer(SYN[0], pk), ensure_ascii=False), encoding="utf-8")
         st = run.advance()
         self.assertTrue(QualityChecker.qualifies_for_approval(self.qc(run, "G1")))
         self.assertEqual(len(run.ctx.memory.get("human", case.case_id, "human/decisions") or []), 0)  # nobody decided
@@ -193,7 +193,7 @@ class TestQCCannotBeBypassed(TmpCase):
                 if pk["task"] == "semantic_qc" and cut["n"] == 0:
                     cut["n"] += 1
                     ans["checklist_results"] = []
-                Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(ans, ensure_ascii=False), encoding="utf-8")
             st = run.advance()
         req = run.requests()[0]
         np_ = [i for i in req["issues"] if i["code"] == "SEMANTIC_QC_NOT_PERFORMED"]
@@ -221,7 +221,7 @@ class TestG3HumanRatingsAreQCed(TmpCase):
             for t in st["pending_tasks"]:
                 pk = read_json(t["packet_path"])
                 packets.append(pk)
-                Path(pk["output_path"]).write_text(json.dumps(fixture_answer(folder, pk), ensure_ascii=False),
+                submit_output(pk, json.dumps(fixture_answer(folder, pk), ensure_ascii=False),
                                                    encoding="utf-8")
 
         st = run.advance()

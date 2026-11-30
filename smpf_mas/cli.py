@@ -73,7 +73,8 @@ def cmd_run(args):
         _print(run_single_llm(case, backend, config, args.runs_dir))
         return 0
     run = MASRun.create(case, args.condition, backend, config, args.runs_dir)
-    run.advance()
+    with run_lock(run.run_dir):  # 0.13.0: the first advance holds the run lock like every later write
+        run.advance()
     _print(run.summary())
     return 0
 
@@ -99,9 +100,15 @@ def cmd_next_actions(args):
         pend = [p for p in g2_audit.pending(args.run_dir) if not p["answered"]]
         if pend and isinstance(out, dict):
             out.setdefault("actions", [])
+            from . import control
+            states = control.status(args.run_dir).get("packets") or {}
             out["actions"] += [{"type": "dispatch_subagent", "subagent": p["subagent"], "task": p["task_id"],
                                 "packet_path": p["packet_path"], "output_path": p["output_path"], "answered": False,
-                                "note": "G2 audit (proposal only); afterwards: python -m smpf_mas g2-audit ingest <run>"}
+                                "note": "G2 audit (proposal only); afterwards: python -m smpf_mas g2-audit ingest <run>",
+                                **({"task_id": p["task_id"], "packet_state": states[p["task_id"]]["state"],
+                                    "claim_command": f"python -m smpf_mas claim-packet {args.run_dir} {p['task_id']}"
+                                    if states[p["task_id"]]["state"] == "pending" else None}
+                                   if p["task_id"] in states else {})}
                                for p in pend]
     except Exception:  # noqa: BLE001 - a run without audit packets
         pass
@@ -638,7 +645,18 @@ def cmd_issue_groups(args):
 
 
 def cmd_claim_run(args):
-    from . import runguard
+    from . import control, runguard
+    if control.enabled(args.run_dir):  # 0.13.0: the control-plane lease replaces the opt-in run_owner.json
+        if args.transfer_reason:
+            raise SystemExit("refused: on a 0.13 control run a session never takes another session's run over; the "
+                             "person runs `python -m smpf_mas takeover-run` in their own terminal")
+        act = control.actor()
+        if args.session_id and args.session_id != act.get("session_id"):
+            raise SystemExit("refused: a session claims a run for itself; the person hands it to another session "
+                             "with `takeover-run --to-session`")
+        with control.RunControl(args.run_dir) as rc:
+            _print(rc.ensure_writer(act, label=args.label))
+        return 0
     try:
         _print(runguard.claim(args.run_dir, args.label, session_id=args.session_id,
                               transfer_reason=args.transfer_reason))
@@ -648,7 +666,11 @@ def cmd_claim_run(args):
 
 
 def cmd_release_run(args):
-    from . import runguard
+    from . import control, runguard
+    if control.enabled(args.run_dir):
+        with control.RunControl(args.run_dir) as rc:
+            _print(rc.release(args.reason))
+        return 0
     try:
         _print(runguard.release(args.run_dir, args.reason))
     except runguard.RunOwned as exc:
@@ -657,10 +679,73 @@ def cmd_release_run(args):
 
 
 def cmd_run_owner(args):
-    from . import runguard
+    from . import control, runguard
     info = read_json(Path(args.run_dir) / "run.json")
-    _print({"ownership": runguard.ownership(args.run_dir), "this_process": runguard.current_writer(),
-            "tasks_dir": runguard.tasks_dir_binding(args.run_dir, info)})
+    out = {"ownership": runguard.ownership(args.run_dir), "this_process": runguard.current_writer(),
+           "tasks_dir": runguard.tasks_dir_binding(args.run_dir, info)}
+    if control.enabled(args.run_dir):
+        st = control.status(args.run_dir)
+        out["control"] = {k: st[k] for k in ("protocol", "lease", "generation", "provenance")}
+    _print(out)
+    return 0
+
+
+# ---------------------------------------------------------------- 0.13.0 control plane (R3 B1)
+def cmd_claim_packet(args):
+    from . import control
+    if not control.enabled(args.run_dir):
+        raise SystemExit("refused: legacy run without the 0.13 control plane; packets there are not claimed")
+    with control.RunControl(args.run_dir) as rc:
+        p = rc.claim(args.task_id)
+        _print({"claimed": p["task_id"], "state": p["state"], "generation": p["claim_generation"],
+                "claimed_by": p["claimed_by"], "packet_path": str(rc.run_dir / p["packet_dir"] / "task.json"),
+                "output_path": str(rc.run_dir / p["packet_dir"] / "output.json")})
+    return 0
+
+
+def cmd_packet_status(args):
+    from . import control
+    if not control.enabled(args.run_dir):
+        _print({"protocol": None, "note": "legacy run without the 0.13 control plane"})
+        return 0
+    out = control.status(args.run_dir)
+    if args.events:
+        with control.RunControl(args.run_dir, read_only=True) as rc:
+            out["events"] = rc.events()
+    _print(out)
+    return 0
+
+
+def cmd_verify_run(args):
+    from . import control
+    res = control.verify_run(args.run_dir)
+    _print(res)
+    return 0 if res["status"] in ("ok", "legacy") else 1
+
+
+def cmd_takeover_run(args):
+    from . import control
+    with control.RunControl(args.run_dir) as rc:
+        _print(rc.takeover(args.reason, args.old_owner_stopped, to_session=args.to_session, label=args.label))
+    return 0
+
+
+def cmd_packet_retry(args):
+    from . import control
+    with control.RunControl(args.run_dir) as rc:
+        _print(rc.grant_technical_retry(args.base_task_id, args.reason))
+    return 0
+
+
+def cmd_quarantine_packet(args):
+    from . import control
+    from .runguard import check_writer
+    check_writer(args.run_dir)
+    # the files are moved while the run lock is held, but WITHOUT the integrity guard (which would mark the run
+    # compromised for the very files the person is isolating)
+    with control.file_lock(Path(args.run_dir) / control.LOCK_NAME, timeout=15.0, describe={"cmd": "quarantine"}):
+        with control.RunControl(args.run_dir) as rc:
+            _print(rc.quarantine(args.task_id, args.reason))
     return 0
 
 
@@ -920,6 +1005,42 @@ def build_parser():
     qx.add_argument("--gate", choices=["G1", "G2", "G3", "all"], default="all")
     qx.add_argument("--out", help="output directory (nothing is written without it)")
     qx.set_defaults(fn=cmd_qc_consistency)
+    cp = sub.add_parser("claim-packet", help="0.13.0: claim one task packet (pending -> claimed, atomic, once) "
+                                             "before dispatching it; a refusal means: do not dispatch")
+    cp.add_argument("run_dir")
+    cp.add_argument("task_id")
+    cp.set_defaults(fn=cmd_claim_packet)
+    ps = sub.add_parser("packet-status", help="0.13.0: lease, generation, provenance and every task packet's state "
+                                              "(read-only)")
+    ps.add_argument("run_dir")
+    ps.add_argument("--events", action="store_true", help="also list the control events (refusals included)")
+    ps.set_defaults(fn=cmd_packet_status)
+    vr = sub.add_parser("verify-run", help="0.13.0: integrity verification of consumed outputs, snapshots, ledgers, "
+                                           "log chain, memory hashes and packet folders (read-only)")
+    vr.add_argument("run_dir")
+    vr.set_defaults(fn=cmd_verify_run)
+    tk = sub.add_parser("takeover-run", help="0.13.0: the person ends the current owner session's lease after "
+                                             "confirming it stopped (own terminal only)")
+    tk.add_argument("run_dir")
+    tk.add_argument("--reason", required=True)
+    tk.add_argument("--old-owner-stopped", action="store_true",
+                    help="the person confirms the old owner session is no longer running")
+    tk.add_argument("--to-session", help="hand the run to this Claude Code session id at once (optional)")
+    tk.add_argument("--label")
+    tk.set_defaults(fn=cmd_takeover_run)
+    pr = sub.add_parser("packet-retry", help="0.13.0 (D07): the person grants one more technical attempt after the "
+                                             "automatic technical retries are exhausted (own terminal only)")
+    pr.add_argument("run_dir")
+    pr.add_argument("base_task_id")
+    pr.add_argument("--reason", required=True)
+    pr.set_defaults(fn=cmd_packet_retry)
+    qp = sub.add_parser("quarantine-packet", help="0.13.0 (C02): the person moves the files of an unconsumed packet "
+                                                  "that may not be consumed into quarantine/ (never deleted); the "
+                                                  "packet must be claimed again")
+    qp.add_argument("run_dir")
+    qp.add_argument("task_id")
+    qp.add_argument("--reason", required=True)
+    qp.set_defaults(fn=cmd_quarantine_packet)
     co = sub.add_parser("claim-run", help="mark a run as owned by one Claude Code session (0.4.7 run ownership); "
                                           "other sessions are then refused by every write command")
     co.add_argument("run_dir")

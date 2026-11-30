@@ -18,7 +18,7 @@ from smpf_mas.agents.quality import empty_stage_output
 from smpf_mas.util import read_json
 from smpf_mas.workflow import DecisionError, MASRun
 
-from tests.helpers import TmpCase, log_events
+from tests.helpers import TmpCase, log_events, submit_output
 from tests.test_g1_partial_revision import TestTargetedRunV0107, base_env, request, revise_answer
 from tests.test_rules_v0107 import TestV0107Run
 
@@ -155,15 +155,17 @@ class TestExecutionFailure(Flow):
         st = run.advance()  # packet written, waiting for the subagent
         self.assertEqual(st["status"], "awaiting_agent")
         pk = read_json(st["pending_tasks"][0]["packet_path"])
-        Path(pk["output_path"]).write_text("this is not json", encoding="utf-8")  # a failed subagent answer
+        submit_output(pk, "this is not json", encoding="utf-8")  # a failed (unreadable) subagent answer
         st = run.advance()
-        self.assertEqual(st["status"], "execution_failed")
-        self.assertEqual(self.snapshot(run, case), before)
-        st = run.advance()  # a new attempt, a new packet
+        # 0.13.0 (D07): a technical failure is retried automatically with a new packet (technical attempt 2) of the
+        # same semantic attempt; nothing is written to the stage output and no execution failure is opened
         self.assertEqual(st["status"], "awaiting_agent")
+        self.assertNotIn("execution_failure", st)
+        self.assertEqual(self.snapshot(run, case), before)
         pk2 = read_json(st["pending_tasks"][0]["packet_path"])
-        self.assertNotEqual(pk2["task_id"], pk["task_id"])
-        Path(pk2["output_path"]).write_text(json.dumps(revise_answer(pk2), ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(pk2["task_id"], pk["task_id"] + "__t2")
+        self.assertEqual((pk2["attempt"], pk2["technical_attempt"]), (pk["attempt"], 2))
+        submit_output(pk2, json.dumps(revise_answer(pk2), ensure_ascii=False), encoding="utf-8")
         st = run.advance()
         self.assertNotIn("execution_failure", st)
         self.assertGreater(self.versions(run, case, "stage1/needs"), before["stage1/needs"])
@@ -175,7 +177,7 @@ class TestExecutionFailure(Flow):
         before = self.snapshot(run, case)
         st = run.advance()
         pk = read_json(st["pending_tasks"][0]["packet_path"])
-        Path(pk["output_path"]).write_text(json.dumps({"status": "abstain", "needs": []}), encoding="utf-8")
+        submit_output(pk, json.dumps({"status": "abstain", "needs": []}), encoding="utf-8")
         st = run.advance()
         self.assertEqual(st["status"], "execution_failed")
         self.assertIn("empty output", st["execution_failure"]["reason"])
@@ -256,7 +258,7 @@ class TestRecovery(Flow):
         pk = read_json(st["pending_tasks"][0]["packet_path"])
         self.assertEqual({n["need_id"] for n in pk["inputs"]["previous_output"]["needs"]},
                          {n["need_id"] for n in base["needs"]})  # all original URs reach the agent
-        Path(pk["output_path"]).write_text(json.dumps(revise_answer(pk), ensure_ascii=False), encoding="utf-8")
+        submit_output(pk, json.dumps(revise_answer(pk), ensure_ascii=False), encoding="utf-8")
         run.advance()
         # G1 revalidation on the new, non-empty output
         env = mem.get("human", case.case_id, "stage1/needs")

@@ -597,7 +597,86 @@ class ClaudeCodeTaskBackend:
         d = self.dir / self.task_id(task)
         return d / "task.json", d / "output.json"
 
+    def _packet(self, task: AgentTask, task_id: str, out_path: Path, subagent: str, declared: str,
+                prompt_version: str, instructions: str) -> dict:
+        packet = {"task_id": task_id, "subagent": subagent, "agent_id": task.agent_id,
+                  "task": task.task, "case_id": task.case_id, "attempt": task.attempt, "replicate": task.replicate,
+                  "created_at": now_iso(),
+                  "declared_model": declared, "prompt_version": prompt_version, "instructions": instructions,
+                  "revision_notes": task.revision_notes, "inputs": task.inputs,
+                  "inputs_hash": sha256_obj(task.inputs), "output_path": str(out_path.resolve()),
+                  "output_schema": llm_output_schema(task.task, task.rules_version)}
+        if task.rules_version != "v0.10":
+            packet["handbook_rules"] = task.rules_version
+        return packet
+
+    def _pending(self, task: AgentTask, task_id: str, subagent: str, declared: str, run_dir: Path | None = None,
+                 tech_index: int = 1) -> AgentTaskPending:
+        d = self.dir / task_id
+        info = {"task_id": task_id, "subagent": subagent, "agent_id": task.agent_id, "task": task.task,
+                "packet_path": str((d / "task.json").resolve()), "output_path": str((d / "output.json").resolve()),
+                "declared_model": declared}
+        if run_dir is not None:  # 0.13.0 control plane: a packet is dispatched only after an atomic claim
+            info["claim_command"] = f"python -m smpf_mas claim-packet {run_dir} {task_id}"
+            info["technical_attempt"] = tech_index
+        return AgentTaskPending(info)
+
+    def _generate_controlled(self, task: AgentTask, rc) -> BackendResult:
+        """Engine 0.13.0 (R3 B1; C02-C04, D07). The packet is written once and registered; its answer is consumed
+        only through control.RunControl.consume (claim, allowlist, path, generation and packet-hash checks, read-only
+        snapshot, audit mirror). An unreadable answer is a technical failure: a new technical attempt
+        (<task_id>__t2, __t3) is issued instead of an abstention; after MAX_TECHNICAL_RETRIES the run pauses for the
+        person (TechnicalRetryExhausted)."""
+        from .. import control
+        base = self.task_id(task)
+        subagent = SUBAGENTS[task.agent_id]
+        instructions, prompt_version = compose_prompt(task.agent_id, task.task, task.rules_version)
+        declared = declared_subagent_model(subagent)
+        meta_base = dict(model_version=f"claude-code:{subagent}:{declared}", prompt_version=prompt_version,
+                         provenance="claude_code_subagent")
+        chain = rc.chain(base)
+        cur = chain[-1] if chain else None
+        while True:
+            if cur is None or cur["state"] == "rejected_technical":
+                idx = 1 if cur is None else cur["tech_index"] + 1
+                tid = base if idx == 1 else f"{base}__t{idx}"
+                guard_external_transfer(task)  # nothing is written for unauthorised data
+                d = self.dir / tid
+                packet = self._packet(task, tid, d / "output.json", subagent, declared, prompt_version, instructions)
+                if idx > 1:
+                    packet["technical_attempt"] = idx
+                    packet["technical_retry_of"] = cur["task_id"]
+                control.write_packet(rc, d, packet, base_id=base, tech_index=idx, kind="agent_task")
+                raise self._pending(task, tid, subagent, declared, rc.run_dir, idx)
+            if cur["state"] == "technical_exhausted":
+                raise control.TechnicalRetryExhausted(
+                    f"{base}: no usable answer after the initial attempt and {control.MAX_TECHNICAL_RETRIES} automatic "
+                    f"technical retries (last: {cur['reason']}). The run pauses; the person removes the cause and "
+                    f"grants another attempt with `python -m smpf_mas packet-retry {rc.run_dir} {base} --reason ...`.")
+            out = rc.run_dir / cur["packet_dir"] / "output.json"
+            if cur["state"] in control.LIVE_STATES and not out.exists():
+                raise self._pending(task, cur["task_id"], subagent, declared, rc.run_dir, cur["tech_index"])
+            res = rc.consume(cur["task_id"])
+            if res["status"] == "technical":
+                r = rc.reject_technical(cur["task_id"], res["reason"], res["output_sha256"])
+                cur = rc.packet(cur["task_id"])
+                if r["state"] == "technical_exhausted":
+                    continue  # raises TechnicalRetryExhausted above
+                continue      # issues the next technical attempt
+            raw = res["payload"]
+            meta = raw.pop("_meta", None)
+            notes = [f"ingested {cur['task_id']}/output.json (sha {sha256_obj(raw)[:12]}; file sha256 "
+                     f"{res['output_sha256'][:12]}; {res['status']}; technical attempt {cur['tech_index']})"]
+            if meta:
+                notes.append(f"subagent meta: {json.dumps(meta, ensure_ascii=False)[:300]}")
+            return BackendResult(raw, notes=notes, **meta_base)
+
     def generate(self, task: AgentTask) -> BackendResult:
+        from .. import control
+        rc = control.for_tasks_dir(self.dir)
+        if rc is not None:
+            with rc:
+                return self._generate_controlled(task, rc)
         packet_path, out_path = self.paths(task)
         subagent = SUBAGENTS[task.agent_id]
         instructions, prompt_version = compose_prompt(task.agent_id, task.task, task.rules_version)
@@ -615,15 +694,7 @@ class ClaudeCodeTaskBackend:
                 notes.append(f"subagent meta: {json.dumps(meta, ensure_ascii=False)[:300]}")
             return BackendResult(raw, notes=notes, **base)
         guard_external_transfer(task)  # nothing is written for unauthorised data
-        packet = {"task_id": self.task_id(task), "subagent": subagent, "agent_id": task.agent_id,
-                  "task": task.task, "case_id": task.case_id, "attempt": task.attempt, "replicate": task.replicate,
-                  "created_at": now_iso(),
-                  "declared_model": declared, "prompt_version": prompt_version, "instructions": instructions,
-                  "revision_notes": task.revision_notes, "inputs": task.inputs,
-                  "inputs_hash": sha256_obj(task.inputs), "output_path": str(out_path.resolve()),
-                  "output_schema": llm_output_schema(task.task, task.rules_version)}
-        if task.rules_version != "v0.10":
-            packet["handbook_rules"] = task.rules_version
+        packet = self._packet(task, self.task_id(task), out_path, subagent, declared, prompt_version, instructions)
         packet_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = packet_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(packet, ensure_ascii=False, indent=2), encoding="utf-8")

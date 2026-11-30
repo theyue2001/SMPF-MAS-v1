@@ -39,14 +39,16 @@ class Ledger:
         return [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     def append(self, event_type: str, data: dict | None = None, session: dict | None = None) -> dict:
-        records = self.read()
-        prev = records[-1]["hash"] if records else GENESIS
-        rec = {"seq": (records[-1]["seq"] + 1) if records else 1, "ts": now_iso(), "event_type": event_type,
-               "session": session or session_info(), "data": data or {}, "prev_hash": prev}
-        rec["hash"] = sha256_text(prev + canonical_json(rec))
+        from ..control import file_lock  # 0.13.0 (C03): read-chain-append under an OS lock, never two appenders
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        with file_lock(self.path.with_name(self.path.name + ".lock"), timeout=30.0):
+            records = self.read()
+            prev = records[-1]["hash"] if records else GENESIS
+            rec = {"seq": (records[-1]["seq"] + 1) if records else 1, "ts": now_iso(), "event_type": event_type,
+                   "session": session or session_info(), "data": data or {}, "prev_hash": prev}
+            rec["hash"] = sha256_text(prev + canonical_json(rec))
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
         return rec
 
     def verify(self) -> tuple[bool, list[str]]:

@@ -10,7 +10,7 @@ from smpf_mas import qc_scope
 from smpf_mas.util import ROOT, read_json
 
 from tests.test_phase3_claude_code import fixture_answer
-from tests.helpers import SYN
+from tests.helpers import SYN, submit_output
 from tests.test_qc_q2q3 import Base, QCDriver
 
 
@@ -53,7 +53,7 @@ class TestFirstPassEval(Base):
         self.assertEqual(pk["inputs"]["checklist"], qc_scope.checklist_items("G2", payload))
         self.assertEqual(pk["inputs"]["review_scope"], "full")
         self.assertNotIn("human_adjudication", pk["inputs"])
-        Path(pk["output_path"]).write_text(json.dumps(fixture_answer(SYN[0], pk, {}), ensure_ascii=False),
+        submit_output(pk, json.dumps(fixture_answer(SYN[0], pk, {}), ensure_ascii=False),
                                            encoding="utf-8")
         rep = self.run_tool("score", str(rd), "--version", "1", "--out", str(out))
         self.assertTrue(rep["coverage_complete"])

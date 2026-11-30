@@ -15,7 +15,7 @@ from smpf_mas.baseline import BaselineRun
 from smpf_mas.cases import load_case
 from smpf_mas.util import read_json, write_json
 
-from tests.helpers import TmpCase
+from tests.helpers import TmpCase, submit_output
 from tests.test_rules_v0107 import TestV0107Run, answer
 
 SBX = dict(decision_id="RD-TEST-SIMK", approved_by="researcher-test", purpose="exercise A stage 2+ (test)")
@@ -44,7 +44,7 @@ class SimKBase(TmpCase):
                             p["status"] = "needs_review"
                         if p["need_id"] in abstained:
                             p.update(status="abstain", candidate_score=None, rationale=None, evidence_ids=[])
-                Path(pk["output_path"]).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(out, ensure_ascii=False), encoding="utf-8")
         return folder, run, res
 
     def fork(self, run, **kw):
@@ -60,7 +60,7 @@ class SimKBase(TmpCase):
                 break
             for t in res["pending_agent_tasks"]:
                 pk = read_json(t["packet_path"])
-                Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
             res = run.advance()
         return run, res
 

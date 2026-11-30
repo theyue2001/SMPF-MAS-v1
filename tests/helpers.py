@@ -43,6 +43,21 @@ class TmpCase(unittest.TestCase):
         return case, MASRun.create(case, condition, be, config or {}, self.runs)
 
 
+def submit_output(packet: dict, text: str, encoding: str = "utf-8") -> Path:
+    """Act as the orchestrator for one task packet: claim it (0.13.0 control plane: pending -> claimed, atomic, once)
+    and then write the subagent's answer to its output_path. Legacy runs need no claim."""
+    from smpf_mas import control
+    out = Path(packet["output_path"])
+    run_dir = out.parent.parent.parent  # <run_dir>/agent_tasks/<task_id>/output.json
+    if control.enabled(run_dir):
+        with control.RunControl(run_dir) as rc:
+            p = rc.packet(out.parent.name)
+            if p is not None and p["state"] == "pending":
+                rc.claim(out.parent.name)
+    out.write_text(text, encoding=encoding)
+    return out
+
+
 def test_decision(case, method="weighted_additive_step13", **over):
     d = {"decision_id": f"SYN-TEST-{case.case_id}", "decision_version": "1", "method": method,
          "approved_by_role": "synthetic_test_reviewer", "approved_by": "synthetic-script",

@@ -20,7 +20,7 @@ from smpf_mas.util import read_json, sha256_text
 from smpf_mas.views import approved_requirements, current_approval
 from smpf_mas.workflow import DecisionError, MASRun
 
-from tests.helpers import SYN, SYN_CONFIG, TmpCase, decide, log_events, open_codes, test_decision
+from tests.helpers import SYN, SYN_CONFIG, TmpCase, decide, log_events, open_codes, test_decision, submit_output
 from tests.test_phase3_claude_code import Driver, fixture_answer
 
 
@@ -105,7 +105,7 @@ class TestStructuredConflicts(TmpCase):
                         NoConflictOnce.injected = True
                         ans["conflicts"] = [{"kind": "other", "subjects": [], "evidence_ids": ["E001", "E002"],
                                              "description": "No contradictions were found among E001-E003."}]
-                    Path(pk["output_path"]).write_text(json.dumps(ans), encoding="utf-8")
+                    submit_output(pk, json.dumps(ans), encoding="utf-8")
 
         case, run = self.mas(folder, backend=ClaudeCodeTaskBackend())
         drv = NoConflictOnce(folder)
@@ -210,7 +210,7 @@ class TestClassificationStability(TmpCase):
                     ans = fixture_answer(self.folder, pk)
                     if pk["task"] == "structure_needs" and pk["replicate"] == 2:
                         ans["needs"][1]["design_category"] = "emotion"
-                    Path(pk["output_path"]).write_text(json.dumps(ans), encoding="utf-8")
+                    submit_output(pk, json.dumps(ans), encoding="utf-8")
 
         case, run = self.mas(folder, config={"classification_replicates": 2}, backend=ClaudeCodeTaskBackend())
         drv = SecondReplicateDiffers(folder)

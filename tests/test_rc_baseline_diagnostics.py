@@ -11,7 +11,7 @@ from smpf_mas.baseline import BaselineRun
 from smpf_mas.cases import load_case
 from smpf_mas.util import read_json
 
-from tests.helpers import SYN, SYN_CONFIG, TmpCase, log_events
+from tests.helpers import SYN, SYN_CONFIG, TmpCase, log_events, submit_output
 from tests.test_v0108 import V8, answer
 
 
@@ -36,7 +36,7 @@ class TestConditionAFailureReasons(TmpCase):
                         if p["need_id"] in flag:
                             p["status"] = "needs_review"
                             p["uncertainty_note"] = "only one participant states this need"
-                Path(pk["output_path"]).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(out, ensure_ascii=False), encoding="utf-8")
         return run, res
 
     def test_flagged_k_still_fails_the_baseline_and_is_never_filled(self):

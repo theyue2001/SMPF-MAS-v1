@@ -14,7 +14,7 @@ from smpf_mas.util import read_json
 from smpf_mas.views import approved_needs
 
 from tests.test_g1_partial_revision import AUTH, EV, base_env, payload, request
-from tests.helpers import TmpCase
+from tests.helpers import TmpCase, submit_output
 from tests.test_rules_v0107 import TestV0107Run, V, answer, codes, g1, g1_env, g2, g2_env
 
 SCHEMAS = Path(rules_v0107.__file__).parent / "schemas"
@@ -283,7 +283,7 @@ class TestHandoffRun(TmpCase):
             for t in st["pending_tasks"]:
                 pk = read_json(t["packet_path"])
                 packets.append(pk)
-                Path(pk["output_path"]).write_text(json.dumps(
+                submit_output(pk, json.dumps(
                     answer_with_aspects(folder, pk, b_status, claim_full), ensure_ascii=False), encoding="utf-8")
         return case, run, packets, st
 

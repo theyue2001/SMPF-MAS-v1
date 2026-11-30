@@ -91,14 +91,27 @@ def summarize(run_dir) -> dict:
 
 def next_actions(run_dir) -> dict:
     """What Claude Code (or a person) has to do next for this run."""
+    from . import control
+    ctl = control.status(run_dir)  # read-only; {"protocol": None} for a legacy run
+    if (ctl.get("provenance") or {}).get("status") == control.COMPROMISED:
+        return {"run_dir": str(run_dir), "status": control.COMPROMISED, "phase": None,
+                "control": {k: ctl.get(k) for k in ("protocol", "lease", "generation", "provenance")},
+                "actions": [{"type": "provenance_compromised", "note": "integrity verification failed; this run is "
+                             "development evidence only and is never resumed or compared. Start a new run.",
+                             "problems": ctl["provenance"].get("problems", [])[:10]}]}
     s = summarize(run_dir)
     pending = s.get("pending_agent_tasks") or []
     actions = []
     for t in pending:
         done = Path(t["output_path"]).exists()
-        actions.append({"type": "dispatch_subagent", "subagent": t["subagent"], "task": t["task"],
-                        "packet_path": t["packet_path"], "output_path": t["output_path"],
-                        "answered": done})
+        a = {"type": "dispatch_subagent", "subagent": t["subagent"], "task": t["task"],
+             "packet_path": t["packet_path"], "output_path": t["output_path"], "answered": done}
+        if ctl.get("protocol"):  # 0.13.0: claim (atomic, once) before dispatching; refusal = do not dispatch
+            p = (ctl.get("packets") or {}).get(t.get("task_id")) or {}
+            a.update(task_id=t.get("task_id"), packet_state=p.get("state"), claimed_by=p.get("claimed_by"),
+                     claim_command=f"python -m smpf_mas claim-packet {run_dir} {t.get('task_id')}"
+                     if p.get("state") == "pending" else None)
+        actions.append(a)
     if s.get("status") == "awaiting_human":
         for r in s.get("open_requests", []):
             actions.append({"type": "human_decision", "request_id": r["request_id"], "gate": r["gate"],
@@ -118,8 +131,13 @@ def next_actions(run_dir) -> dict:
     if s.get("status") == "awaiting_agent" and pending and all(a["answered"] for a in actions
                                                                   if a["type"] == "dispatch_subagent"):
         actions.insert(0, {"type": "advance", "command": f"python -m smpf_mas advance {run_dir}"})
-    return {"run_dir": str(run_dir), "case_id": s.get("case_id"), "condition": s.get("condition"),
-            "status": s.get("status"), "phase": s.get("phase"), "actions": actions}
+    out = {"run_dir": str(run_dir), "case_id": s.get("case_id"), "condition": s.get("condition"),
+           "status": s.get("status"), "phase": s.get("phase"), "actions": actions}
+    if ctl.get("protocol"):
+        out["control"] = {k: ctl.get(k) for k in ("protocol", "lease", "generation", "provenance")}
+        out["dispatch_rule"] = ("re-read next-actions, run the packet's claim_command, dispatch only if the claim "
+                                "succeeded; a refused claim means another session owns or already dispatched it")
+    return out
 
 
 def evidence_view(run) -> list[dict]:

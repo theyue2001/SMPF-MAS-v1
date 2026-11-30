@@ -135,7 +135,13 @@ def main(argv=None) -> int:
                 return 0
             r = engine("advance", args.run_dir)
             print(r.stdout or r.stderr)
+            if r.returncode != 0:  # engine 0.13: a refusal (exit 3) is a STOP, never worked around
+                print(f"STOP: advance refused or failed (exit {r.returncode})", file=sys.stderr)
+                return r.returncode
             continue
+        if kind == "provenance_compromised":
+            print(f"STOP: run failed integrity verification: {act.get('problems')}", file=sys.stderr)
+            return 2
         if kind != "dispatch_subagent":
             print(f"STOP: unhandled action {kind!r}: {json.dumps(act, ensure_ascii=False)}")
             return 1
@@ -148,6 +154,11 @@ def main(argv=None) -> int:
             print(f"next: dispatch {act['subagent']} -> {act['output_path']}\n--- prompt ---\n{prompt}")
             return 0
 
+        if act.get("claim_command"):  # engine 0.13 control plane: claim (atomic, once) before dispatching
+            r = engine("claim-packet", args.run_dir, act["task_id"])
+            if r.returncode != 0:
+                print(f"STOP: claim refused, not dispatched:\n{r.stderr or r.stdout}", file=sys.stderr)
+                return r.returncode
         out_path = Path(act["output_path"])
         before = snapshot(run_dir, out_path)
         rc = run_codex(prompt, args.codex_bin, args.model)
@@ -161,6 +172,9 @@ def main(argv=None) -> int:
         last_task = act["task"] if not out_path.exists() else None
         r = engine("advance", args.run_dir)
         print(r.stdout or r.stderr)
+        if r.returncode != 0:
+            print(f"STOP: advance refused or failed (exit {r.returncode})", file=sys.stderr)
+            return r.returncode
     print("STOP: max iterations reached")
     return 0
 

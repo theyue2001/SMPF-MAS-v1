@@ -14,7 +14,7 @@ from smpf_mas.util import read_json
 from smpf_mas.views import approved_needs, current_approval
 from smpf_mas.workflow import DecisionError
 
-from tests.helpers import SYN, TmpCase, decide, log_events
+from tests.helpers import SYN, TmpCase, decide, log_events, submit_output
 from tests.test_phase3_claude_code import Driver, fixture_answer
 
 CONFLICT = {"kind": "evidence_contradiction", "description": "E001 and E002 point in opposite directions",
@@ -75,7 +75,7 @@ class AdjDriver(Driver):
                 if pk["task"] == "structure_needs":
                     ans["needs"][1]["status"] = "needs_review"
                     ans["conflicts"] = [CONFLICT]
-            Path(pk["output_path"]).write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+            submit_output(pk, json.dumps(ans, ensure_ascii=False), encoding="utf-8")
 
 
 class TestG1Adjudication(TmpCase):

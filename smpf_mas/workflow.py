@@ -204,6 +204,9 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
                                       "method_version": METHOD_VERSION, "schema_version": SCHEMA_VERSION,
                                       "scoring_sha256": scoring.PINNED_SHA256, "input_hash": case.input_hash,
                                       "case_source": case.source_path, "backend": backend.spec, "config": cfg})
+    # engine 0.13.0 (R3 B1, C02-C04): lease, task-packet state machine, consumed snapshots, audit mirror
+    from . import control
+    control_info = control.init_run(run_dir, run_id, condition_id)
     intake = mem.view("system_intake")
     evidence = list(case.evidence)
     synth = []
@@ -225,7 +228,7 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
                        "config_hash": sha256_obj(cfg), "case_type": case.case_type,
                        "supplementary_retrieval_enabled": condition_id != "B2",
                        "scoring_sha256": scoring.PINNED_SHA256, "load_notes": case.load_notes,
-                       "ranking_policy": ranking_policy.describe(cfg),
+                       "ranking_policy": ranking_policy.describe(cfg), "run_control": control_info,
                        **({"csi_rules": cfg["csi_rules"], "csi_form_synthesis_evidence": len(synth),
                            "ur_limit_policy": cfg.get("ur_limit_policy"),
                            "ur_limit_policy_decision_id": cfg.get("ur_limit_policy_decision_id")}

@@ -10,7 +10,7 @@ from smpf_mas.agents.backends import ClaudeCodeTaskBackend
 from smpf_mas.util import read_json
 
 
-from tests.helpers import TmpCase
+from tests.helpers import TmpCase, submit_output
 from tests.test_rules_v0107 import TestV0107Run, answer, g1_env
 
 
@@ -289,7 +289,7 @@ class TestTargetedRunV0107(TmpCase):
         self.assertEqual(pk["task"], "revise_needs")
         self.assertIn("candidate_needs", pk["inputs"]["previous_output"])  # 0.6.1 fix
         self.assertTrue(pk["inputs"]["human_adjudication"]["candidates"])  # merge re-points C21
-        Path(pk["output_path"]).write_text(json.dumps(revise_answer(pk), ensure_ascii=False), encoding="utf-8")
+        submit_output(pk, json.dumps(revise_answer(pk), ensure_ascii=False), encoding="utf-8")
         run.advance()
         g1 = run.ctx.memory.get("human", case.case_id, "gate/G1/report")
         codes = {i["code"] for i in g1["issues"]}
@@ -316,7 +316,7 @@ class TestTargetedRunV0107(TmpCase):
         run.submit_decision(self._decision(run.requests()[0], decision="provide_input", payload=draft))
         st = run.advance()
         pk = read_json(st["pending_tasks"][0]["packet_path"])
-        Path(pk["output_path"]).write_text(json.dumps(revise_answer(pk, leave_merged=True), ensure_ascii=False),
+        submit_output(pk, json.dumps(revise_answer(pk, leave_merged=True), ensure_ascii=False),
                                            encoding="utf-8")
         st = run.advance()
         g1 = run.ctx.memory.get("human", case.case_id, "gate/G1/report")
@@ -336,7 +336,7 @@ class TestTargetedRunV0107(TmpCase):
         run.submit_decision(self._decision(run.requests()[0], decision="provide_input", payload=draft))
         st = run.advance()
         pk = read_json(st["pending_tasks"][0]["packet_path"])
-        Path(pk["output_path"]).write_text(json.dumps(revise_answer(pk), ensure_ascii=False), encoding="utf-8")
+        submit_output(pk, json.dumps(revise_answer(pk), ensure_ascii=False), encoding="utf-8")
         st = run.advance()
         self.assertEqual(st["status"], "awaiting_human")
         req2 = run.requests()[0]

@@ -13,13 +13,21 @@ The Python engine is the authority for state, gates, calculation and logs. You a
 ## Loop (repeat until a stop condition; at most 25 iterations)
 1. Run `python -m smpf_mas next-actions <run_dir>` and read the JSON.
 2. Act on the FIRST action:
-   - `dispatch_subagent` with `answered: false` → call the Agent tool with `subagent_type` = the action's `subagent` and the prompt
+   - `dispatch_subagent` with `answered: false` → if the action has a `claim_command` (engine 0.13 control plane), run it
+     FIRST; dispatch only if it succeeded. A refused claim (exit code 3, `PACKET_REFUSED` / `RUN_OWNED_BY_ANOTHER_SESSION`)
+     means another session owns the run or already dispatched the packet: STOP and report it; never retry the claim and
+     never write the output yourself. Then call the Agent tool with `subagent_type` = the action's `subagent` and the prompt
      `Task packet: <packet_path>. Read it and write your JSON output to the output_path it names. Do nothing else.`
      Wait for it. Then run `python -m smpf_mas advance <run_dir>`.
    - `advance` → run `python -m smpf_mas advance <run_dir>`.
    - `human_decision` → STOP (see below).
    - `export` → STOP and tell the user the run is complete; offer `/smpf-export <run_dir>`.
-3. If the engine reports the same pending task twice in a row (the subagent wrote nothing or invalid JSON), dispatch it once more; if it fails again, stop and report the packet path.
+   - `provenance_compromised` → STOP. The run failed integrity verification and is never resumed; report the problems.
+3. An unreadable answer is retried by the engine itself with a new packet (`<task_id>__t2`, `__t3`): dispatch the new
+   packet like any other. After two technical retries the engine stops with `TECHNICAL_RETRIES_EXHAUSTED`: STOP and
+   report it; only the person may grant another attempt (`packet-retry`, own terminal).
+4. Any engine refusal (exit code 3 with a JSON `error`) is a STOP, not something to work around: never delete, move or
+   rewrite files under the run dir.
 
 ## Stop at human decisions
 When the status is `awaiting_human`, report briefly: gate, issue codes, allowed decisions, required inputs. Then tell the user to decide in the local UI (`/smpf-ui`) or with `python -m smpf_mas decide ...` in their own terminal. After they say they decided, continue the loop.

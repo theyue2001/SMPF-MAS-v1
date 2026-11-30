@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.12.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.13.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -199,6 +199,12 @@ ENGINE_VERSION = "0.12.2"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # see (ENG-RC-LABEL); the pilot report counts simulated decisions and SOC cells apart from evidence.
                           # fix-branch addition (no methodology change; pilot SANDBOX of condition A, DEVELOPMENT only): pilot-simulate-k / pilot-simulate-soc,
                           # k fallback RD-SIMK-FALLBACK-20261130 (see docs/DECISION_REGISTER_SUPPLEMENT.md).
+                          # 0.13.0 R3 B1 control plane (development; experiment-control C02-C04, C03, C06, D07; no
+                          # formula, ranking, QC, Gate or research rule changed; see smpf_mas/control.py): per-run lease
+                          # with generation (no time-out takeover), OS file lock, task-packet state machine with atomic
+                          # claim, allowlisted collector, read-only consumed snapshots + audit mirror outside the run,
+                          # verification before every write / export (PROVENANCE_COMPROMISED stops a run for good),
+                          # technical retries (max 2 after the initial attempt) separate from semantic revisions.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

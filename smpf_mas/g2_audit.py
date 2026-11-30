@@ -434,6 +434,14 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
             if problems:
                 raise AuditError(f"external transfer blocked for {agent}: {problems[:3]}")
             d = _packet_dir(run_dir, agent, inputs)
+            from . import control
+            if control.enabled(run_dir):  # 0.13.0: registered once, never rewritten, claimed before dispatch
+                d = _controlled_packet(run_dir, d, agent, info, instr, inputs)
+                out.append({"agent": agent, "subagent": SUBAGENTS[agent], "packet_path": str(d / "task.json"),
+                            "output_path": str((d / "output.json").resolve()), "answered": (d / "output.json").exists(),
+                            "task_id": d.name,
+                            "claim_command": f"python -m smpf_mas claim-packet {run_dir} {d.name}"})
+                continue
             d.mkdir(parents=True, exist_ok=True)
             pk = {"task_id": d.name, "subagent": SUBAGENTS[agent], "agent_id": agent, "task": TASKS[agent],
                   "case_id": info["case_id"], "audit_version": VERSION, "created_at": now_iso(),
@@ -447,10 +455,41 @@ def packets(run_dir, agents=("qfd_translator", "need_structurer")) -> list:
         v.close()
 
 
+def _controlled_packet(run_dir: Path, base_dir: Path, agent: str, info: dict, instr, inputs) -> Path:
+    """0.13.0 (C03/D07): the audit packet for these inputs, or its next technical attempt after an unreadable answer."""
+    from . import control
+    with control.RunControl(run_dir) as rc:
+        base = base_dir.name
+        chain = rc.chain(base)
+        cur = chain[-1] if chain else None
+        if cur is not None and cur["state"] == "technical_exhausted":
+            raise AuditError(f"{base}: no usable answer after {control.MAX_TECHNICAL_RETRIES} automatic technical "
+                             f"retries; the person grants another attempt with `python -m smpf_mas packet-retry "
+                             f"{run_dir} {base} --reason ...`")
+        if cur is not None and cur["state"] != "rejected_technical":
+            return run_dir / cur["packet_dir"]
+        idx = 1 if cur is None else cur["tech_index"] + 1
+        d = base_dir if idx == 1 else base_dir.with_name(f"{base}__t{idx}")
+        pk = {"task_id": d.name, "subagent": SUBAGENTS[agent], "agent_id": agent, "task": TASKS[agent],
+              "case_id": info["case_id"], "audit_version": VERSION, "created_at": now_iso(),
+              "instructions": instr, "inputs": inputs, "inputs_hash": sha256_obj(inputs),
+              "output_path": str((d / "output.json").resolve()), "proposal_only": True}
+        if idx > 1:
+            pk.update(technical_attempt=idx, technical_retry_of=cur["task_id"])
+        control.write_packet(rc, d, pk, base_id=base, tech_index=idx, kind="g2_audit")
+        return d
+
+
 def pending(run_dir) -> list:
     run_dir = Path(run_dir)
     out = []
+    from . import control
+    live = None
+    if control.enabled(run_dir):  # 0.13.0: closed technical attempts are not listed
+        live = {k: v["state"] for k, v in control.status(run_dir)["packets"].items()}
     for d in sorted((run_dir / "agent_tasks").glob("audit__*")):
+        if live is not None and live.get(d.name) not in ("pending", "claimed", "consumed"):
+            continue
         pk = read_json(d / "task.json")
         out.append({"agent": pk["agent_id"], "subagent": pk["subagent"], "packet_path": str(d / "task.json"),
                     "output_path": pk["output_path"], "answered": (d / "output.json").exists(), "task_id": d.name,
@@ -566,11 +605,25 @@ def ingest(run_dir) -> dict:
     need_ids = {n["need_id"] for n in needs}
     ur_ev = {n["need_id"]: set(n.get("evidence_ids") or []) for n in needs}
     results, stored = {}, {}
+    from . import control
+    controlled = control.enabled(run_dir)
     for p in pending(run_dir):
         if not p["answered"]:
             results[p["agent"]] = "pending"
             continue
-        out = json.loads(Path(p["output_path"]).read_text(encoding="utf-8"))
+        if controlled:  # 0.13.0 (C02-C04, D07): claim / allowlist / generation checks, read-only snapshot
+            with control.RunControl(run_dir) as rc:
+                res = rc.consume(p["task_id"])
+                if res["status"] == "technical":
+                    r = rc.reject_technical(p["task_id"], res["reason"], res["output_sha256"])
+                    results[p["agent"]] = {"status": "technical_failure", "reason": res["reason"][:300], **r,
+                                           "next": "run `g2-audit packets` again for the next technical attempt"
+                                           if r["state"] == "rejected_technical" else
+                                           "the person decides: python -m smpf_mas packet-retry"}
+                    continue
+            out = res["payload"]
+        else:
+            out = json.loads(Path(p["output_path"]).read_text(encoding="utf-8"))
         out.pop("_meta", None)
         internal = [n.get("text") or "" for n in needs] + [r.get("requirement_text") or "" for r in env2.get("requirements") or []]
         for d in env2.get("dr_details") or []:

@@ -13,7 +13,7 @@ from smpf_mas.reviewer import review_until_blocked
 from smpf_mas.util import read_json
 from smpf_mas.workflow import DecisionError, MASRun
 
-from tests.helpers import SYN, SYN_CONFIG, TmpCase
+from tests.helpers import SYN, SYN_CONFIG, TmpCase, submit_output
 from tests.test_rules_v0107 import answer
 
 V = "v0.10.7"
@@ -65,7 +65,7 @@ class CSIFlow(TmpCase):
                 return st
             for t in st["pending_tasks"]:
                 pk = read_json(t["packet_path"])
-                Path(pk["output_path"]).write_text(json.dumps(csi_answer(folder, pk, self.mutate), ensure_ascii=False),
+                submit_output(pk, json.dumps(csi_answer(folder, pk, self.mutate), ensure_ascii=False),
                                                    encoding="utf-8")
         return st
 

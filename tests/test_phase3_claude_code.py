@@ -13,7 +13,8 @@ from smpf_mas.runs import next_actions
 from smpf_mas.util import ROOT, read_json
 from smpf_mas.workflow import MASRun
 
-from tests.helpers import SYN, SYN_CONFIG, TmpCase, assert_matches_golden, decide, log_events, open_codes, test_decision
+from tests.helpers import (SYN, SYN_CONFIG, TmpCase, assert_matches_golden, decide, log_events, open_codes,
+                           submit_output, test_decision)
 
 
 def fixture_answer(folder: Path, packet: dict, findings=None) -> dict:
@@ -58,21 +59,25 @@ def fixture_answer(folder: Path, packet: dict, findings=None) -> dict:
 
 
 class Driver:
-    def __init__(self, folder, findings=None, bad_json_once=False):
+    def __init__(self, folder, findings=None, bad_json_once=False, schema_invalid_once=False):
         self.folder, self.findings, self.bad = folder, findings, bad_json_once
+        self.schema_invalid = schema_invalid_once
         self.packets = []
 
     def answer_pending(self, pending):
         for t in pending:
             pk = read_json(t["packet_path"])
             self.packets.append(pk)
-            out = Path(pk["output_path"])
             if self.bad and pk["task"] == "structure_needs":
                 self.bad = False
-                out.write_text("{not json", encoding="utf-8")
+                submit_output(pk, "{not json")  # unreadable: a technical failure (0.13.0, D07)
                 continue
-            out.write_text(json.dumps(fixture_answer(self.folder, pk, self.findings), ensure_ascii=False),
-                           encoding="utf-8")
+            if self.schema_invalid and pk["task"] == "structure_needs":
+                self.schema_invalid = False  # readable JSON that misses required fields: returns to the agent
+                submit_output(pk, json.dumps({"case_id": pk["case_id"], "needs": [{"need_id": "UR01"}],
+                                              "status": "proposed"}))
+                continue
+            submit_output(pk, json.dumps(fixture_answer(self.folder, pk, self.findings), ensure_ascii=False))
 
     def drive(self, run, case, decision=None, loops=80):
         for _ in range(loops):
@@ -137,10 +142,31 @@ class TestClaudeCodeWorkflow(TmpCase):
         run.advance()
         self.assertIsNotNone(run.ctx.memory.get("human", case.case_id, "approved/G1"))
 
-    def test_invalid_subagent_output_returns_to_agent_with_new_packet(self):
+    def test_unreadable_subagent_output_is_a_technical_retry_with_a_new_packet(self):
+        """0.13.0 (D07): an unreadable answer is a technical failure, not a semantic abstention: the same semantic
+        attempt gets a new packet (technical attempt 2), no QC return, no revision budget spent."""
+        from smpf_mas import control
         folder = SYN[0]
         case, run = self.mas(folder, backend=ClaudeCodeTaskBackend())
         drv = Driver(folder, bad_json_once=True)
+        for _ in range(12):
+            st = run.advance()
+            if st["status"] != "awaiting_agent":
+                break
+            drv.answer_pending(st["pending_tasks"])
+        sn = [p for p in drv.packets if p["task"] == "structure_needs"]
+        self.assertEqual([(p["attempt"], p.get("technical_attempt")) for p in sn], [(1, None), (1, 2)])
+        self.assertEqual(sn[1]["technical_retry_of"], sn[0]["task_id"])
+        self.assertEqual(sn[1]["task_id"], sn[0]["task_id"] + "__t2")
+        self.assertEqual(len(log_events(run, "return_to_domain_agent")), 0)
+        with control.RunControl(run.run_dir, read_only=True) as rc:
+            self.assertEqual(rc.packet(sn[0]["task_id"])["state"], "rejected_technical")
+            self.assertEqual(len(rc.events("technical_failure")), 1)
+
+    def test_schema_invalid_output_returns_to_agent_with_new_packet(self):
+        folder = SYN[0]
+        case, run = self.mas(folder, backend=ClaudeCodeTaskBackend())
+        drv = Driver(folder, schema_invalid_once=True)
         for _ in range(12):
             st = run.advance()
             if st["status"] != "awaiting_agent":

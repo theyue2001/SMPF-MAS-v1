@@ -12,7 +12,7 @@ from smpf_mas.pilot import core, environment as envmod, mechanisms
 from smpf_mas.util import ROOT, read_json, write_json
 
 from tests import pilot_smoke_driver as drv
-from tests.helpers import TmpCase
+from tests.helpers import TmpCase, submit_output
 
 
 def _tree_digest(d: Path) -> str:
@@ -256,7 +256,7 @@ class TestRelativePaths(PilotCase):
         info = read_json(core._run_dir(pdir, b) / "run.json")
         self.assertTrue(Path(info["backend"]["tasks_dir"]).is_absolute())
         pk = next(core._run_dir(pdir, b).glob("agent_tasks/*/task.json"))
-        Path(read_json(pk)["output_path"]).write_text(json.dumps(drv.answer_packet(self.case, read_json(pk))),
+        submit_output(read_json(pk), json.dumps(drv.answer_packet(self.case, read_json(pk))),
                                                       encoding="utf-8")
         core.record_usage(pdir, pk, 123, 3, 456, source="test")
         core.collect(pdir)

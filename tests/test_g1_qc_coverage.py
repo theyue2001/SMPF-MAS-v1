@@ -23,7 +23,7 @@ from smpf_mas.csi import CSI_VERSION
 from smpf_mas.util import read_json
 from smpf_mas.workflow import DecisionError
 
-from tests.helpers import TmpCase
+from tests.helpers import TmpCase, submit_output
 from tests.test_phase3_claude_code import fixture_answer
 from tests.test_g1_partial_revision import AUTH, EV, TestTargetedRunV0107, base_env, payload, request, revise_answer
 from tests.test_rules_v0107 import TestV0107Run, answer
@@ -116,7 +116,7 @@ class TestControlledG1Flow(TmpCase):
                         out["checklist_results"] = out["checklist_results"][:-1]  # ledger incomplete = not performed
                 else:
                     out = answer(folder, pk)
-                Path(pk["output_path"]).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(out, ensure_ascii=False), encoding="utf-8")
         return run.state(), seen
 
     def to_escalation(self):

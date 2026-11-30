@@ -267,7 +267,10 @@ class BaselineRun:
 
 
 def run_single_llm(case: CaseInput, backend, config: dict | None = None, runs_dir="runs") -> dict:
-    return BaselineRun.create(case, backend, config, runs_dir).advance()
+    from .runlock import run_lock
+    run = BaselineRun.create(case, backend, config, runs_dir)
+    with run_lock(run.run_dir):  # 0.13.0: the first advance holds the run lock like every later write
+        return run.advance()
 
 
 def is_baseline_run(run_dir) -> bool:

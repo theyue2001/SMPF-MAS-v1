@@ -179,9 +179,21 @@ def _code_drift(man: dict) -> dict:
             **diff}
 
 
+def _formal(pdir: Path) -> bool:
+    p = pdir / "inputs" / "base_config.json"
+    try:
+        return bool(read_json(p).get("formal_evaluation")) if p.is_file() else False
+    except (OSError, ValueError):
+        return True  # an unreadable base config is treated as formal: no override is accepted
+
+
 def _guard_code(pdir: Path, man: dict, reason: str | None, action: str, orchestrator_model: str | None) -> dict:
     drift = _code_drift(man)
     if drift["drift"]:
+        if _formal(pdir):  # 0.13.0 (C04/D04 T08): a hash or version mismatch is never overridden by a person
+            raise PilotError(f"the engine / prompt / rule files changed since `pilot init` "
+                             f"({(drift['changed'] + drift['added'] + drift['removed'])[:5]}); in a formal evaluation "
+                             "this stops the run and cannot be acknowledged (--allow-code-drift is refused)")
         if not (reason or "").strip():
             raise PilotError(f"the engine / prompt / rule files changed since `pilot init` ({len(drift['changed'])} "
                              f"changed, {len(drift['added'])} added, {len(drift['removed'])} removed, e.g. "
@@ -495,17 +507,20 @@ def start_variant(pdir, variant_id: str, backend_kind: str = "claude_code", fixt
 
 def _create_and_advance(case, cond: str, backend, cfg: dict, runs_dir: Path):
     from ..baseline import BaselineRun
+    from ..runlock import run_lock
     from ..workflow import MASRun
     if cond == "A":
         run = BaselineRun.create(case, backend, cfg, runs_dir)
         try:
-            res = run.advance()
+            with run_lock(run.run_dir):  # 0.13.0: the first advance holds the run lock like every later write
+                res = run.advance()
         finally:
             run.ctx.memory.close()
         return res, Path(res["run_dir"])
     run = MASRun.create(case, cond, backend, cfg, runs_dir)
     try:
-        run.advance()
+        with run_lock(run.run_dir):
+            run.advance()
         res = run.summary()
     finally:
         run.close()
@@ -763,6 +778,13 @@ def verify(pdir) -> dict:
                     problems.append(f"{b['variant_id']}: run config differs from its binding")
         except Exception as exc:  # noqa: BLE001 - an unreadable run is reported, not fatal for the others
             problems.append(f"{b['variant_id']}: run unreadable: {exc}")
+        # 0.13.0 (C04): consumed outputs / snapshots / ledgers / packet folders / memory hashes (read-only)
+        from .. import control
+        rv = control.verify_run(rd)
+        entry["integrity"] = rv["status"]
+        if rv["status"] not in ("ok", "legacy"):
+            problems += [f"{b['variant_id']}: {x}" for x in (rv["problems"] or [rv["status"]])[:20]]
+        info += [f"{b['variant_id']}: {w}" for w in rv["warnings"] if rv["status"] != "legacy"]
         runs.append(entry)
     drift = _code_drift(man)
     if drift["drift"]:

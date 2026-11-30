@@ -72,7 +72,8 @@ class TestAuditPure(unittest.TestCase):
 class TestAuditInEngine(TmpCase):
     def test_return_retry_is_audited_and_decision_path_unchanged(self):
         case, run = self.mas(SYN[0], backend=ClaudeCodeTaskBackend())
-        drv = Driver(SYN[0], bad_json_once=True)
+        # 0.13.0 (D07): an unreadable answer is now a technical retry; a schema-invalid one still returns to the agent
+        drv = Driver(SYN[0], schema_invalid_once=True)
         for _ in range(12):
             st = run.advance()
             if st["status"] != "awaiting_agent":

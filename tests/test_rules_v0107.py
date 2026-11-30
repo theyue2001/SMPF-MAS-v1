@@ -10,7 +10,7 @@ from smpf_mas.reviewer import review_until_blocked
 from smpf_mas.util import read_json
 from smpf_mas.workflow import DecisionError
 
-from tests.helpers import SYN, SYN_CONFIG, TmpCase, test_decision
+from tests.helpers import SYN, SYN_CONFIG, TmpCase, test_decision, submit_output
 
 V = "v0.10.7"
 
@@ -362,7 +362,7 @@ class TestV0107Run(TmpCase):
         for t in st["pending_tasks"]:
             pk = read_json(t["packet_path"])
             packets.append(pk)
-            Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk, **kw), ensure_ascii=False), encoding="utf-8")
+            submit_output(pk, json.dumps(answer(folder, pk, **kw), ensure_ascii=False), encoding="utf-8")
 
     def test_full_run_under_v0107(self):
         folder = self._case()
@@ -477,7 +477,7 @@ class TestV0107Run(TmpCase):
             for t in res["pending_agent_tasks"]:
                 pk = read_json(t["packet_path"])
                 packets.append(pk)
-                Path(pk["output_path"]).write_text(json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
+                submit_output(pk, json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
         self.assertEqual(res["status"], "completed", res)
         self.assertEqual([pk["task"] for pk in packets],
                          ["context_analysis", "structure_needs", "assess_importance", "translate_qfd", "evaluate_soc"])

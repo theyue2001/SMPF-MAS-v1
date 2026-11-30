@@ -113,12 +113,18 @@ class TestSandboxBinding(TmpCase):
 
 
 class TestRunOwnership(TmpCase):
+    """The opt-in run_owner.json ownership of engine 0.4.7, kept for LEGACY runs (made before engine 0.13). A run with
+    the 0.13 control plane uses the mandatory lease instead (tests/test_control_plane.py); these tests therefore drop
+    control.sqlite after creating the run, which is what a pre-0.13 run looks like."""
+
     def _blocked_run(self):
+        from smpf_mas import control
         case, run = self.mas(SYN[0])
         review_until_blocked(run, case)
         req = run.requests()[0]
         rd = Path(run.run_dir)
         run.close()
+        (rd / control.DB_NAME).unlink()  # a legacy run (no control plane)
         return rd, req
 
     def _decide_argv(self, rd, req):
