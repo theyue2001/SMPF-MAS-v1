@@ -65,4 +65,4 @@
 5. **技術重試用盡時以例外停止**，run 狀態維持 `awaiting_agent`，`next-actions` 不會顯示專屬的動作類型，需看指令的錯誤輸出。
 6. **畸形輸出 `{"needs": "not-a-list"}` 會讓 `normalize_needs_payload` 拋出 ValueError**（既有的健壯性問題），未在 B1 修正。
 7. **外部鏡像預設在 `~/.smpf_mas/audit`**。B2 的 sandbox 設定必須允許引擎寫入這裡，同時拒絕子代理寫入。
-8. **語意層行為（真實子代理）只做了單一 packet 的現場煙霧測試**（見 commit 說明）；RG 系列與 T10–T15 不在 B1 範圍。
+8. **語意層行為（真實子代理）只做了單一 packet 的現場煙霧測試**：合成案例，`smpf-context-analyst` 依序經過認領、派送、消耗、快照、`verify-run ok`；重複認領被拒；沒有雜檔。證據在 `pilot_testing/R3_B1_LIVE_SMOKE_20261130/`。RG 系列與 T10–T15 不在 B1 範圍。

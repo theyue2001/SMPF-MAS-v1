@@ -367,7 +367,7 @@ class TestOwnershipAndLocks(ControlCase):
         cp = self.tmp / "raw_copy"
         shutil.copytree(rd, cp)
         for ctx in (as_session(A), as_person()):
-            with self.subTest(actor=ctx), ctx, self.assertRaises(control.ControlError):
+            with self.subTest(actor=ctx), ctx, self.assertRaises(control.CopyRefused):
                 cli.main(["advance", str(cp)])
         self.assertTrue(events(cp, "copy_write_refused"))
         self.assertEqual(control.verify_run(cp)["status"], "ok", "a copy can still be verified")

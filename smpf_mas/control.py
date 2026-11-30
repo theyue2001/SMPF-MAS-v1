@@ -65,6 +65,10 @@ class LeaseRefused(ControlError):
     code = "RUN_OWNED_BY_ANOTHER_SESSION"
 
 
+class CopyRefused(LeaseRefused):
+    code = "RAW_COPY_READ_ONLY"
+
+
 class PacketRefused(ControlError):
     code = "PACKET_REFUSED"
 
@@ -363,10 +367,10 @@ class RunControl:
         Claude Code is always allowed (and recorded when the run is owned by a session)."""
         act = act or actor()
         with self.tx():
-            refuse = self._location_problem(act)
+            copy_refusal = self._location_problem(act)
             cur = self.current_lease()
-            if refuse:
-                pass
+            if copy_refusal:
+                refuse = None
             elif act["kind"] == "person":
                 return {"generation": cur["generation"] if cur else self.generation(), "writer": "person",
                         "owner": cur}
@@ -387,6 +391,8 @@ class RunControl:
                           f"({(act['session_id'] or '')[:8]}) may only use read-only commands. Ownership never "
                           "expires by time: the person must confirm the owner stopped and run `python -m smpf_mas "
                           "takeover-run <run_dir> --reason ... --old-owner-stopped` in their own terminal.")
+        if copy_refusal:
+            raise CopyRefused(copy_refusal)
         raise LeaseRefused(refuse)
 
     def takeover(self, reason: str, old_owner_stopped: bool, act: dict | None = None,

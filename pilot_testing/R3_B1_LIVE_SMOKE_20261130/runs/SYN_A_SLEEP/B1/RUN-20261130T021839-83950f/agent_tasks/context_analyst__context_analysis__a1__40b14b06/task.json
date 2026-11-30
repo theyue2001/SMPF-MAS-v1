@@ -1,0 +1,181 @@
+{
+  "task_id": "context_analyst__context_analysis__a1__40b14b06",
+  "subagent": "smpf-context-analyst",
+  "agent_id": "context_analyst",
+  "task": "context_analysis",
+  "case_id": "SYN_A_SLEEP",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-30T02:18:39.858+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "context_analyst/context_analysis@v3+1b75c00aa6",
+  "instructions": "# SMPF–MAS common constraints (prompt v3.1: rule 10 added, ENG-R3-QUOTE)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n9. Language: write every free-text field (need and requirement text, notes, rationales, uncertainties, conflict descriptions) in the language of the evidence texts you were given (Traditional Chinese for Traditional-Chinese evidence), even when revision notes, reviewer comments or these instructions are in another language. Evidence IDs, enum values and JSON keys stay exactly as the schema defines them.\n10. Quotation marks (ENG-R3-QUOTE): put words inside quotation marks (「」, \"\", “”) ONLY when they are copied character-for-character from one evidence text in the input, and then cite that evidence's `evidence_id`. A paraphrase, summary, or reworded sentence must be written WITHOUT quotation marks, even when it closely follows the evidence. If you cannot copy the exact words, do not quote. This applies to every free-text field, including rationales, revision notes, conflicts and uncertainties.\n\n\n# Task: context_analysis\nSummarise each group in `inputs.context_groups` (one summary per `context_id`; `UNSPECIFIED` = usable evidence that carries no context_id — summarise it as such without inventing a setting) from the supplied evidence only: situation, activity, what the evidence shows. Report source relationships, data gaps and risks (sensitive content, contradictory sources). Do not classify needs and do not infer participants' psychology. Output `context_summaries[{context_id, evidence_ids, summary}]`, `risks`, `uncertainties`, `conflicts`, `status`.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# 情境分析代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\n情境分析代理，預期型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\n核准的 Evidence 與匿名化研究情境。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n情境摘要、來源關係、資料不足與風險。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n自行決定 UR 主類別；猜測參與者心理或填補未提供的研究資料。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n出現矛盾來源、語境無法推斷、來源未授權時 abstain。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n",
+  "revision_notes": [],
+  "inputs": {
+    "case_title": "合成示例：睡前 AI 提醒與使用者控制",
+    "contexts": [],
+    "context_groups": [
+      {
+        "context_id": "UNSPECIFIED",
+        "evidence_ids": [
+          "E001",
+          "E002",
+          "E003"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E001",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望睡前提醒次數可自行調整。"
+      },
+      {
+        "evidence_id": "E002",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望知道系統為何提出某項建議。"
+      },
+      {
+        "evidence_id": "E003",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "使用者希望每週回顧目標進度。"
+      }
+    ]
+  },
+  "inputs_hash": "40b14b0677c6053019e904913d0910decc5ff8495dde2e89163bb65699162061",
+  "output_path": "/private/tmp/claude-501/-Users-adat-SMPF-MAS-v1/5796e7a3-f82d-4a24-bae8-c08db274acfc/scratchpad/live_smoke/runs/SYN_A_SLEEP/B1/RUN-20261130T021839-83950f/agent_tasks/context_analyst__context_analysis__a1__40b14b06/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "context_summaries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "context_id",
+            "evidence_ids",
+            "summary"
+          ],
+          "properties": {
+            "context_id": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "participant_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "summary": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "risks": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "context_summaries",
+      "risks"
+    ],
+    "additionalProperties": false
+  }
+}
