@@ -133,10 +133,41 @@ def next_actions(run_dir) -> dict:
         actions.insert(0, {"type": "advance", "command": f"python -m smpf_mas advance {run_dir}"})
     out = {"run_dir": str(run_dir), "case_id": s.get("case_id"), "condition": s.get("condition"),
            "status": s.get("status"), "phase": s.get("phase"), "actions": actions}
+    exhausted = _technical_exhausted(run_dir, ctl) if ctl.get("protocol") else []
+    if exhausted:  # 0.14.0 (B1 limitation 5, D07): the run pauses for the person; nothing to dispatch or advance
+        chains = {t for x in exhausted for t in x["chain"]}
+        keep = [a for a in actions if a["type"] != "advance"
+                and not (a["type"] == "dispatch_subagent" and a.get("task_id") in chains)]
+        out["actions"] = exhausted + keep
+        out["status_detail"] = "TECHNICAL_RETRIES_EXHAUSTED"
     if ctl.get("protocol"):
         out["control"] = {k: ctl.get(k) for k in ("protocol", "lease", "generation", "provenance")}
         out["dispatch_rule"] = ("re-read next-actions, run the packet's claim_command, dispatch only if the claim "
                                 "succeeded; a refused claim means another session owns or already dispatched it")
+    return out
+
+
+def _technical_exhausted(run_dir, ctl: dict) -> list[dict]:
+    """Packet chains whose last technical attempt is exhausted (D07): a STOP action for the person."""
+    from . import control
+    bases = {}
+    for tid, p in (ctl.get("packets") or {}).items():
+        bases.setdefault(p.get("base_id") or tid, []).append((p.get("tech_index") or 1, tid, p.get("state")))
+    out = []
+    for base, chain in sorted(bases.items()):
+        chain.sort()
+        if chain[-1][2] != "technical_exhausted":
+            continue
+        with control.RunControl(run_dir, read_only=True) as rc:
+            last = rc.packet(chain[-1][1]) or {}
+            allowed = rc.technical_allowance(base)
+        out.append({"type": "technical_retries_exhausted", "base_id": base, "last_task_id": chain[-1][1],
+                    "chain": [t for _, t, _ in chain], "attempts_used": len(chain), "attempts_allowed": allowed,
+                    "last_reason": last.get("reason"),
+                    "note": "no usable answer after the initial attempt and the automatic technical retries (D07); "
+                            "the run pauses. Claude Code stops here: the person removes the cause and, in their own "
+                            "terminal, grants one more attempt - or leaves the run paused.",
+                    "person_command": f"python -m smpf_mas packet-retry {run_dir} {base} --reason \"...\""})
     return out
 
 

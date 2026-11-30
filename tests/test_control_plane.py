@@ -424,6 +424,12 @@ class TestTechnicalRetries(ControlCase):
                 cli.main(["packet-retry", str(rd), base, "--reason", "session may not decide"])
         states = [packet(rd, t)["state"] for t in (base, f"{base}__t2", f"{base}__t3")]
         self.assertEqual(states, ["rejected_technical", "rejected_technical", "technical_exhausted"])
+        na = next_actions(rd)  # 0.14.0: a dedicated STOP action for the person, no dispatch and no advance
+        self.assertEqual(na["status_detail"], "TECHNICAL_RETRIES_EXHAUSTED")
+        self.assertEqual(na["actions"][0]["type"], "technical_retries_exhausted")
+        self.assertEqual(na["actions"][0]["chain"], [base, f"{base}__t2", f"{base}__t3"])
+        self.assertIn(f"packet-retry {rd} {base}", na["actions"][0]["person_command"])
+        self.assertFalse([a for a in na["actions"] if a["type"] in ("advance", "dispatch_subagent")])
         with as_person():
             self.assertEqual(cli.main(["packet-retry", str(rd), base, "--reason", "fixed the cause"]), 0)
         with as_session(A):
@@ -434,6 +440,7 @@ class TestTechnicalRetries(ControlCase):
             Path(cur["output_path"]).write_text(answer(cur), encoding="utf-8")
             self.assertEqual(cli.main(["advance", str(rd)]), 0)
         self.assertEqual(packet(rd, f"{base}__t4")["state"], "consumed")
+        self.assertNotIn("status_detail", next_actions(rd))
         self.assertEqual(len(events(rd, "technical_failure")), 3)
         run = MASRun.open(rd)
         try:

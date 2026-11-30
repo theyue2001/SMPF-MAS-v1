@@ -23,6 +23,8 @@ The Python engine is the authority for state, gates, calculation and logs. You a
    - `human_decision` → STOP (see below).
    - `export` → STOP and tell the user the run is complete; offer `/smpf-export <run_dir>`.
    - `provenance_compromised` → STOP. The run failed integrity verification and is never resumed; report the problems.
+   - `technical_retries_exhausted` → STOP. Report the `last_reason` and give the person the `person_command`; only the
+     person grants another attempt, in their own terminal.
 3. An unreadable answer is retried by the engine itself with a new packet (`<task_id>__t2`, `__t3`): dispatch the new
    packet like any other. After two technical retries the engine stops with `TECHNICAL_RETRIES_EXHAUSTED`: STOP and
    report it; only the person may grant another attempt (`packet-retry`, own terminal).
