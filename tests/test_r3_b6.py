@@ -50,7 +50,8 @@ class ScopeR04(unittest.TestCase):
         self.assertEqual(off["dependent_items"], [])
         whole = lc.scope_of("stage2", base, 3, [{"code": "SCHEMA_INVALID", "subject": "stage2/requirements"}], {})
         self.assertEqual(whole["allowed_items"], "ALL")
-        self.assertEqual(lc.subject_items("stage2", "roof:DR01~DR02", base), {"DR01", "DR02"})
+        self.assertEqual(lc.subject_items("stage2", "roof:DR01~DR02", base),  # engine 0.20.5: and the pair's records
+                         {"DR01", "DR02", "PAIR:DR01~DR02"})
         self.assertEqual(lc.subject_items("stage2", "UR02", base), {"COV:UR02"})
         self.assertEqual(lc.subject_items("stage1", "UR02", stage1()), {"UR02"})
         self.assertEqual(lc.subject_items("stage1", "C02", stage1()), {"UR02"})

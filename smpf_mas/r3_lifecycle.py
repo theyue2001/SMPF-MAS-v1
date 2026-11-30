@@ -44,10 +44,24 @@ def _rows(env, key, match):
     return [x for x in env.get(key) or [] if isinstance(x, dict) and match(x)]
 
 
+PAIR = "PAIR:"
+
+
+def pair_id(a: str, b: str) -> str:
+    """The item of one DR pair's records (`dr_conflicts` and `roof` entries of the pair, R08)."""
+    return PAIR + "~".join(sorted((str(a), str(b))))
+
+
+def pair_sides(item: str) -> set:
+    return set(item[len(PAIR):].split("~")) if item.startswith(PAIR) else set()
+
+
 def item_records(stage: str, env: dict | None) -> dict:
     """{item_id: content hash} of one stage output. Stage 1: each UR with its detail, evidence roles and candidate
-    trace. Stage 2: each DR with its relations, details, evidence roles, notes, negative impacts, conflicts, roof and
-    tags; and each UR's coverage entry as COV:<UR>."""
+    trace. Stage 2: each DR with its relations, details, evidence roles, notes, negative impacts and tags; each DR
+    pair's conflict and roof entries as PAIR:<DRa>~<DRb>; and each UR's coverage entry as COV:<UR>.
+    Engine 0.20.5 (R3 C): a pair's records used to count as part of BOTH DRs, so revising the conflict of an allowed
+    DR with another DR read as an out-of-scope change of the other DR (live build5, G2)."""
     env = env or {}
     out = {}
     if stage == "stage1":
@@ -64,13 +78,19 @@ def item_records(stage: str, env: dict | None) -> dict:
         if not isinstance(r, dict):
             continue
         d = r.get("requirement_id")
-        pair = lambda x, d=d: d in (x.get("requirement_a"), x.get("requirement_b"))  # noqa: E731
         out[d] = sha256_obj({"dr": r, "detail": _rows(env, "dr_details", lambda x: x.get("requirement_id") == d),
                              "links": _rows(env, "evidence_links", lambda x: x.get("target_id") == d),
                              "notes": _rows(env, "relation_notes", lambda x: x.get("requirement_id") == d),
                              "negative": _rows(env, "negative_impacts", lambda x: x.get("requirement_id") == d),
-                             "conflicts": _rows(env, "dr_conflicts", pair), "roof": _rows(env, "roof", pair),
                              "tags": _rows(env, "mandatory_review_tags", lambda x: x.get("requirement_id") == d)})
+    pairs: dict = {}
+    for key in ("dr_conflicts", "roof"):
+        for x in env.get(key) or []:
+            if isinstance(x, dict) and x.get("requirement_a") and x.get("requirement_b"):
+                pairs.setdefault(pair_id(x["requirement_a"], x["requirement_b"]),
+                                 {"dr_conflicts": [], "roof": []})[key].append(x)
+    for p, recs in pairs.items():
+        out[p] = sha256_obj(recs)
     for c in env.get("coverage") or []:
         if isinstance(c, dict):
             out[f"COV:{c.get('need_id')}"] = sha256_obj(c)
@@ -89,7 +109,9 @@ def subject_items(stage: str, subject: str, env: dict | None) -> set | None:
     env = env or {}
     if s.startswith("roof:") and "~" in s:
         a, _, b = s[5:].partition("~")
-        return {a, b}
+        return {a, b, pair_id(a, b)}
+    if s.startswith(PAIR) and "~" in s:
+        return {s}
     if "|" in s:
         return {s.split("|")[0]}
     if s.startswith("DR") and s[2:].isdigit():
@@ -105,7 +127,9 @@ def subject_items(stage: str, subject: str, env: dict | None) -> set | None:
 
 def dependencies(stage: str, items: set, env: dict | None) -> set:
     """R04-DEPENDENCY (candidate): the items a change of `items` can reach. Stage 2: a DR's coverage entries for the
-    URs it serves (r > 0); a UR coverage entry's serving DRs. Stage 1 URs have no cross-UR dependency."""
+    URs it serves (r > 0); a UR coverage entry's serving DRs; and (engine 0.20.5) a DR's pair records (conflict and
+    roof entries with another DR, PAIR:<a>~<b>), which only these pair entries open, never the other DR itself.
+    Stage 1 URs have no cross-UR dependency."""
     if stage != "stage2":
         return set()
     env = env or {}
@@ -115,13 +139,15 @@ def dependencies(stage: str, items: set, env: dict | None) -> set:
             s = (rel or {}).get("strength")
             if isinstance(s, int) and not isinstance(s, bool) and s > 0:
                 pos.setdefault(r.get("requirement_id"), set()).add(rel.get("need_id"))
+    pairs = [k for k in item_records(stage, env) if k.startswith(PAIR)]
     out = set()
     for it in items:
         if it.startswith("COV:"):
             u = it[4:]
             out |= {d for d, us in pos.items() if u in us}
-        else:
+        elif not it.startswith(PAIR):
             out |= {f"COV:{u}" for u in pos.get(it, ())}
+            out |= {p for p in pairs if it in pair_sides(p)}
     return out - set(items)
 
 
@@ -142,24 +168,73 @@ def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config
                                          "content_sha256": content_sha(base_env)},
             "issue_keys": sorted({issue_key(stage, i) for i in issues}),
             "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
+            "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
             "rule": "R04-SCOPE / R04-DEPENDENCY (" + r3_audit.RULESET_ID + ", candidate)"}
 
 
+OUT_OF_SCOPE = "R3_REVISION_OUT_OF_SCOPE"
+
+
+def return_scope(stage: str, env: dict | None, version: int, issues: list, config: dict | None, get,
+                 open_issues: list | None = None, authorised: tuple = ()) -> dict:
+    """The R04 scope of a B1 return (automatic or a person's), engine 0.20.5 (R3 C).
+
+    Normally the scope of `issues` on the current output. But when the current output was itself produced under a
+    scope and its check found changes outside it (R3_REVISION_OUT_OF_SCOPE among `open_issues`), those changes were
+    not adopted: the next revision stays bound to the SAME base, with the earlier allowed items plus the items of the
+    other returning issues, and the refused items listed as `not_adopted` (to be kept as in the base). Before, the
+    scope was bound to the refused output itself, so its out-of-scope changes became the base and a later round could
+    pass with them (live build5, G2). `authorised` = items a person named in their return (a person's naming is the
+    authorisation R04 asks for); `get(key, version)` reads a stored output."""
+    open_issues = issues if open_issues is None else open_issues
+    prev = (env or {}).get("r3_revision_scope")
+    refused = sorted({str(i.get("subject")) for i in open_issues if i.get("code") == OUT_OF_SCOPE})
+    if not isinstance(prev, dict) or not refused or prev.get("allowed_items") == "ALL":
+        return scope_of(stage, env or {}, version, issues, config)
+    ref = prev["base_ref"]
+    base = get(ref["key"], ref["version"]) or {}
+    allowed = set(prev.get("allowed_items") or []) | set(authorised)
+    whole = False
+    for i in issues:
+        if i.get("code") == OUT_OF_SCOPE:
+            continue
+        its = subject_items(stage, i.get("subject"), base)
+        if its is None:
+            whole = True
+        else:
+            allowed |= its
+    p = r3_audit.params(config)
+    dep = dependencies(stage, allowed, base) if p["scope_dependency_authorised"] and not whole else set()
+    return {"stage": stage, "base_ref": dict(ref),
+            "issue_keys": sorted(set(prev.get("issue_keys") or []) | {issue_key(stage, i) for i in issues}),
+            "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
+            "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
+            "not_adopted": {"version": version, "items": [] if whole else [x for x in refused if x not in allowed]},
+            "rule": "R04-SCOPE / R04-DEPENDENCY / R04-NOT-ADOPTED (" + r3_audit.RULESET_ID + ", candidate)"}
+
+
 def subject_hash(stage: str, subject: str, env: dict | None) -> str:
-    """Content of what an issue is about: its items, or the whole output when it cannot be localised."""
+    """Content of what an issue is about: its items, or the whole output when it cannot be localised. A DR's subject
+    includes its pair records (as before engine 0.20.5, when they were part of the DR's own record)."""
     items = subject_items(stage, subject, env)
     if items is None:
         return content_sha(env)
     recs = item_records(stage, env)
+    if stage == "stage2":
+        drs = {i for i in items if not i.startswith(("COV:", PAIR))}
+        items = set(items) | {k for k in recs if pair_sides(k) & drs}
     return sha256_obj({i: recs.get(i) for i in sorted(items)})
 
 
 def packet_scope(scope: dict) -> dict:
     """What the agent sees of its scope: the items and issues, never the bound hash (a hex digest can look like a
     long digit sequence to the transfer guard, and the agent does not need it; the engine keeps it)."""
-    return {"stage": scope["stage"], "base_ref": {k: v for k, v in scope["base_ref"].items() if k != "content_sha256"},
-            "issue_keys": scope["issue_keys"], "allowed_items": scope["allowed_items"],
-            "dependent_items": scope["dependent_items"], "rule": scope["rule"]}
+    out = {"stage": scope["stage"], "base_ref": {k: v for k, v in scope["base_ref"].items() if k != "content_sha256"},
+           "issue_keys": scope["issue_keys"], "allowed_items": scope["allowed_items"],
+           "dependent_items": scope["dependent_items"], "rule": scope["rule"]}
+    if (scope.get("not_adopted") or {}).get("items"):
+        out["not_adopted_items"] = list(scope["not_adopted"]["items"])
+    return out
 
 
 def issue_key(stage: str, issue: dict) -> str:
@@ -172,11 +247,20 @@ def changed_items(stage: str, base_env: dict, new_env: dict) -> list:
 
 
 def scope_violations(stage: str, base_env: dict, new_env: dict, scope: dict, authorised: set = frozenset()) -> list:
-    """Changed items outside the scope (allowed + dependent + authorised expansions)."""
+    """Changed items outside the scope (allowed + dependent + authorised expansions). A pair record (PAIR:a~b) is
+    inside when listed, when both DRs are inside, or, with dependencies authorised, when one DR is allowed (a pair the
+    revision adds is not in the base's dependency list)."""
     if scope.get("allowed_items") == "ALL":
         return []
-    ok = set(scope.get("allowed_items") or []) | set(scope.get("dependent_items") or []) | set(authorised)
-    return [k for k in changed_items(stage, base_env, new_env) if k not in ok]
+    own = set(scope.get("allowed_items") or []) | set(authorised)
+    ok = own | set(scope.get("dependent_items") or [])
+
+    def inside(k):
+        if k in ok:
+            return True
+        sides = pair_sides(k)
+        return bool(sides) and (sides <= ok or (bool(scope.get("pairs_follow_drs")) and bool(sides & own)))
+    return [k for k in changed_items(stage, base_env, new_env) if not inside(k)]
 
 
 def expansion_requests(env: dict | None) -> list:

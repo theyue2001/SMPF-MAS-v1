@@ -196,5 +196,129 @@ class LiveDefectsStayFixed(Base):
                 os.environ["SMPF_AUDIT_ROOT"] = old
 
 
+def _with_pairs():
+    """Three DRs; DR01~DR02 has a conflict entry and a roof entry."""
+    import copy
+    from tests.test_r3_b5 import stage2
+    env = stage2()
+    dr3 = copy.deepcopy(env["requirements"][1])
+    dr3["requirement_id"] = "DR03"
+    env["requirements"].append(dr3)
+    env["dr_conflicts"] = [{"requirement_a": "DR01", "requirement_b": "DR02", "context": "夜間", "relation_type":
+                            "conflict", "severity": "medium", "severity_rationale": "r", "evidence_ids": ["E1"],
+                            "counterevidence_ids": [], "mitigation": "分時段", "alternatives": [], "residual_risk": None}]
+    env["roof"] = [{"requirement_a": "DR01", "requirement_b": "DR02", "correlation": "weak_negative", "note": "n"}]
+    return env
+
+
+class PairRecordsAndNotAdoptedR04(unittest.TestCase):
+    """Engine 0.20.5 (live build5, G2): a pair's records are their own item; an out-of-scope change is never adopted."""
+
+    def test_a_pair_record_follows_an_allowed_dr_but_never_opens_the_other_dr(self):
+        import copy
+        from smpf_mas import r3_lifecycle as lc
+        base = _with_pairs()
+        scope = lc.scope_of("stage2", base, 1, [{"code": "R3_ASSUMPTION_MATERIAL_UNRESOLVED", "subject": "DR01"}], {})
+        self.assertIn("PAIR:DR01~DR02", scope["dependent_items"])
+        new = copy.deepcopy(base)
+        new["dr_conflicts"][0]["mitigation"] = "條件式：只在白天發聲"   # the allowed DR's conflict with DR02
+        self.assertEqual(lc.changed_items("stage2", base, new), ["PAIR:DR01~DR02"])  # not DR02 itself
+        self.assertEqual(lc.scope_violations("stage2", base, new, scope), [])
+        added = copy.deepcopy(new)
+        added["dr_conflicts"].append(dict(new["dr_conflicts"][0], requirement_a="DR01", requirement_b="DR03"))
+        self.assertEqual(lc.scope_violations("stage2", base, added, scope), [])  # a new pair of the allowed DR
+        other = copy.deepcopy(new)
+        other["dr_conflicts"].append(dict(new["dr_conflicts"][0], requirement_a="DR02", requirement_b="DR03"))
+        other["requirements"][1]["requirement_text"] = "改寫"
+        self.assertEqual(lc.scope_violations("stage2", base, other, scope), ["DR02", "PAIR:DR02~DR03"])
+        off = lc.scope_of("stage2", base, 1, [{"code": "R3_ASSUMPTION_MATERIAL_UNRESOLVED", "subject": "DR01"}],
+                          {"r3_candidate_params": {"scope_dependency_authorised": False}})
+        self.assertEqual(lc.scope_violations("stage2", base, new, off), ["PAIR:DR01~DR02"])  # strict without the rule
+        # D04 progress on a DR issue still sees its pair records (they were part of the DR before 0.20.5)
+        self.assertNotEqual(lc.subject_hash("stage2", "DR01", base), lc.subject_hash("stage2", "DR01", new))
+        self.assertEqual(lc.subject_hash("stage2", "DR03", base), lc.subject_hash("stage2", "DR03", new))
+
+    def test_after_an_out_of_scope_finding_the_return_stays_on_the_adopted_base(self):
+        import copy
+        from smpf_mas import r3_lifecycle as lc
+        v1 = _with_pairs()
+        s1 = lc.scope_of("stage2", v1, 1, [{"code": "R3_ASSUMPTION_MATERIAL_UNRESOLVED", "subject": "DR01"}], {})
+        v2 = copy.deepcopy(v1)
+        v2["requirements"][0]["requirement_text"] = "條件式提醒"   # in scope
+        v2["requirements"][1]["requirement_text"] = "改寫"         # DR02: outside
+        v2["r3_revision_scope"] = s1
+        found = lc.scope_findings("stage2", v1, v2, s1)
+        self.assertEqual([(f[0], f[2]) for f in found], [("R3_REVISION_OUT_OF_SCOPE", "DR02")])
+        ret = [{"code": f[0], "subject": f[2]} for f in found]
+        store = {1: v1, 2: v2}
+        s2 = lc.return_scope("stage2", v2, 2, ret, {}, lambda k, v: store[v])
+        self.assertEqual(s2["base_ref"], s1["base_ref"])  # v1, with its bound hash
+        self.assertEqual(s2["allowed_items"], ["DR01"])
+        self.assertEqual(s2["not_adopted"], {"version": 2, "items": ["DR02"]})
+        self.assertEqual(lc.packet_scope(s2)["not_adopted_items"], ["DR02"])
+        self.assertIn("stage2:R3_ASSUMPTION_MATERIAL_UNRESOLVED:DR01", s2["issue_keys"])
+        v3 = copy.deepcopy(v2)                                   # the refused change handed back unchanged
+        v3["r3_revision_scope"] = s2
+        self.assertEqual(lc.scope_violations("stage2", v1, v3, s2), ["DR02"])  # still refused, not laundered
+        old = lc.scope_of("stage2", v2, 2, ret, {})               # what 0.20.4 bound: the refused output as base
+        self.assertEqual(lc.scope_violations("stage2", v2, v3, old), [])
+        # a person who names the refused item authorises it (R04: a person authorises an expansion)
+        s_person = lc.return_scope("stage2", v2, 2, ret, {}, lambda k, v: store[v], authorised=("DR02",))
+        self.assertEqual((s_person["base_ref"]["version"], s_person["allowed_items"], s_person["not_adopted"]["items"]),
+                         (1, ["DR01", "DR02"], []))
+        # no refused change, or an output not produced under a scope: the ordinary scope on the current output
+        self.assertEqual(lc.return_scope("stage2", v1, 1, [{"code": "X", "subject": "DR03"}], {}, store.get),
+                         lc.scope_of("stage2", v1, 1, [{"code": "X", "subject": "DR03"}], {}))
+
+    def test_rules_tell_a_b1_agent_what_a_revision_scope_means(self):
+        from smpf_mas.agents.backends import _rules_section
+        for task in ("structure_needs", "translate_qfd"):
+            text = _rules_section(task, "rules_r3.md")
+            self.assertIn("A return bound to a revision scope (R04; condition B1", text)
+            self.assertIn("not_adopted_items", text)
+        self.assertIn("PAIR:<DRa>~<DRb>", _rules_section("translate_qfd", "rules_r3.md"))
+
+
+class NotAdoptedLive(Base):
+    def test_a_refused_change_handed_back_unchanged_is_refused_again(self):
+        state = {"n": 0}
+
+        def edit(task, out):
+            if task != "structure_needs":
+                return
+            state["n"] += 1
+            if state["n"] == 1:
+                for x in out["evidence_links"]:
+                    if x["target_id"] == "UR02":
+                        x["role"] = "counterevidence"      # G1 returns UR02
+            elif state["n"] in (2, 3):
+                out["needs"][0]["text"] += "（改寫）"       # UR01: outside the scope, handed back twice
+        folder = self.folder()
+        case, b1 = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        st = self.pump_b1(b1, folder, edit=edit, rounds=6)
+        reports = [b1.ctx.memory.get("human", case.case_id, "gate/G1/report", v) for v in range(1, 10)]
+        reports = [r for r in reports if r]
+        by_input = {r["input_refs"]["needs"]["version"]: r for r in reports if (r.get("input_refs") or {}).get("needs")}
+        self.assertIn(3, by_input, st)
+        oos3 = [i["subject"] for i in by_input[3]["issues"] if i["code"] == "R3_REVISION_OUT_OF_SCOPE"]
+        self.assertEqual(oos3, ["UR01"])  # 0.20.4 bound the third answer to v2 and adopted the rewrite
+        packets = [json.loads((p / "task.json").read_text(encoding="utf-8"))
+                   for p in (b1.run_dir / "agent_tasks").iterdir()]
+        scoped = sorted((p for p in packets if p["task"] == "structure_needs" and "revision_scope" in p["inputs"]),
+                        key=lambda p: (p["attempt"], p["created_at"]))
+        self.assertGreaterEqual(len(scoped), 2)
+        self.assertEqual({p["inputs"]["revision_scope"]["base_ref"]["version"] for p in scoped}, {1})
+        self.assertEqual(scoped[1]["inputs"]["revision_scope"]["not_adopted_items"], ["UR01"])
+        self.assertNotIn("（改寫）", scoped[1]["inputs"]["previous_output"]["needs"][0]["text"])
+        st = self.pump_b1(b1, folder, edit=edit)  # the fourth answer keeps UR01 as in the base
+        while st["status"] == "awaiting_human" and b1.requests()[0]["gate_id"] == "G1":
+            review_until_blocked(b1, case, max_rounds=5)
+            st = self.pump_b1(b1, folder, edit=edit)
+        self.assertEqual((st["status"], st["phase"]), ("waiting_user_rating", "G2"), st)
+        approved = b1.ctx.memory.get("human", case.case_id, "stage1/needs")
+        self.assertNotIn("（改寫）", approved["needs"][0]["text"])
+        b1.close()
+
+
 if __name__ == "__main__":
     unittest.main()

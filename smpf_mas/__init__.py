@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.20.4"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.20.5"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -263,6 +263,13 @@ ENGINE_VERSION = "0.20.4"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.20.4 R3 C, found by the live B1 run on 0.20.3: the audit mirror path recorded at run
                           # creation is used by every later caller (a consensus import run with another engine copy
                           # opened a second mirror and the next check marked an intact run PROVENANCE_COMPROMISED).
+                          # 0.20.5 R3 C, found by the live B1 run on 0.20.4 (G2): (a) a DR pair's conflict and roof
+                          # entries are their own R04 item PAIR:<a>~<b>, a dependency of either allowed DR (they
+                          # counted as part of both DRs, so revising an allowed DR's conflict read as changing the
+                          # other DR); (b) after an out-of-scope finding the next return stays bound to the adopted
+                          # base and lists the refused items as not adopted (it was bound to the refused output, so
+                          # a later round passed with changes nobody authorised); (c) the R3 stage-1/2 rules tell a
+                          # B1 agent what a revision scope means (only condition A had that text).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

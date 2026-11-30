@@ -1042,7 +1042,8 @@ class MASRun:
             st["d04"][gate] = []  # a later automatic revision starts a new history after the person's decision
             st.setdefault("d04_stops", []).append({"gate": gate, "at": now_iso(), **dec})
             return False
-        scope = r3_lifecycle.scope_of(stage, env, ver, ret, self.ctx.config)
+        # engine 0.20.5 (R3 C): after an out-of-scope finding the next round stays bound to the adopted base
+        scope = r3_lifecycle.return_scope(stage, env, ver, ret, self.ctx.config, qc.mem.get)
         st.setdefault("r3_scope", {})[stage] = scope
         st["domain_retries"][gate] += 1
         st["revision_notes"][stage] = [f"{i['code']} {i['subject']}: {i['message']}" for i in ret]
@@ -1288,10 +1289,15 @@ class MASRun:
             if unknown:
                 raise DecisionError(f"issue_ids {unknown} are not issues of request {req['request_id']}")
             from . import r3_lifecycle
-            entry = QualityChecker(self.ctx).mem.get_entry(r3_lifecycle.STAGE_KEYS[same_stage])
-            if entry is not None:
-                human_scope = r3_lifecycle.scope_of(same_stage, entry["payload"] or {}, entry["version"],
-                                                    [open_ids[i] for i in dec["issue_ids"]], self.ctx.config)
+            qmem = QualityChecker(self.ctx).mem
+            entry = qmem.get_entry(r3_lifecycle.STAGE_KEYS[same_stage])
+            if entry is not None:  # engine 0.20.5: an output with refused changes is never the base of the return
+                named = [open_ids[i] for i in dec["issue_ids"]]
+                human_scope = r3_lifecycle.return_scope(
+                    same_stage, entry["payload"] or {}, entry["version"], named, self.ctx.config, qmem.get,
+                    open_issues=list(open_ids.values()),
+                    authorised=tuple(sorted({str(i["subject"]) for i in named
+                                             if i["code"] == r3_lifecycle.OUT_OF_SCOPE})))
         decisions = list(human.get("human/decisions") or [])
         human.put("human/decisions", decisions + [dec])
         self.ctx.log.event("human_decision", gate_id=gate, status=dec["decision"], decision=dec["decision"],

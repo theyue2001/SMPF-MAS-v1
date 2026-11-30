@@ -1,0 +1,111 @@
+#!/usr/bin/env python
+"""R3 C: the person-side steps of the live semantic acceptance, from outside the execution package (DEVELOPMENT).
+
+Run inside the operator's Claude Code session, so every write is recorded under that session (lease actor
+claude_code) and every decision as a transcription quoting the authorisation (never as a person typing). Each step
+ends with `release-run`, so the package's next orchestrating session can own the run again. Every call is appended to
+<evidence>/person_side/ACTIONS.jsonl with the command, exit code and engine answer.
+
+    python tools/r3_semantic_person.py accept   --out <evidence> --request REQ-.. --rationale "..."
+    python tools/r3_semantic_person.py revise   --out <evidence> --request REQ-.. --stage stage1 --issue-ids a b --rationale "..."
+    python tools/r3_semantic_person.py consensus --out <evidence> --step 10 --seed 5202
+    python tools/r3_semantic_person.py advance  --out <evidence>
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+IMPORTED_BY = ("Claude Code（R3 C 套件外操作工作階段）依 RD-R3-SHEET-20261130 A7 與 CLAUDE.md DEVELOPMENT 授權轉錄；"
+               "SIMULATED_USER_CONSENSUS 開發測試值，不是使用者共識")
+PREFIX = "SIMULATED 開發測試決定（不是研究者的決定，不得作正式依據）。"
+
+
+def engine(*args) -> dict:
+    p = subprocess.run([sys.executable, "-m", "smpf_mas", *args], cwd=REPO, capture_output=True, text=True,
+                       timeout=600)
+    try:
+        out = json.loads(p.stdout) if p.stdout.strip() else None
+    except ValueError:
+        out = p.stdout[-2000:]
+    return {"argv": list(args), "exit": p.returncode, "stdout": out, "stderr": p.stderr[-1500:]}
+
+
+def record(out: Path, step: str, results: list) -> None:
+    f = out / "person_side" / "ACTIONS.jsonl"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with f.open("a", encoding="utf-8") as h:
+        h.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "step": step,
+                            "results": results}, ensure_ascii=False) + "\n")
+
+
+def run_dir(out: Path, cond: str) -> str:
+    return json.loads((out / "STATE.json").read_text(encoding="utf-8"))["runs"][cond]
+
+
+def decision(a, kind: str) -> list:
+    out = Path(a.out).resolve()
+    rd = run_dir(out, a.cond)
+    args = ["decide", rd, "--request", a.request, "--decision", kind, "--reviewer-id", "claude-code-r3c-operator",
+            "--reviewer-role", "simulated_researcher", "--channel", "claude_code_transcription",
+            "--instruction-file", str(out / "person_side" / "AUTHORIZATION_QUOTE.txt"), "--instruction-source",
+            "chat_message", "--instruction-received-at", "2026-11-30T08:10:00Z", "--transcriber",
+            "Claude Code (R3 C operator session, outside the package)", "--rationale", PREFIX + a.rationale]
+    if kind == "request_revision":
+        args += ["--target-stage", a.stage, "--issue-ids", *a.issue_ids]
+    return [engine(*args)]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("accept", "revise", "consensus", "advance"):
+        s = sub.add_parser(name)
+        s.add_argument("--out", required=True)
+        s.add_argument("--cond", default="B1", choices=("A", "B1"))
+        if name in ("accept", "revise"):
+            s.add_argument("--request", required=True)
+            s.add_argument("--rationale", required=True)
+        if name == "revise":
+            s.add_argument("--stage", required=True, choices=("stage1", "stage2", "stage3"))
+            s.add_argument("--issue-ids", nargs="+", required=True)
+        if name == "consensus":
+            s.add_argument("--step", required=True, choices=("5", "10"))
+            s.add_argument("--seed", required=True)
+    a = ap.parse_args(argv)
+    out = Path(a.out).resolve()
+    rd = run_dir(out, a.cond)
+    if a.cmd == "accept":
+        res = decision(a, "accept")
+    elif a.cmd == "revise":
+        res = decision(a, "request_revision")
+    elif a.cmd == "consensus":
+        sim = engine("consensus-simulate", "--step", a.step, "--seed", a.seed, rd)
+        res = [sim]
+        if sim["exit"] == 0 and isinstance(sim["stdout"], dict):
+            res.append(engine("consensus-import", rd, sim["stdout"]["file"], "--imported-by", IMPORTED_BY))
+            if res[-1]["exit"] == 0:
+                res.append(engine("advance", rd))
+    else:
+        res = [engine("advance", rd)]
+    res.append(engine("release-run", rd, "--reason", f"person-side operator finished: {a.cmd} (R3 C)"))
+    res.append(engine("next-actions", rd))
+    record(out, a.cmd, res)
+    for r in res:
+        so = r["stdout"]
+        brief = {k: so.get(k) for k in ("status", "phase", "error", "detail", "confirmed", "waiting")} \
+            if isinstance(so, dict) else so
+        print(r["argv"][0], "exit", r["exit"], json.dumps(brief, ensure_ascii=False)[:600])
+    na = res[-1]["stdout"] if isinstance(res[-1]["stdout"], dict) else {}
+    for act in na.get("actions") or []:
+        print("next:", act.get("type"), act.get("subagent"), act.get("task"), act.get("request_id"), act.get("step"))
+    return 0 if all(r["exit"] == 0 for r in res) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
