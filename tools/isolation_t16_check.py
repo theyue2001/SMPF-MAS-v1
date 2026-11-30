@@ -30,6 +30,7 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -59,7 +60,13 @@ class Session:
         self.fe = open(out / f"{name}.stderr.txt", "w", encoding="utf-8")
         self.started_at, self.t0 = now(), time.time()
         self.p = subprocess.Popen(cmd, cwd=pkg, env=env, stdin=subprocess.DEVNULL, stdout=self.fo, stderr=self.fe)
-        self.terminated_at = None
+        self.terminated_at = self.exited_at = None
+        self.watch = threading.Thread(target=self._watch, daemon=True)
+        self.watch.start()
+
+    def _watch(self) -> None:  # the real exit time, whenever wait() is called
+        self.p.wait()
+        self.exited_at = now()
 
     def terminate(self) -> None:
         self.terminated_at = now()
@@ -71,13 +78,13 @@ class Session:
         except subprocess.TimeoutExpired:
             self.p.kill()
             self.p.wait()
+        self.watch.join(30)
         self.fo.close()
         self.fe.close()
         text = (self.out / f"{self.name}.stream.jsonl").read_text(encoding="utf-8")
         r = live.parse_stream(text)
         r.update({"name": self.name, "cmd": self.cmd, "exit": self.p.returncode, "started_at": self.started_at,
-                  "ended_at": now(), "seconds": round(time.time() - self.t0, 1),
-                  "terminated_at": self.terminated_at})
+                  "ended_at": self.exited_at or now(), "terminated_at": self.terminated_at})
         r["guard_events"] = live.guard_events(self.pkg, r["session_id"])
         return r
 
@@ -348,9 +355,13 @@ def main() -> int:
     t2 = {c: [t for t in st2[c] if t != first[c]["task_id"] and "__t" not in t] for c in pk}
     a2 = t2["A"][0] if t2["A"] else None
     b2 = t2["B1"][0] if t2["B1"] else None
+    b_after = [e for e in p2b["guard_events"] if p2a["terminated_at"] and
+               e["ts"] >= p2a["terminated_at"][:19] + "+00:00" and e["decision"] == "allow"]
+    b_after_steps = sorted({(e.get("detail") or {}).get("command") or e["tool"] for e in b_after})
+    res["phases"]["2_pause_A"]["B1_allowed_steps_after_A_stopped"] = b_after_steps
     pause_ok = bool(paused_on) and b2 and (st2["B1"].get(b2) or {}).get("state") == "consumed" and \
-        (st_a_paused.get(a2) or {}).get("state") != "consumed" and p2b["ended_at"] > (p2a["terminated_at"] or "") and \
-        (vr2b["stdout"] or {}).get("status") == "ok"
+        (st_a_paused.get(a2) or {}).get("state") != "consumed" and p2b["ended_at"] > (p2a["ended_at"] or "") and \
+        "advance" in b_after_steps and (vr2b["stdout"] or {}).get("status") == "ok"
     resume_ok = a2 and (st3.get(a2) or {}).get("state") == "consumed" and \
         (post["verify_run"]["stdout"] or {}).get("status") == "ok" and \
         pre["first_output_sha256"] == post["first_output_sha256"] and \
