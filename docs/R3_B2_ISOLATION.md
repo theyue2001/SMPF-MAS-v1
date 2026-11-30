@@ -183,7 +183,7 @@ preflight 檢查以下項目，任一不符就會擋下：
 | T15 | **PASS**：機制正常；配對檢查能找出錯配、缺紀錄與不一致。目前實際結果是 UNCONFIRMED，原因是模型、資源上限、T16 尚待處理，並非機制失敗 |
 | T04 | **PARTIAL**：寫入在事前就被擋，受保護檔案雜湊不變；但只測了由編排者發起的嘗試，沒有在 SOC 階段由 SOC 子代理嘗試，也未驗證「Gate 不前進」 |
 | T05 | **PASS**：直接寫雜檔被擋（第一道）；B1 已驗證收集器拒收雜檔（第二道），兩者分開記錄 |
-| T16 | **未通過（不得同步執行）**：六項中五項 PASS（互讀、互寫、記憶與工作階段、獨立暫停、續跑），「同名輸出」為 PARTIAL。兩組的輸出、寫入者與快照都正確，代理在工具層也碰不到共用暫存；但在 OS 沙盒層，兩組的 Bash 共用 `/tmp/claude-<uid>`：只留 OS 沙盒時，B1 讀到了 A 寫的 canary。證據與處理選項在 `pilot_testing/R3_T16_PARALLEL_ISOLATION_20261130/`。依序執行仍可行 |
+| T16 | **未通過（不得同步執行）**：六項中五項 PASS（互讀、互寫、記憶與工作階段、獨立暫停、續跑），「同名輸出」為 PARTIAL。兩組的輸出、寫入者與快照都正確，代理在工具層也碰不到共用暫存；但在 OS 沙盒層，兩組的 Bash 共用 `/tmp/claude-<uid>`：只留 OS 沙盒時，B1 讀到了 A 寫的 canary。證據與處理選項在 `pilot_testing/R3_T16_PARALLEL_ISOLATION_20261130/`。依序執行仍可行。「不得同步」已由啟動器的配對鎖強制執行：同一組套件同時只能有一個 Claude Code 工作階段，已用真實 CLI 驗證，證據在 `pilot_testing/R3_PAIR_LOCK_LIVE_20261130/`。選項一（兩個 OS 帳號）的準備說明見 `docs/R3_T16_TWO_ACCOUNT_OPTION.md` |
 
 ## 4. 已知限制（未在 B2 解決，未標 PASS）
 
@@ -208,4 +208,5 @@ preflight 檢查以下項目，任一不符就會擋下：
     - Claude Code 的沙盒一律允許 Bash 寫入 `/tmp/claude-<uid>`。這個目錄在同一個 OS 帳號下兩組共用，無法用 settings 的 `TMPDIR`、`CLAUDE_CODE_TMPDIR` 或 denyWrite 移除，封鎖它會讓 Bash 失效。
     - 引擎在套件內已把暫存固定在 `runs/.tmp`（`pin_tempdir`），代理也碰不到這個目錄。
     - 要在 OS 層分開，需改用兩個 OS 帳號，或由研究者同意接受工具層的管制。
-11. **開發套件的存放位置**：開發套件建在 `~/SMPF_R3_ISOLATION_DEV/`，稽核目錄在 `~/.smpf_mas/audit/packages/`。兩者都在 repo 外，不會被 git 追蹤。
+11. **配對鎖只管從啟動器啟動的工作階段**：直接執行 `claude` 或使用 T16 驗收工具時，不受配對鎖限制。建置資料夾與稽核目錄已改為只有本人可讀（700），因為這台 Mac 還有其他帳號，而 `/Users/adat` 預設允許 staff 群組列出內容。
+12. **開發套件的存放位置**：開發套件建在 `~/SMPF_R3_ISOLATION_DEV/`，稽核目錄在 `~/.smpf_mas/audit/packages/`。兩者都在 repo 外，不會被 git 追蹤。

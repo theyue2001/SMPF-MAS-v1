@@ -97,6 +97,13 @@ class BuildAndSettings(unittest.TestCase):
                          "c2edfc6af90820133439669d6fd1cb08bdf124470cf919a78a4a74911a180212")
         self.assertEqual(iso.sha256_file(self.A / iso.HOOK_FILE), iso.sha256_file(iso.GUARD_SOURCE))
 
+    def test_build_and_audit_folders_are_owner_only(self):
+        import stat as st
+        build_dir = self.A.parent
+        self.assertEqual(st.S_IMODE(build_dir.stat().st_mode), 0o700)
+        audit = Path(self.rec["packages"]["A"]["audit_root"])
+        self.assertEqual(st.S_IMODE(audit.stat().st_mode), 0o700)
+
     def test_each_package_holds_only_its_own_condition(self):
         self.assertEqual(sorted(p.name for p in (self.A / ".claude/agents").iterdir()), ["smpf-single-llm.md"])
         self.assertNotIn("smpf-single-llm.md", [p.name for p in (self.B / ".claude/agents").iterdir()])

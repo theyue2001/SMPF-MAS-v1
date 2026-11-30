@@ -308,6 +308,13 @@ def _ancestor_claude_md(path: Path) -> list[str]:
     return sorted(set(out))
 
 
+def _private_dir(d: Path) -> None:
+    """Create a missing folder owner-only (0700); an existing folder is left as it is."""
+    if not d.exists():
+        d.mkdir(parents=True, mode=0o700)
+        d.chmod(0o700)
+
+
 def build(case_dir, out_root=None, config_path=None, model_id: str | None = None, build_id: str | None = None,
           audit_base=None, python: str | None = None, formal: bool = False, conditions=("A", "B1")) -> dict:
     """Build the two sibling development packages. Returns the build record."""
@@ -343,7 +350,8 @@ def build(case_dir, out_root=None, config_path=None, model_id: str | None = None
               "engine_version": ENGINE_VERSION, "source": git, "claude_code_version": ccv, "python": python,
               "case": {"case_id": case.case_id, "case_type": case.case_type, "input_hash": case.input_hash,
                        "source": str(case_dir)}, "packages": {}}
-    base.mkdir(parents=True)
+    _private_dir(base.parent)
+    base.mkdir(mode=0o700)  # owner only: other accounts on the machine cannot list or read the packages
     for c in conditions:
         spec = lay["conditions"][c]
         root = roots[c]
@@ -432,7 +440,8 @@ def build(case_dir, out_root=None, config_path=None, model_id: str | None = None
         _write_json(root / PACKAGE_FILE, ident)
         files[PACKAGE_FILE] = "generated"
         man = write_manifest(root, files, package_id)
-        audits[c].mkdir(parents=True)
+        _private_dir(audits[c].parent)
+        audits[c].mkdir(mode=0o700)
         record["packages"][c] = {"package_id": package_id, "project_root": str(root), "audit_root": str(audits[c]),
                                  "manifest_sha256": sha256_file(root / MANIFEST_FILE),
                                  "common_digest": man["common_digest"], "file_count": len(man["files"])}
