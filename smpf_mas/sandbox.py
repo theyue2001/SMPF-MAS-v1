@@ -133,6 +133,15 @@ def fork(parent_dir, *, purpose: str, decision_id: str, approved_by: str, approv
     ok, problems = verify_log(parent)
     if not ok:
         raise SandboxError(f"refused: the parent's execution log does not verify: {problems[:3]}")
+    from . import control as _ctl
+    if _ctl.enabled(parent):  # 0.14.0 (B1 limitation 2): open packets name the parent's absolute output paths
+        with _ctl.RunControl(parent, read_only=True) as rc:
+            live = [p["task_id"] for p in rc.packets() if p["state"] in _ctl.LIVE_STATES]
+        if live:
+            raise SandboxError(f"refused: the parent has open task packets {live[:5]}; their task.json names the "
+                               "parent's output paths, so a copy would send a subagent's answer into the parent run. "
+                               "Fork at a checkpoint without open packets (for example while the run waits at a "
+                               "Gate), or answer and advance the parent first.")
     # 0.13.0: hold the parent's OS write lock while copying (a writer holds it for every write; `.run.lock` itself
     # always exists, so its presence says nothing - only acquiring it does). The parent is still only read.
     from . import control

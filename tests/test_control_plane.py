@@ -378,6 +378,20 @@ class TestOwnershipAndLocks(ControlCase):
             self.assertEqual(cli.main(["advance", str(moved)]), 0)
         self.assertEqual(events(moved, "run_dir_moved")[0]["details"]["to"], str(moved.resolve()))
 
+    def test_sandbox_fork_is_refused_while_a_packet_is_open(self):
+        """0.14.0 (B1 limitation 2): an open packet's task.json names the parent's absolute output path, so a copy
+        would send the subagent's answer into the parent. Refused; nothing is created; the parent is unchanged."""
+        rd, pk = self.new_run(A)
+        before = control.verify_run(rd)
+        with as_session(A):
+            with self.assertRaisesRegex(sandbox.SandboxError, "open task packets"):
+                sandbox.fork(rd, purpose="t", decision_id="RD-TEST-B1", approved_by="tester")
+            cli.main(["claim-packet", str(rd), pk["task_id"]])  # claimed (still open): refused too
+            with self.assertRaisesRegex(sandbox.SandboxError, "open task packets"):
+                sandbox.fork(rd, purpose="t", decision_id="RD-TEST-B1", approved_by="tester")
+        self.assertFalse(sandbox.default_destination(rd, "SBX01").exists())
+        self.assertEqual(control.verify_run(rd)["status"], before["status"])
+
     def test_sandbox_fork_gets_its_own_control_id_and_mirror(self):
         rd, _ = self.new_run(A)
         drv = Driver(SYN[0])
