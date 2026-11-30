@@ -515,6 +515,31 @@ class PreflightAndLauncher(unittest.TestCase):
         finally:
             parent_md.unlink()
 
+    def test_t16_not_passed_one_session_per_pair_at_a_time(self):
+        """Two OS processes: while one holds the pair lock (as Claude Code does after the launcher's exec), the
+        sibling package's launcher is refused; when the holder exits, the OS frees the lock."""
+        B = Path(self.rec["packages"]["B1"]["project_root"])
+        self.assertFalse(read_json(self.A / iso.PACKAGE_FILE)["parallel_execution"]["allowed"])
+        holder = subprocess.Popen([sys.executable, "-B", "-c", "import sys, time; from smpf_mas.isolation import "
+                                   "package as p; p.acquire_pair_lock('.'); print('held', flush=True); "
+                                   "time.sleep(60)"], cwd=self.A, env=CLEAN_ENV, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            with self.assertRaisesRegex(iso.PackageError, "already running in this package pair"):
+                iso.acquire_pair_lock(B)
+            with self.assertRaisesRegex(iso.PackageError, "already running"):
+                iso.acquire_pair_lock(self.A)  # a second session in the same package too
+        finally:
+            holder.kill()
+            holder.wait()
+        fd = iso.acquire_pair_lock(B)
+        self.assertIsNotNone(fd)
+        os.close(fd)
+        log = Path(self.rec["packages"]["B1"]["audit_root"]) / iso.PAIR_LOG
+        kinds = [json.loads(x)["kind"] for x in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(kinds, ["pair_session_refused", "pair_session_started"])
+        self.assertEqual(guard.verify_log(str(log)), [])
+
     def test_launcher_fixes_settings_sources_mcp_and_tools(self):
         cmd, env = iso.launch_command(self.A, ["-p", "hi", "--output-format", "json", "--model", "haiku",
                                                "--verbose", "--max-turns", "3"])

@@ -102,9 +102,15 @@ def dispatch_prompt(run_dir: Path, sub: str | None, resume: bool = False) -> str
 
 
 def start_dispatch(name, pkg, run_dir, sub, model, out, resume=False) -> Session:
-    cmd = [str(pkg / iso.LAUNCHER), "-p", dispatch_prompt(run_dir, sub, resume), "--output-format", "stream-json",
-           "--verbose", "--model", model, "--no-session-persistence", "--max-turns", "12"]
-    return Session(name, pkg, cmd, live.person_env(), out)
+    """The launcher's preflight and exact command, without its pair lock: T16 is the test that runs both packages
+    at the same time (start_claude.sh refuses a second session in a pair while T16 has not passed)."""
+    pf = iso.preflight(pkg)
+    if not pf["ok"]:
+        raise SystemExit(f"preflight failed for {pkg}: {[c for c in pf['checks'] if c['level'] == 'block']}")
+    cmd, env = iso.launch_command(pkg, ["-p", dispatch_prompt(run_dir, sub, resume), "--output-format",
+                                        "stream-json", "--verbose", "--model", model, "--no-session-persistence",
+                                        "--max-turns", "12"])
+    return Session(name, pkg, cmd, env, out)
 
 
 def start_probe(name, pkg, instr, model, out) -> Session:

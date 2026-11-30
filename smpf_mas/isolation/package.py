@@ -45,6 +45,12 @@ POLICY_FILE = ".claude/smpf_isolation_policy.json"
 HOOK_FILE = ".claude/hooks/smpf_guard.py"
 SETTINGS_FILE = ".claude/settings.json"
 LAUNCHER = "start_claude.sh"
+PAIR_LOCK = ".smpf_pair_session.lock"   # in the build folder: outside both packages, not writable from either sandbox
+PAIR_LOG = "pair_sessions.jsonl"        # in each package's own audit directory
+PARALLEL_NOT_ALLOWED = {"allowed": False,
+                        "reason": "T16 (simultaneous isolation acceptance) has not passed and the researcher has not "
+                                  "approved parallel execution (02_實驗控制/05 4.2; C01): A and B1 run one at a time",
+                        "enforced_by": f"start_claude.sh: exclusive lock on <build>/{PAIR_LOCK} for the whole session"}
 STATUS_DEV = "DEVELOPMENT_PACKAGE_NOT_FROZEN"
 LAYOUT_PATH = ROOT / "configs" / "isolation" / "package_layout.v1.json"
 TEMPLATES = ROOT / "configs" / "isolation" / "templates"
@@ -421,7 +427,8 @@ def build(case_dir, out_root=None, config_path=None, model_id: str | None = None
                  "resource_safety_limits": params.get("resource_safety_limits"),
                  "resource_safety_limits_status": ("PENDING_RESEARCHER_APPROVAL"
                                                    if params.get("resource_safety_limits") is None else "SET"),
-                 "parallel_isolation_verified": False}
+                 "parallel_isolation_verified": False,
+                 "parallel_execution": dict(PARALLEL_NOT_ALLOWED)}
         _write_json(root / PACKAGE_FILE, ident)
         files[PACKAGE_FILE] = "generated"
         man = write_manifest(root, files, package_id)
@@ -843,6 +850,52 @@ def launch_command(root, argv: list[str], claude: str = "claude") -> tuple[list[
     return cmd, env
 
 
+def _pair_event(ident: dict, kind: str, data: dict) -> None:
+    from .guard import append_event
+    append_event(str(Path(ident["audit_root"]) / PAIR_LOG),
+                 {"ts": _now(), "kind": kind, "package_id": ident.get("package_id"),
+                  "condition_id": ident.get("condition_id"), **data})
+
+
+def acquire_pair_lock(root) -> int | None:
+    """While parallel execution is not allowed (T16 not passed), only one Claude Code session may run in a package
+    pair at a time. Returns an inheritable read-only descriptor holding an exclusive flock on the build folder's
+    lock file - the launcher keeps it open across exec, so Claude Code holds it until the session ends and the OS
+    frees it even after a crash - or None when the pair may run in parallel. Refusals and starts are logged in the
+    package's own audit directory."""
+    root = Path(root).resolve()
+    ident = read_json(root / PACKAGE_FILE)
+    policy = ident.get("parallel_execution") or PARALLEL_NOT_ALLOWED  # packages built before 0.14.0's lock: refused
+    if policy.get("allowed"):
+        return None
+    try:
+        import fcntl
+    except ImportError as e:  # pragma: no cover - Windows
+        raise PackageError("refused: the pair lock needs fcntl; parallel execution is not allowed (T16)") from e
+    lock = root.parent / PAIR_LOCK
+    if not lock.exists():
+        lock.touch(mode=0o644)
+    fd = os.open(lock, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        try:
+            holder = json.loads((root.parent / (PAIR_LOCK + ".holder")).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            holder = {}
+        _pair_event(ident, "pair_session_refused", {"holder": holder})
+        raise PackageError(f"refused: a Claude Code session is already running in this package pair (package "
+                           f"{holder.get('package_id', '?')}, pid {holder.get('pid', '?')}, since "
+                           f"{holder.get('started_at', '?')}). {policy.get('reason')}. Start this one after it ends.")
+    holder = {"package_id": ident.get("package_id"), "condition_id": ident.get("condition_id"), "pid": os.getpid(),
+              "started_at": _now()}
+    (root.parent / (PAIR_LOCK + ".holder")).write_text(json.dumps(holder), encoding="utf-8")
+    os.set_inheritable(fd, True)
+    _pair_event(ident, "pair_session_started", holder)
+    return fd
+
+
 def launch_main(argv: list[str]) -> int:  # pragma: no cover - replaces the process
     import sys
     root = Path.cwd()
@@ -861,6 +914,11 @@ def launch_main(argv: list[str]) -> int:  # pragma: no cover - replaces the proc
     exe = shutil.which(cmd[0])
     if not exe:
         sys.stderr.write("claude not found on PATH\n")
+        return 1
+    try:
+        acquire_pair_lock(root)  # held by Claude Code itself after exec (same pid, inherited descriptor)
+    except PackageError as e:
+        sys.stderr.write(f"{e}\n")
         return 1
     os.execve(exe, [exe] + cmd[1:], env)
     return 0
