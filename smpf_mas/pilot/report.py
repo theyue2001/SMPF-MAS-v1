@@ -47,6 +47,9 @@ def _run_row(b: dict, snap: dict) -> dict:
             "human_decisions": hi.get("human_decisions"), "human_decisions_by_gate": hi.get("human_decisions_by_gate"),
             "returns_to_domain_agent": hi.get("returns_to_domain_agent"),
             "preregistered_human_records": hi.get("preregistered_human_records"),
+            "simulated_decisions": (snap.get("development_labels") or {}).get("simulated_decisions"),
+            "simulated_soc_cells": len((snap.get("development_labels") or {}).get("simulated_soc_cells") or [])
+            if snap.get("development_labels") is not None else None,
             "errors": len(snap["errors"]), "wall_clock_ms": rs.get("wall_clock_ms"),
             "backend_calls": rs.get("backend_calls"), "backend_call_ms": rs.get("backend_call_ms"),
             "human_wait_ms": rs.get("human_wait_ms"), "agent_wait_ms": rs.get("agent_wait_ms"),
@@ -116,6 +119,13 @@ def to_markdown(rep: dict) -> str:
                  f"{a['urs_abstain']} | {a['relation_cells_null']} | {a['soc_dimensions_null']} | "
                  f"{a['importance_proposals_abstain']} | {r['errors']} |")
     L += ["", "條件 A 依設計沒有 Gate 與人工升級（08/04），其欄位為 0 不代表缺陷；拒答是否適當需人工標註（08/03）。", "",
+          "### 模擬值標示（與訪談證據分開）", "",
+          "| 變體 | 人工決策 | 其中模擬決策 | 模擬 SOC 格 |", "|---|---|---|---|"]
+    for r in rep["runs"]:
+        L.append(f"| {r['variant_id']} r{r['replicate']} | {_v(r['human_decisions'])} | "
+                 f"{_v(r.get('simulated_decisions'))} | {_v(r.get('simulated_soc_cells'))} |")
+    L += ["", "模擬決策（reviewer_role＝simulated_*）與模擬 SOC 格只為測試技術流程：不是訪談資料、不是研究者核准、"
+          "也不是依證據的評分；含模擬格的 S／M／P 排序只是開發固定件。訪談證據本身與此無關。（舊版快照沒有這項紀錄時顯示「—」。）", "",
           "## 4. 執行時間與資源", "",
           "| 變體 | 牆鐘（秒） | 後端呼叫 | 等待子代理（秒） | 等待人工（秒） | 已轉錄 token | 轉錄涵蓋 | 成本 |", "|---|---|---|---|---|---|---|---|"]
     for r in rep["runs"]:
