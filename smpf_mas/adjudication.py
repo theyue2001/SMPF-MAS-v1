@@ -527,7 +527,8 @@ def revision_inputs(base: dict, decided: dict, usable: list, rules: dict | None,
     prev["conflicts"] = [conflict_object(c) for c in base.get("conflicts") or []]
     human = agent_human_view(decided, v0107)
     if v0107:  # 0.6.1 fix: the v0.10.7 records must reach the agent to be kept
-        prev.update({k: base.get(k) for k in rules_v0107.V0107_STAGE1_KEYS + ("evidence_audit",) if k in base})
+        prev.update({k: base.get(k) for k in rules_v0107.V0107_STAGE1_KEYS + ("evidence_audit", "evidence_links")
+                     if k in base})  # 0.17.0: + R3 evidence roles (only an R3 run has them)
     return {"previous_output": prev, "human_adjudication": human,
             "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited],
             "classification_rules": (rules or {}).get("stage1", {})}

@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 
 from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, calc, csi, g2_targeted, handoff, importance, limit_policy,
-               limit_review, qc_scope, ranking_policy, rules_v0107, rules_v0108, scoring, soc_review, trace_checks)
+               limit_review, qc_scope, r3_audit, ranking_policy, rules_r3, rules_v0107, rules_v0108, scoring, soc_review,
+               trace_checks)
 from .. import evidence as ev
 from ..schema import validate_named
 from ..util import now_iso, sha256_obj
@@ -364,6 +365,10 @@ class QualityChecker(Agent):
             for i in issues:
                 if i["code"] in rules_v0108.NON_WAIVABLE and i["severity"] != "info":
                     i["waivable"] = False
+        if rules_r3.is_r3(self.ctx.config):  # engine 0.17.0 (R3 B5): blockers the rules never let a person waive
+            for i in issues:
+                if i["code"] in r3_audit.NON_WAIVABLE and i["severity"] != "info":
+                    i["waivable"] = False
         waivers = self._waivers()
         for i in issues:
             if i["issue_id"] in waivers and i["waivable"]:
@@ -402,6 +407,17 @@ class QualityChecker(Agent):
                            details={"attempt": attempt, "report_ref": f"gate/{gate}/report@v{v}",
                                     "open_issue_codes": sorted({i["code"] for i in active})})
         return report
+
+    def _r3_summary(self, issues: list) -> dict:
+        """Engine 0.17.0 (R3 B5, A5): the candidate rule set the check applied and what each rule found."""
+        rec = r3_audit.ruleset_record(self.ctx.config)
+        fired: dict = {}
+        for i in issues:
+            rule = r3_audit.RULE_OF_CODE.get(i["code"])
+            if rule:
+                fired.setdefault(rule, []).append({"code": i["code"], "subject": i["subject"], "severity": i["severity"]})
+        return {"ruleset_id": rec["ruleset_id"], "status": rec["status"], "params_sha256": rec["params_sha256"],
+                "overridden": rec["overridden"], "fired": fired}
 
     def probe(self, gate: str) -> dict:
         """The report the deterministic Gate check would give now, written nowhere (no memory version, no
@@ -916,7 +932,16 @@ class QualityChecker(Agent):
                 issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
             coverage_v0108 = rules_v0108.evidence_coverage(env, offered, {n.get("need_id") for n in active},
                                                            set(excluded))
+        r3_summary = None
+        if rules_r3.is_r3(self.ctx.config):  # engine 0.17.0 (R3 B5): R01-R03 and the R06 core status (A runs the same)
+            usable, _ = self.usable_evidence()
+            for code, sev, subj, msg, waiv, content, eids in r3_audit.g1_findings(
+                    env, active, {e["evidence_id"]: e for e in usable}, self.ctx.config):
+                issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+            r3_summary = self._r3_summary(issues)
         summary = {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)}
+        if r3_summary is not None:
+            summary["r3_candidate_rules"] = r3_summary
         if coverage_v0108 is not None:
             summary["evidence_coverage"] = coverage_v0108
         if pid:
@@ -1086,12 +1111,24 @@ class QualityChecker(Agent):
             csi_cov = set()
             if csi.is_csi(self.ctx.config):  # CSI-0.1 P0-5: one coverage issue per UR a DR change touched
                 csi_cov = {x[1] for x in csi.coverage_impact(env, set(needs), act, excluded)}
+            r3_on = rules_r3.is_r3(self.ctx.config)
             for code, sev, subj, msg, waiv, content, eids in rules_v0107.g2_findings(
                     env, needs, act, excluded,
-                    dr_limit=None if rules_v0108.is_v0108(self.ctx.config) else rules_v0107.DR_LIMIT):
+                    dr_limit=None if rules_v0108.is_v0108(self.ctx.config) else rules_v0107.DR_LIMIT, r3=r3_on):
                 if code == "COVERAGE_GAP_AFTER_EXCLUSION" and subj in csi_cov:
                     continue  # reported by the CSI impact check with the remaining / lost DRs
+                if code == "COVERAGE_GAP" and r3_on:
+                    continue  # engine 0.17.0 (R3 B5, R06): graded by r3_audit (core / non-core, partial kept or not)
                 issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+            if r3_on:  # engine 0.17.0 (R3 B5): R01 (DRs), R05, R06, R08 - the same function A runs
+                usable, _ = self.usable_evidence()
+                ap1 = current_approval(self.mem, "G1")
+                env1 = self.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {}
+                for code, sev, subj, msg, waiv, content, eids in r3_audit.g2_findings(
+                        env, needs, act, excluded, {e["evidence_id"]: e for e in usable}, self.ctx.config,
+                        r3_audit.core_map(env1)):
+                    issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content,
+                                             evidence_ids=eids))
             if csi.is_csi(self.ctx.config):
                 new, csi_impact = self._csi_g2(g, env, needs, act, excluded, g1_excluded, calc)
                 issues += new
@@ -1156,6 +1193,9 @@ class QualityChecker(Agent):
                 "importance": self._importance_summary(needs)}
         if csi_impact is not None:
             summ["dr_change_impact"] = csi_impact
+        if rules_r3.is_r3(self.ctx.config):
+            summ["r3_candidate_rules"] = self._r3_summary(issues)
+            summ["r3_deep_review"] = qc_scope.r3_deep_review(env)
         if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: descriptive matrix profile and k distribution (no quota)
             summ["matrix_profile"] = rules_v0108.matrix_profile(env, needs, act)
             ks = [r.get("score") for r in (calc or {}).get("importance_used") or []]

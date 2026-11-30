@@ -393,10 +393,13 @@ def positive_cells(reqs: list, need_ids: set) -> dict:
     return out
 
 
-def aspect_coverage_review(nid: str, aspects: list, c: dict, pos_drs: set, excluded: set) -> tuple:
+def aspect_coverage_review(nid: str, aspects: list, c: dict, pos_drs: set, excluded: set, r3: bool = False) -> tuple:
     """Engine 0.9.1 (RD-SUBASPECT-20261119): G2-03 coverage of one UR judged per sub-aspect.
     Returns (findings, summary lines). A UR is never 'full' while one of its sub-aspects is not fully covered;
-    a sub-aspect whose supporting DRs a person excluded is a gap for a person to record, not a return."""
+    a sub-aspect whose supporting DRs a person excluded is a gap for a person to record, not a return.
+    Engine 0.17.0 (R3 B5, R06): in an R3 run a sub-aspect may be `out_of_scope` (recorded with its reason, it does not
+    keep the UR from being full)."""
+    statuses = COVERAGE_STATUSES + (("out_of_scope",) if r3 else ())
     want = [a.get("aspect_id") for a in aspects if isinstance(a, dict)]
     ac = c.get("aspect_coverage")
     if not want:
@@ -419,8 +422,8 @@ def aspect_coverage_review(nid: str, aspects: list, c: dict, pos_drs: set, exclu
         got[aid] = x
         if aid not in want:
             probs.append(f"{aid} is not a sub-aspect of {nid}")
-        if x.get("status") not in COVERAGE_STATUSES:
-            probs.append(f"{aid} status {x.get('status')!r} is not one of {'/'.join(COVERAGE_STATUSES)}")
+        if x.get("status") not in statuses:
+            probs.append(f"{aid} status {x.get('status')!r} is not one of {'/'.join(statuses)}")
     missing = [a for a in want if a not in got]
     if missing:
         probs.append(f"no aspect_coverage entry for {missing}")
@@ -446,7 +449,7 @@ def aspect_coverage_review(nid: str, aspects: list, c: dict, pos_drs: set, exclu
         lines.append(f"{aid} [{support.get(aid)}] {st}" + (f" via {act}" if act else "")
                      + (f", excluded {gone}" if gone else "") + (f"; gap: {x['gap']}" if x.get("gap") else ""))
     ur = c.get("status")
-    weak = [a for a in want if got[a]["status"] != "full"]
+    weak = [a for a in want if got[a]["status"] not in (("full", "out_of_scope") if r3 else ("full",))]
     if ur == "full" and weak:
         incons.append(f"{nid} is 'full' although {weak} are not fully covered; one covered sub-aspect never makes "
                       "the UR full")
@@ -464,7 +467,7 @@ def aspect_coverage_review(nid: str, aspects: list, c: dict, pos_drs: set, exclu
     return f, lines
 
 
-def g2_findings(env: dict, needs: dict, active_ids: set, excluded: set, dr_limit=DR_LIMIT) -> list:
+def g2_findings(env: dict, needs: dict, active_ids: set, excluded: set, dr_limit=DR_LIMIT, r3: bool = False) -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for the v0.10.7 G2 rules.
     `needs` = approved URs by id; `active_ids` = DRs in the effective set; `excluded` = DRs a person excluded.
     dr_limit None (handbook v0.10.8, RD-V0108-DRLIMIT-20261121): no DR count limit."""
@@ -586,7 +589,7 @@ def g2_findings(env: dict, needs: dict, active_ids: set, excluded: set, dr_limit
         aspect_lines: list = []
         if needs[nid].get("sub_aspects") or c.get("aspect_coverage"):  # engine 0.9.1: judged part by part
             af, aspect_lines = aspect_coverage_review(nid, needs[nid].get("sub_aspects") or [], c,
-                                                      pos_by_ur.get(nid, set()), excluded)
+                                                      pos_by_ur.get(nid, set()), excluded, r3=r3)
             f += af
         if status != "full":
             gap = (c.get("gap") or "").strip() or "(no gap described)"

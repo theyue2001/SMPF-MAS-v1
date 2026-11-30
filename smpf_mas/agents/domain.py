@@ -12,8 +12,8 @@ from ..schema import validate_named
 from ..util import now_iso, sha256_obj
 from ..views import (approved_needs, approved_requirements, current_approval, human_importance,
                      latest_weight_approval, slim_evidence, with_sub_aspects)
-from .backends import (CONFLICT_KINDS, AgentExecutionFailed, AgentTask, AgentTaskPending,
-                       execution_failure_reason, timed_generate)
+from .backends import (CONFLICT_KINDS, R3_STAGE1_KEYS, R3_STAGE2_KEYS, AgentExecutionFailed, AgentTask,
+                       AgentTaskPending, execution_failure_reason, timed_generate)
 from .roles import ROLES, SINGLE_LLM
 
 STAGE_NAME = {"stage1": "need_structuring", "stage2": "qfd_translation",
@@ -239,6 +239,12 @@ class NeedStructurer(Agent):
         if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: evidence audit statuses; no UR count limit
             out["handbook_v0108"] = {"evidence_statuses": list(rules_v0108.EVIDENCE_STATUSES), "ur_limit": None,
                                      "audit_every_evidence_id": [e["evidence_id"] for e in usable]}
+        from .. import r3_audit, rules_r3
+        if rules_r3.is_r3(self.ctx.config):  # 0.17.0 (R3 B5): the R01 roles and R06 core bases, both conditions alike
+            out["r3"] = {"evidence_roles": list(r3_audit.ROLES), "support_roles": list(r3_audit.SUPPORT_ROLES),
+                         "core_bases": list(r3_audit.CORE_BASES) + [r3_audit.CORE_NOT, r3_audit.CORE_UNDETERMINED],
+                         "candidate_dispositions": list(r3_audit.CANDIDATE_DISPOSITIONS_R3),
+                         "candidate_ruleset": r3_audit.RULESET_ID}
         return out
 
     def replicates(self) -> int:
@@ -357,7 +363,8 @@ def normalize_needs_payload(result, case_id: str) -> dict:
     if format_errors:
         env["format_errors"] = format_errors
     if isinstance(payload, dict):  # 0.6.0 (v0.10.7 G1): kept verbatim; checked at G1, never filled by the engine
-        for k in rules_v0107.V0107_STAGE1_KEYS + rules_v0108.STAGE1_KEYS:  # 0.10.0: + v0.10.8 evidence_audit
+        # 0.10.0: + v0.10.8 evidence_audit; 0.17.0: + R3 evidence_links (present only in an R3 run's answer)
+        for k in rules_v0107.V0107_STAGE1_KEYS + rules_v0108.STAGE1_KEYS + R3_STAGE1_KEYS:
             if k in payload:
                 env[k] = payload[k]
     return env
@@ -429,9 +436,33 @@ class QFDTranslator(Agent):
                 "roof_screen_values": list(rules_v0107.ROOF_SCREEN_VALUES),
                 "specification_sources": list(rules_v0107.SPEC_SOURCES)}
 
+    def r3_inputs(self) -> dict | None:
+        """Engine 0.17.0 (R3 B5): the R3 vocabularies and each UR's core status (R06) for the translate_qfd packet.
+        A reads its own stage-1 output, B1 the G1-approved one; None outside R3 (packets stay identical)."""
+        from .. import r3_audit, rules_r3
+        if not rules_r3.is_r3(self.ctx.config):
+            return None
+        if self.agent_id == "single_llm":
+            env = self.mem.get("stage1/needs") or {}
+        else:
+            ap = current_approval(self.mem, "G1")
+            env = self.mem.get(ap["needs_ref"]["key"], ap["needs_ref"]["version"]) if ap else {}
+        cores = r3_audit.core_map(env)
+        return {"core_needs": [{"need_id": n["need_id"], "is_core": cores.get(n["need_id"])} for n in self._needs()],
+                "evidence_roles": list(r3_audit.ROLES), "support_roles": list(r3_audit.SUPPORT_ROLES),
+                "assumption_classes": list(r3_audit.ASSUMPTION_CLASSES),
+                "material_bases": list(r3_audit.MATERIAL_BASES),
+                "aspect_statuses": list(r3_audit.ASPECT_STATUS_R3),
+                "conflict_relation_types": list(r3_audit.RELATION_TYPES), "severities": list(r3_audit.SEVERITIES),
+                "candidate_ruleset": r3_audit.RULESET_ID}
+
     def _finish_v0107(self, env: dict) -> dict:
         if self._v0107():
             rules_v0107.stamp_roof_screening(env, now_iso())
+            from .. import r3_audit, rules_r3
+            if rules_r3.is_r3(self.ctx.config):  # 0.17.0 (R3 B5, R07): the engine's priority deep-review cells
+                needs = {n["need_id"]: n for n in self._needs()}
+                env["r3_deep_review"] = r3_audit.deep_review_selection_with_needs(env, needs, self.ctx.config)
         return env
 
     def run(self, attempt: int = 1, notes: list | None = None) -> int:
@@ -463,13 +494,16 @@ class QFDTranslator(Agent):
                       "importance_needed_for": unrated, "importance_rubric": importance.RUBRIC,
                       "relation_scale": [0, 1, 3, 5, 7, 9],
                       "qfd_rules": (self.mem.get("rules/method_rules") or {}).get("stage2", {})}
+        r3 = self.r3_inputs() if v0107 else None
+        if r3 is not None:
+            inputs["r3"] = r3
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]
         result = self.invoke("translate_qfd", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
                                       extra={"roof": [], "mandatory_review_tags": []},
-                                      keep=rules_v0107.V0107_STAGE2_KEYS if v0107 else ())
+                                      keep=rules_v0107.V0107_STAGE2_KEYS + R3_STAGE2_KEYS if v0107 else ())
         self._finish_v0107(env)
         ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
         version = self.mem.put(self.KEY, env, evidence_ids=ids)
@@ -547,7 +581,7 @@ class QFDTranslator(Agent):
         v0107 = self._v0107()
         prev_keys = ("requirements", "roof", "mandatory_review_tags", "uncertainties")
         if v0107:  # 0.6.0: the v0.10.7 sections travel with the proposal (stamps are re-applied by the engine)
-            prev_keys += tuple(k for k in rules_v0107.V0107_STAGE2_KEYS if k in base)
+            prev_keys += tuple(k for k in rules_v0107.V0107_STAGE2_KEYS + R3_STAGE2_KEYS if k in base)
         prev = {k: base.get(k) for k in prev_keys}
         if v0107 and "roof_screening" in prev:
             prev["roof_screening"] = [{k: v for k, v in s.items() if k not in ("pair_id", "screen_rule_version",
@@ -566,7 +600,7 @@ class QFDTranslator(Agent):
         result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
                                       extra={"roof": [], "mandatory_review_tags": []},
-                                      keep=rules_v0107.V0107_STAGE2_KEYS if v0107 else ())
+                                      keep=rules_v0107.V0107_STAGE2_KEYS + R3_STAGE2_KEYS if v0107 else ())
         self._finish_v0107(env)
         # 0.4.6: the base's [engine] notes stay verbatim (the agent saw them review-safe)
         env["uncertainties"] = g2_targeted.restore_engine_notes(base.get("uncertainties"), env["uncertainties"])
@@ -600,7 +634,7 @@ class QFDTranslator(Agent):
         v0107 = self._v0107()
         prev_keys = ("requirements", "roof", "mandatory_review_tags", "uncertainties")
         if v0107:
-            prev_keys += tuple(k for k in rules_v0107.V0107_STAGE2_KEYS if k in base)
+            prev_keys += tuple(k for k in rules_v0107.V0107_STAGE2_KEYS + R3_STAGE2_KEYS if k in base)
         prev = {k: base.get(k) for k in prev_keys}
         if v0107 and "roof_screening" in prev:
             prev["roof_screening"] = [{k: v for k, v in s.items() if k not in ("pair_id", "screen_rule_version",
@@ -617,7 +651,7 @@ class QFDTranslator(Agent):
         result = self.invoke("revise_requirements", self.KEY, inputs, attempt, notes or [])
         env = normalize_stage_payload(result, self.ctx.case_id, "requirements",
                                       extra={"roof": [], "mandatory_review_tags": []},
-                                      keep=rules_v0107.V0107_STAGE2_KEYS if v0107 else ())
+                                      keep=rules_v0107.V0107_STAGE2_KEYS + R3_STAGE2_KEYS if v0107 else ())
         self._finish_v0107(env)
         payload = result.payload if isinstance(result.payload, dict) else {}
         env["targeted_revision"] = {

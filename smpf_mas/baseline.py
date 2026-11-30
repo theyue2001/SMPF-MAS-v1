@@ -121,7 +121,11 @@ class BaselineRun:
             NeedStructurer(ctx, AGENT).run()
         elif step == "stage1_handoff":
             self._checked("stage1/context_analysis")
-            self._checked("stage1/needs")
+            env1 = self._checked("stage1/needs")
+            if _r3(ctx):  # engine 0.17.0 (R3 B5): the same R01-R03 / R06 functions B1's G1 uses (shared validation)
+                from . import r3_audit
+                active = [n for n in env1.get("needs") or [] if n.get("status") != "abstain"]
+                self._r3_shared_check("stage1", r3_audit.g1_findings(env1, active, self._offered(), ctx.config))
         elif step == "stage2_importance":  # 0.10.1 (v0.10.7 G2-01 in B): k candidates in their own task
             ImportanceAssessor(ctx, AGENT).run()
         elif step == "r3_k_export":  # engine 0.16.0 (R3 B4, A3): the Step-5 list goes out; DRs form meanwhile
@@ -152,7 +156,13 @@ class BaselineRun:
             self._checked("stage3/soc")
         elif step == "stage2":
             QFDTranslator(ctx, AGENT).run()
-            self._checked("stage2/requirements")
+            env2 = self._checked("stage2/requirements")
+            if _r3(ctx):  # engine 0.17.0 (R3 B5): R01 (DRs), R05, R06, R08 - the function B1's G2 uses
+                from . import r3_audit
+                needs = {n["need_id"]: n for n in QFDTranslator(ctx, AGENT)._needs()}
+                act = {r["requirement_id"] for r in env2.get("requirements") or []}
+                self._r3_shared_check("stage2", r3_audit.g2_findings(
+                    env2, needs, act, set(), self._offered(), ctx.config, r3_audit.core_map(v.get("stage1/needs"))))
         elif step == "stage2_calc":
             env2 = v.get("stage2/requirements")
             # Same resolution path as B. human/importance stays empty in A because the
@@ -226,6 +236,28 @@ class BaselineRun:
                                         prompt_version="n/a (rule-based)", provenance="deterministic_calculator")
         elif step == "stage4_checks":  # 0.10.1: the v0.10.8 Step 12-13 verification + robustness B runs before G4
             self._stage4_checks()
+
+    def _offered(self) -> dict:
+        usable, _ = Agent(self.ctx, AGENT).usable_evidence()
+        return {e["evidence_id"]: e for e in usable}
+
+    def _r3_shared_check(self, stage: str, findings: list) -> None:
+        """Engine 0.17.0 (R3 B5): R3 candidate rules as condition A's shared hard validation. A has no Gate, no QC and
+        no person, so every finding that is not informational stops the stage (a B1 human can accept a waivable gap;
+        A has no analysis exception, RD-R3 R10). The self-check revision loop of A is work package B6."""
+        from . import r3_audit
+        rec = r3_audit.ruleset_record(self.ctx.config)
+        rows = [{"code": c, "severity": sev, "subject": subj, "rule": r3_audit.RULE_OF_CODE.get(c), "message": m[:300]}
+                for c, sev, subj, m, _w, _c, _e in findings]
+        blocking = [r for r in rows if r["severity"] != "info"]
+        self.ctx.log.event("r3_shared_check", stage=stage, agent_id="deterministic_check",
+                           status="ok" if not blocking else "blocked",
+                           details={"ruleset_id": rec["ruleset_id"], "ruleset_status": rec["status"],
+                                    "params_sha256": rec["params_sha256"], "findings": rows[:60],
+                                    "blocking": len(blocking)})
+        if blocking:
+            raise _Fail(stage, "R3 shared check (" + rec["ruleset_id"] + ", candidate): "
+                        + "; ".join(f"{r['code']} {r['subject']}" for r in blocking[:12]))
 
     def _simulated_soc(self):
         try:

@@ -691,10 +691,50 @@ def cmd_run_owner(args):
 
 
 # ---------------------------------------------------------------- 0.16.0 user-consensus ratings (R3 B4)
-def _r3_run_or_exit(run_dir) -> None:
+def _r3_run_or_exit(run_dir, why: str = "user-consensus exchange files belong to rule revision R3 runs") -> None:
     from . import rules_r3
     if not rules_r3.is_r3(read_json(Path(run_dir) / "run.json").get("config")):
-        raise SystemExit("refused: user-consensus exchange files belong to rule revision R3 runs")
+        raise SystemExit(f"refused: {why}")
+
+
+def cmd_r3_audit(args):
+    """Engine 0.17.0 (R3 B5): the R3 method audit records of a run (R01-R03, R05-R08), derived read-only from its stored
+    outputs with the run's candidate rules, and checked against the X05 `r3_audit` item schemas of R3-ext-0.2-draft.
+    A draft for review and acceptance tests, not a sealed X05 (B7)."""
+    from . import mandatory_review, r3_audit
+    from .agents.quality import QualityChecker
+    from .runs import open_run
+    from .views import current_approval
+    _r3_run_or_exit(args.run_dir, "the R3 method audit belongs to rule revision R3 runs")
+    run = open_run(args.run_dir)
+    try:
+        v = run.ctx.memory.view("human")
+        approved = active = None
+        env1, env2 = v.get("stage1/needs"), v.get("stage2/requirements")
+        if run.ctx.condition_id != "A":  # B1: the gate-approved versions when they exist
+            ap1, ap2 = current_approval(v, "G1"), current_approval(v, "G2")
+            if ap1:
+                env1 = v.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"])
+                approved = set(ap1.get("approved_need_ids") or [])
+            if ap2:
+                env2 = v.get(ap2["requirements_ref"]["key"], ap2["requirements_ref"]["version"])
+                active = set(ap2.get("active_requirement_ids") or [])
+        evidence = {e["evidence_id"]: e for e in v.get("input/evidence") or []}
+        rec = v.get("gate/G2/semantic_qc")
+        reviewed = set(((rec or {}).get("coverage") or {}).get("verdict_by_item") or {}) \
+            if rec and QualityChecker.qualifies_for_approval(rec) else set()
+        try:
+            states = mandatory_review.states(v)
+        except Exception:  # noqa: BLE001 - no stage-2 output yet
+            states = []
+        audit = r3_audit.build(env1, env2, evidence, run.ctx.config, approved, active, reviewed, states)
+        _print({"run_dir": str(run.run_dir), "condition": run.ctx.condition_id, "status": "draft_not_sealed",
+                "schema": "R3-ext-0.2-draft X05 r3_audit, B5 sections (rating_records: B4 consensus; issue_records: "
+                          "B6; both join in the B7 export)",
+                "schema_errors": r3_audit.section_errors(audit), "r3_audit": audit})
+    finally:
+        run.ctx.memory.close()
+    return 0
 
 
 def cmd_consensus_status(args):
@@ -1122,6 +1162,11 @@ def build_parser():
                                                  "consensus files of a run (read-only)")
     cs.add_argument("run_dir")
     cs.set_defaults(fn=cmd_consensus_status)
+    ra = sub.add_parser("r3-audit", help="0.17.0 (R3 B5): the R3 method audit records (evidence roles, participant "
+                                         "counts, candidate trace, design assumptions, coverage, relation states, "
+                                         "conflicts) of a run, read-only, checked against R3-ext-0.2-draft")
+    ra.add_argument("run_dir")
+    ra.set_defaults(fn=cmd_r3_audit)
     ci = sub.add_parser("consensus-import", help="0.16.0 (R3 B4, R09): the person imports the users' consensus file "
                                                  "(X02 Step 5 / X04 Step 10) into the run it answers")
     ci.add_argument("run_dir")

@@ -23,7 +23,7 @@ from smpf_mas.workflow import DecisionError
 from tests.helpers import SYN, TmpCase, submit_output
 from tests.r3_helpers import fill_consensus, waiting
 from tests.test_r3_b3 import r3cfg
-from tests.test_v0108 import answer
+from tests.r3_helpers import answer
 
 FX = Path(__file__).parent / "fixtures" / "r3_exchange"
 

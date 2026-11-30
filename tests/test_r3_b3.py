@@ -22,7 +22,7 @@ from smpf_mas.workflow import DecisionError, MASRun, validate_config
 
 from tests.helpers import SYN, TmpCase, submit_output
 from tests.r3_helpers import fill_consensus, waiting
-from tests.test_v0108 import answer
+from tests.r3_helpers import answer
 
 R3_CONFIG = ROOT / "configs" / "synthetic_r3_engineering_test.json"
 

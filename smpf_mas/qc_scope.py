@@ -77,6 +77,19 @@ def _with_hint(item: dict, obj: dict) -> dict:
 
 
 # ---------------------------------------------------------------- Q-2: checklist
+def r3_deep_review(payload: dict) -> dict:
+    """R3 (R07) priority cells of a stage-2 output: the engine's stamp `r3_deep_review` (7/9, counterevidence,
+    suspicious zero, with the run's candidate parameters) plus the cells a targeted revision decided (disputed)."""
+    if "r3_deep_review" not in payload:
+        return {}
+    out = {k: list(v) for k, v in (payload.get("r3_deep_review") or {}).items()}
+    for x in (payload.get("targeted_revision") or {}).get("revision_log") or []:
+        subj = str((x or {}).get("subject"))
+        if "|" in subj and "disputed" not in out.setdefault(subj, []):
+            out[subj].append("disputed")
+    return out
+
+
 def checklist_items(gate: str, payload: dict | None) -> list[dict]:
     """Item IDs the reviewer must give a verdict on, in a stable order (qc-checklist-2:
     items whose text names interface details carry an `attention` hint)."""
@@ -87,13 +100,16 @@ def checklist_items(gate: str, payload: dict | None) -> list[dict]:
             if n.get("status") != "abstain":
                 items.append(_with_hint({"item_id": n["need_id"], "type": "need"}, n))
     elif gate == "G2":
+        deep = r3_deep_review(p)  # engine 0.17.0 (R3 B5, R07): {} outside R3 (checklists stay identical)
         for r in p.get("requirements") or []:
             rid = r["requirement_id"]
             items.append(_with_hint({"item_id": rid, "type": "requirement"}, r))
             for rel in r.get("relations") or []:
                 s = rel.get("strength")
-                if isinstance(s, (int, float)) and not isinstance(s, bool) and s > 0:
-                    items.append({"item_id": f"{rid}|{rel['need_id']}", "type": "relation"})
+                cell = f"{rid}|{rel['need_id']}"
+                if (isinstance(s, (int, float)) and not isinstance(s, bool) and s > 0) or cell in deep:
+                    items.append(dict({"item_id": cell, "type": "relation"},
+                                      **({"deep_review": deep[cell]} if cell in deep else {})))
         for rf in p.get("roof") or []:
             items.append(_with_hint({"item_id": f"roof:{rf['requirement_a']}~{rf['requirement_b']}", "type": "roof"},
                                     rf))

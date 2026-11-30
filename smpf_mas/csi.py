@@ -176,7 +176,9 @@ def packet_rules(config: dict | None) -> str:
     base = rules_of(config)
     label = f"{base}+{CSI_VERSION}" if is_csi(config) else base
     label = f"{label}+{AMENDMENT_LABEL}" if is_csi(config) and amendment_on(config) else label
-    return f"{label}+R-v0.10.10" if (config or {}).get("rules_overlay") == "v0.10.10" else label  # engine 0.12.0
+    label = f"{label}+R-v0.10.10" if (config or {}).get("rules_overlay") == "v0.10.10" else label  # engine 0.12.0
+    from . import rules_r3
+    return f"{label}+R3" if rules_r3.is_r3(config) else label  # engine 0.17.0 (R3 B5): R3 method audit fields
 
 
 def packet_is_csi(rules_version: str | None) -> bool:

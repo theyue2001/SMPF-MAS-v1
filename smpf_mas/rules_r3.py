@@ -74,6 +74,8 @@ def config_problems(config: dict | None) -> list[str]:
     if not is_r3(cfg):
         if cfg.get("ranking_policy_registration") is not None:
             return ["ranking_policy_registration belongs to rule_revision R3"]
+        if cfg.get("r3_candidate_params") is not None:
+            return ["r3_candidate_params belongs to rule_revision R3"]
         return []
     out = []
     for k, v in BASE_RULES.items():
@@ -87,6 +89,11 @@ def config_problems(config: dict | None) -> list[str]:
                        "(D01 / D02: M final, Step 13 baseline 50/50); a design-team method decision is not part of R3")
     if cfg.get("sensitivity_alphas") is not None:
         out.append("sensitivity_alphas is fixed by D02 in R3 (10/90, 30/70, 50/50, 70/30, 90/10) and is not configurable")
+    from . import r3_audit  # engine 0.17.0 (R3 B5, A5): candidate rules of the method audit fields
+    out += r3_audit.param_problems(cfg.get("r3_candidate_params"))
+    if declared_formal(cfg) and r3_audit.RULESET_STATUS != "frozen":
+        out.append(f"the R3 judgement criteria are candidate rules ({r3_audit.RULESET_ID}, {r3_audit.RULESET_STATUS}): "
+                   "a FORMAL run waits until RG01-RG08 acceptance and the researcher freezes them (A5)")
     if not cfg.get("soc_weights_approval"):
         out.append("soc_weights_approval is missing: D02 has the researcher approve the SOC weights per case before "
                    "the run, identical for A and B1")

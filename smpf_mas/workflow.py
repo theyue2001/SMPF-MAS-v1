@@ -279,6 +279,8 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
                            "step13_baseline": w["weights"], "sensitivity_alphas": list(rules_r3.SENSITIVITY_ALPHAS),
                            "derived": [WEIGHT_KEYS["integration_weights"], "human/method_decision"],
                            "note": "pre-registered by the researcher (D01 / D02); not a design-team decision"})
+        from . import r3_audit  # engine 0.17.0 (R3 B5, A5): the candidate rule set this run applies, fixed with it
+        log.event("r3_candidate_rules", status="candidate", details=r3_audit.ruleset_record(cfg))
     ctx = RunContext(case.case_id, run_id, condition_id, mem, log, backend, cfg, case.authorization)
     return run_dir, ctx
 

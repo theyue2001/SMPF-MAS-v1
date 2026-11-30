@@ -232,6 +232,14 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "They add to the rules above; no formula, anchor, weight or threshold changes, and there is no "
                          "limit on the number of URs or DRs.\n" + extra)
             label = f"{label}+r01010"
+    if r3_packet(rules_version):  # engine 0.17.0 (R3 B5): R3-R01..R08 method audit fields, both conditions alike
+        extra = _rules_section(task, "rules_r3.md")
+        if extra:
+            parts.append("# R3 common analysis rules R01-R03, R05-R08 (experiment 2 control v0.5-R3 / handbook v0.11 R3, "
+                         "RD-R3-SHEET-20261130). They add to the rules above and take precedence where they differ; no "
+                         "formula, scale, weight or threshold changes. Importance k and SOC ratings come only from the "
+                         "users' consensus (R09); never propose them.\n" + extra)
+            label = f"{label}+r3"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -329,6 +337,23 @@ V0108_UR_DETAIL_KEYS = ("classification_rationale", "justification")
 V0108_DR_DETAIL_KEYS = ("functional_objective", "principal_requirement", "verification_criteria", "evidence_basis")
 V0108_RELATION_NOTE_KEYS = ("ur_objective", "dr_mechanism", "strength_rationale")
 V0108_IMPORTANCE_KEYS = ("unmet_consequences", "frequency_note")
+# engine 0.17.0 (R3 B5, RD-R3-SHEET-20261130): R3 method audit fields, in the contract of R3 runs only (packets of every
+# other run stay byte-identical); the same keys for the MAS agents and the condition-A single LLM
+R3_UR_DETAIL_KEYS = ("core_need",)
+R3_DR_DETAIL_KEYS = ("r3_assumption",)
+R3_COVERAGE_KEYS = ("improvement",)
+R3_NEGATIVE_KEYS = ("need_id",)
+R3_STAGE1_KEYS = ("evidence_links",)
+R3_STAGE2_KEYS = ("evidence_links", "dr_conflicts")
+
+
+def r3_packet(rules_version: str | None) -> bool:
+    return bool(rules_version) and "+R3" in rules_version
+
+
+def _drop_enum(prop: dict, value: str) -> None:
+    if isinstance(prop, dict) and isinstance(prop.get("enum"), list):
+        prop["enum"] = [e for e in prop["enum"] if e != value]
 
 
 def _gate_keys(item: dict, keys: tuple, on: bool) -> None:
@@ -340,12 +365,23 @@ def _gate_keys(item: dict, keys: tuple, on: bool) -> None:
         item["required"] = [k for k in item.get("required") or [] if k not in keys]
 
 
-def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = False) -> dict:
+def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = False, r3: bool = False) -> dict:
     """v0.10.7 envelope sections for a subagent's output contract, taken from the engine schema. The optional
-    CSI-0.1 fields are part of the contract only for a CSI run, the v0.10.8 fields only for a v0.10.8 run (v0.10.7
-    packets of other runs stay identical)."""
+    CSI-0.1 fields are part of the contract only for a CSI run, the v0.10.8 fields only for a v0.10.8 run, the R3
+    fields (engine 0.17.0) only for an R3 run (packets of other runs stay identical)."""
     props = get_schema(envelope)["properties"]
     out = {k: copy.deepcopy(props[k]) for k in keys}
+    if out.get("ur_details"):
+        _gate_keys(out["ur_details"]["items"], R3_UR_DETAIL_KEYS, r3)
+    if out.get("candidate_needs") and not r3:
+        _drop_enum(out["candidate_needs"]["items"]["properties"]["disposition"], "out_of_scope")
+    if out.get("coverage"):
+        item = out["coverage"]["items"]
+        _gate_keys(item, R3_COVERAGE_KEYS, r3)
+        if not r3:
+            _drop_enum(item["properties"]["aspect_coverage"]["items"]["properties"]["status"], "out_of_scope")
+    if out.get("negative_impacts"):
+        _gate_keys(out["negative_impacts"]["items"], R3_NEGATIVE_KEYS, r3)
     dd = out.get("dr_details")
     if dd:
         item = dd["items"]
@@ -357,6 +393,7 @@ def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = Fa
             item["properties"] = {k: v for k, v in item["properties"].items() if k not in CSI_DR_DETAIL_KEYS}
             spec["properties"] = {k: v for k, v in spec["properties"].items() if k != "basis"}
         _gate_keys(item, V0108_DR_DETAIL_KEYS, v0108)
+        _gate_keys(item, R3_DR_DETAIL_KEYS, r3)
     if out.get("relation_notes"):
         _gate_keys(out["relation_notes"]["items"], V0108_RELATION_NOTE_KEYS, v0108)
     if out.get("ur_details"):
@@ -374,6 +411,7 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
     v0107 = base in ("v0.10.7", "v0.10.8")
     v0108 = base == "v0.10.8"
     csi = csi_packet(rules_version)
+    r3 = r3_packet(rules_version)
     if task == "assess_importance":  # 0.6.0 (v0.10.7 G2-01): k candidates by the need structurer after G1
         item = copy.deepcopy(get_schema("importance_proposal"))
         _gate_keys(item, V0108_IMPORTANCE_KEYS, v0108)  # 0.10.0: consequences of the unmet need (v0.10.8 only)
@@ -402,8 +440,9 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
                 "need_id": {"type": "string"}, "alternatives": {"type": "array", "items": alt}},
                 "required": ["need_id", "alternatives"]}}})
         if v0107:  # 0.6.0 (v0.10.7 G1-01/02/04): candidate -> formal UR trace, support type, limit note
-            keys = ("candidate_needs", "ur_details", "limit_note") + (("evidence_audit",) if v0108 else ())
-            for k, v in _v0107_props("stage1_output", keys, v0108=v0108).items():
+            keys = ("candidate_needs", "ur_details", "limit_note") + (("evidence_audit",) if v0108 else ()) \
+                + (R3_STAGE1_KEYS if r3 else ())
+            for k, v in _v0107_props("stage1_output", keys, v0108=v0108, r3=r3).items():
                 sch["properties"][k] = v
                 sch["required"].append(k)
         if task == "revise_needs":  # targeted revision after a G1 human adjudication
@@ -418,7 +457,8 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             extra["importance_proposals"] = {"type": "array", "items": get_schema("importance_proposal")}
         if v0107:  # 0.6.0 (v0.10.7 G2-02/03/04)
             extra.update(_v0107_props("stage2_output", ("dr_details", "relation_notes", "coverage",
-                                                        "negative_impacts", "roof_screening"), csi=csi, v0108=v0108))
+                                                        "negative_impacts", "roof_screening")
+                                      + (R3_STAGE2_KEYS if r3 else ()), csi=csi, v0108=v0108, r3=r3))
         sch = _envelope("requirements", get_schema("qfd_requirement"), extra)
         if task == "revise_requirements":  # targeted revision after a G2 human decision (E-1)
             sch["properties"]["revision_log"] = {"type": "array", "items": {"type": "object", "properties": {
