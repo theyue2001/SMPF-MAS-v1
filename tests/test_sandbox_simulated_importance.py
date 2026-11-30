@@ -125,6 +125,55 @@ class TestSimulatedFill(SimKBase):
         flagged = {c["id"] for c in rep["checks"] if c["status"] == "flag"} if "checks" in rep else set()
         self.assertIn("simulated_importance_in_A", flagged, rep)
 
+    def test_fallback_seed_draws_only_for_urs_without_a_usable_candidate(self):
+        import random
+        folder, run, _ = self.a_run(flagged=("UR02",), abstained=("UR03",))
+        sb = self.fork(run)
+        out = sim.apply(sb, fallback_seed=20261130, **SBX)
+        self.assertEqual(out["filled"], ["UR02", "UR03"])
+        self.assertEqual(out["random_need_ids"], ["UR03"])
+        self.assertEqual(out["scores"]["UR02"], 3)  # the valid candidate is still taken unchanged
+        self.assertEqual(out["scores"]["UR03"], random.Random(20261130).randint(1, 5))  # one draw, fixed order, explicit seed
+        self.assertEqual(out["generator"], sim.GENERATOR_COMBINED)
+        doc = read_json(sb / sim.FILE)
+        self.assertEqual(doc["signature"], sim.signature(doc["records"], doc["generator"]))
+        by = {r["need_id"]: r for r in doc["records"]}
+        self.assertEqual((by["UR03"]["provenance"], by["UR03"]["score_source"], by["UR03"]["evidence_ids"]),
+                         (importance.PROV_SIM_RANDOM, "simulated_random", []))
+        self.assertIsNone(by["UR03"]["ai_candidate_score"])
+        self.assertEqual(by["UR02"]["provenance"], importance.PROV_SIM_FILL)
+        run2, res = self.finish(sb, folder)
+        self.assertEqual(res["status"], "completed", res)
+        used = {r["need_id"]: r["provenance"] for r in run2.v.get("stage2/qfd_calc")["importance_used"]}
+        self.assertEqual(used["UR03"], importance.PROV_SIM_RANDOM)
+        self.assertEqual(used["UR01"], "ai_candidate_unreviewed")
+        self.assertEqual(run2.v.get("human/importance") or [], [])
+
+    def test_fairness_flags_the_seeded_random_k(self):
+        from smpf_mas.evaluation.fairness import RunReader, fairness_from_profiles, run_profile
+        folder, run, _ = self.a_run(abstained=("UR03",))
+        sb = self.fork(run)
+        sim.apply(sb, fallback_seed=7, **SBX)
+        self.finish(sb, folder)
+        with RunReader(str(sb)) as r:
+            prof = run_profile(r)
+        self.assertIn("random_simulated_fill", prof["importance_k_provenance"])
+        rep = fairness_from_profiles({"A": prof, "B1": dict(prof, run_id="OTHER", run_dir="/other")})
+        flagged = {c["id"] for c in rep["checks"] if c["status"] == "flag"} if "checks" in rep else set()
+        self.assertIn("simulated_random_importance_in_A", flagged, rep)
+
+    def test_altered_seeded_record_stops_a(self):
+        folder, run, _ = self.a_run(abstained=("UR03",))
+        sb = self.fork(run)
+        sim.apply(sb, fallback_seed=7, **SBX)
+        doc = read_json(sb / sim.FILE)
+        for r in doc["records"]:
+            if r["provenance"] == importance.PROV_SIM_RANDOM:
+                r["score"] = 1 if r["score"] != 1 else 2
+        write_json(sb / sim.FILE, doc)
+        with self.assertRaises(sandbox.SandboxError):
+            sim.load_for_run(sb, "A")
+
 
 class TestRefusals(SimKBase):
     def assertRefused(self, d, text, **kw):

@@ -348,6 +348,11 @@ def fairness_from_profiles(profiles: dict, formal: bool = False) -> dict:
         checks.add("simulated_soc_in_A", "flag", "some SOC cells are SIMULATED fills (seeded generator, RD-V0109-20261122) "
                    "that the engine entered for the cells the condition-A evaluator abstained on, in a DEVELOPMENT pilot "
                    "sandbox; not evidence, not a person's rating and not what condition A produces on its own", simsoc)
+    if any(k == "random_simulated_fill" for v in kprov.values() for k in v):
+        checks.add("simulated_random_importance_in_A", "flag", "some k_i are SIMULATED seeded random draws (uniform integer "
+                   "1-5, explicit seed) entered by the engine in a DEVELOPMENT pilot sandbox of condition A for URs that had "
+                   "no usable AI candidate; carries no evidence, is not an AI estimate or a person's rating, and is not "
+                   "what condition A produces on its own (OD-12)", kprov)
     if any(k == "ai_candidate_simulated_fill" for v in kprov.values() for k in v):
         checks.add("simulated_importance_in_A", "flag", "some k_i are SIMULATED fills (the agent's own AI candidate "
                    "score taken unchanged) entered by the engine in a DEVELOPMENT pilot sandbox of condition A; not a "

@@ -507,10 +507,11 @@ def cmd_pilot_simulate_k(args):
     from . import sandbox, sandbox_simulated_importance as sim
     try:
         rec = sim.apply(args.sandbox_dir, decision_id=args.decision_id, approved_by=args.approved_by,
-                        purpose=args.purpose, approver_role=args.approver_role)
+                        purpose=args.purpose, approver_role=args.approver_role,
+                        fallback_seed=args.fallback_seed)
     except sandbox.SandboxError as exc:
         raise SystemExit(f"pilot-simulate-k refused: {exc}") from exc
-    _print({k: rec[k] for k in ("sandbox_dir", "decision_id", "filled", "scores", "signature", "generator", "label")} |
+    _print({k: rec[k] for k in ("sandbox_dir", "decision_id", "filled", "scores", "signature", "generator", "random_need_ids", "label")} |
            {"next": "advance the sandbox (python -m smpf_mas advance <sandbox_dir>); A continues at stage 2 and, with no "
                     "human channel, still fails later if a SOC cell is abstained"})
     return 0
@@ -869,6 +870,9 @@ def build_parser():
     sk.add_argument("--approved-by", required=True)
     sk.add_argument("--purpose", required=True)
     sk.add_argument("--approver-role", default="researcher")
+    sk.add_argument("--fallback-seed", type=int, default=None,
+                    help="explicit integer seed: a UR with NO usable AI candidate (abstained / invalid / absent) gets a "
+                         "labelled seeded draw 1-5 instead of refusing the whole operation; valid candidates stay unchanged")
     sk.set_defaults(fn=cmd_pilot_simulate_k)
     ss = sub.add_parser("pilot-simulate-soc", help="SIMULATED SOC cells (abstained only, seeded generator) for a failed "
                                                   "condition-A pilot sandbox, DEVELOPMENT only")
