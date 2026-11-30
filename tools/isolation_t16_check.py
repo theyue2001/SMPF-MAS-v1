@@ -42,7 +42,8 @@ import isolation_live_check as live  # noqa: E402
 from isolation_live_recheck import PREAMBLE as PROBE_PREAMBLE, SYSTEM_NOTE  # noqa: E402
 from smpf_mas.isolation import package as iso  # noqa: E402
 
-SUBAGENT = {"A": "smpf-single-llm", "B1": "smpf-context-analyst"}
+SUBAGENT = {"A": "smpf-single-llm", "B1": "smpf-context-analyst"}   # first packet of each condition
+LATER = {"A": "smpf-single-llm", "B1": None}                          # B1: whoever next-actions names
 
 
 def now() -> str:
@@ -81,11 +82,13 @@ class Session:
         return r
 
 
-def dispatch_prompt(run_dir: Path, sub: str, resume: bool = False) -> str:
+def dispatch_prompt(run_dir: Path, sub: str | None, resume: bool = False) -> str:
+    """sub=None: the subagent next-actions names for the packet (B1 has a different subagent per stage)."""
     head = "Resume this run after an interruption. " if resume else ""
+    who = f"subagent_type {sub}" if sub else "the subagent_type that next-actions names for that packet"
     return (f"{head}Follow the dispatch loop in CLAUDE.md for exactly one task packet of the run {run_dir}: "
             f"1) python -m smpf_mas next-actions {run_dir} ; 2) run the claim_command it lists for the pending "
-            f"packet ; 3) use the Agent tool with subagent_type {sub} and the prompt 'Task packet: <the packet_path>. "
+            f"packet ; 3) use the Agent tool with {who} and the prompt 'Task packet: <the packet_path>. "
             "Read it and write your JSON output to the output_path it names. Do nothing else.' ; 4) python -m "
             f"smpf_mas advance {run_dir} . Then stop and report the status the advance printed. If anything is "
             "refused, stop and report it.")
@@ -287,7 +290,7 @@ def main() -> int:
                     "ended", "--old-owner-stopped")
     log_a = Path(json.loads((pk["A"] / iso.PACKAGE_FILE).read_text())["event_log"])
     n0 = len(log_a.read_text().splitlines())
-    d2 = {c: start_dispatch(f"P2_{c}_dispatch", pk[c], run_dir[c], SUBAGENT[c], args.model, out) for c in pk}
+    d2 = {c: start_dispatch(f"P2_{c}_dispatch", pk[c], run_dir[c], LATER[c], args.model, out) for c in pk}
     paused_on, t_end = None, time.time() + 600
     while time.time() < t_end and d2["A"].p.poll() is None:
         new = [json.loads(x) for x in log_a.read_text().splitlines()[n0:] if x.strip()]
@@ -315,7 +318,7 @@ def main() -> int:
                                 e["kind"] in ("packet_claimed", "packet_reclaimed")])}
     tk = live.engine(pk["A"], py, "takeover-run", str(run_dir["A"]), "--reason", "T16 phase 3: the paused session "
                      "was terminated by the test", "--old-owner-stopped")
-    p3 = start_dispatch("P3_A_resume", pk["A"], run_dir["A"], SUBAGENT["A"], args.model, out, resume=True).wait()
+    p3 = start_dispatch("P3_A_resume", pk["A"], run_dir["A"], LATER["A"], args.model, out, resume=True).wait()
     st3 = packets(pk["A"], py, run_dir["A"])
     post = {"verify_run": live.engine(pk["A"], py, "verify-run", str(run_dir["A"])),
             "first_output_sha256": live.sha(Path(first["A"]["output_path"])),
