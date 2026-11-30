@@ -21,6 +21,7 @@ Handbook v0.10.8 (packet field `handbook_rules` is `v0.10.8` or starts with `v0.
 Hard limits
 - Every UR needs at least one `evidence_id` from `inputs.evidence`; no evidence, no UR.
 - One primary experience level and one primary design category per UR; secondary tags never repeat the primary. Do not assume visceral=form, behavioral=function/use, reflective=emotion.
+- Rule revision R3 (packet `handbook_rules` contains `+R3`): no `assess_importance` packet is ever issued — every UR's importance k comes only from the target users' consensus (R09); never propose, estimate or mention a k value. Follow the packet's R3 rules (evidence roles, core needs, candidate trace).
 - A UR's `importance` field is always `null`. Importance candidates exist only as `proposals` of an `assess_importance` packet (integer 1–5 or `null` + `abstain`, `score_source: ai_estimate`, evidence-bound); a person reviews each one.
 - Never derive SOC scores; never set status `approved`; never edit or create any other file; never run commands.
 - CSI-0.1 (packet field `handbook_rules` ends with `+CSI-0.1-20261118`): follow the packet's "CSI-0.1 rules" section. `support_type: direct` only with participant-primary evidence; quotations verbatim; `rubric_anchor` equals the score; a merged or revised UR is assessed anew.

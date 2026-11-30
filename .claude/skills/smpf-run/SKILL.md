@@ -1,7 +1,7 @@
 ---
 name: smpf-run
 description: Start a new SMPF–MAS run on a case using Claude Code subagents (no API), then drive it with the smpf-step loop until it needs a human. Use when the user asks to run, start or test SMPF–MAS on a case.
-argument-hint: <case_path> [B1|B2|A] [config.json]
+argument-hint: <case_path> [B1|A] [config.json]
 allowed-tools: Bash(python -m smpf_mas *), Agent, Read
 ---
 # Start an SMPF–MAS run
@@ -13,6 +13,6 @@ Arguments: `$ARGUMENTS` → case path (pilot folder such as `07_Pilot_Cases/synt
 3. Create the run:
    `python -m smpf_mas run --case <case_path> --condition <cond> --backend claude_code [--config <config>]`
    Read `run_dir` from the output.
-4. Condition `A` uses the `smpf-single-llm` subagent; `B1`/`B2` use the seven MAS subagents. For an A/B comparison, use the same frozen config for every condition (`configs/experiment_config.TEMPLATE.json`); A needs pre-approved weights because it has no human escalation.
+4. Condition `A` uses the `smpf-single-llm` subagent; `B1` uses the seven MAS subagents. Rule revision R3 (`rule_revision: "R3"`, e.g. `configs/synthetic_r3_engineering_test.json`) has only A and B1: the engine refuses B2, and the final method comes from the config's `ranking_policy_registration` (nobody chooses it). `B2` exists only for runs of earlier rule sets (LEGACY, historical comparison). For an A/B comparison, use the same frozen config for every condition; A needs the pre-approved SOC weights because it has no human escalation.
 5. Continue with the `/smpf-step <run_dir>` procedure (same rules: never decide for a human, never write task outputs yourself).
 6. Tell the user the run directory, and that the local UI (`/smpf-ui`) is where human reviewers record decisions.

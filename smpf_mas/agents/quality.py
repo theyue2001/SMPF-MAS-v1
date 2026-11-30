@@ -1497,7 +1497,7 @@ class QualityChecker(Agent):
                                      str(prioritizer_result.get("status"))))
             return self._finish(g, attempt, issues, refs)
         pri = self.mem.get("stage4/prioritization")
-        for e in handoff.validate("stage4/prioritization", pri):
+        for e in handoff.validate("stage4/prioritization", pri, r3=rules_r3.is_r3(self.ctx.config)):
             issues.append(make_issue(g, "SCHEMA_INVALID", "blocked", "stage4/prioritization", e))
         ap2, ap3 = current_approval(self.mem, "G2"), current_approval(self.mem, "G3")
         calc2 = self.mem.get(ap2["calc_ref"]["key"], ap2["calc_ref"]["version"])

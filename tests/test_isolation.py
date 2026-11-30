@@ -128,6 +128,10 @@ class BuildAndSettings(unittest.TestCase):
         self.assertFalse((self.A / "04_Agent_Roles_and_Permissions").exists())  # B1 role specs
         self.assertFalse(list(self.A.rglob("待建立說明.md")))                 # template placeholders left out
         self.assertFalse((self.A / "07_Pilot_Cases").exists())                 # no other development cases
+        for pkg in (self.A, self.B):  # engine 0.20.0 (R3 B8): no evaluation material, only the own operating rules
+            self.assertFalse((pkg / "08_Evaluation_Protocol").exists())
+        self.assertFalse((self.A / "02_SMPF_Method_Rules" / "R3_03_多代理系統操作規則.md").exists())
+        self.assertFalse((self.B / "02_SMPF_Method_Rules" / "R3_02_單一LLM操作規則.md").exists())
         self.assertEqual(read_json(self.A / "實驗參數.json")["condition_id"], "A")
         self.assertEqual(read_json(self.B / "實驗參數.json")["condition_id"], "B1")
         tmpl = (iso.TEMPLATES / "A" / "CLAUDE.md").read_text(encoding="utf-8")
@@ -189,6 +193,20 @@ class BuildAndSettings(unittest.TestCase):
             self.assertIn("runs/link: symlink inside runs/", probs)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_shared_engine_copy_leaves_out_the_excluded_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            src, dst = Path(t) / "src", Path(t) / "dst"
+            (src / "02").mkdir(parents=True)
+            for n in ("00_common.md", "R3_02_A.md", "R3_03_B.md"):
+                (src / "02" / n).write_text(n, encoding="utf-8")
+            files = {}
+            iso._copy(src / "02", dst, "02", files, "common", {"02/R3_02_A.md", "02/R3_03_B.md"})
+            self.assertEqual(sorted(files), ["02/00_common.md"])
+        lay = read_json(iso.ROOT / "configs" / "isolation" / "package_layout.v1.json")
+        self.assertNotIn("08_Evaluation_Protocol", lay["common_engine"])
+        self.assertIn("02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md", lay["common_engine_excluded"])
 
     def test_build_refusals(self):
         with self.assertRaisesRegex(iso.PackageError, "formal packaging"):

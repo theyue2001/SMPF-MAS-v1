@@ -24,7 +24,7 @@ from pathlib import Path
 
 from .. import ENGINE_VERSION
 from ..exports.model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, collect
-from ..util import SPEC_DIRS, now_iso, read_json, sha256_obj, write_json
+from ..util import SPEC_PIN_DIR, now_iso, read_json, sha256_obj, write_json
 from . import EVALUATION_VERSION
 from .fairness import check_fairness
 from .leaks import NEUTRAL_TIME, run_literals, scan_package
@@ -34,7 +34,8 @@ LABELS = ("X", "Y")
 CONDS = ("A", "B1")
 SCHEMES = ("independent", "balanced")
 EXPERT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
-TEMPLATE_PATH = SPEC_DIRS["evaluation"] / "expert_blind_review_record_template.json"
+# LEGACY (D08: blind review moved to the evaluation website): the v0.10 template, pinned (the v0.11 package drops it)
+TEMPLATE_PATH = SPEC_PIN_DIR / "08_Evaluation_Protocol" / "expert_blind_review_record_template.json"
 # 08/02 wording of the five draft dimensions (template keys -> protocol text); not validated.
 DIMENSION_TEXT = {
     "need_translation": "①需求轉譯合理性",
@@ -308,7 +309,7 @@ def blind_export(a_dir, b1_dir, expert_ids, seed, scheme: str, out_dir, include_
     shutil.rmtree(staging, ignore_errors=True)
     key = {"key_type": "smpf_blind_review_key", "case_id": case_id, "seed": seed, "scheme": scheme,
            "labels": list(LABELS), "runs": runs, "experts": experts,
-           "template": {"path": TEMPLATE_PATH.relative_to(SPEC_DIRS["evaluation"].parent).as_posix(), "dimensions": dims,
+           "template": {"path": "08_Evaluation_Protocol/expert_blind_review_record_template.json (v0.10, pinned)", "dimensions": dims,
                         "scale": template["scale"], "sha256": sha256_obj(template)},
            "final_order_shown": final_shared, "include_excerpts": include_excerpts,
            "fairness_status": fair["status"],

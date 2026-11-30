@@ -8,6 +8,13 @@ allowed-tools: Bash(python -m smpf_mas *), Agent, Read, Write
 
 Use with `smpf-run` (start) and `smpf-step` (dispatch loop). This file only adds the decisions, commands and traps so a test run takes one pass.
 
+## Rule revision R3 (engine 0.15–0.20; read this first for an R3 run)
+The gate tables below were written for the earlier rule sets (v0.10.x, LEGACY). Under R3:
+- Conditions A and B1 only; runs one after the other. No method decision (G4 never asks; M is final from the config's `ranking_policy_registration`); `METHOD_SELECTION_REQUIRED`, `METHOD_DECISION_STALE`, the importance / SOC candidate reviews and `SOC_WEIGHTS_NOT_APPROVED` payloads below do not occur.
+- `waiting_user_rating` (Step 5 / Step 10, both conditions): the researcher imports the users' consensus (`python -m smpf_mas consensus-import <run_dir> <file> --imported-by <id>`). DEVELOPMENT sandbox only, as CLAUDE.md authorises: `consensus-simulate <run_dir> --step 5|10 --seed N`, then import it; the values are SIMULATED_USER_CONSENSUS, never a rating.
+- `waiting_safety_review`: a named reviewer runs `safety-review` in their own terminal; never Claude, never simulated.
+- A's self-check loop and B1's scoped returns end by D04 (stagnation / cycle / development cap) — a `stopped` run is a result; `r3-release` shows complete / partial / blocked, and `export` writes the legal results only (`*_PARTIAL` / `*_BLOCKED`, no ranks) plus the X05 seal.
+
 ## Roles (do not blur)
 - Claude: create run, dispatch subagents, `advance`, read state, prepare payload files, give the user the exact command. By default **Claude does not run `decide`** and never fills a human decision (method, weights, accept/exclude, ratings).
 - User (researcher): runs `decide` in their own terminal, then says 「送出了」. After that: `advance`, read the new request, give the next command. Do not wait to be told what happened; `advance` shows it.

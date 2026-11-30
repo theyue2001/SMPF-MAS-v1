@@ -21,6 +21,19 @@ SPEC_DIRS = {
     "pilots": ROOT / "07_Pilot_Cases",
     "evaluation": ROOT / "08_Evaluation_Protocol",
 }
+# engine 0.20.0 (R3 B8): v0.10 copies of the package files the engine reads at run time and the v0.11 / R3 manual
+# revises (smpf_mas/spec_pins/PINS.json). Runs of the earlier rule sets keep reading them; R3 runs read the live package.
+SPEC_PIN_DIR = PKG / "spec_pins" / "v0.10"
+
+
+def spec_file(rel: str, r3: bool) -> Path:
+    """The package file `rel` (relative to the repository root) for a run: the live file for an R3 run, the pinned
+    v0.10 copy (when one exists) for a run of an earlier rule set, so a package update never changes a LEGACY run."""
+    if not r3:
+        pin = SPEC_PIN_DIR / rel
+        if pin.is_file():
+            return pin
+    return ROOT / rel
 
 
 def canonical_json(obj) -> str:

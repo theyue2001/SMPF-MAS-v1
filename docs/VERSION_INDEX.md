@@ -1,0 +1,42 @@
+# 版本索引：現行文件與歷史文件（R3 整合分支，引擎 0.20.0）
+
+2026-11-30｜分支 `dev/r3-integration`｜B8 文件同步
+
+本 repo 只有**一份現行手冊**，也只有**一個入口**。本表沒列為「現行」的文件都是歷史紀錄：可查閱，但不得當作現行指令，也不得讀入正式分析代理（v0.11 CLAUDE.md：「Do not load archived documents … into formal analysis agents」）。
+
+## 1. 現行（依序閱讀）
+
+| 順序 | 文件 | 角色 |
+|---|---|---|
+| 1 | `README.md` | **入口**：研究者手冊 v0.11（R3 同步版）的總覽與閱讀順序 |
+| 2 | `DECISION_REGISTER.md` | 研究者決議 D01–D10、v0.5 範圍、R3 確認 |
+| 3 | `02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md` | R3 共同規則 R01–R10（A 與 B1 相同） |
+| 4 | `02_SMPF_Method_Rules/R3_02_單一LLM操作規則.md`、`R3_03_多代理系統操作規則.md`、`R3_04_使用者共識評分候選錨點.md` | 兩組各自的操作規則；共識評分候選錨點 |
+| 5 | `01`–`08` 各資料夾的 Markdown | 方法 SOP、固定運算、角色、閘門、Schema 與欄位映射、開發案例、實驗控制與評估 |
+| 6 | `CLAUDE.md`（Claude Code）／`AGENTS.md`（Codex） | 開發工具指令 |
+| 7 | `docs/DECISION_REGISTER_SUPPLEMENT.md` | 手冊之後的研究者決議與工程登錄（只增不改）。第 3 節是 R3 R01–R10 與舊 R01–R14 的對照 |
+| 8 | `docs/R3_B1_CONTROL_PLANE.md` … `docs/R3_B8_DOC_SYNC.md` | R3 引擎整合的工作包紀錄：B1 控制面、B2 隔離、B3 條件與排序、B4 共識評分、B5 方法稽核、B6 修訂與生命週期、B7 匯出與交換、B8 文件同步 |
+| 9 | `docs/R3_RESEARCHER_DECISIONS_PENDING_20261130.md` | 待研究者決定的項目（已回覆者見增補檔 RD-R3-SHEET-20261130） |
+
+**第 1–5 列的狀態**：
+- 第 1–5 列是 v0.11 手冊的檔案，要由研究者或開發者用 `tools/apply_v011_manual.py` 套用。
+- 這些路徑受 `.claude/settings.json` 保護，Claude Code 不能寫入。
+- 套用前，repo 內仍是 v0.10 的版本。
+- `CLAUDE.md` 的合併提案在 `docs/r3_b8_proposed/CLAUDE.md`，說明見 `docs/R3_B8_CLAUDE_MD_PROPOSED.md`。
+
+## 2. 歷史（不可作現行指令）
+
+| 位置 | 內容 |
+|---|---|
+| `歷史封存_不可作現行指令/` | v0.11 手冊自帶的封存區：v0.9、v0.10 的 CHANGELOG，以及 v0.10 被修訂文件的原版 ZIP（含 Word 手冊）。套用手冊後才會出現 |
+| `docs/HANDBOOK_v0.10.8_*`、`docs/HANDBOOK_v0.10.9-dev_*`、`docs/HANDBOOK_v0.10.10-dev_*` | 舊規則集的手冊；只描述 LEGACY run |
+| `docs/CLAUDE_MD_SYNC_*.md` | 舊的 CLAUDE.md 同步提案（v0.10.8、v0.10.9-dev、v0.10.10-dev、排序政策）；已由 `docs/R3_B8_CLAUDE_MD_PROPOSED.md` 取代 |
+| `docs/OPERATIONS_MANUAL_CSI_20261118.md`、`docs/OPERATIONS_MANUAL_QF_20261119.md`、`docs/RUNBOOK.md` | 舊操作手冊；R3 run 的操作以技能 `smpf-step`、`smpf-test-playbook`（R3 一節）與 B 系列文件為準 |
+| `docs/` 其餘有日期的報告與提案（`*_2026111x.md`、`*_2026112x.md`、`SOC_*`、`QC_*`、`QF_*`、`CSI*`、`V01*`、`ROUND9_*`、`R3_CHANGES_20261124.md`、`NEXT_PILOT_PROTOCOL_R3_DRAFT.md` 等） | 各輪開發、稽核與提案的歷史紀錄 |
+| `round6/`、`round6b/`、`pilot/`、`pilot_testing/`、`runs/`、`backups/` | 歷史 run、pilot 與備份；R3 下不續跑舊 pilot（A8），不刪除 |
+
+## 3. 引擎如何對應版本
+
+- R3 的 run（`rule_revision: "R3"`）讀現行手冊：角色規格、方法 SOP、`method_rules_v07.json`，以及第四階段 schema。
+- 舊規則集（v0.10、v0.10.7、v0.10.8、v0.10.10 覆蓋層）的 run 讀 `smpf_mas/spec_pins/v0.10/` 的釘選副本（雜湊見 `PINS.json`），所以套用新手冊不會改變它們的行為。
+- 公式 `03_QFD_SOC_Scoring/smpf_scoring.py`（`c2edfc6a…`）兩版相同，沒有釘選的必要。

@@ -27,7 +27,7 @@ from pathlib import Path
 
 from .. import evidence as ev
 from ..schema import get_schema
-from ..util import PKG, ROOT, SPEC_DIRS, now_iso, read_json, sha256_obj, sha256_text
+from ..util import PKG, ROOT, SPEC_DIRS, now_iso, read_json, sha256_obj, sha256_text, spec_file
 from .roles import role_spec_text
 
 TASKS = ("context_analysis", "structure_needs", "revise_needs", "translate_qfd", "revise_requirements", "evaluate_soc",
@@ -208,12 +208,13 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
     if task in SELF_REVISE_STAGE_TASK:  # the stage task's own instructions, then the self-revision rules
         parts[1] = f"# Task: {task}\n{_task_section(task)}\n\n# Stage task being revised: " \
                    f"{SELF_REVISE_STAGE_TASK[task]}\n{_task_section(SELF_REVISE_STAGE_TASK[task])}"
-    role = role_spec_text(agent_id)
+    r3 = "+R3" in (rules_version or "")  # engine 0.20.0 (R3 B8): R3 packets take the live v0.11 / R3 package texts
+    role = role_spec_text(agent_id, r3)
     if role:
         parts.append(f"# Role specification (04_Agent_Roles_and_Permissions)\n{role}")
     if task in TASK_SOP:
         parts.append("# Method SOP (02_SMPF_Method_Rules)\n"
-                     + (SPEC_DIRS["method"] / TASK_SOP[task]).read_text(encoding="utf-8"))
+                     + spec_file(f"{SPEC_DIRS['method'].name}/{TASK_SOP[task]}", r3).read_text(encoding="utf-8"))
     label = TASK_PROMPT_LABEL.get(task, "v3")
     base_rules = (rules_version or "v0.10").split("+")[0]
     stage_task = task  # engine 0.18.0: A's self-revision / self-check take the rule sections of RULES_TASK

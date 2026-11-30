@@ -866,7 +866,8 @@ class Prioritizer(Agent):
             return {"status": "alpha_beta_not_approved"}
         decision = self.mem.get("human/method_decision")
         out = build_prioritization(self.ctx.case_id, calc2["q"], calc3["s"], ab["weights"], decision)
-        handoff.require_valid(self.KEY, out["prioritization"])
+        from .. import rules_r3
+        handoff.require_valid(self.KEY, out["prioritization"], r3=rules_r3.is_r3(self.ctx.config))
         v = self.mem.put(self.KEY, out["prioritization"])
         result = {"status": "ok", "prioritization_ref": {"key": self.KEY, "version": v},
                   "integration_weights_approval": ab}

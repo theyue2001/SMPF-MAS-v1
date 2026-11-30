@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..util import SPEC_DIRS
+from ..util import SPEC_DIRS, spec_file
 
 
 @dataclass(frozen=True)
@@ -52,8 +52,10 @@ SINGLE_LLM = RoleSpec("single_llm", "單一 LLM 基準", "single generalist (con
                       None, "依序完成四階段結構化輸出", "QC／Gate／協調治理／人工升級（A 條件不具備）", "")
 
 
-def role_spec_text(agent_id: str) -> str:
+def role_spec_text(agent_id: str, r3: bool = False) -> str:
+    """The role specification of 04_Agent_Roles_and_Permissions (engine 0.20.0: the pinned v0.10 text for runs of
+    the earlier rule sets, the live package text for R3 runs)."""
     spec = ROLES.get(agent_id)
     if not spec or not spec.spec_file:
         return ""
-    return (SPEC_DIRS["agents"] / spec.spec_file).read_text(encoding="utf-8")
+    return spec_file(f"{SPEC_DIRS['agents'].name}/{spec.spec_file}", r3).read_text(encoding="utf-8")

@@ -14,7 +14,7 @@ Procedure
    - `advance` when packets are answered;
    - for each `human_decision`: the gate, issue codes and allowed decisions, stated as something the HUMAN must do in the local UI (`python -m smpf_mas ui`) or their own terminal;
    - `export` when the run is completed.
-3. Anticipate: mention inputs the humans will need later (weights approvals, importance records, the method decision) if they appear in the status.
+3. Anticipate: mention inputs the humans will need later (weights approvals, importance records, the method decision) if they appear in the status. In a rule revision R3 run there is no method decision: the open inputs are the users' consensus ratings (`waiting_user_rating`, entered by the researcher), the named safety reviews (`waiting_safety_review`) and, when a run cannot finish, the researcher's stop (`r3-stop`); all three are the person's, never yours.
 
 Hard limits
 - Never write or edit files, never answer task packets yourself, never run `decide`, never change gate results.

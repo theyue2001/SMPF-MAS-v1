@@ -11,7 +11,7 @@ import math
 import re
 from functools import lru_cache
 
-from .util import PKG, SPEC_DIRS, read_json
+from .util import PKG, SPEC_DIRS, SPEC_PIN_DIR, read_json
 
 SUPPORTED_KEYWORDS = {
     "$schema", "$id", "title", "description", "type", "enum", "const", "required",
@@ -28,6 +28,9 @@ SPEC_SCHEMAS = {
     "qfd_requirement": SPEC_DIRS["schemas"] / "schemas" / "qfd_requirement.schema.json",
     "soc_assessment": SPEC_DIRS["schemas"] / "schemas" / "soc_assessment.schema.json",
     "structured_need": SPEC_DIRS["schemas"] / "schemas" / "structured_need.schema.json",
+    # engine 0.20.0 (R3 B8): the v0.10 schema for runs of the earlier rule sets (P may be their final method)
+    "prioritization_output_v010": SPEC_PIN_DIR / "06_Data_Schemas_and_Evidence" / "schemas" /
+    "prioritization_output.schema.json",
 }
 EXT_DIR = PKG / "schemas"
 

@@ -1,6 +1,6 @@
 ---
 name: smpf-pilot
-description: Set up and drive an isolated, reproducible SMPF–MAS pilot test of one case - condition A (single LLM), B1 (full MAS through G1–G4), B2 (supplementary memory retrieval off) and optional exploratory mechanism variants - with frozen inputs, hashes, versions, usage transcription, snapshots, objective metrics and unfilled expert-score slots. Use when the user asks for a pilot test, pilot run, A/B pilot, or mechanism ablation pilot.
+description: Set up and drive an isolated, reproducible SMPF–MAS pilot test of one case - condition A (single LLM) and B1 (full MAS through G1–G4); B2 and exploratory mechanism variants only for pilots of earlier rule sets - with frozen inputs, hashes, versions, usage transcription, snapshots, objective metrics and unfilled expert-score slots. Use when the user asks for a pilot test, pilot run, A/B pilot, or mechanism ablation pilot.
 argument-hint: init <case> <config> | drive <pilot_dir> | collect <pilot_dir>
 allowed-tools: Bash(python -m smpf_mas *), Agent, Read
 ---
@@ -9,9 +9,10 @@ allowed-tools: Bash(python -m smpf_mas *), Agent, Read
 A pilot lives in its own folder (default `pilot_testing/<PILOT_ID>/`). Every run of the pilot is created inside it; original data (`data/`), historical runs (`runs/`), backups, `pilot/`, `07_Pilot_Cases/` and `configs/` are never written and are fingerprinted at init. The engine is the authority for state, gates, calculation and logs; you only dispatch packets and transcribe what the harness reports.
 
 ## 1. Set up (once per pilot)
-1. `python -m smpf_mas pilot mechanisms` — only `supplementary_memory_retrieval` (variant B2) is the registered ablation. Exploratory variants (`--exploratory semantic_qc=RD-...`) need the researcher's decision ID for a real case; `not_available` mechanisms (Gates, deterministic checks, human escalation, coordinator) are refused — do not try to work around that.
-2. The config must carry the researcher's pre-registered `soc_weights_approval`, `integration_weights_approval` and `method_decision` when A is part of the pilot (A has no in-run human channel). Never fill these yourself; if they are missing, tell the researcher (template: `configs/pilot_v0108_TEMPLATE.json`).
-3. `python -m smpf_mas pilot init --pilot-id <ID> --case <confirmed bundle> --config <config> --variants A,B1,B2 --orchestrator-model <your exact model ID> [--source-archive <original zip>] [--purpose ...] [--initiated-by <researcher>]`
+0. Rule revision R3 (v0.11): variants are A and B1 only (the default; B2 is refused), the config is an R3 config (`rule_revision: "R3"`, `evaluation_mode` declared, `soc_weights_approval`, `ranking_policy_registration`; no `method_decision`, `integration_weights_approval` or `sensitivity_alphas`), and the runs go one after the other (T16 not passed). Steps 1 and 2 below about B2 and `method_decision` apply to pilots of earlier rule sets only.
+1. (Earlier rule sets) `python -m smpf_mas pilot mechanisms` — only `supplementary_memory_retrieval` (variant B2) is the registered ablation. Exploratory variants (`--exploratory semantic_qc=RD-...`) need the researcher's decision ID for a real case; `not_available` mechanisms (Gates, deterministic checks, human escalation, coordinator) are refused — do not try to work around that.
+2. (Earlier rule sets) The config must carry the researcher's pre-registered `soc_weights_approval`, `integration_weights_approval` and `method_decision` when A is part of the pilot (A has no in-run human channel). Never fill these yourself; if they are missing, tell the researcher (template: `configs/pilot_v0108_TEMPLATE.json`).
+3. `python -m smpf_mas pilot init --pilot-id <ID> --case <confirmed bundle> --config <config> --variants A,B1 --orchestrator-model <your exact model ID> [--source-archive <original zip>] [--purpose ...] [--initiated-by <researcher>]`
 4. `python -m smpf_mas pilot start <pilot_dir> --variant <V> --backend claude_code --orchestrator-model <model ID>` for each variant.
 
 ## 2. Drive (repeat; at most 40 iterations per call)
@@ -27,11 +28,12 @@ A pilot lives in its own folder (default `pilot_testing/<PILOT_ID>/`). Every run
    `python -m smpf_mas pilot record-usage <pilot_dir> --packet <packet_path> --total-tokens N --tool-uses N --duration-ms N --orchestrator-model <model ID>`
    If the harness showed no usage, skip this step and say so in the report (the gap stays visible; OD-17).
 4. `python -m smpf_mas pilot advance <pilot_dir> --orchestrator-model <model ID>`.
-5. Stop when every run is `completed`, `failed`, or `awaiting_human`.
+5. Stop when every run is `completed`, `failed`, `stopped`, `awaiting_human`, `waiting_user_rating` or `waiting_safety_review`.
 
 ## 3. Human decisions (B runs)
 Report gate, issue codes, allowed decisions and required inputs per run, then tell the researcher to decide in the UI (`python -m smpf_mas ui --runs-dir <pilot_dir>/variants/<V>/repNN/runs`) or with `python -m smpf_mas decide` in their own terminal. Continue the loop after they say they decided. Only when the researcher has explicitly authorised Claude to decide for this pilot (RD-CC-DECIDE-20261121 pattern) may you run `decide` yourself, with `--channel claude_code_transcription --instruction-text "<their words verbatim>"`.
 A failed A run is a result: do not retry it with other settings (OD-12).
+R3 pauses (both conditions): `waiting_user_rating` — the researcher imports the users' consensus file (`consensus-import`, their own terminal); in a DEVELOPMENT sandbox only, and only as CLAUDE.md authorises, the registered `consensus-simulate` generator may fill it, labelled SIMULATED_USER_CONSENSUS. `waiting_safety_review` — a named reviewer records `safety-review`; never simulated. A run that cannot finish is stopped by the researcher (`r3-stop`); its export is the legal results only, without ranks.
 
 ## 4. Collect and verify
 - `python -m smpf_mas pilot collect <pilot_dir>` → `collected/` (snapshots, CSV tables) and `reports/pilot_report.md` (descriptive only).

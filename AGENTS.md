@@ -3,16 +3,18 @@
 本專案同時支援 Claude Code 與 Codex。**規範只有一份：`CLAUDE.md` 是專案指令的唯一來源。** 開始任何工作前先完整讀它，再依其指定順序讀 `README.md`、`DECISION_REGISTER.md`、`01_Project_Brief/02_四階段與13步驟對照.md`、`02_SMPF_Method_Rules/` 等。本檔只補 Codex 需要、而 Claude Code 由 `.claude/` 設定自動提供的部分。兩份檔案衝突時，以 `CLAUDE.md` 與 `DECISION_REGISTER.md` 為準。
 
 ## 不可違反（摘自 CLAUDE.md，完整版以該檔為準）
-- 不改 QFD Min–Max、SOC (x−1)/6、Step12 乘法、Step13 加權加法公式；三種排序必須同時計算，**不替設計團隊選最終方法**。
+- 不改 QFD Min–Max、SOC (x−1)/6、Step12 乘法、Step13 加權加法公式；三種排序必須同時計算。
+- R3（手冊 v0.11、實驗二 v0.5-R3）：Step 12 乘法式 M 為主要且最終排序，由研究者預登錄（D01）；Step 13 P 為補充（基準 0.5/0.5 與五組敏感度），QFD-only 為比較；執行中沒有人選擇方法。舊規則集的 run 才有設計團隊選法，而且仍**不替團隊選**。
+- R3：條件只有 A 與 B1（B2 正式消融與實驗三已取消，舊資料只作歷史）；Step 5／10 只用目標使用者的共識分數，沒有 AI 評分建議；強制安全、隱私、無障礙覆核只能由具名真人登錄。
 - 「未評估」不當 0；不用第一組錯誤 SOC 公式當黃金答案。
 - 不添加無 Evidence ID 支持的需求、設計要求或心理判斷；不補造來源、訪談原話、重要度數值。
 - 協調治理代理不改領域資料；各代理只寫自己的輸出檔。
 - 不上傳可識別個人或未獲允許的訪談資料至外部 API。
-- 不得用正式四案調整 Prompt。預設一律視為模擬／DEVELOPMENT，除非使用者明說用正式。
+- 不得用正式案例調整 Prompt（R3 正式案例為一個未用於開發的案例）。預設一律視為模擬／DEVELOPMENT，除非使用者明說用正式。
 
 ## 受保護路徑（Claude Code 以 `.claude/settings.json` 強制；Codex 沒有該機制，請自行遵守）
 下列路徑一律不得修改，除非使用者明確要求：
-`00_Data_Intake/` `01_Project_Brief/` `02_SMPF_Method_Rules/` `03_QFD_SOC_Scoring/` `04_Agent_Roles_and_Permissions/` `05_Workflow_and_Stage_Gates/` `06_Data_Schemas_and_Evidence/` `07_Pilot_Cases/` `08_Evaluation_Protocol/` `DECISION_REGISTER.md` `CLAUDE.md` `README.md` `CHANGELOG_v09.md` `CHANGELOG_v010.md` `PACKAGE_COMPLETENESS.json`；`data/restricted/` 連讀取都不行。
+`00_Data_Intake/` `01_Project_Brief/` `02_SMPF_Method_Rules/` `03_QFD_SOC_Scoring/` `04_Agent_Roles_and_Permissions/` `05_Workflow_and_Stage_Gates/` `06_Data_Schemas_and_Evidence/` `07_Pilot_Cases/` `08_Evaluation_Protocol/` `DECISION_REGISTER.md` `CLAUDE.md` `README.md` `CHANGELOG_v09.md` `CHANGELOG_v010.md` `PACKAGE_COMPLETENESS.json`；套用 v0.11 手冊後另加 `CHANGELOG_v011.md` `MANIFEST_R3_SHA256.json` `R3_封裝核對紀錄.md` 與 `歷史封存_不可作現行指令/`（歷史封存不得當作現行指令讀入分析代理）；`data/restricted/` 連讀取都不行。
 權威清單是 `.claude/settings.json` 的 `permissions.deny`；`tools/codex_dispatch.py` 會讀同一份清單做事後檢查。
 
 ## 工程開發（改 `smpf_mas/`、`tests/`、`tools/`）

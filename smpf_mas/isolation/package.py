@@ -164,11 +164,12 @@ def _keep(p: Path) -> bool:
     return p.is_file() and not (set(p.parts) & SKIP_PARTS) and p.suffix not in SKIP_SUFFIXES
 
 
-def _copy(src: Path, dst: Path, rel: str, files: dict, role: str) -> None:
+def _copy(src: Path, dst: Path, rel: str, files: dict, role: str, excluded=()) -> None:
     if src.is_dir():
         for p in sorted(src.rglob("*")):
-            if _keep(p) and not p.is_symlink():
-                _copy(p, dst, f"{rel}/{p.relative_to(src).as_posix()}", files, role)
+            sub = f"{rel}/{p.relative_to(src).as_posix()}"
+            if _keep(p) and not p.is_symlink() and sub not in excluded:
+                _copy(p, dst, sub, files, role)
         return
     if src.is_symlink():
         raise PackageError(f"refused: {src} is a symlink; a package holds plain files only")
@@ -362,7 +363,9 @@ def build(case_dir, out_root=None, config_path=None, model_id: str | None = None
         files: dict[str, str] = {}
         # common: engine snapshot
         for rel in lay["common_engine"]:
-            _copy(ROOT / rel, root, rel, files, "common")
+            # engine 0.20.0 (R3 B8): the per-condition operating rules of the v0.11 package come from each
+            # condition's own template, never from the shared engine copy
+            _copy(ROOT / rel, root, rel, files, "common", set(lay.get("common_engine_excluded") or ()))
         for rel in spec["engine_extra"]:
             _copy(ROOT / rel, root, rel, files, "condition")
         for sk in lay["common_skills"]:

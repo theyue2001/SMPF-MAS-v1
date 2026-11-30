@@ -93,3 +93,44 @@ v0.10 資料包是不可修改的鐵則（研究者 2026-11-09 指示：「這�
 | RD-SIMK-FALLBACK-20261130（研究者核准；經 Claude Code 對話轉錄，非研究者於終端機或介面輸入；僅開發模式、條件 A 的 pilot 沙盒） | 研究者 2026-11-30（Claude Code 對話）：「k可以用模擬值」，並回覆「核准登記一個補值規則」「可以合併」。 | 登記規則：在 DEVELOPMENT 模式、條件 A 的 pilot 沙盒（複本，真實 A run 維持 failed、OD-12 不變）內，缺 k 的 UR 若有有效 AI 候選則取候選原值；沒有有效 AI 候選（棄權、無效、缺）的 UR 才用產生器 `uniform_int_1_5_seeded_v1`（`random.Random(seed).randint(1,5)`，UR 編號順序，每個 UR 抽一次，種子必須明確給定、無預設）。記錄為 provenance `random_simulated_fill`、score_source `simulated_random`、無證據、公平比較旗標 `simulated_random_importance_in_A`；不是 AI 估計、不是任何人的評分、不得用於正式案例或對外結論。不改公式、量表、SOC 權重、排序政策、代理權限或語意 QC；B 條件與正式 run 不受影響（仍須人逐筆審查 k）。**適用範圍限制（研究者 2026-11-30 選擇，經 Claude Code 對話轉錄）：本規則不適用於 handbook v0.11 R3／Experiment 2 v0.5-R3 流程**（研究者 2026-11-27 確認：k 與 SOC 只來自真實目標使用者共識，不使用 AI 候選分數，缺值時為 WAITING_USER_RATING，模擬值只能是標示的開發用替代品、正式模式拒絕）。本規則只用於舊的 v0.10.x 條件 A 沙盒（`pilot-simulate-k`／`pilot-simulate-soc`）；不得套用到 R3 流程、其任何新 run 或其沙盒，也不得視為 R3 流程的 k／SOC 來源。 指令：`pilot-simulate-k --fallback-seed N`。 |
 | RD-DESCRIPTOR-OVERLAY-20261130（研究者核准；經 Claude Code 對話轉錄，非研究者於終端機或介面輸入；僅開發模式） | 研究者 2026-11-30（Claude Code 對話）在「重做更正版 bundle 的 intake 確認用副本」之後的選項中回覆「選第 2 項，核准使用覆蓋層」。 | 核准使用登記、綁檔案雜湊的描述覆蓋層（工程編號 ENG-RC-LABEL，`configs/case_descriptor_corrections.v1.json`、`smpf_mas/case_descriptors.py`），更正 TEST_G_INTERVIEW15 在載入時代理看到的兩個描述欄位（標題與情境環境），依據 RD-PROVENANCE-TESTG15-20261123；覆蓋只套用到雜湊為 `70982415…485` 的原 bundle 檔案，證據、授權與 `data/intake/` 的歷史檔案與 intake 確認均不變；新的 pilot 的輸入雜湊因此會與 R2、R3 的 `84db8d0d…` 不同。同時含 pilot 報告的『模擬值標示』（模擬決策與模擬 SOC 格與訪談證據分開顯示）。**本核准只涵蓋覆蓋層與模擬值標示；同一開發分支的其他 ENG-RC 變更（G1 退回只重派需求結構化、重複證據折算、輸出語言檢查、A 失敗診斷、心理支持覆蓋清單）未獲核准、未合併。** 覆蓋層只更正標題與情境環境；bundle 內的 purpose、population 與 research_intake 授權欄仍有舊描述（歷史紀錄），需要時另走 intake 重新確認。 |
 | RD-R3-SHEET-20261130（研究者核准；經 Claude Code 對話轉錄，非研究者於終端機或介面輸入；回覆者為本 Claude Code 工作階段的使用者；R3 整合分支 `dev/r3-integration`，DEVELOPMENT） | 研究者 2026-11-30（Claude Code 對話）對 `docs/R3_RESEARCHER_DECISIONS_PENDING_20261130.md`（桌面 `R3_待研究者決定_勾選表.md`）回覆：「勾選表全部依開發端建議」。 | **依開發端建議核准**：D1-1 B3–B8 全部核准（判準一律做成候選規則，不自行定案）；A1／A4 網站端 DEC-01、DEC-04 的核准同樣適用於引擎端（R3-ext-0.2-draft、`SMPF-ITEMHASH-1-draft`）；A2 舊議題 9 態依表對應 R3 8 標籤（closure_unverified→不再出現但修正未證實；ACCEPTED_LIMITATION→核准例外；ESCALATED→待人工介入；REVISION_APPLIED／REVALIDATION_PENDING→已修訂待驗證；RESOLUTION_PROPOSED、NEEDS_EVIDENCE→待修訂；SIMULATED_RESOLUTION→僅限開發、正式模式拒絕；triage 為 design_assumption→待原型驗證）；A3 等待 k 共識時 Step 5 的 DR 與關聯可先形成，Step 8 計算等共識；A5 待驗收判準（R06 核心需求、R08 衝突分級、R09 中立確認觸發、D04 停滯 2 輪與循環）一律做成「候選規則＋參數＋事件紀錄」，RG 補測後由研究者凍結；A6 兩組共用一份安全／隱私／無障礙覆核紀錄（通過／附條件／阻擋），只回應安全問題，正式前指定適格覆核者；A7 開發模式設模擬共識測試件：登記的產生器以明確種子產生，標示 `SIMULATED_USER_CONSENSUS`，正式模式拒絕；R3 流程不再使用 AI 候選 k（CLAUDE.md 的開發授權在本分支 B8 改寫）；A8 舊的未結 pilot（DEV2-R8 B1′、TEST_G v0113 系列）在 R3 下不再續跑，標為歷史封存，不刪除；T16-3 維持依序執行，不開放同時執行（DEC-11 的平衡呈現改為兩個 run 輪流停在評分暫停點）；R-2 資源安全上限留到正式凍結時再定；E：ENG-RC-RETRY、ENG-RC-LANG、ENG-RC-DIAG 保留，ENG-RC-PSYCH 保留為 info 層（是否升級 escalate 仍屬 P3）。**仍待決（勾選表沒有開發端建議的項目）**：M 正式模型 ID 與實際模型證據方式；Q1「免費」類需求；Q2 同一參與者逐字重複證據；ENG-RC-EVIDENCE（建議為與 Q2 一起決定）。不改公式（`smpf_scoring.py` `c2edfc6a…`）、量表、SOC 權重值；`allow_formal_run=false` 不變。 |
+
+---
+
+## 3. R3 規則 R01–R10 與舊覆蓋層 R01–R14 對照（2026-11-30 工程登錄，B8；不是新決議）
+
+**來源**：
+- R3 R01–R10 由研究者於 2026-11-27 確認（「R01–R10均採B」）。
+- 條文見 v0.11 手冊的 `02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md`；決議見 v0.11 的 `DECISION_REGISTER.md`「R3 研究者確認」。
+- 舊 R01–R14 是 v0.10.10-dev 覆蓋層（RD-V01010-20261122，引擎 0.12.0，`rules_overlay: "v0.10.10"`）。
+
+**兩套編號同名不同義**：
+- 引用時一律寫 **R3-R0x** 或 **舊 R0x（v0.10.10）**。
+- R3 的 run 疊加在 v0.10.8＋v0.10.10 之上（RD-R3-SHEET-20261130 D1-1 的 B3），所以舊機制在 R3 run 中仍執行；R3 規則取代的部分以 R3 為準。
+
+| 舊 R（v0.10.10） | 內容 | 對應 R3 | 在 R3 run 中的狀態 |
+|---|---|---|---|
+| 舊 R01 | UR 拆分與合併 | R3-R03 合併、拆分與數量控制 | R3 取代：候選對照、保留每一來源的證據（引擎 0.17.0） |
+| 舊 R02 | UR→DR 轉譯；覆蓋 FULL／PARTIAL／UNADDRESSED／UNCERTAIN | R3-R06 需求回應完整性；R3-R05 設計假設 | R3 補充：核心需求、範圍外、改善方案、四類假設與重大旗標 |
+| 舊 R03 | r ∈ {0,1,3,5,7,9} | R3-R07 QFD 關聯強度 | 沿用；R3 加上理由必須附證據與版本 |
+| 舊 R04 | 兩階段矩陣審查；0≠null；不設非零配額 | R3-R07 | R3 取代深審選格：改為 r＝7／9、反證、爭議、可疑零值，不再以 k×r 選格 |
+| 舊 R05 | k＝1–5 依未滿足後果（AI 候選） | R3-R09 使用者共識評分 | **不適用**：R3 的 k 只來自使用者共識，沒有 AI 候選 |
+| 舊 R06 | k 的人工審查 | R3-R09 | **不適用**：同上；研究者錄入並確認共識，並有一次中立確認 |
+| 舊 R07 | 證據四概念（需求／機制／可行性／效果） | R3-R05；R3-R01 | 沿用四概念；R3 加上逐判斷的五類證據角色與四類設計假設 |
+| 舊 R08 | DR 衝突 | R3-R08 設計衝突與分級治理 | R3 取代：低、中、高分級與屋頂相關分欄；兩組共用安全覆核 |
+| 舊 R09 | 議題九態 | R3-R10 議題生命週期與發布 | 九態保留，依 A2 對應 R3 八標籤（引擎 0.18.0） |
+| 舊 R10 | 一案一個整合品質屋；無 UR／DR 上限 | R3-R03 | 沿用 |
+| 舊 R11 | G2 條件放行 | R3-R05；R3-R10；D07 | R3 補充：重大未解假設阻擋，非關鍵假設記錄責任與時機 |
+| 舊 R12 | 動態風險篩查 | R3-R08 | 沿用篩查；強制覆核改為兩組共用、具名真人 |
+| 舊 R13 | 矛盾需求保留；選擇性失效 | R3-R02；R3-R04 | 沿用；R3 加上修訂範圍綁定與項目 hash（引擎 0.16.0、0.18.0） |
+| 舊 R14 | SOC 聚合：受測者評分取算術平均 | R3-R09 | **不適用**：R3 的 SOC 是共識單值，不取平均 |
+
+**R3 新增、舊覆蓋層沒有的規則**：
+- R3-R01：五類證據角色。
+- R3-R02：匿名去重人數，不進公式。
+- R3-R04：修訂範圍與擴大申請。
+- R3-R09：中立確認與等待共識。
+- R3-R10：complete、partial、blocked 發布狀態，與產品驗證、正式資格分欄記錄。
+
+**實作位置**：
+- R3 規則：`smpf_mas/r3_audit.py`（R01–R03、R05–R08）、`r3_lifecycle.py`（R04、R10、D04）、`consensus.py`（R09）、`safety_review.py`（R08 共用覆核）。
+- 判準是候選規則 `R3-CANDIDATE-RULES-v0`，待 RG 補測後由研究者凍結。

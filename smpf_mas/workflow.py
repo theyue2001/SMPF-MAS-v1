@@ -22,7 +22,7 @@ from .cases import CaseInput
 from .execlog import ExecutionLog
 from .memory import SharedMemory
 from .schema import validate_named
-from .util import SPEC_DIRS, new_id, now_iso, read_json, sha256_obj, sha256_text, write_json
+from .util import SPEC_DIRS, new_id, now_iso, read_json, sha256_obj, sha256_text, spec_file, write_json
 from .views import (WEIGHT_KEYS, approved_needs, approved_requirements, current_approval, human_importance,
                     latest_weight_approval)
 
@@ -242,7 +242,9 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
     intake.put("input/need_clues", case.need_clues)
     intake.put("input/importance_records", case.importance_records)
     intake.put("input/proposed_weights", case.proposed_weights)
-    intake.put("rules/method_rules", read_json(SPEC_DIRS["method"] / "method_rules_v07.json"))
+    # engine 0.20.0 (R3 B8): R3 runs store the live package rules, earlier rule sets the pinned v0.10 copy
+    intake.put("rules/method_rules", read_json(spec_file(f"{SPEC_DIRS['method'].name}/method_rules_v07.json",
+                                                         rules_r3.is_r3(cfg))))
     log.event("run_created", status="created", input_hash=case.input_hash,
               details={"engine_version": ENGINE_VERSION, "condition": condition_id, "backend": backend.spec,
                        "config_hash": sha256_obj(cfg), "case_type": case.case_type,
