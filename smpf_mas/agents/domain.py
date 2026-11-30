@@ -291,6 +291,10 @@ class NeedStructurer(Agent):
         if scope:  # engine 0.18.0 (R3 B6, R04): a return to this agent is bound to its revision scope
             from .. import r3_lifecycle
             inputs["revision_scope"] = r3_lifecycle.packet_scope(scope)
+            # engine 0.20.2 (R3 C): the bound base itself, so the agent can keep every item outside the scope as it
+            # is (the live need structurer declined a scoped revision it had no base for)
+            ref = scope["base_ref"]
+            inputs["previous_output"] = _strip(self.mem.get(ref["key"], ref["version"]) or {})
         results, pending = [], []
         for r in range(1, self.replicates() + 1):
             try:
@@ -505,6 +509,10 @@ class QFDTranslator(Agent):
         if scope:  # engine 0.18.0 (R3 B6, R04): a return to this agent is bound to its revision scope
             from .. import r3_lifecycle
             inputs["revision_scope"] = r3_lifecycle.packet_scope(scope)
+            # engine 0.20.2 (R3 C): the bound base itself, so the agent can keep every item outside the scope as it
+            # is (the live need structurer declined a scoped revision it had no base for)
+            ref = scope["base_ref"]
+            inputs["previous_output"] = _strip(self.mem.get(ref["key"], ref["version"]) or {})
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]

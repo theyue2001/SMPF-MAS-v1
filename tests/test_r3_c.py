@@ -1,4 +1,4 @@
-"""Engine 0.20.1 / 0.20.2, R3 C (acceptance): defects the live semantic acceptance run found, kept fixed.
+"""Engine 0.20.1-0.20.3, R3 C (acceptance): defects the live semantic acceptance run found, kept fixed.
 
 1. An R3 config without `semantic_qc` created a B1 run with no quality-checker round at all (R3_03 多代理系統操作規則:
    at least one independent QC round per stage, semantic QC recorded apart from the hard rules). The R3 test helper
@@ -10,6 +10,8 @@
 4. A person's request_revision re-ran the whole stage without an R04 scope: the live need structurer renumbered every
    UR and changed a core status the decision had not named, and the Gate adopted it. Now a same-stage return that
    names issue_ids is bound to their items, and the Gate refuses changes outside them.
+5. A scoped revision packet (person's or automatic return) carried the scope but not the bound base output, so the live
+   need structurer could not keep the other items unchanged and wrote nothing; the base now travels as previous_output.
 Everything runs the real engine on the synthetic case with the R3 engineering config.
 """
 import json
@@ -116,9 +118,15 @@ class LiveDefectsStayFixed(Base):
         st = self.pump_b1(b1, folder, edit=edit, rounds=4)
         packets = [json.loads((p / "task.json").read_text(encoding="utf-8"))
                    for p in (b1.run_dir / "agent_tasks").iterdir()]
-        scoped = [p for p in packets if p["task"] == "structure_needs" and "revision_scope" in p["inputs"]]
+        scoped = sorted((p for p in packets if p["task"] == "structure_needs" and "revision_scope" in p["inputs"]),
+                        key=lambda p: (p["attempt"], p["created_at"]))
         self.assertTrue(scoped)
         self.assertEqual(scoped[0]["inputs"]["revision_scope"]["allowed_items"], ["UR02"])
+        base = b1.ctx.memory.get("human", case.case_id, "stage1/needs", 1)
+        prev = scoped[0]["inputs"]["previous_output"]  # the bound base travels with the packet, without stamps
+        self.assertEqual([n["need_id"] for n in prev["needs"]], [n["need_id"] for n in base["needs"]])
+        self.assertFalse({"r3_revision_scope", "r3_deep_review", "targeted_revision"} & set(prev))
+        self.assertNotIn("content_sha256", json.dumps(scoped[0]["inputs"]))
         self.assertFalse([p for p in packets if p["task"] == "context_analysis" and p["attempt"] > 1])
         g1 = b1.ctx.memory.get("human", case.case_id, "gate/G1/report")
         oos = [(i["subject"], i["severity"], i["waivable"]) for i in g1["issues"]
