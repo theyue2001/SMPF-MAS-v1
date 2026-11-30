@@ -1168,4 +1168,6 @@ def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
+    from .isolation.package import pin_tempdir
+    pin_tempdir()  # 0.14.0 (R3 B2, T16): inside a package, temporary files stay in the package's own runs/.tmp
     return args.fn(args)

@@ -360,6 +360,13 @@ class EngineInsidePackage(unittest.TestCase):
         self.assertIn("several conditions", json.dumps(err, ensure_ascii=False))
         self.assertFalse(list((self.B / "runs").iterdir()))
 
+    def test_t16_engine_temporary_files_stay_in_the_package(self):
+        p = subprocess.run([sys.executable, "-B", "-c", "import tempfile; from smpf_mas.isolation.package import "
+                            "pin_tempdir; pin_tempdir(); print(tempfile.gettempdir())"], cwd=self.A,
+                           env={**CLEAN_ENV, "TMPDIR": "/tmp"}, capture_output=True, text=True)
+        self.assertEqual(Path(p.stdout.strip()), self.A / "runs" / ".tmp")
+        self.assertIsNone(iso.pin_tempdir(ROOT))  # the repository is not a package: nothing changes
+
     def test_runs_and_the_audit_mirror_stay_in_the_package(self):
         code, out, err = engine(self.A, "run", "--case", "cases/synthetic_01", "--condition", "A", "--backend",
                                 "claude_code", "--config", f"configs/{SYN_CONFIG.name}",

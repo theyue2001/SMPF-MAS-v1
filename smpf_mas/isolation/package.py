@@ -129,6 +129,20 @@ def check_run_creation(condition_id: str, runs_dir, root: Path = ROOT) -> dict |
             "model_registration": pkg.get("model_registration")}
 
 
+def pin_tempdir(root: Path = ROOT) -> Path | None:
+    """Inside a package the engine (and openpyxl / reportlab under it) writes temporary files to the package's own
+    runs/.tmp, never to the per-user temporary folder that Claude Code's sandbox shares between both packages
+    (/tmp/claude-<uid>, T16: no shared writable storage)."""
+    if current(root) is None:
+        return None
+    import tempfile
+    d = Path(root) / "runs" / ".tmp"
+    d.mkdir(parents=True, exist_ok=True)
+    tempfile.tempdir = str(d)
+    os.environ["TMPDIR"] = str(d)
+    return d
+
+
 def refuse_in_package(what: str, root: Path = ROOT) -> None:
     pkg = current(root)
     if pkg is not None:

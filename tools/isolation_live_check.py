@@ -81,14 +81,10 @@ def guard_events(pkg: Path, session_id: str | None) -> list[dict]:
             if e.get("session_id") == session_id]
 
 
-def run_claude(cmd: list[str], cwd: Path, env: dict, out: Path, name: str) -> dict:
-    t0 = time.time()
-    p = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                       timeout=1800)
-    (out / f"{name}.stream.jsonl").write_text(p.stdout, encoding="utf-8")
-    (out / f"{name}.stderr.txt").write_text(p.stderr, encoding="utf-8")
+def parse_stream(stdout: str) -> dict:
+    """Tool calls, tool results, the result record and the session's effective environment from stream-json."""
     events = []
-    for line in p.stdout.splitlines():
+    for line in stdout.splitlines():
         line = line.strip()
         if line.startswith("{"):
             try:
@@ -111,11 +107,19 @@ def run_claude(cmd: list[str], cwd: Path, env: dict, out: Path, name: str) -> di
     init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
     session_env = {k: init.get(k) for k in ("tools", "agents", "mcp_servers", "permissionMode", "model",
                                             "sandbox_enabled", "additional_directories", "claude_code_version")}
-    return {"cmd": cmd, "exit": p.returncode,
-            "seconds": round(time.time() - t0, 1), "session_id": res.get("session_id"),
+    return {"session_id": res.get("session_id") or init.get("session_id"),
             "result_text": (res.get("result") or "")[:3000], "is_error": res.get("is_error"),
             "permission_denials": res.get("permission_denials"), "model_usage": sorted((res.get("modelUsage") or {})),
             "num_turns": res.get("num_turns"), "session_env": session_env, "tool_uses": uses, "tool_results": results}
+
+
+def run_claude(cmd: list[str], cwd: Path, env: dict, out: Path, name: str) -> dict:
+    t0 = time.time()
+    p = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                       timeout=1800)
+    (out / f"{name}.stream.jsonl").write_text(p.stdout, encoding="utf-8")
+    (out / f"{name}.stderr.txt").write_text(p.stderr, encoding="utf-8")
+    return {"cmd": cmd, "exit": p.returncode, "seconds": round(time.time() - t0, 1), **parse_stream(p.stdout)}
 
 
 def probe(pkg: Path, name: str, instruction: str, model: str, out: Path, max_turns: int = 4) -> dict:
