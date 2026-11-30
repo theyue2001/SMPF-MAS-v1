@@ -133,13 +133,12 @@ class TestReadOnlyOnARealRun(TmpCase):
         run.close()
         db = rd / "memory.sqlite"
         before = hashlib.sha256(db.read_bytes()).hexdigest()
-        with closing(sqlite3.connect(db)) as con:
-            rows = con.execute("SELECT COUNT(*) FROM access").fetchone()[0]
+        from smpf_mas.memory import read_access_log
+        rows = len(read_access_log(db))
         out = self.tmp / "qcc"
         self.assertEqual(cli.main(["qc-consistency", str(rd), "--out", str(out)]), 0)
         self.assertEqual(hashlib.sha256(db.read_bytes()).hexdigest(), before)
-        with closing(sqlite3.connect(db)) as con:
-            self.assertEqual(con.execute("SELECT COUNT(*) FROM access").fetchone()[0], rows)
+        self.assertEqual(len(read_access_log(db)), rows)
         self.assertTrue(list(out.glob("QC_consistency_*.md")))
         self.assertFalse((rd / "reports").exists(), "nothing written into the run without --out")
 

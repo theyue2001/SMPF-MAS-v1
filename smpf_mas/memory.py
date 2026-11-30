@@ -6,7 +6,11 @@
 * Access is role-scoped (04/00 "selective" inputs). Essential hand-off reads use
   get(); supplementary cross-stage retrieval uses retrieve_cross_stage(), which
   is the ONLY function the memory ablation (B2) switches off.
-* Every read, write, denial and retrieval is recorded in the access table.
+* Every read, write, denial and retrieval is recorded in the access audit.
+* Engine 0.14.0 (R3 B1 item 9, C04 / C07): the access audit is kept apart from the archived data. It is appended to
+  a sidecar `memory_access.sqlite` next to the memory file, hash-chained and written in an IMMEDIATE transaction,
+  so reading memory never changes `memory.sqlite`. Rows that older engines wrote into memory.sqlite's own `access`
+  table stay where they are and are read first (legacy); nothing new is added there.
 """
 from __future__ import annotations
 
@@ -15,6 +19,76 @@ import sqlite3
 from pathlib import Path
 
 from .util import canonical_json, now_iso, sha256_text
+
+ACCESS_FILE = "memory_access.sqlite"
+_ACCESS_COLS = ("ts", "actor", "op", "key", "version", "allowed", "note")
+_GENESIS = "0" * 64
+
+
+def access_path(db_path) -> Path:
+    return Path(db_path).with_name(ACCESS_FILE)
+
+
+def _row_hash(seq, row, prev) -> str:
+    return sha256_text(canonical_json([seq, *row, prev]))
+
+
+def append_access(db_path, actor, op, key, version, allowed, note="") -> None:
+    """Append one hash-chained audit row to the sidecar (serialised by SQLite's write lock)."""
+    con = sqlite3.connect(str(access_path(db_path)), timeout=30, isolation_level=None)
+    try:
+        con.execute("CREATE TABLE IF NOT EXISTS access(seq INTEGER PRIMARY KEY, ts TEXT, actor TEXT, op TEXT, "
+                    "key TEXT, version INTEGER, allowed INTEGER, note TEXT, prev_hash TEXT, hash TEXT)")
+        con.execute("BEGIN IMMEDIATE")
+        last = con.execute("SELECT seq, hash FROM access ORDER BY seq DESC LIMIT 1").fetchone()
+        seq, prev = (last[0] + 1, last[1]) if last else (1, _GENESIS)
+        row = (now_iso(), actor, op, key, version, int(allowed), note)
+        con.execute("INSERT INTO access VALUES(?,?,?,?,?,?,?,?,?,?)", (seq, *row, prev, _row_hash(seq, row, prev)))
+        con.execute("COMMIT")
+    finally:
+        con.close()
+
+
+def read_access_log(db_path) -> list[dict]:
+    """Legacy rows of memory.sqlite's own access table (older engines), then the sidecar's rows."""
+    db_path = Path(db_path)
+    out = []
+    if db_path.is_file():
+        con = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+        try:
+            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='access'").fetchone():
+                for r in con.execute(f"SELECT id,{','.join(_ACCESS_COLS)} FROM access ORDER BY id"):
+                    out.append({"id": r[0], **dict(zip(_ACCESS_COLS, r[1:])), "source": "memory.sqlite (legacy)"})
+        finally:
+            con.close()
+    sp = access_path(db_path)
+    if sp.is_file():
+        con = sqlite3.connect(f"file:{sp.as_posix()}?mode=ro", uri=True)
+        try:
+            base = len(out)
+            for r in con.execute(f"SELECT seq,{','.join(_ACCESS_COLS)} FROM access ORDER BY seq"):
+                out.append({"id": base + r[0], **dict(zip(_ACCESS_COLS, r[1:])), "source": ACCESS_FILE})
+        finally:
+            con.close()
+    return out
+
+
+def verify_access_log(db_path) -> list[str]:
+    sp = access_path(db_path)
+    if not sp.is_file():
+        return []
+    problems, prev, expect = [], _GENESIS, 1
+    con = sqlite3.connect(f"file:{sp.as_posix()}?mode=ro", uri=True)
+    try:
+        for r in con.execute(f"SELECT seq,{','.join(_ACCESS_COLS)},prev_hash,hash FROM access ORDER BY seq"):
+            seq, row, p, h = r[0], tuple(r[1:8]), r[8], r[9]
+            if seq != expect or p != prev or _row_hash(seq, row, p) != h:
+                problems.append(f"memory access audit ({ACCESS_FILE}) breaks its hash chain at row {seq}")
+                break
+            prev, expect = h, expect + 1
+    finally:
+        con.close()
+    return problems
 
 
 class PermissionDenied(PermissionError):
@@ -147,9 +221,7 @@ class SharedMemory:
             raise CaseIsolationError(f"memory bound to case {self.case_id}; refused {case_id}")
 
     def _audit(self, actor, op, key, version, allowed, note=""):
-        self._db.execute("INSERT INTO access(ts,actor,op,key,version,allowed,note) VALUES(?,?,?,?,?,?,?)",
-                         (now_iso(), actor, op, key, version, int(allowed), note))
-        self._db.commit()
+        append_access(self.db_path, actor, op, key, version, allowed, note)  # never into memory.sqlite (0.14.0)
 
     def _deny(self, actor, op, key):
         self._audit(actor, op, key, None, False, "permission denied")
@@ -250,8 +322,7 @@ class SharedMemory:
         return {"enabled": True, "results": results}
 
     def access_log(self) -> list[dict]:
-        rows = self._db.execute("SELECT ts,actor,op,key,version,allowed,note FROM access ORDER BY id").fetchall()
-        return [dict(zip(("ts", "actor", "op", "key", "version", "allowed", "note"), r)) for r in rows]
+        return [{k: r[k] for k in _ACCESS_COLS} for r in read_access_log(self.db_path)]
 
     def keys(self) -> list[str]:
         rows = self._db.execute("SELECT DISTINCT key FROM entries WHERE case_id=? ORDER BY key",

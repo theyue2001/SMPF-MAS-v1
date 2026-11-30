@@ -862,6 +862,8 @@ def verify_run(run_dir) -> dict:
                     problems.append(f"shared memory {key} v{ver}: payload does not match its recorded hash")
         finally:
             db.close()
+        from .memory import verify_access_log  # 0.14.0: the access audit sidecar is hash-chained
+        problems += verify_access_log(mem)
     status = COMPROMISED if prov else ("fail" if problems else "ok")
     return {"status": status, "problems": problems, "warnings": warnings, "provenance": prov}
 

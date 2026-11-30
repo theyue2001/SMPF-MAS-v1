@@ -106,8 +106,9 @@ class RunReader:
         return sorted({e["key"] for e in self.entries()})
 
     def access_log(self) -> list[dict]:
-        rows = self._db.execute("SELECT id,ts,actor,op,key,version,allowed,note FROM access ORDER BY id").fetchall()
-        return [dict(zip(("id", "ts", "actor", "op", "key", "version", "allowed", "note"), r)) for r in rows]
+        from ..memory import read_access_log  # 0.14.0: legacy access table + the memory_access.sqlite sidecar
+        return [{k: r[k] for k in ("id", "ts", "actor", "op", "key", "version", "allowed", "note")}
+                for r in read_access_log(self.run_dir / "memory.sqlite")]
 
     def binding(self):
         row = self._db.execute("SELECT v FROM meta WHERE k='binding'").fetchone()

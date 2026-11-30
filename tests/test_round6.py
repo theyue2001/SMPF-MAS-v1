@@ -167,23 +167,35 @@ class TestKReviewClaim(unittest.TestCase):
 
 
 class TestCoreHashStability(unittest.TestCase):
-    """memory.sqlite is audited on every read (the `access` table grows), so its whole-file hash is not a stable identity.
-    The `entries` content is. (Finding D4: documented here; the fork check compares the file within one fork only.)"""
+    """Finding D4 (round 6): memory.sqlite used to be audited inside itself on every read, so its whole-file hash
+    was not a stable identity. Engine 0.14.0 (R3 B1 item 9) keeps the audit in the memory_access.sqlite sidecar:
+    reads leave memory.sqlite byte-identical, the audit still records them, hash-chained."""
 
-    def test_reads_change_the_file_hash_but_not_the_entries(self):
+    def test_reads_leave_the_memory_file_unchanged_and_are_audited_in_the_sidecar(self):
+        from smpf_mas.memory import ACCESS_FILE, read_access_log, verify_access_log
         with tempfile.TemporaryDirectory() as t:
             mem = SharedMemory(Path(t) / "m.sqlite", "C", "B1", "R")
             mem.put("human", "C", "human/importance", None, [{"x": 1}])
             mem.close()
             h0 = sandbox._sha256(Path(t) / "m.sqlite")
             e0 = sqlite3.connect(str(Path(t) / "m.sqlite")).execute("select payload_hash from entries").fetchall()
+            n0 = len(read_access_log(Path(t) / "m.sqlite"))
             mem = SharedMemory(Path(t) / "m.sqlite", "C", "B1", "R")
             mem.get("human", "C", "human/importance")
             mem.close()
             h1 = sandbox._sha256(Path(t) / "m.sqlite")
             e1 = sqlite3.connect(str(Path(t) / "m.sqlite")).execute("select payload_hash from entries").fetchall()
-            self.assertNotEqual(h0, h1)
+            self.assertEqual(h0, h1)
             self.assertEqual(e0, e1)
+            log = read_access_log(Path(t) / "m.sqlite")
+            self.assertEqual(len(log), n0 + 1)
+            self.assertEqual((log[-1]["op"], log[-1]["source"]), ("read", ACCESS_FILE))
+            self.assertEqual(verify_access_log(Path(t) / "m.sqlite"), [])
+            con = sqlite3.connect(str(Path(t) / ACCESS_FILE))
+            con.execute("UPDATE access SET actor='someone-else' WHERE seq=1")
+            con.commit()
+            con.close()
+            self.assertTrue(verify_access_log(Path(t) / "m.sqlite"))
             self.assertEqual(sandbox.entries_fingerprint(Path(t)), sandbox.entries_fingerprint(Path(t)))
 
 

@@ -71,9 +71,10 @@ def state_digest(run_dir: Path) -> dict:
                 continue
             for row in db.execute(f"SELECT * FROM {t} ORDER BY rowid"):
                 h.update(repr(row).encode("utf-8"))
-        access = db.execute("SELECT id, op FROM access ORDER BY id").fetchall()
     finally:
         db.close()
+    from smpf_mas.memory import read_access_log  # 0.14.0: legacy table + memory_access.sqlite sidecar
+    access = [(a["id"], a["op"]) for a in read_access_log(run_dir / "memory.sqlite")]
     return {"run.json": hashlib.sha256((run_dir / "run.json").read_bytes()).hexdigest(),
             "log": hashlib.sha256((run_dir / "execution_log.jsonl").read_bytes()).hexdigest(),
             "tables": h.hexdigest(), "access": access}
