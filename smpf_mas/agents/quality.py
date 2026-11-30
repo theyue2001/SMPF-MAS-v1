@@ -1233,6 +1233,20 @@ class QualityChecker(Agent):
                     "importance_human_review_policy", importance.DEFAULT_POLICY)}
 
     def _importance_issues(self, g: str, calc: dict, needs: dict) -> list:
+        from .. import rules_r3
+        if rules_r3.is_r3(self.ctx.config):  # engine 0.16.0 (R3 B4, R09): k only from the users' confirmed consensus
+            issues = []
+            for nid in calc.get("importance_missing") or []:
+                issues.append(make_issue(g, "USER_CONSENSUS_K_MISSING", "blocked", nid,
+                                         f"no confirmed user-consensus k for the current text of {nid}; the run waits "
+                                         "for it (WAITING_USER_RATING) - never an AI candidate, average or filled value",
+                                         waivable=False))
+            for rec in calc.get("importance_used") or []:
+                if rec.get("provenance") != "user_consensus":
+                    issues.append(make_issue(g, "K_SOURCE_NOT_CONSENSUS", "blocked", rec.get("need_id", "?"),
+                                             f"k from {rec.get('provenance')!r}; R3 accepts the users' consensus only",
+                                             waivable=False))
+            return issues
         issues = []
         g_policy = importance.policy_problem(self.ctx.config)
         if g_policy:
@@ -1311,6 +1325,8 @@ class QualityChecker(Agent):
                                      f"{rid} explicitly not SOC-evaluated but still in the approved G2 DR set; M/P need SOC "
                                      "for every active DR, so G2 must be re-checked without it. See OD-4."))
         policy = self.ctx.config.get("soc_human_approval_policy", "all_candidates")
+        from .. import rules_r3
+        _r3 = rules_r3.is_r3(self.ctx.config)
         if policy == "flagged_only" and not self.ctx.config.get("soc_human_approval_policy_decision_id"):
             issues.append(make_issue(g, "SOC_APPROVAL_POLICY_NOT_APPROVED", "blocked", "config",
                                      "flagged_only SOC review needs a recorded researcher decision (DECISION_REGISTER #3)"))
@@ -1355,7 +1371,8 @@ class QualityChecker(Agent):
                                                  f"missing ratings supplied by human review; candidate ratings for "
                                                  f"{pending} still need reviewer approval", waivable=True,
                                                  content=content, evidence_ids=a.get("evidence_ids") or []))
-                elif rid not in excluded and (policy == "all_candidates" or flagged) and a.get("status") == "proposed":
+                elif rid not in excluded and (policy == "all_candidates" or flagged) and a.get("status") == "proposed" \
+                        and not _r3:  # engine 0.16.0: R3 ratings are the users' consensus, not candidates to approve
                     soc_issues.append(make_issue(g, "SOC_CANDIDATE_APPROVAL", "escalate", rid,
                                                  f"candidate ratings {eff_ratings} need reviewer approval "
                                                  f"(policy {policy}; D3 pending)", waivable=True, content=content,

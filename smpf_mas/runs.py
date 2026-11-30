@@ -126,6 +126,18 @@ def next_actions(run_dir) -> dict:
                                 "and no human request was opened. Fix the cause, then advance to try again; a person "
                                 "decides nothing here.",
                         "command": f"python -m smpf_mas advance {run_dir}"})
+    if s.get("status") == "waiting_user_rating":  # engine 0.16.0 (R3 B4, R09)
+        w = s.get("waiting_user_rating") or {}
+        actions.append({"type": "waiting_user_rating", "step": w.get("step"), "pending_list": w.get("export"),
+                        "exchange_id": w.get("exchange_id"), "missing_items": w.get("missing"),
+                        "how": "STOP. The researcher has the same group of users rate the anonymous items and brings "
+                               "back their consensus file; the PERSON runs `python -m smpf_mas consensus-import "
+                               f"{run_dir} <file> --imported-by <id>`, then advance. Claude Code never rates, imports "
+                               "or estimates a score; this is not a revision, a technical retry or a human review.",
+                        "development_only": "outside an execution package, a DEVELOPMENT run may use the registered "
+                                            "generator (RD-R3-SHEET-20261130 A7): `python -m smpf_mas consensus-simulate "
+                                            f"{run_dir} --step {w.get('step')} --seed <N>`, then consensus-import; "
+                                            "labelled SIMULATED_USER_CONSENSUS, refused in FORMAL"})
     if s.get("status") == "completed":
         actions.append({"type": "export", "command": f"python -m smpf_mas export {run_dir}"})
     if s.get("status") == "awaiting_agent" and pending and all(a["answered"] for a in actions

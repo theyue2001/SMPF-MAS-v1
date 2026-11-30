@@ -161,8 +161,15 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                                        # and the research team's approved aggregation procedure
                                        "human/G3/participant_ratings", "human/G3/soc_aggregation_approval",
                                        # engine 0.11.0: the decision that re-validates a stale G3 / G4 in order
-                                       "human/revalidation"),
+                                       "human/revalidation",
+                                       # engine 0.16.0 (R3 B4, R09): imported user-consensus ratings
+                                       "human/consensus"),
               "retrieve": ()},
+    # engine 0.16.0 (R3 B4): exports pending ratings (X01 / X03) and assembles stage3/soc from the confirmed user
+    # consensus - the SOC evaluator's R3 import role, deterministic and identical for conditions A and B1
+    "consensus_import": {"read": ("input/", "stage1/", "stage2/", "stage3/", "approved/", "workflow/", "exchange/",
+                                  "human/consensus", "human/weights", "rules/"),
+                         "write": ("exchange/consensus", "stage3/soc"), "retrieve": ()},
     "single_llm": {"read": ("input/", "stage1/", "stage2/", "stage3/", "stage4/", "human/weights", "human/method_decision",
                             "human/importance", "rules/"),
                    "write": ("stage1/context_analysis", "stage1/needs", "stage2/requirements",

@@ -37,10 +37,21 @@ V0107_STEPS = ("stage1_context", "stage1_needs", "stage1_handoff", "stage2_impor
 
 
 def steps_for(config: dict | None) -> tuple:
-    """Engine 0.10.1: condition A's step list for the run's rule set (fixed at run creation by run.json config)."""
+    """Engine 0.10.1: condition A's step list for the run's rule set (fixed at run creation by run.json config).
+    Engine 0.16.0 (R3 B4, R09): no AI k candidates - the Step-5 list goes out after stage 1 (r3_k_export), Step 8
+    waits for the users' consensus k and Step 10 for their SOC consensus, exactly as in B1."""
     if not rules_v0107.is_v0107(config):
         return STEPS
-    return V0107_STEPS + (("stage4_checks",) if rules_v0108.is_v0108(config) else ())
+    steps = V0107_STEPS + (("stage4_checks",) if rules_v0108.is_v0108(config) else ())
+    from . import rules_r3
+    if rules_r3.is_r3(config):
+        steps = tuple("r3_k_export" if s == "stage2_importance" else s for s in steps)
+    return steps
+
+
+def _r3(ctx) -> bool:
+    from . import rules_r3
+    return rules_r3.is_r3(ctx.config)
 
 
 class _Fail(Exception):
@@ -113,6 +124,32 @@ class BaselineRun:
             self._checked("stage1/needs")
         elif step == "stage2_importance":  # 0.10.1 (v0.10.7 G2-01 in B): k candidates in their own task
             ImportanceAssessor(ctx, AGENT).run()
+        elif step == "r3_k_export":  # engine 0.16.0 (R3 B4, A3): the Step-5 list goes out; DRs form meanwhile
+            from . import consensus
+            from .util import now_iso
+            consensus.ensure_export(ctx, self.run_dir, 5,
+                                    consensus.step_items(5, QFDTranslator(ctx, AGENT)._needs()), now_iso())
+        elif step == "stage2_calc" and _r3(ctx):  # engine 0.16.0 (R3 B4, R09): k only from the users' consensus
+            from . import consensus
+            from .util import now_iso
+            env2 = v.get("stage2/requirements")
+            needs2 = QFDTranslator(ctx, AGENT)._needs()
+            k = consensus.k_ready(ctx, self.run_dir, needs2, now_iso())  # raises ConsensusWaiting
+            c2 = calc.compute_qfd(needs2, env2["requirements"], [], k, [], ai_importance=[])
+            v.put("stage2/qfd_calc", c2)
+            ctx.log.event("calculation", stage="stage2", status=c2["status"], model_version="deterministic:smpf_scoring",
+                          error=c2["error"], details={"step": "8-9", "k_source": "user_consensus"})
+            if c2["status"] != "ok":
+                raise _Fail("stage2", f"QFD calculation: {c2['status']} {c2.get('error') or ''} "
+                                      f"missing_rel={c2['relations_missing'][:5]}")
+        elif step == "stage3" and _r3(ctx):  # engine 0.16.0 (R3 B4): the users' SOC consensus, no AI rating
+            from . import consensus
+            from .util import now_iso
+            c2 = v.get("stage2/qfd_calc")
+            active = set(c2["active_requirement_ids"])
+            reqs = [r for r in v.get("stage2/requirements")["requirements"] if r["requirement_id"] in active]
+            consensus.soc_stage(ctx, self.run_dir, QFDTranslator(ctx, AGENT)._needs(), reqs, now_iso())
+            self._checked("stage3/soc")
         elif step == "stage2":
             QFDTranslator(ctx, AGENT).run()
             self._checked("stage2/requirements")
@@ -225,9 +262,12 @@ class BaselineRun:
 
     # ------------------------------------------------------------ driving
     def advance(self) -> dict:
+        from .consensus import ConsensusWaiting
         st = self._load()
         if st["status"] in ("completed", "failed"):
             return self.result()
+        if st["status"] == "waiting_user_rating":  # engine 0.16.0 (R3 B4): re-check after an import
+            st["status"] = "running"
         if st["status"] == "awaiting_agent":
             if not all(Path(t["output_path"]).exists() for t in st["pending_tasks"]):
                 return self.result()
@@ -239,6 +279,15 @@ class BaselineRun:
                 self._step(step)
             except AgentTaskPending as pending:
                 st["status"], st["pending_tasks"] = "awaiting_agent", [pending.info]
+                self._save(st)
+                return self.result()
+            except ConsensusWaiting as waiting:  # R09: not a failure, not a retry, not a human review
+                prev = st.get("waiting_user_rating") or {}
+                st["status"], st["waiting_user_rating"] = "waiting_user_rating", waiting.info
+                if (prev.get("step"), prev.get("exchange_id")) != (waiting.info.get("step"),
+                                                                   waiting.info.get("exchange_id")):
+                    self.ctx.log.event("waiting_user_rating", agent_id=AGENT, status="waiting_user_rating",
+                                       details=waiting.info)
                 self._save(st)
                 return self.result()
             except _Fail as f:
@@ -261,6 +310,7 @@ class BaselineRun:
                "phase": next((s for s in self.steps if s not in st["done"]), "completed"),
                "pending_agent_tasks": st.get("pending_tasks", []),
                "failed_stage": st.get("failed_stage"), "error": st.get("error"),
+               "waiting_user_rating": st.get("waiting_user_rating") if st["status"] == "waiting_user_rating" else None,
                "final_method": pri["final_method"] if pri else None,
                "final_order": final["ordered_requirement_ids"] if final else None,
                "rankings": pri["requirements"] if pri else None}

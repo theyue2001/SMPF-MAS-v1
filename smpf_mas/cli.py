@@ -690,6 +690,86 @@ def cmd_run_owner(args):
     return 0
 
 
+# ---------------------------------------------------------------- 0.16.0 user-consensus ratings (R3 B4)
+def _r3_run_or_exit(run_dir) -> None:
+    from . import rules_r3
+    if not rules_r3.is_r3(read_json(Path(run_dir) / "run.json").get("config")):
+        raise SystemExit("refused: user-consensus exchange files belong to rule revision R3 runs")
+
+
+def cmd_consensus_status(args):
+    from . import consensus
+    from .runs import open_run
+    _r3_run_or_exit(args.run_dir)
+    run = open_run(args.run_dir)
+    try:
+        v = run.ctx.memory.view("human")
+        exp, imps = consensus._exports(v), consensus._imports(v)
+        st = run.result() if hasattr(run, "result") else run.summary()
+        _print({"run_dir": str(run.run_dir), "status": st["status"], "waiting_user_rating": st.get("waiting_user_rating"),
+                "anonymous_version_id": exp.get("anonymous_version_id"),
+                "exports": [{k: e[k] for k in ("exchange_id", "step", "file", "file_sha256", "created_at")} |
+                            {"items": len(e["items_index"])} for e in exp["exports"]],
+                "imports": [{k: i[k] for k in ("exchange_id", "step", "file_sha256", "imported_at", "imported_by",
+                                               "contains_simulated", "rater_group_id")} |
+                            {"confirmed": sum(1 for r in i["records"] if r["rating_status"] == "confirmed"),
+                             "waiting": sum(1 for r in i["records"] if r["rating_status"] != "confirmed"),
+                             "responds_to": i["responds_to"]["exchange_id"]} for i in imps]})
+    finally:
+        run.ctx.memory.close()
+    return 0
+
+
+def cmd_consensus_import(args):
+    from . import consensus
+    from .runs import open_run
+    from .util import now_iso
+    refuse_in_package_session("consensus-import")
+    _r3_run_or_exit(args.run_dir)
+    with run_lock(args.run_dir):
+        run = open_run(args.run_dir)
+        try:
+            try:
+                res = consensus.import_file(run.ctx, run.run_dir, args.file, args.imported_by, now_iso())
+            except consensus.ConsensusError as exc:
+                raise SystemExit(str(exc)) from exc
+        finally:
+            run.ctx.memory.close()
+    res["next"] = f"python -m smpf_mas advance {args.run_dir}"
+    _print(res)
+    return 0
+
+
+def cmd_consensus_simulate(args):
+    from . import consensus
+    from .runs import open_run
+    from .util import now_iso
+    refuse_in_package_session("consensus-simulate")
+    _r3_run_or_exit(args.run_dir)
+    with run_lock(args.run_dir):
+        run = open_run(args.run_dir)
+        try:
+            try:
+                res = consensus.simulate_file(run.ctx, run.run_dir, args.step, args.seed, now_iso())
+            except consensus.ConsensusError as exc:
+                raise SystemExit(str(exc)) from exc
+        finally:
+            run.ctx.memory.close()
+    res["next"] = f"python -m smpf_mas consensus-import {args.run_dir} {res['file']} --imported-by <your id>"
+    res["label"] = "SIMULATED_USER_CONSENSUS: development test values, not a user consensus (RD-R3-SHEET-20261130 A7)"
+    _print(res)
+    return 0
+
+
+def refuse_in_package_session(what: str) -> None:
+    """A person-only command: an execution package's Claude Code session never runs it (its tool guard also denies
+    it); the person runs it in their own terminal."""
+    import os
+    if os.environ.get("CLAUDECODE") == "1" and Path("smpf_package.json").is_file():
+        raise SystemExit(f"refused: {what} is the person's command (R09: the researcher enters and confirms the users' "
+                         "consensus); it never runs inside an execution package's Claude Code session")
+
+
 # ---------------------------------------------------------------- 0.13.0 control plane (R3 B1)
 def cmd_claim_packet(args):
     from . import control
@@ -1038,6 +1118,22 @@ def build_parser():
     qx.add_argument("--gate", choices=["G1", "G2", "G3", "all"], default="all")
     qx.add_argument("--out", help="output directory (nothing is written without it)")
     qx.set_defaults(fn=cmd_qc_consistency)
+    cs = sub.add_parser("consensus-status", help="0.16.0 (R3 B4): exported pending ratings and imported user "
+                                                 "consensus files of a run (read-only)")
+    cs.add_argument("run_dir")
+    cs.set_defaults(fn=cmd_consensus_status)
+    ci = sub.add_parser("consensus-import", help="0.16.0 (R3 B4, R09): the person imports the users' consensus file "
+                                                 "(X02 Step 5 / X04 Step 10) into the run it answers")
+    ci.add_argument("run_dir")
+    ci.add_argument("file")
+    ci.add_argument("--imported-by", required=True, help="the researcher who enters and confirms the consensus")
+    ci.set_defaults(fn=cmd_consensus_import)
+    cm = sub.add_parser("consensus-simulate", help="0.16.0 (R3 B4, A7): DEVELOPMENT only - write a labelled "
+                                                   "SIMULATED_USER_CONSENSUS response to the run's open pending list")
+    cm.add_argument("run_dir")
+    cm.add_argument("--step", type=int, choices=(5, 10), required=True)
+    cm.add_argument("--seed", type=int, required=True, help="explicit seed (no default)")
+    cm.set_defaults(fn=cmd_consensus_simulate)
     cp = sub.add_parser("claim-packet", help="0.13.0: claim one task packet (pending -> claimed, atomic, once) "
                                              "before dispatching it; a refusal means: do not dispatch")
     cp.add_argument("run_dir")

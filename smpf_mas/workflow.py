@@ -341,8 +341,13 @@ def run_stage2_calc(ctx: RunContext) -> dict:
     entry = v.get_entry("stage2/requirements")
     excluded = (v.get("workflow/exclusions") or {}).get("G2", [])
     needs = approved_needs(v)
-    res = calc.compute_qfd(needs, entry["payload"]["requirements"], v.get("input/importance_records"),
-                           human_importance(v), excluded, ai_importance=ai_importance_records(ctx, v, needs))
+    if rules_r3.is_r3(ctx.config):  # engine 0.16.0 (R3 B4, R09): k only from the users' confirmed consensus
+        from . import consensus
+        res = calc.compute_qfd(needs, entry["payload"]["requirements"], [], consensus.k_records(v, needs), excluded,
+                               ai_importance=[])
+    else:
+        res = calc.compute_qfd(needs, entry["payload"]["requirements"], v.get("input/importance_records"),
+                               human_importance(v), excluded, ai_importance=ai_importance_records(ctx, v, needs))
     res["requirements_ref"] = {"key": "stage2/requirements", "version": entry["version"]}
     ver = v.put("stage2/qfd_calc", res)
     ctx.log.event("calculation", stage="stage2", agent_id=None, status=res["status"],
@@ -708,13 +713,15 @@ class MASRun:
         st.setdefault("pending_tasks", [])
         self.reconcile_approvals(st)
         self.invalidate_stale_approvals(st)
+        if st["status"] == "waiting_user_rating":  # engine 0.16.0 (R3 B4): re-check after an import
+            st["status"] = "running"
         if st["status"] == "execution_failed":  # 0.9.2: one new try per advance(); a failure stops it again
             self.ctx.log.event("execution_retry", stage=(st.get("execution_failure") or {}).get("stage"),
                                agent_id="coordinator", status="running",
                                details={"previous": st.get("execution_failure")})
             st["status"] = "running"
         for _ in range(max_steps):
-            if st["status"] in ("completed", "failed", "awaiting_human", "execution_failed"):
+            if st["status"] in ("completed", "failed", "awaiting_human", "execution_failed", "waiting_user_rating"):
                 break
             if st["status"] == "awaiting_agent":
                 missing = [t for t in st["pending_tasks"] if not Path(t["output_path"]).exists()]
@@ -773,6 +780,19 @@ class MASRun:
         for info in pending.all_info:
             st["history"].append({"at": now_iso(), "event": f"awaiting {info['subagent']}", "task_id": info["task_id"]})
 
+    def _await_user_rating(self, st: dict, waiting) -> None:
+        """Engine 0.16.0 (R3 B4, R09): Step 5 / Step 10 values are missing. WAITING_USER_RATING is not a revision, not
+        a technical retry and not a MAS human review: no request is opened and no counter moves."""
+        info = dict(waiting.info)
+        st["status"] = "waiting_user_rating"
+        prev = st.get("waiting_user_rating") or {}
+        st["waiting_user_rating"] = info
+        if (prev.get("step"), prev.get("exchange_id")) != (info.get("step"), info.get("exchange_id")):
+            self.ctx.log.event("waiting_user_rating", agent_id="coordinator", status="waiting_user_rating",
+                               details=info)
+            st["history"].append({"at": now_iso(), "event": f"waiting for user consensus (step {info.get('step')})",
+                                  "exchange_id": info.get("exchange_id")})
+
     def _run_stage(self, stage: str, st: dict) -> bool:
         """Runs the stage's agents in order; resumable when a Claude Code subagent
         task is pending. Returns True when the stage is complete."""
@@ -785,8 +805,24 @@ class MASRun:
         agents = {"stage1": [ContextAnalyst, NeedStructurer], "stage2": [QFDTranslator],
                   "stage3": [SOCEvaluator], "stage4": []}[stage]  # stage4: prioritizer runs inside every G4 check
         v0107 = rules_v0107.is_v0107(self.ctx.config)
+        r3 = rules_r3.is_r3(self.ctx.config)
         if stage == "stage2" and v0107:  # 0.6.0 v0.10.7 G2-01: the need structurer proposes k, the translator DRs
             agents = [ImportanceAssessor, QFDTranslator]
+        if r3 and stage in ("stage2", "stage3"):  # engine 0.16.0 (R3 B4, R09): no AI k or SOC candidates
+            from . import consensus
+            v = self.ctx.memory.view("deterministic_calculator")
+            if stage == "stage2":  # A3: the Step-5 list goes out now; DRs and relations form while users rate
+                consensus.ensure_export(self.ctx, self.run_dir, 5, consensus.step_items(5, approved_needs(v)), now_iso())
+                agents = [QFDTranslator]
+            else:
+                try:
+                    consensus.soc_stage(self.ctx, self.run_dir, approved_needs(v), approved_requirements(v)[0],
+                                        now_iso())
+                except consensus.ConsensusWaiting as waiting:
+                    self._await_user_rating(st, waiting)
+                    return False
+                st.pop("waiting_user_rating", None)
+                agents = []
         tr = st.get("targeted_revision") or {}
         targeted = tr if tr and tr.get("stage", "stage1") == stage else {}
         only = (st.get("retry_agents") or {}).get(stage)
@@ -856,6 +892,15 @@ class MASRun:
 
     def _run_gate(self, gate: str, st: dict) -> None:
         qc = QualityChecker(self.ctx)
+        if gate == "G2" and rules_r3.is_r3(self.ctx.config):  # engine 0.16.0 (R3 B4): Step 8 waits for consensus k
+            from . import consensus
+            try:
+                consensus.k_ready(self.ctx, self.run_dir, approved_needs(self.ctx.memory.view("deterministic_calculator")),
+                                  now_iso())
+            except consensus.ConsensusWaiting as waiting:
+                self._await_user_rating(st, waiting)
+                return
+            st.pop("waiting_user_rating", None)
         if gate == "G2":
             run_stage2_calc(self.ctx)
         elif gate == "G3":
@@ -1997,6 +2042,7 @@ class MASRun:
         return {"run_dir": str(self.run_dir), "case_id": self.ctx.case_id, "condition": self.ctx.condition_id,
                 "phase": st["phase"], "status": st["status"], "gate_attempts": st["gate_attempts"],
                 "pending_agent_tasks": st.get("pending_tasks", []),
+                "waiting_user_rating": st.get("waiting_user_rating") if st["status"] == "waiting_user_rating" else None,
                 "execution_failure": st.get("execution_failure"),
                 "open_requests": [{"request_id": r["request_id"], "gate": r["gate_id"], "kind": r["kind"],
                                    "issues": [f"{i['code']}:{i['subject']}" for i in r["issues"]],

@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.15.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.16.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -220,6 +220,11 @@ ENGINE_VERSION = "0.15.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # v0.10.8 + v0.10.10 overlay); A and B1 only, B2 refused for R3 and declared formal runs; defaults A,B1;
                           # no Experiment-3 ESS slot; the researcher's pre-registered ranking_policy_registration replaces the
                           # design team's method decision (M final, Step 13 baseline 50/50, fixed sensitivity 10/90..90/10).
+                          # 0.16.0 R3 B4 user-consensus ratings (development; RD-R3-SHEET-20261130 B4/A3/A4/A7; R09, D03, T10,
+                          # T11; see smpf_mas/consensus.py): no AI k or SOC candidate in R3; A and B1 share WAITING_USER_RATING
+                          # (Step 8 waits for k, Step 10 for SOC); pending lists X01/X03 and consensus files X02/X04 of
+                          # R3-ext-0.2-draft with the program-level rules; scores bound to SMPF-ITEMHASH-1-draft; person-only
+                          # consensus-import; DEVELOPMENT generator SIMULATED_USER_CONSENSUS (seeded), refused in FORMAL.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

@@ -21,6 +21,7 @@ from smpf_mas.util import ROOT, read_json
 from smpf_mas.workflow import DecisionError, MASRun, validate_config
 
 from tests.helpers import SYN, TmpCase, submit_output
+from tests.r3_helpers import fill_consensus, waiting
 from tests.test_v0108 import answer
 
 R3_CONFIG = ROOT / "configs" / "synthetic_r3_engineering_test.json"
@@ -136,18 +137,15 @@ class R3EndToEnd(TmpCase):
                     pk = read_json(t["packet_path"])
                     submit_output(pk, json.dumps(answer(folder, pk), ensure_ascii=False), encoding="utf-8")
             return run.state()
-        pump()
-        req = run.requests()[0]
-        urs = [n["need_id"] for n in run.ctx.memory.get("human", case.case_id, "stage1/needs")["needs"]]
-        run.submit_decision({"request_id": req["request_id"], "decision": "provide_input", "reviewer_id": "t1",
-                             "reviewer_role": "synthetic_test_reviewer", "rationale": "test", "channel": "test",
-                             "payload": {"importance_review": [{"need_id": u, "action": "accept"} for u in urs]}})
-        for _ in range(6):
+        for _ in range(10):  # engine 0.16.0 (B4): k and SOC come from the users' consensus (simulated here, A7)
             pump()
             for r in run.requests():
                 seen_codes |= {i["code"] for i in r["issues"]}
             if run.state()["status"] == "completed":
                 break
+            if waiting(run):
+                fill_consensus(run)
+                continue
             review_until_blocked(run, case, max_rounds=5)
         return case, run, seen_codes
 
@@ -216,8 +214,11 @@ class R3EndToEnd(TmpCase):
         from smpf_mas.baseline import BaselineRun
         folder = self._folder()
         run = BaselineRun.create(load_case(folder), ClaudeCodeTaskBackend(), r3cfg(), self.runs)
-        for _ in range(14):
+        for _ in range(16):
             res = run.advance()
+            if res["status"] == "waiting_user_rating":
+                fill_consensus(run)
+                continue
             if res["status"] != "awaiting_agent":
                 break
             for t in res["pending_agent_tasks"]:

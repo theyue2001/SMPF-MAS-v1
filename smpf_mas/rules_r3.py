@@ -165,6 +165,11 @@ def input_problem(config: dict | None, key: str) -> str | None:
         return (f"{key} is refused in an R3 run: the ranking policy is the researcher's pre-registration "
                 f"({POLICY_ID}; D01 M final, D02 Step 13 baseline 50/50 and fixed sensitivity sets); nobody selects a "
                 "method or changes alpha/beta during the run")
+    if key in ("importance_records", "importance_review", "soc_rating_review", "participant_soc_ratings",
+               "soc_aggregation_approval"):
+        return (f"{key} is refused in an R3 run: k (Step 5) and SOC (Step 10) come only from the users' consensus "
+                "scores, imported with `python -m smpf_mas consensus-import` (R09; no AI candidate, no individual "
+                "average, no reviewer score)")
     if key == "soc_weights_approval":
         return ("soc_weights_approval is refused in an R3 run: D02 has the researcher approve the SOC weights per case "
                 "before the run, identical for A and B1 (pre-registered in the config)")

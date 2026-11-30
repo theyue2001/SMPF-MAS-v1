@@ -23,6 +23,7 @@ The Python engine is the authority for state, gates, calculation and logs. You a
    - `human_decision` → STOP (see below).
    - `export` → STOP and tell the user the run is complete; offer `/smpf-export <run_dir>`.
    - `provenance_compromised` → STOP. The run failed integrity verification and is never resumed; report the problems.
+   - `waiting_user_rating` (R3, engine 0.16.0) → STOP. Step 5 k or Step 10 SOC waits for the users' consensus: report the `pending_list` file and that the person imports the consensus file with `consensus-import`. Never rate, estimate, import or simulate a score yourself; inside an execution package these commands are refused.
    - `technical_retries_exhausted` → STOP. Report the `last_reason` and give the person the `person_command`; only the
      person grants another attempt, in their own terminal.
 3. An unreadable answer is retried by the engine itself with a new packet (`<task_id>__t2`, `__t3`): dispatch the new
