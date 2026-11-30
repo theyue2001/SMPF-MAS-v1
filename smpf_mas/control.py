@@ -112,6 +112,11 @@ def enabled(run_dir) -> bool:
 
 
 def audit_root() -> Path:
+    # 0.14.0 (R3 B2, C01): inside an execution package the mirror goes to that package's own audit directory
+    from .isolation.package import audit_root_override
+    pkg = audit_root_override()
+    if pkg is not None:
+        return pkg
     return Path(os.environ.get("SMPF_AUDIT_ROOT") or (Path.home() / ".smpf_mas" / "audit"))
 
 

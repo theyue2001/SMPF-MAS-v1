@@ -225,6 +225,8 @@ def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2")
                initiated_by: str | None = None, source_archives=(), allow_incomplete_preregistration: str | None = None,
                dry_run: bool = False) -> dict:
     from ..workflow import _bind_ur_limit_policy, validate_config
+    from ..isolation.package import refuse_in_package
+    refuse_in_package("a pilot")  # 0.14.0 (R3 B2, C01): one condition per execution package
     if not PILOT_ID.match(pilot_id or ""):
         raise PilotError("pilot id: 3-64 characters, letters, digits, '_', '-', '.'; must start with a letter or digit")
     root = (Path(root) if root else DEFAULT_ROOT).resolve()
@@ -293,6 +295,12 @@ def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1", "B2")
     if not orchestrator_model:
         flags.append({"code": "ORCHESTRATOR_MODEL_NOT_DECLARED", "message": "no --orchestrator-model given; the model "
                       "behind 'inherit' is not recorded"})
+    if cfg.get("formal_evaluation"):  # 0.14.0 (R3 B2, C05 / D06): a formal evaluation needs a registered model
+        unknown = sorted(s for s, m in dm["per_subagent"].items() if m in ("inherit", "undeclared"))
+        if unknown or not orchestrator_model or not dm["identical"]:
+            raise PilotError("refused: a formal evaluation needs one registered model for every LLM agent (D06); "
+                             f"'inherit' is not a verified model (C05) - subagents declaring inherit: {unknown}, "
+                             f"orchestrator model declared: {orchestrator_model or 'no'}")
 
     if dry_run:  # engine 0.11.2: every check above, nothing written, nothing copied
         return {"dry_run": True, "pilot_id": pilot_id, "would_create": str(pdir),

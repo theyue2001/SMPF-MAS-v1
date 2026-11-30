@@ -371,11 +371,13 @@ def fairness_from_profiles(profiles: dict, formal: bool = False) -> dict:
     if any(m.startswith("file:") for m in models):
         checks.add("model_identity", "flag", "outputs come from a file backend (fixtures or human-authored files), "
                    "not from an LLM", models)
-    elif any(m.endswith(":inherit") for m in models):
-        checks.add("model_identity", "flag", "only the declared subagent model ('inherit') is recorded; Claude Code "
+    elif any(m.endswith(":inherit") for m in models):  # 0.14.0 (R3 B2, C05): refused in a formal evaluation
+        checks.add("model_identity", "refuse" if formal else "flag", "only the declared subagent model ('inherit') "
+                   "is recorded (C05: inherit is not a verified model); Claude Code "
                    "does not report the exact model version (OD-9)", models)
     elif not models:
-        checks.add("model_identity", "flag", "no backend call recorded; model identity unknown", None)
+        checks.add("model_identity", "refuse" if formal else "flag", "no backend call recorded; model identity "
+                   "unknown", None)
     synth = {c: p["case_type"] for c, p in profiles.items() if p["case_type"] == "synthetic"}
     roles = sorted({x for p in profiles.values() for x in p["reviewer_roles"]})
     if synth or "synthetic_test_reviewer" in roles:

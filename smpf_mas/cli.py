@@ -723,6 +723,37 @@ def cmd_verify_run(args):
     return 0 if res["status"] in ("ok", "legacy") else 1
 
 
+def cmd_isolation(args):
+    """0.14.0 (R3 B2): development execution packages for A and B1 - build, verify, T15 pair check, preflight."""
+    from .isolation import package as iso
+    from .isolation.guard import verify_log
+    if args.iso_cmd == "build":
+        _print(iso.build(args.case, out_root=args.out, config_path=args.config, model_id=args.model_id,
+                         build_id=args.build_id, audit_base=args.audit_base, formal=args.formal))
+        return 0
+    if args.iso_cmd == "verify":
+        res = iso.verify_package(args.package)
+        _print(res)
+        return 0 if res["ok"] else 1
+    if args.iso_cmd == "verify-pair":
+        res = iso.verify_pair(args.package_a, args.package_b, formal=args.formal)
+        _print(res)
+        return 0 if res["status"] != "REFUSED" else 1
+    if args.iso_cmd == "preflight":
+        res = iso.preflight(args.package)
+        _print(res)
+        return 0 if res["ok"] else 1
+    if args.iso_cmd == "events":
+        ident = iso.read_json(Path(args.package) / iso.PACKAGE_FILE)
+        ev = iso._hook_events(ident)
+        if args.denied:
+            ev = [e for e in ev if e.get("decision") == "deny"]
+        _print({"event_log": ident.get("event_log"), "chain_problems": verify_log(ident.get("event_log") or ""),
+                "count": len(ev), "events": ev[-args.last:] if args.last else ev})
+        return 0
+    return 2
+
+
 def cmd_takeover_run(args):
     from . import control
     with control.RunControl(args.run_dir) as rc:
@@ -801,6 +832,8 @@ def cmd_demo(args):
 
 
 def cmd_experiment(args):
+    from .isolation.package import refuse_in_package
+    refuse_in_package("an A/B experiment")  # 0.14.0 (R3 B2, C01)
     from .experiment import run_experiment
     from .reviewer import review_until_blocked
     case = load_case(args.case)
@@ -1015,6 +1048,33 @@ def build_parser():
     ps.add_argument("run_dir")
     ps.add_argument("--events", action="store_true", help="also list the control events (refusals included)")
     ps.set_defaults(fn=cmd_packet_status)
+    iso = sub.add_parser("isolation", help="0.14.0 (R3 B2): isolated development execution packages for A and B1 "
+                                           "(build / verify / verify-pair / preflight / events)")
+    isub = iso.add_subparsers(dest="iso_cmd", required=True)
+    ib = isub.add_parser("build", help="build the two sibling development packages (synthetic case only; formal "
+                                       "packaging is refused)")
+    ib.add_argument("--case", required=True)
+    ib.add_argument("--config", default=None, help="engine config copied into both packages")
+    ib.add_argument("--out", default=None, help="parent folder (default ~/SMPF_R3_ISOLATION_DEV); keep it outside "
+                                                 "any repository so no parent CLAUDE.md applies")
+    ib.add_argument("--model-id", default=None, help="pin one model for the session and every subagent (D06); "
+                                                     "default: none, recorded as unknown / inherit")
+    ib.add_argument("--build-id", default=None)
+    ib.add_argument("--audit-base", default=None, help="default ~/.smpf_mas/audit/packages")
+    ib.add_argument("--formal", action="store_true", help="always refused (researcher sign-off required)")
+    iv = isub.add_parser("verify", help="manifest, extra files, guard (read-only)")
+    iv.add_argument("package")
+    ip_ = isub.add_parser("verify-pair", help="T15: consistency of an A / B1 pair; never freezes anything")
+    ip_.add_argument("package_a")
+    ip_.add_argument("package_b")
+    ip_.add_argument("--formal", action="store_true", help="formal criteria: an unregistered model is refused")
+    ipf = isub.add_parser("preflight", help="C01: what else Claude Code would load in this package (read-only)")
+    ipf.add_argument("package")
+    iev = isub.add_parser("events", help="the tool guard's hash-chained decision log for a package (read-only)")
+    iev.add_argument("package")
+    iev.add_argument("--denied", action="store_true")
+    iev.add_argument("--last", type=int, default=0)
+    iso.set_defaults(fn=cmd_isolation)
     vr = sub.add_parser("verify-run", help="0.13.0: integrity verification of consumed outputs, snapshots, ledgers, "
                                            "log chain, memory hashes and packet folders (read-only)")
     vr.add_argument("run_dir")

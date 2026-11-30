@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.13.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.14.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -205,6 +205,12 @@ ENGINE_VERSION = "0.13.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # claim, allowlisted collector, read-only consumed snapshots + audit mirror outside the run,
                           # verification before every write / export (PROVENANCE_COMPROMISED stops a run for good),
                           # technical retries (max 2 after the initial attempt) separate from semantic revisions.
+                          # 0.14.0 R3 B2 isolation (development; experiment-control C01, C02, C05, D06; no formula, ranking, QC,
+                          # Gate or research rule changed; see smpf_mas/isolation/): sibling execution packages for A and B1
+                          # from one snapshot, generated Claude Code settings (dontAsk, deny rules, OS sandbox, no bypass / auto
+                          # memory / connectors / MCP), a fail-closed PreToolUse tool guard (claimed-output-only writes by the
+                          # assigned subagent, engine-only Bash, condition subagents only), engine refuses other conditions,
+                          # pilots and outside runs dirs in a package, T15 pair check, formal mode refuses an unregistered model.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

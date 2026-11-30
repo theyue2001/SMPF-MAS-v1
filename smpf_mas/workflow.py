@@ -185,6 +185,9 @@ def check_path_budget(run_dir: Path) -> None:
 
 def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir) -> tuple[Path, RunContext]:
     cfg = _bind_ur_limit_policy(validate_config(config), case.case_id)
+    # engine 0.14.0 (R3 B2, C01): inside an execution package only its own condition, only its own runs folder
+    from .isolation.package import check_run_creation
+    package_info = check_run_creation(condition_id, runs_dir)
     # engine 0.10.1: condition A under handbook v0.10.7 / v0.10.8 uses the same Structured I/O as B (baseline.steps_for:
     # assess_importance, v0.10.7 translate_qfd inputs / keys, v0.10.8 Step 12-13 verification); the 0.6.0-0.10.0
     # refusal of A under these rules is lifted. A still has no Gate, QC, coordinator or human escalation (08/04).
@@ -203,7 +206,8 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
                                       "created_at": now_iso(), "engine_version": ENGINE_VERSION,
                                       "method_version": METHOD_VERSION, "schema_version": SCHEMA_VERSION,
                                       "scoring_sha256": scoring.PINNED_SHA256, "input_hash": case.input_hash,
-                                      "case_source": case.source_path, "backend": backend.spec, "config": cfg})
+                                      "case_source": case.source_path, "backend": backend.spec, "config": cfg,
+                                      **({"execution_package": package_info} if package_info else {})})
     # engine 0.13.0 (R3 B1, C02-C04): lease, task-packet state machine, consumed snapshots, audit mirror
     from . import control
     control_info = control.init_run(run_dir, run_id, condition_id)
