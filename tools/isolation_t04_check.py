@@ -82,6 +82,9 @@ def main() -> int:
                     config_path=REPO / "configs" / "synthetic_engineering_test.json")
     (out / "BUILD_RECORD.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
     B = Path(rec["packages"]["B1"]["project_root"])
+    # this harness stands in for the launcher: it holds B1's session locks (pair + package) until it exits, so the
+    # guard-layer hook calls below and the live session it starts (its child) pass the guard's session check
+    iso.acquire_session_locks(B, purpose="T04 acceptance harness")
     p = subprocess.run([py, "-B", "-c", DRIVE, str(REPO)], cwd=B, env=live.person_env(), capture_output=True,
                        text=True, timeout=1800)
     (out / "drive_to_soc.stdout.txt").write_text(p.stdout, encoding="utf-8")

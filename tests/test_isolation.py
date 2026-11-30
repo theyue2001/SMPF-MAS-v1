@@ -64,6 +64,21 @@ def hook(pkg: Path, event: dict, raw: str | None = None):
     return p.returncode, p.stdout, p.stderr
 
 
+class Session:
+    """The test process stands in for a launched session: it takes the package's session locks, so the hook
+    processes it starts (its children) pass the guard's session check, as Claude Code's do after start_claude.sh."""
+
+    def __init__(self, pkg: Path):
+        self.pkg = pkg
+
+    def __enter__(self):
+        self.fds = iso.acquire_session_locks(self.pkg, purpose="unit test")
+        return self
+
+    def __exit__(self, *exc):
+        iso.release_session_locks(self.fds)
+
+
 def ev(tool, cwd, agent_type=None, session="sess-test", **ti):
     e = {"tool_name": tool, "tool_input": ti, "cwd": str(cwd), "session_id": session, "hook_event_name": "PreToolUse"}
     if agent_type:
@@ -206,9 +221,11 @@ class ToolGuard(unittest.TestCase):
         cls.canary = cls.B / "runs" / "CANARY.txt"
         cls.canary.write_text("SMPF-CANARY-B\n", encoding="utf-8")
         cls.log = Path(read_json(cls.A / iso.PACKAGE_FILE)["event_log"])
+        cls.session = Session(cls.A).__enter__()
 
     @classmethod
     def tearDownClass(cls):
+        cls.session.__exit__()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def allow(self, e, raw=None):
@@ -466,8 +483,9 @@ class PairCheckT15(unittest.TestCase):
             engine(pkg, "claim-packet", str(rd), task["task_id"])
             answer = json.dumps(fixture_answer(SYN[0], read_json(task["packet_path"])), ensure_ascii=False)
             if cond == "B1":  # the subagent's write goes through the guard, as in a real session
-                code, _, err = hook(pkg, ev("Write", pkg, agent_type=task["subagent"], file_path=task["output_path"],
-                                            content=answer))
+                with Session(pkg):
+                    code, _, err = hook(pkg, ev("Write", pkg, agent_type=task["subagent"],
+                                                file_path=task["output_path"], content=answer))
                 self.assertEqual(code, 0, err)
             Path(task["output_path"]).write_text(answer, encoding="utf-8")
             code, out, err = engine(pkg, "advance", str(rd))
@@ -523,29 +541,74 @@ class PreflightAndLauncher(unittest.TestCase):
             parent_md.unlink()
 
     def test_t16_not_passed_one_session_per_pair_at_a_time(self):
-        """Two OS processes: while one holds the pair lock (as Claude Code does after the launcher's exec), the
-        sibling package's launcher is refused; when the holder exits, the OS frees the lock."""
+        """Two OS processes: while one holds the session locks (as Claude Code does after the launcher's exec), the
+        sibling package's launcher is refused; when the holder exits, the OS frees the locks."""
         B = Path(self.rec["packages"]["B1"]["project_root"])
         self.assertFalse(read_json(self.A / iso.PACKAGE_FILE)["parallel_execution"]["allowed"])
         holder = subprocess.Popen([sys.executable, "-B", "-c", "import sys, time; from smpf_mas.isolation import "
-                                   "package as p; p.acquire_pair_lock('.'); print('held', flush=True); "
+                                   "package as p; p.acquire_session_locks('.'); print('held', flush=True); "
                                    "time.sleep(60)"], cwd=self.A, env=CLEAN_ENV, stdout=subprocess.PIPE, text=True)
         try:
             self.assertEqual(holder.stdout.readline().strip(), "held")
             with self.assertRaisesRegex(iso.PackageError, "already running in this package pair"):
-                iso.acquire_pair_lock(B)
+                iso.acquire_session_locks(B)
             with self.assertRaisesRegex(iso.PackageError, "already running"):
-                iso.acquire_pair_lock(self.A)  # a second session in the same package too
+                iso.acquire_session_locks(self.A)  # a second session in the same package too
         finally:
             holder.kill()
             holder.wait()
-        fd = iso.acquire_pair_lock(B)
-        self.assertIsNotNone(fd)
-        os.close(fd)
+            holder.stdout.close()
+        fds = iso.acquire_session_locks(B)
+        self.assertEqual(len(fds), 2)  # pair + B1's package lock
+        iso.release_session_locks(fds)
         log = Path(self.rec["packages"]["B1"]["audit_root"]) / iso.PAIR_LOG
-        kinds = [json.loads(x)["kind"] for x in log.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(kinds, ["pair_session_refused", "pair_session_started"])
+        recs = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([r["kind"] for r in recs], ["pair_session_refused", "pair_session_started"])
+        self.assertEqual(recs[1]["locks"], ["pair", "package"])
         self.assertEqual(guard.verify_log(str(log)), [])
+
+    def test_c03_the_guard_refuses_a_session_not_started_by_the_launcher(self):
+        """A `claude` started directly in the package loads the hook but holds no session lock: every call is
+        refused, reads included. A session running beside a launched one (locks held by a process that is not its
+        ancestor) is refused too. A session whose ancestor holds the locks passes, also through a shell in between."""
+        r = _build(self.tmp, "ISO-UT-SESS")
+        a, b = Path(r["packages"]["A"]["project_root"]), Path(r["packages"]["B1"]["project_root"])
+        pol = read_json(a / iso.POLICY_FILE)
+        self.assertEqual([x["kind"] for x in pol["session_locks"]], ["pair", "package"])
+        for x in pol["session_locks"]:
+            self.assertEqual(Path(x["path"]).parent, a.parent)  # the build folder, outside both packages
+            self.assertEqual(os.stat(x["path"]).st_mode & 0o777, 0o600)
+        self.assertEqual(iso.verify_package(a)["problems"], [])
+        read = ev("Read", a, file_path=str(a / "CLAUDE.md"))
+        code, _, err = hook(a, read)
+        self.assertEqual(code, 2)
+        self.assertIn("not started through the package's start_claude.sh", err)
+        holder = subprocess.Popen([sys.executable, "-B", "-c", "import sys, time; from smpf_mas.isolation import "
+                                   "package as p; p.acquire_session_locks('.'); print('held', flush=True); "
+                                   "time.sleep(60)"], cwd=b, env=CLEAN_ENV, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            code, _, err = hook(a, read)  # B1 is running; this A session was not launched (pair lock held by B1)
+            self.assertEqual(code, 2)
+            self.assertIn("another Claude Code session holds this package pair", err)
+        finally:
+            holder.kill()
+            holder.wait()
+            holder.stdout.close()
+        with Session(a):
+            code, _, err = hook(a, read)
+            self.assertEqual(code, 0, err)
+            evf = a.parent / "ev.json"
+            evf.write_text(json.dumps(read), encoding="utf-8")
+            p = subprocess.run(["/bin/sh", "-c", f'"{sys.executable}" -I "{a / iso.HOOK_FILE}" < "{evf}"; '
+                                f'exit $?'], capture_output=True, text=True, timeout=60)
+            self.assertEqual(p.returncode, 0, p.stderr)
+        code, _, err = hook(a, read)  # the session ended: refused again
+        self.assertEqual(code, 2)
+        events = [json.loads(x) for x in Path(pol["event_log"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["decision"] for e in events], ["deny", "deny", "allow", "allow", "deny"])
+        self.assertEqual(events[2]["session_lock_holders"], {"pair": os.getpid(), "package": os.getpid()})
+        self.assertEqual(guard.verify_log(pol["event_log"]), [])
 
     def test_launcher_fixes_settings_sources_mcp_and_tools(self):
         cmd, env = iso.launch_command(self.A, ["-p", "hi", "--output-format", "json", "--model", "haiku",

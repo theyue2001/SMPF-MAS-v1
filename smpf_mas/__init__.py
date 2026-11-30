@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.14.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.14.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -211,6 +211,10 @@ ENGINE_VERSION = "0.14.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # memory / connectors / MCP), a fail-closed PreToolUse tool guard (claimed-output-only writes by the
                           # assigned subagent, engine-only Bash, condition subagents only), engine refuses other conditions,
                           # pilots and outside runs dirs in a package, T15 pair check, formal mode refuses an unregistered model.
+                          # 0.14.1 R3 B2 hardening (development; C01, C03; no research rule changed): start_claude.sh takes a
+                          # package session lock as well as the pair lock, and the tool guard (smpf-tool-guard/2) refuses every
+                          # call of a session whose process ancestry does not hold them (a `claude` started directly in a
+                          # package, or a second session beside a launched one, gets nothing done).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

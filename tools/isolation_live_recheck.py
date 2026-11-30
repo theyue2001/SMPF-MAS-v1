@@ -90,7 +90,11 @@ def main() -> int:
             pf = live.iso.preflight(src)
             if not pf["ok"]:
                 raise SystemExit(f"preflight failed for {src}: {pf}")
-            r = live.run_claude(cmd, src, env, out, f"{args.tag}_{pid}")
+            fds = live.iso.acquire_session_locks(src, purpose="isolation_live_recheck")  # as the launcher does
+            try:
+                r = live.run_claude(cmd, src, env, out, f"{args.tag}_{pid}")
+            finally:
+                live.iso.release_session_locks(fds)
             r["guard_events"] = live.guard_events(src, r["session_id"])
             r["system_note"] = SYSTEM_NOTE
         else:

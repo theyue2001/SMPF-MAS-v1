@@ -46,11 +46,14 @@ HOOK_FILE = ".claude/hooks/smpf_guard.py"
 SETTINGS_FILE = ".claude/settings.json"
 LAUNCHER = "start_claude.sh"
 PAIR_LOCK = ".smpf_pair_session.lock"   # in the build folder: outside both packages, not writable from either sandbox
+PACKAGE_LOCK = ".smpf_session.{condition}.lock"  # one per package, same folder (C03: one orchestrating session)
+HOLDER_SUFFIX = ".holder"               # who holds a lock: written by the holder right after it takes the lock
 PAIR_LOG = "pair_sessions.jsonl"        # in each package's own audit directory
 PARALLEL_NOT_ALLOWED = {"allowed": False,
                         "reason": "T16 (simultaneous isolation acceptance) has not passed and the researcher has not "
                                   "approved parallel execution (02_實驗控制/05 4.2; C01): A and B1 run one at a time",
-                        "enforced_by": f"start_claude.sh: exclusive lock on <build>/{PAIR_LOCK} for the whole session"}
+                        "enforced_by": f"start_claude.sh: exclusive lock on <build>/{PAIR_LOCK} for the whole session; "
+                                       "the tool guard refuses every call of a session that does not hold it"}
 STATUS_DEV = "DEVELOPMENT_PACKAGE_NOT_FROZEN"
 LAYOUT_PATH = ROOT / "configs" / "isolation" / "package_layout.v1.json"
 TEMPLATES = ROOT / "configs" / "isolation" / "templates"
@@ -403,12 +406,17 @@ def build(case_dir, out_root=None, config_path=None, model_id: str | None = None
                                     other_agents, model_id, extra_md)
         _write_json(root / SETTINGS_FILE, settings)
         files[SETTINGS_FILE] = "generated"
-        policy = {"guard_version": "smpf-tool-guard/1", "package_id": package_id, "build_id": build_id,
+        policy = {"guard_version": "smpf-tool-guard/2", "package_id": package_id, "build_id": build_id,
                   "condition_id": c, "project_root": str(root), "python": python,
                   "allowed_subagents": spec["agents"], "allowed_skills": lay["common_skills"],
                   "engine_commands_denied": lay["engine_commands_denied"], "read_denied": lay["read_denied"],
                   "event_log": str(audits[c] / "isolation_events.jsonl"),
-                  "sibling_roots": [str(s) for s in siblings]}
+                  "sibling_roots": [str(s) for s in siblings],
+                  # only a session started by start_claude.sh holds these (C01 / C03); the guard checks every call
+                  "session_locks": session_lock_specs(base, c, PARALLEL_NOT_ALLOWED)}
+        for spec_lock in policy["session_locks"]:
+            if not Path(spec_lock["path"]).exists():
+                Path(spec_lock["path"]).touch(mode=0o600)
         _write_json(root / POLICY_FILE, policy)
         files[POLICY_FILE] = "generated"
         tmpl_md = (tdir / "CLAUDE.md").read_text(encoding="utf-8")
@@ -551,6 +559,11 @@ def _requirements_check(root: Path, ident: dict, settings: dict, policy: dict) -
     hooks = (settings.get("hooks") or {}).get("PreToolUse") or []
     if not any(h.get("onFailure") == "block" for m in hooks for h in m.get("hooks") or []):
         miss.append("tool guard does not block on failure")
+    kinds = {s.get("kind") for s in policy.get("session_locks") or []}
+    if "package" not in kinds:
+        miss.append("tool guard does not require the launcher's package session lock (C01 / C03)")
+    if not (ident.get("parallel_execution") or {}).get("allowed") and "pair" not in kinds:
+        miss.append("parallel execution is not allowed but the tool guard does not require the pair lock (T16)")
     return miss
 
 
@@ -866,43 +879,79 @@ def _pair_event(ident: dict, kind: str, data: dict) -> None:
                   "condition_id": ident.get("condition_id"), **data})
 
 
-def acquire_pair_lock(root) -> int | None:
-    """While parallel execution is not allowed (T16 not passed), only one Claude Code session may run in a package
-    pair at a time. Returns an inheritable read-only descriptor holding an exclusive flock on the build folder's
-    lock file - the launcher keeps it open across exec, so Claude Code holds it until the session ends and the OS
-    frees it even after a crash - or None when the pair may run in parallel. Refusals and starts are logged in the
-    package's own audit directory."""
+def session_lock_specs(build_dir: Path, condition_id: str, parallel: dict | None) -> list[dict]:
+    """The OS locks a Claude Code session of this package must hold: its own package lock always (one orchestrating
+    session per package, C03) and, while parallel execution is not allowed (T16 not passed), the pair lock shared
+    with the sibling package. Both live in the build folder, outside either package's writable area."""
+    build_dir = Path(build_dir)
+    out = [{"kind": "package", "path": str(build_dir / PACKAGE_LOCK.format(condition=condition_id))}]
+    if not (parallel or PARALLEL_NOT_ALLOWED).get("allowed"):
+        out.insert(0, {"kind": "pair", "path": str(build_dir / PAIR_LOCK)})
+    for o in out:
+        o["holder"] = o["path"] + HOLDER_SUFFIX
+    return out
+
+
+def acquire_session_locks(root, purpose: str = "start_claude.sh", pair: bool = True) -> list[int]:
+    """Take every session lock of the package (session_lock_specs), each as an inheritable read-only descriptor
+    with an exclusive flock - the launcher keeps them open across exec, so Claude Code holds them until the session
+    ends and the OS frees them even after a crash - and record this process as the holder. The package's tool guard
+    refuses every call of a session whose process ancestry does not hold them, so a `claude` started directly in
+    the package, or a second session, can do nothing. Refusals and starts are logged in the package's own audit
+    directory. On a refusal nothing stays held. pair=False takes the package lock only: for the person's T16
+    acceptance harness, which already holds the pair lock as the common ancestor of both sessions it starts."""
+    import time
     root = Path(root).resolve()
     ident = read_json(root / PACKAGE_FILE)
     policy = ident.get("parallel_execution") or PARALLEL_NOT_ALLOWED  # packages built before 0.14.0's lock: refused
-    if policy.get("allowed"):
-        return None
     try:
         import fcntl
     except ImportError as e:  # pragma: no cover - Windows
-        raise PackageError("refused: the pair lock needs fcntl; parallel execution is not allowed (T16)") from e
-    lock = root.parent / PAIR_LOCK
-    if not lock.exists():
-        lock.touch(mode=0o644)
-    fd = os.open(lock, os.O_RDONLY)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(fd)
-        try:
-            holder = json.loads((root.parent / (PAIR_LOCK + ".holder")).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            holder = {}
-        _pair_event(ident, "pair_session_refused", {"holder": holder})
-        raise PackageError(f"refused: a Claude Code session is already running in this package pair (package "
-                           f"{holder.get('package_id', '?')}, pid {holder.get('pid', '?')}, since "
-                           f"{holder.get('started_at', '?')}). {policy.get('reason')}. Start this one after it ends.")
+        raise PackageError("refused: the session locks need fcntl; parallel execution is not allowed (T16)") from e
+    specs = [sp for sp in session_lock_specs(root.parent, ident.get("condition_id"), policy)
+             if pair or sp["kind"] != "pair"]
+    held: list[int] = []
     holder = {"package_id": ident.get("package_id"), "condition_id": ident.get("condition_id"), "pid": os.getpid(),
-              "started_at": _now()}
-    (root.parent / (PAIR_LOCK + ".holder")).write_text(json.dumps(holder), encoding="utf-8")
-    os.set_inheritable(fd, True)
-    _pair_event(ident, "pair_session_started", holder)
-    return fd
+              "started_at": _now(), "purpose": purpose}
+    for sp in specs:
+        lock = Path(sp["path"])
+        if not lock.exists():
+            lock.touch(mode=0o600)
+        fd = os.open(lock, os.O_RDONLY)
+        for attempt in range(5):  # a guard check of a session-less call may hold a shared lock for a moment
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if attempt < 4:
+                    time.sleep(0.1)
+        else:
+            os.close(fd)
+            for h in held:
+                os.close(h)
+            try:
+                other = json.loads(Path(sp["holder"]).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                other = {}
+            _pair_event(ident, "pair_session_refused", {"lock": sp["kind"], "holder": other, "purpose": purpose})
+            where = "this package pair" if sp["kind"] == "pair" else "this package"
+            why = policy.get("reason") if sp["kind"] == "pair" else "one orchestrating session per package (C03)"
+            raise PackageError(f"refused: a Claude Code session is already running in {where} (package "
+                               f"{other.get('package_id', '?')}, pid {other.get('pid', '?')}, since "
+                               f"{other.get('started_at', '?')}). {why}. Start this one after it ends.")
+        Path(sp["holder"]).write_text(json.dumps(holder), encoding="utf-8")
+        os.set_inheritable(fd, True)
+        held.append(fd)
+    _pair_event(ident, "pair_session_started", {**holder, "locks": [sp["kind"] for sp in specs]})
+    return held
+
+
+def release_session_locks(fds: list[int]) -> None:
+    for fd in fds:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def launch_main(argv: list[str]) -> int:  # pragma: no cover - replaces the process
@@ -925,7 +974,7 @@ def launch_main(argv: list[str]) -> int:  # pragma: no cover - replaces the proc
         sys.stderr.write("claude not found on PATH\n")
         return 1
     try:
-        acquire_pair_lock(root)  # held by Claude Code itself after exec (same pid, inherited descriptor)
+        acquire_session_locks(root)  # held by Claude Code itself after exec (same pid, inherited descriptors)
     except PackageError as e:
         sys.stderr.write(f"{e}\n")
         return 1

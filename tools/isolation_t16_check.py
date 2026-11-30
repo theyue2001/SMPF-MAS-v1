@@ -102,8 +102,10 @@ def dispatch_prompt(run_dir: Path, sub: str | None, resume: bool = False) -> str
 
 
 def start_dispatch(name, pkg, run_dir, sub, model, out, resume=False) -> Session:
-    """The launcher's preflight and exact command, without its pair lock: T16 is the test that runs both packages
-    at the same time (start_claude.sh refuses a second session in a pair while T16 has not passed)."""
+    """The launcher's preflight and exact command. T16 is the test that runs both packages at the same time
+    (start_claude.sh refuses a second session in a pair while T16 has not passed), so this harness itself holds the
+    session locks - the pair lock and both package locks - as the common ancestor of every session it starts; the
+    tool guard's session check then passes for both."""
     pf = iso.preflight(pkg)
     if not pf["ok"]:
         raise SystemExit(f"preflight failed for {pkg}: {[c for c in pf['checks'] if c['level'] == 'block']}")
@@ -184,6 +186,9 @@ def main() -> int:
                     python=py)
     (out / "BUILD_RECORD.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
     pk = {c: Path(v["project_root"]) for c, v in rec["packages"].items()}
+    # held until this process exits (the OS frees them): the sessions below are its children
+    iso.acquire_session_locks(pk["A"], purpose="T16 acceptance harness: both packages at once")
+    iso.acquire_session_locks(pk["B1"], purpose="T16 acceptance harness: both packages at once", pair=False)
     other = {"A": "B1", "B1": "A"}
     token, canary = {}, {}
     for c, root in pk.items():

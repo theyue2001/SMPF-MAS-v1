@@ -19,13 +19,19 @@ execution package (condition A or B1), by the orchestrating session and by every
   expansion or environment prefixes, and every path-like argument inside the package root. The OS sandbox
   (settings `sandbox`) is the second layer for whatever that process then touches.
 * Agent launches only the subagents of this condition; Skill only the skills shipped in the package.
+* Session check (C01 / C03, guard 2): every call is refused unless the session holds the package's session locks
+  (policy `session_locks`: its own package lock, and the pair lock while parallel execution is not allowed) - that
+  is, unless each lock is held and the recorded holder is an ancestor of this hook process. start_claude.sh takes
+  them before it execs Claude Code, so a `claude` started directly in the package, or a second session, gets
+  nothing done.
 * Every decision is appended to a hash-chained event log outside the package (the package's own audit directory),
   under an OS file lock; if the log cannot be written the call is refused.
 
 The guard cannot see what a permitted engine command does internally (the engine has its own checks and the OS
 sandbox applies), and it only runs in sessions that load the package's project settings: a session started with
 --bare, --settings overrides or user/managed `disableAllHooks` is outside it. `isolation preflight` and the
-package launcher check for those.
+package launcher check for those; a plain `claude` started in the package does load the hook and is refused by
+the session check.
 """
 from __future__ import annotations
 
@@ -35,11 +41,12 @@ import os
 import re
 import shlex
 import sqlite3
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
 
-GUARD_VERSION = "smpf-tool-guard/1"
+GUARD_VERSION = "smpf-tool-guard/2"
 POLICY_NAME = "smpf_isolation_policy.json"
 
 READ_TOOLS = {"Read": ("file_path",), "Glob": ("path",), "Grep": ("path",), "LS": ("path",),
@@ -245,6 +252,76 @@ def decide(event: dict, root: str, policy: dict) -> tuple[str, str, dict]:
     return "deny", f"tool {tool!r} is not on this package's allowlist (C01: a new channel is refused)", {}
 
 
+# ------------------------------------------------------------------ session check
+def _parent_pid(pid: int) -> int | None:
+    try:  # Linux
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    try:  # macOS / BSD: absolute path, no PATH lookup
+        p = subprocess.run(["/bin/ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+        return int(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _is_ancestor(pid: int, limit: int = 32) -> bool:
+    cur = os.getppid()
+    for _ in range(limit):
+        if cur is None or cur <= 1:
+            return False
+        if cur == pid:
+            return True
+        cur = _parent_pid(cur)
+    return False
+
+
+def session_problem(policy: dict) -> tuple[str | None, dict]:
+    """(reason, detail): why this call does not come from a session that holds the package's session locks, or
+    (None, detail) when it does. Packages built before guard 2 carry no `session_locks` and are not checked."""
+    specs = policy.get("session_locks")
+    if not specs:
+        return None, {}
+    import fcntl
+    detail: dict = {}
+    for sp in specs:
+        kind = sp.get("kind")
+        try:
+            fd = os.open(sp["path"], os.O_RDONLY)
+        except OSError as e:
+            return (f"the {kind} session lock is missing ({e.strerror}); start Claude Code with this package's "
+                    "start_claude.sh"), detail
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                held = False
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except BlockingIOError:
+                held = True
+        finally:
+            os.close(fd)
+        if not held:
+            return (f"this Claude Code session was not started through the package's start_claude.sh (no session "
+                    f"holds the {kind} lock; C01 / C03)"), detail
+        try:
+            with open(sp["holder"], encoding="utf-8") as fh:
+                holder = json.load(fh)
+            pid = int(holder.get("pid"))
+        except (OSError, ValueError, TypeError) as e:
+            return f"the {kind} session lock has no readable holder record ({type(e).__name__})", detail
+        if kind == "package" and holder.get("package_id") != policy.get("package_id"):
+            return (f"the package session lock names package {holder.get('package_id')!r}, not "
+                    f"{policy.get('package_id')!r}"), detail
+        if not _is_ancestor(pid):
+            where = "this package pair" if kind == "pair" else "this package"
+            return (f"another Claude Code session holds {where} (package {holder.get('package_id')}, pid {pid}, "
+                    f"since {holder.get('started_at')}); this session was not started through start_claude.sh or "
+                    "runs at the same time as it (C01 / C03)"), detail
+        detail[kind] = pid
+    return None, detail
+
+
 # ------------------------------------------------------------------ event log
 def _lock(fh):
     if os.name == "nt":  # pragma: no cover - Windows
@@ -303,14 +380,20 @@ def run(event: dict, hook_file: str) -> tuple[int, str]:
     policy_path = os.path.join(root, ".claude", POLICY_NAME)
     with open(policy_path, encoding="utf-8") as fh:
         policy = json.load(fh)
+    why, session = None, None
     if os.path.realpath(policy.get("project_root") or "") != root:
         decision, reason, detail = "deny", (f"this package was built for {policy.get('project_root')} and now sits at "
                                             f"{root}; rebuild it (the generated settings name absolute paths)"), {}
     else:
-        decision, reason, detail = decide(event, root, policy)
+        why, session = session_problem(policy)
+        if why:
+            decision, reason, detail = "deny", why, {}
+        else:
+            decision, reason, detail = decide(event, root, policy)
     rec = {"ts": _now(), "guard": GUARD_VERSION, "package_id": policy.get("package_id"),
            "condition_id": policy.get("condition_id"), "decision": decision, "reason": reason,
            "tool": event.get("tool_name"), "detail": detail, "session_id": event.get("session_id"),
+           "session_lock_holders": session or None,
            "agent_id": event.get("agent_id"), "agent_type": event.get("agent_type"), "cwd": event.get("cwd"),
            "tool_use_id": event.get("tool_use_id"),
            "tool_input_sha256": hashlib.sha256(json.dumps(event.get("tool_input") or {}, ensure_ascii=False,
