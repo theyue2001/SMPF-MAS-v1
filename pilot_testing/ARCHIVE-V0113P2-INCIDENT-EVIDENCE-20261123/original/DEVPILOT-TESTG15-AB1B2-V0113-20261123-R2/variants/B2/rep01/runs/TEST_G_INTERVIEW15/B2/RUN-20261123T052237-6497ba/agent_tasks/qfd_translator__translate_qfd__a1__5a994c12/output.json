@@ -1,0 +1,1776 @@
+{
+  "case_id": "TEST_G_INTERVIEW15",
+  "status": "needs_review",
+  "uncertainties": [
+    "全部 20 項 UR 的 importance 皆為 null（研究團隊未提供評分）；依 v0.10.7 規則本輸出不含 importance_proposals，亦不計算 h_j / Min-Max / 排序。",
+    "UR11（有幫助且可見成效、也有人要求免費）沒有任何 DR 達到 7：沒有單一 DR 可確保工具整體確實有幫助，故無主要設計回應；DR12（成效可見）與 DR21（免費）各為 5，其餘為 3 或 1。coverage 標為 partial。",
+    "UR18 僅 S04 一位受訪者，且 S04-0025 是詢問句（會不會設計軟體做部分語音）而非明確要求；DR19 的語音操作屬設計推論，語音辨識與第三方設計軟體整合能力未驗證。",
+    "UR07 僅 S01 一位受訪者；DR08 的自動拆解結構為設計方案，AI 產出之結構合理性與正確性未驗證，由使用者自行判斷（S01-0016）。",
+    "UR15 直接要求工具說明意義者只有 S13；其餘為動機低落陳述（S11-0021、S12-0013 顯示有人沒有內在動力來源），DR13 能否維持動機證據薄弱，標為 needs_review。",
+    "UR03-A（直接想更快開始）與 UR03-B（推論性困難描述）的 DR 回應效果皆未驗證；S03-0024 的頭痛／肌肉緊繃影響開始工作，不在任何 DR 範圍內。",
+    "UR13-B（壓力情境陳述）中睡眠不足、身體疲勞、運動不足（S10-0025、S13-0025）屬健康面，現有 DR 未回應。",
+    "DR14 情緒穩定訊息涉及使用者可能的嚴重情緒困擾（S05-0009、S13-0025），已標記 safety 強制覆核；本輸出不假設工具具備辨識或處置能力。",
+    "DR09、DR10、DR19 依賴建模協助、工具比對與第三方軟體整合等技術能力，皆列為 unverified 技術假設，不視為已具備或使用者已要求的能力。",
+    "DR16 引用 S02-0021（UR16 自身證據）及 UR15 之 S11-0021 作為獎勵機制並非人人需要的反向證據，僅用於 design_assumptions 的 counter_evidence_ids，並未用於關係強度。",
+    "UR17 的「達成共識」取決於團隊行為（S05-0005、S06-0003 顯示有組員不溝通），DR06、DR18 只提供透明化與差異攤開，標為 partial。",
+    "UR20 的「自身狀態」掌控（S03-0020 狀態不佳時掌控感下降）僅由 DR14 間接支援（3），標為 partial。",
+    "具體數值（提醒頻率、顯示範圍、獎勵內容、語音指令範圍等）證據皆未給定，一律為 design_team_decision 且 value 為 null，留待設計團隊核定。"
+  ],
+  "conflicts": [
+    {
+      "kind": "evidence_contradiction",
+      "description": "提醒與催促態度相反：S05 想要有點幽默的提醒、甚至像多鄰國小程式提醒盡快完成，但提醒不能變成新的負擔；S13 明確表示不想被一直催稿，希望陪伴與說明意義。DR15（提醒強度）與 DR13 需由使用者可調整，由人決定預設值。",
+      "evidence_ids": ["E-SRC-INT-S05-0016", "E-SRC-INT-S05-0017", "E-SRC-INT-S13-0015", "E-SRC-INT-S13-0016"],
+      "subjects": ["UR19", "UR12", "DR15", "DR13"]
+    },
+    {
+      "kind": "evidence_contradiction",
+      "description": "獎勵與遊戲化的需要程度不一致：S02 希望完成步驟有小獎勵、闖關感；S02-0021 又表示即使沒有外在動機或獎勵也會完成任務；S05-0017 偏好簡潔清單。DR16 應為可選功能，是否預設開啟由設計團隊決定。",
+      "evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S02-0017", "E-SRC-INT-S02-0021", "E-SRC-INT-S05-0017"],
+      "subjects": ["UR16", "DR16"]
+    },
+    {
+      "kind": "evidence_contradiction",
+      "description": "同儕狀態可見的效果不一致：S07 看到同學在做作業會想跟著認真；S02 描述同儕比較帶來更多焦慮與壓力。DR17 可能同時產生動力與比較壓力，且涉及他人狀態的隱私。",
+      "evidence_ids": ["E-SRC-INT-S07-0017", "E-SRC-INT-S07-0021", "E-SRC-INT-S02-0005", "E-SRC-INT-S02-0006", "E-SRC-INT-S02-0025"],
+      "subjects": ["UR16", "UR13", "DR17", "DR14"]
+    },
+    {
+      "kind": "interpretation_dispute",
+      "description": "UR02 的合併保留差異：S10 想依不做的後果排序，S11、S13 偏重先做什麼。DR02 以優先順序為核心、後果列示放在 DR02 細節與 DR06 對比，是否需拆成獨立 DR 由研究者判斷。",
+      "evidence_ids": ["E-SRC-INT-S10-0015", "E-SRC-INT-S10-0016", "E-SRC-INT-S11-0012", "E-SRC-INT-S13-0022"],
+      "subjects": ["UR02", "DR02", "DR06"]
+    }
+  ],
+  "requirements": [
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR01",
+      "requirement_text": "提供單一時程總覽視圖：依日期集中顯示使用者所有作業、專題與比賽的截止日、各項目目前進度狀態，以及預定在何時做哪一項工作；使用者開啟視圖即可看到上述三項資訊，不需逐項點開。呈現形式（時間表、時間軸、視覺化流程或進度條）由設計團隊核定。",
+      "linked_need_ids": ["UR01", "UR02", "UR10", "UR20"],
+      "evidence_ids": ["E-SRC-INT-S10-0007", "E-SRC-INT-S10-0010", "E-SRC-INT-S11-0017", "E-SRC-INT-S15-0015", "E-SRC-INT-S15-0016", "E-SRC-INT-S15-0017", "E-SRC-INT-S08-0005", "E-SRC-INT-S06-0020", "E-SRC-INT-S11-0018", "E-SRC-INT-S10-0018", "E-SRC-INT-S10-0022"],
+      "relations": [
+        {"need_id": "UR01", "strength": 9, "direction": "positive"},
+        {"need_id": "UR02", "strength": 3, "direction": "positive"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 3, "direction": "positive"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 3, "direction": "positive"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR02",
+      "requirement_text": "當使用者提供一項作業或專題時，系統將其拆解為階段性細步驟，依優先順序（可依不做的後果與緊急度）排序，並把各步驟排入使用者的時間中；使用者可看到每一步的順序與預定時段，能直接回答先做什麼。",
+      "linked_need_ids": ["UR01", "UR02", "UR03", "UR13", "UR20"],
+      "evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S03-0015", "E-SRC-INT-S10-0015", "E-SRC-INT-S10-0016", "E-SRC-INT-S11-0012", "E-SRC-INT-S06-0012", "E-SRC-INT-S06-0020", "E-SRC-INT-S13-0012", "E-SRC-INT-S02-0020", "E-SRC-INT-S02-0024", "E-SRC-INT-S03-0009"],
+      "relations": [
+        {"need_id": "UR01", "strength": 5, "direction": "positive"},
+        {"need_id": "UR02", "strength": 9, "direction": "positive"},
+        {"need_id": "UR03", "strength": 3, "direction": "positive"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 3, "direction": "positive"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 5, "direction": "positive"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR03",
+      "requirement_text": "當使用者表示不知如何開始或想逃避某項工作時，系統從該工作的步驟中挑出一個最小、可立即動手的第一步（優先較簡單者）呈現給使用者，並可讓使用者選擇開始該步驟；使用者能在不重新規劃全部工作的情況下開始動手。",
+      "linked_need_ids": ["UR03"],
+      "evidence_ids": ["E-SRC-INT-S03-0022", "E-SRC-INT-S08-0022", "E-SRC-INT-S09-0022", "E-SRC-INT-S12-0022", "E-SRC-INT-S01-0012", "E-SRC-INT-S02-0012", "E-SRC-INT-S07-0012", "E-SRC-INT-S08-0012", "E-SRC-INT-S09-0012", "E-SRC-INT-S03-0009"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 7, "direction": "positive"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR04",
+      "requirement_text": "提供聊天式引導規劃：系統以對話逐步詢問並協助使用者釐清想法、整理成待辦清單；完成後使用者可回顧並調整清單份量，做不完時可改期或縮減而系統不以責備語氣回應。非責備的措辭規則在本 DR 一次定義，供其他 DR 引用。",
+      "linked_need_ids": ["UR02", "UR10", "UR12", "UR13", "UR20"],
+      "evidence_ids": ["E-SRC-INT-S03-0015", "E-SRC-INT-S03-0016", "E-SRC-INT-S03-0017", "E-SRC-INT-S13-0015", "E-SRC-INT-S13-0017", "E-SRC-INT-S14-0017", "E-SRC-INT-S05-0016", "E-SRC-INT-S03-0020"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 5, "direction": "positive"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 3, "direction": "positive"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 9, "direction": "positive"},
+        {"need_id": "UR13", "strength": 5, "direction": "positive"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 3, "direction": "positive"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR05",
+      "requirement_text": "使用者提供大量資料或各種格式的內容時，系統將其分類並歸納成摘要，並在收尾階段列出尚缺或尚待補齊的項目；使用者可直接看到已整理內容與還剩哪些要補。",
+      "linked_need_ids": ["UR03", "UR04", "UR05", "UR09"],
+      "evidence_ids": ["E-SRC-INT-S02-0022", "E-SRC-INT-S02-0024", "E-SRC-INT-S04-0012", "E-SRC-INT-S04-0023", "E-SRC-INT-S10-0014", "E-SRC-INT-S11-0014", "E-SRC-INT-S11-0015", "E-SRC-INT-S14-0015", "E-SRC-INT-S06-0015", "E-SRC-INT-S04-0022"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 1, "direction": "positive"},
+        {"need_id": "UR04", "strength": 9, "direction": "positive"},
+        {"need_id": "UR05", "strength": 3, "direction": "positive"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 1, "direction": "positive"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR06",
+      "requirement_text": "把使用者發散的想法或多方意見轉成圖示與表格：並列各方意見或方案、標出差異與各方案後果，萃取可討論、可決定的重點，並列出待確認事項，讓使用者與團隊能據此討論並做取捨。",
+      "linked_need_ids": ["UR02", "UR04", "UR05", "UR10", "UR17"],
+      "evidence_ids": ["E-SRC-INT-S06-0014", "E-SRC-INT-S06-0015", "E-SRC-INT-S06-0016", "E-SRC-INT-S06-0017", "E-SRC-INT-S06-0018", "E-SRC-INT-S13-0005", "E-SRC-INT-S13-0008", "E-SRC-INT-S13-0014", "E-SRC-INT-S08-0007", "E-SRC-INT-S06-0024", "E-SRC-INT-S10-0016"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 1, "direction": "positive"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 3, "direction": "positive"},
+        {"need_id": "UR05", "strength": 9, "direction": "positive"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 3, "direction": "positive"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 5, "direction": "positive"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR07",
+      "requirement_text": "使用者表示卡在發想時，系統根據使用者目前的設計題目與已有想法，提供數個新的靈感方向與建議的下一步行動，並標示建議是基於哪些使用者輸入；使用者可選擇其中一項繼續，不必停在原地。",
+      "linked_need_ids": ["UR02", "UR03", "UR06"],
+      "evidence_ids": ["E-SRC-INT-S12-0015", "E-SRC-INT-S12-0016", "E-SRC-INT-S07-0012", "E-SRC-INT-S14-0015", "E-SRC-INT-S05-0014", "E-SRC-INT-S07-0005", "E-SRC-INT-S12-0005", "E-SRC-INT-S14-0014"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 3, "direction": "positive"},
+        {"need_id": "UR03", "strength": 3, "direction": "positive"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 9, "direction": "positive"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR08",
+      "requirement_text": "使用者提供設計圖或設計概念後，系統產生合理的產品結構方案，以圖片呈現拆解結構與拆件方式並附說明理由，使用者可據此自行判斷結構是否合理；系統不宣稱方案為唯一正確。",
+      "linked_need_ids": ["UR07", "UR08", "UR11"],
+      "evidence_ids": ["E-SRC-INT-S01-0005", "E-SRC-INT-S01-0015", "E-SRC-INT-S01-0016", "E-SRC-INT-S01-0017", "E-SRC-INT-S01-0022", "E-SRC-INT-S01-0014", "E-SRC-INT-S01-0018"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 9, "direction": "positive"},
+        {"need_id": "UR08", "strength": 3, "direction": "positive"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 1, "direction": "positive"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR09",
+      "requirement_text": "使用者描述建模或實體模型製作遇到的具體問題（例如公差、尺寸、製程限制、細節安排）時，系統針對該問題提出可嘗試的排除步驟與建議，並說明依據；使用者可逐項嘗試以減少反覆卡關。",
+      "linked_need_ids": ["UR08", "UR11"],
+      "evidence_ids": ["E-SRC-INT-S09-0015", "E-SRC-INT-S09-0018", "E-SRC-INT-S08-0014", "E-SRC-INT-S08-0018", "E-SRC-INT-S15-0014", "E-SRC-INT-S02-0014", "E-SRC-INT-S04-0014", "E-SRC-INT-S01-0014", "E-SRC-INT-S03-0014"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 7, "direction": "positive"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 3, "direction": "positive"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR10",
+      "requirement_text": "依使用者目前所處的作業步驟，系統從設計與 AI 工具中推薦用途相符的工具，說明各工具用途與用法，並提供統一的入口讓使用者在同一處開啟或查看所推薦的工具，不必逐一試用。",
+      "linked_need_ids": ["UR08", "UR09", "UR10"],
+      "evidence_ids": ["E-SRC-INT-S04-0015", "E-SRC-INT-S04-0016", "E-SRC-INT-S04-0022", "E-SRC-INT-S08-0015", "E-SRC-INT-S04-0017", "E-SRC-INT-S09-0015"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 3, "direction": "positive"},
+        {"need_id": "UR09", "strength": 9, "direction": "positive"},
+        {"need_id": "UR10", "strength": 3, "direction": "positive"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR11",
+      "requirement_text": "共通呈現規則：所有輸出以重點條列、簡短白話文字與必要的分類呈現，不要求使用者輸入複雜指令（可用簡短口語或一步一步的提問操作）；介面一次只呈現完成當前任務所需的資訊。本規則在此一次定義，供其他 DR 引用。",
+      "linked_need_ids": ["UR01", "UR10", "UR11"],
+      "evidence_ids": ["E-SRC-INT-S08-0017", "E-SRC-INT-S14-0017", "E-SRC-INT-S14-0018", "E-SRC-INT-S04-0017", "E-SRC-INT-S03-0018", "E-SRC-INT-S11-0018", "E-SRC-INT-S15-0017", "E-SRC-INT-S15-0018", "E-SRC-INT-S10-0018"],
+      "relations": [
+        {"need_id": "UR01", "strength": 1, "direction": "positive"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 9, "direction": "positive"},
+        {"need_id": "UR11", "strength": 3, "direction": "positive"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR12",
+      "requirement_text": "記錄使用者每日、每學期已完成的事項與達成目標，並以圖表或數據呈現累積進展、完成速度與使用期間的改善，使用者可隨時查看自己累積了多少成果。",
+      "linked_need_ids": ["UR11", "UR14", "UR15", "UR16"],
+      "evidence_ids": ["E-SRC-INT-S13-0018", "E-SRC-INT-S13-0024", "E-SRC-INT-S02-0018", "E-SRC-INT-S12-0018", "E-SRC-INT-S13-0013", "E-SRC-INT-S02-0016", "E-SRC-INT-S15-0018"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 5, "direction": "positive"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 9, "direction": "positive"},
+        {"need_id": "UR15", "strength": 3, "direction": "positive"},
+        {"need_id": "UR16", "strength": 3, "direction": "positive"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR13",
+      "requirement_text": "在每個待辦步驟旁顯示該步驟在做什麼，以及完成後的意義或收穫（說明其對應的整體目標或可得成果），讓使用者在提醒之外看到做這件事的理由，而不是只被告知要完成。",
+      "linked_need_ids": ["UR12", "UR14", "UR15", "UR19"],
+      "evidence_ids": ["E-SRC-INT-S13-0015", "E-SRC-INT-S13-0016", "E-SRC-INT-S13-0013", "E-SRC-INT-S13-0024", "E-SRC-INT-S08-0013", "E-SRC-INT-S13-0025"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 5, "direction": "positive"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 3, "direction": "positive"},
+        {"need_id": "UR15", "strength": 9, "direction": "positive"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 1, "direction": "positive"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR14",
+      "requirement_text": "當使用者表示壓力、焦慮或感到慌亂時，系統提供簡短的穩定情緒訊息或引導（例如對事情量的整理與可先放下的部分的說明），措辭遵循非責備規則，並避免以會加重焦慮的方式呈現待辦與截止資訊；訊息頻率遵循使用者的提醒設定。",
+      "linked_need_ids": ["UR03", "UR12", "UR13", "UR20"],
+      "evidence_ids": ["E-SRC-INT-S10-0024", "E-SRC-INT-S12-0017", "E-SRC-INT-S13-0017", "E-SRC-INT-S10-0015", "E-SRC-INT-S02-0015", "E-SRC-INT-S03-0015", "E-SRC-INT-S10-0018", "E-SRC-INT-S03-0016", "E-SRC-INT-S03-0020", "E-SRC-INT-S03-0012", "E-SRC-INT-S11-0013", "E-SRC-INT-S13-0015"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 3, "direction": "positive"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 5, "direction": "positive"},
+        {"need_id": "UR13", "strength": 9, "direction": "positive"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 3, "direction": "positive"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR15",
+      "requirement_text": "在使用者排定的時段前提供提醒，使用者可設定提醒的開啟、頻率與語氣強度（含可完全關閉或僅在關鍵截止前提醒）；提醒內容為該時段要做的事，措辭遵循非責備規則，不以催促或情緒勒索方式呈現。預設值由設計團隊核定。",
+      "linked_need_ids": ["UR02", "UR12", "UR19"],
+      "evidence_ids": ["E-SRC-INT-S05-0015", "E-SRC-INT-S05-0016", "E-SRC-INT-S05-0017", "E-SRC-INT-S06-0010", "E-SRC-INT-S13-0015", "E-SRC-INT-S13-0016"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 1, "direction": "positive"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 5, "direction": "positive"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 9, "direction": "positive"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR16",
+      "requirement_text": "使用者完成一個步驟或階段時，系統給予可選的小獎勵或闖關式回饋（例如過關、鼓勵訊息），並以可視化進度呈現已通過的關卡；使用者可關閉此功能。獎勵內容與預設開關由設計團隊核定。",
+      "linked_need_ids": ["UR14", "UR16"],
+      "evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S02-0016", "E-SRC-INT-S02-0017", "E-SRC-INT-S02-0018", "E-SRC-INT-S05-0017", "E-SRC-INT-S02-0021"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 3, "direction": "positive"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 7, "direction": "positive"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR17",
+      "requirement_text": "使用者可選擇加入同學或朋友的小圈子，彼此看到對方自願分享的目前狀態（例如工作中、放空中）並可進行輕量互動（例如虛擬空間互動或雙人小遊戲）；狀態分享預設不公開，由使用者逐項開啟。",
+      "linked_need_ids": ["UR16"],
+      "evidence_ids": ["E-SRC-INT-S07-0015", "E-SRC-INT-S07-0017", "E-SRC-INT-S07-0018", "E-SRC-INT-S07-0021", "E-SRC-INT-S02-0018"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 7, "direction": "positive"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR18",
+      "requirement_text": "提供團隊共享的分工與進度板：列出各成員負責的項目、各項目的完成狀態與前後依賴（誰還沒完成、後續工作何時才能開始），團隊成員皆可看到同一份內容。",
+      "linked_need_ids": ["UR01", "UR05", "UR17"],
+      "evidence_ids": ["E-SRC-INT-S06-0022", "E-SRC-INT-S06-0024", "E-SRC-INT-S15-0016", "E-SRC-INT-S15-0024", "E-SRC-INT-S15-0008", "E-SRC-INT-S15-0007", "E-SRC-INT-S05-0005", "E-SRC-INT-S08-0007"],
+      "relations": [
+        {"need_id": "UR01", "strength": 5, "direction": "positive"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 3, "direction": "positive"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 7, "direction": "positive"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR19",
+      "requirement_text": "在設計軟體的長時間操作情境中，提供以語音下達的替代操作方式，涵蓋由設計團隊核定的一部分常用操作，使使用者在這些操作上可不使用滑鼠或鍵盤；語音操作為選用，不取代原有操作。",
+      "linked_need_ids": ["UR18"],
+      "evidence_ids": ["E-SRC-INT-S04-0024", "E-SRC-INT-S04-0025"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 7, "direction": "positive"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR20",
+      "requirement_text": "系統將使用者已排入的工作量與可用時間並列比較，標出時間不足或過度集中的時段；當使用者因臨時修正或交件期變動而更動內容時，可一次重新排程，並同步更新各項目的預期完成時間，讓使用者掌握自己能做多少、何時完成。",
+      "linked_need_ids": ["UR01", "UR02", "UR20"],
+      "evidence_ids": ["E-SRC-INT-S10-0022", "E-SRC-INT-S03-0020", "E-SRC-INT-S15-0020", "E-SRC-INT-S02-0019", "E-SRC-INT-S02-0020", "E-SRC-INT-S12-0017", "E-SRC-INT-S06-0020", "E-SRC-INT-S13-0012"],
+      "relations": [
+        {"need_id": "UR01", "strength": 3, "direction": "positive"},
+        {"need_id": "UR02", "strength": 3, "direction": "positive"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 0, "direction": "none"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 7, "direction": "positive"}
+      ],
+      "qfd_raw": null,
+      "status": "needs_review"
+    },
+    {
+      "case_id": "TEST_G_INTERVIEW15",
+      "requirement_id": "DR21",
+      "requirement_text": "專案限制：使用者使用工具的核心功能時不需付費；哪些功能屬於核心功能、是否有付費層，由設計團隊核定。",
+      "linked_need_ids": ["UR11"],
+      "evidence_ids": ["E-SRC-INT-S04-0018", "E-SRC-INT-S12-0018"],
+      "relations": [
+        {"need_id": "UR01", "strength": 0, "direction": "none"},
+        {"need_id": "UR02", "strength": 0, "direction": "none"},
+        {"need_id": "UR03", "strength": 0, "direction": "none"},
+        {"need_id": "UR04", "strength": 0, "direction": "none"},
+        {"need_id": "UR05", "strength": 0, "direction": "none"},
+        {"need_id": "UR06", "strength": 0, "direction": "none"},
+        {"need_id": "UR07", "strength": 0, "direction": "none"},
+        {"need_id": "UR08", "strength": 0, "direction": "none"},
+        {"need_id": "UR09", "strength": 0, "direction": "none"},
+        {"need_id": "UR10", "strength": 0, "direction": "none"},
+        {"need_id": "UR11", "strength": 5, "direction": "positive"},
+        {"need_id": "UR12", "strength": 0, "direction": "none"},
+        {"need_id": "UR13", "strength": 0, "direction": "none"},
+        {"need_id": "UR14", "strength": 0, "direction": "none"},
+        {"need_id": "UR15", "strength": 0, "direction": "none"},
+        {"need_id": "UR16", "strength": 0, "direction": "none"},
+        {"need_id": "UR17", "strength": 0, "direction": "none"},
+        {"need_id": "UR18", "strength": 0, "direction": "none"},
+        {"need_id": "UR19", "strength": 0, "direction": "none"},
+        {"need_id": "UR20", "strength": 0, "direction": "none"}
+      ],
+      "qfd_raw": null,
+      "status": "proposed"
+    }
+  ],
+  "roof": [
+    {"requirement_a": "DR01", "requirement_b": "DR02", "correlation": "strong_positive", "rationale": "DR02 排出的步驟與時段是 DR01 總覽所顯示的內容，兩者共用排程資料，互相強化。", "evidence_ids": ["E-SRC-INT-S06-0020", "E-SRC-INT-S02-0015"], "status": "proposed"},
+    {"requirement_a": "DR01", "requirement_b": "DR11", "correlation": "weak_positive", "rationale": "DR01 的總覽呈現須遵循 DR11 的條列、簡潔與白話規則；DR01 依賴 DR11。", "evidence_ids": ["E-SRC-INT-S15-0017", "E-SRC-INT-S11-0018"], "status": "proposed"},
+    {"requirement_a": "DR01", "requirement_b": "DR14", "correlation": "weak_negative", "rationale": "完整呈現截止日與進度可能讓使用者越看越慌，與穩定情緒的目標有張力；需在呈現方式上取捨（例如可收合或分段顯示）。", "evidence_ids": ["E-SRC-INT-S10-0024", "E-SRC-INT-S06-0025"], "status": "needs_review"},
+    {"requirement_a": "DR01", "requirement_b": "DR15", "correlation": "weak_positive", "rationale": "提醒時間點可與總覽中的預定時段一致，避免兩處時間資訊不同。", "evidence_ids": ["E-SRC-INT-S06-0010", "E-SRC-INT-S11-0017"], "status": "proposed"},
+    {"requirement_a": "DR01", "requirement_b": "DR20", "correlation": "strong_positive", "rationale": "DR20 的工作量與時間比對結果可直接標示在 DR01 的總覽上，重排後總覽同步更新。", "evidence_ids": ["E-SRC-INT-S12-0017", "E-SRC-INT-S15-0020"], "status": "proposed"},
+    {"requirement_a": "DR02", "requirement_b": "DR03", "correlation": "weak_positive", "rationale": "DR03 的第一步可取自 DR02 拆解出的步驟，但 DR03 也能對單一工作獨立運作。", "evidence_ids": ["E-SRC-INT-S03-0009", "E-SRC-INT-S02-0024"], "status": "proposed"},
+    {"requirement_a": "DR02", "requirement_b": "DR04", "correlation": "strong_positive", "rationale": "DR04 的對話式規劃使用 DR02 的拆解與排序結果；DR04 依賴 DR02。", "evidence_ids": ["E-SRC-INT-S03-0015", "E-SRC-INT-S03-0017"], "status": "proposed"},
+    {"requirement_a": "DR02", "requirement_b": "DR11", "correlation": "weak_positive", "rationale": "DR02 輸出的步驟清單須遵循 DR11 的條列與簡潔規則；DR02 依賴 DR11。", "evidence_ids": ["E-SRC-INT-S14-0017", "E-SRC-INT-S08-0017"], "status": "proposed"},
+    {"requirement_a": "DR02", "requirement_b": "DR15", "correlation": "strong_positive", "rationale": "DR15 的提醒內容與時間來自 DR02 的排程；DR15 依賴 DR02。", "evidence_ids": ["E-SRC-INT-S05-0015", "E-SRC-INT-S02-0015"], "status": "proposed"},
+    {"requirement_a": "DR02", "requirement_b": "DR20", "correlation": "strong_positive", "rationale": "DR20 的工作量與時間比對與重排使用 DR02 的步驟與優先順序；DR20 依賴 DR02。", "evidence_ids": ["E-SRC-INT-S02-0020", "E-SRC-INT-S10-0022"], "status": "proposed"},
+    {"requirement_a": "DR03", "requirement_b": "DR07", "correlation": "weak_positive", "rationale": "卡在發想而不知怎麼開始時，DR07 的下一步建議可作為 DR03 第一步的來源。", "evidence_ids": ["E-SRC-INT-S07-0012", "E-SRC-INT-S12-0016"], "status": "proposed"},
+    {"requirement_a": "DR03", "requirement_b": "DR14", "correlation": "weak_positive", "rationale": "因焦慮而無法啟動時，DR14 的穩定訊息可先降低阻力，再由 DR03 提供第一步。", "evidence_ids": ["E-SRC-INT-S03-0012", "E-SRC-INT-S11-0013"], "status": "proposed"},
+    {"requirement_a": "DR04", "requirement_b": "DR11", "correlation": "weak_positive", "rationale": "對話引導的逐步提問與條列輸出須遵循 DR11；DR04 依賴 DR11。", "evidence_ids": ["E-SRC-INT-S14-0017", "E-SRC-INT-S14-0018"], "status": "proposed"},
+    {"requirement_a": "DR04", "requirement_b": "DR13", "correlation": "weak_positive", "rationale": "DR13 的意義說明須遵循 DR04 定義的非責備措辭；DR13 依賴 DR04。", "evidence_ids": ["E-SRC-INT-S13-0015", "E-SRC-INT-S13-0016"], "status": "proposed"},
+    {"requirement_a": "DR04", "requirement_b": "DR14", "correlation": "weak_positive", "rationale": "DR14 的情緒訊息須遵循 DR04 定義的非責備措辭；DR14 依賴 DR04。", "evidence_ids": ["E-SRC-INT-S13-0017", "E-SRC-INT-S03-0016"], "status": "proposed"},
+    {"requirement_a": "DR04", "requirement_b": "DR15", "correlation": "weak_positive", "rationale": "DR15 的提醒措辭須遵循 DR04 定義的非責備措辭；DR15 依賴 DR04。", "evidence_ids": ["E-SRC-INT-S05-0016", "E-SRC-INT-S13-0015"], "status": "proposed"},
+    {"requirement_a": "DR05", "requirement_b": "DR06", "correlation": "weak_positive", "rationale": "資料整理歸納的結果可作為收斂圖表的輸入，兩者都有歸納行為但目標不同。", "evidence_ids": ["E-SRC-INT-S06-0015"], "status": "proposed"},
+    {"requirement_a": "DR05", "requirement_b": "DR11", "correlation": "weak_positive", "rationale": "整理摘要的呈現須遵循 DR11 的條列與簡潔規則；DR05 依賴 DR11。", "evidence_ids": ["E-SRC-INT-S08-0017", "E-SRC-INT-S04-0017"], "status": "proposed"},
+    {"requirement_a": "DR06", "requirement_b": "DR11", "correlation": "weak_positive", "rationale": "圖示與表格須遵循 DR11 的簡潔與重點規則；DR06 依賴 DR11。", "evidence_ids": ["E-SRC-INT-S06-0017", "E-SRC-INT-S08-0017"], "status": "proposed"},
+    {"requirement_a": "DR06", "requirement_b": "DR18", "correlation": "weak_positive", "rationale": "DR06 的意見差異並列可放入 DR18 的共享板供團隊討論，兩者合力支援共識。", "evidence_ids": ["E-SRC-INT-S06-0024", "E-SRC-INT-S08-0007"], "status": "proposed"},
+    {"requirement_a": "DR07", "requirement_b": "DR08", "correlation": "weak_positive", "rationale": "DR08 的結構方案可作為 DR07 靈感建議的一種形式，但兩者目標不同（方向 vs 結構）。", "evidence_ids": ["E-SRC-INT-S01-0015", "E-SRC-INT-S12-0015"], "status": "proposed"},
+    {"requirement_a": "DR08", "requirement_b": "DR09", "correlation": "weak_positive", "rationale": "拆件方式與製作問題排除相關：拆件方案可減少列印問題，製作回饋可修正拆件方案。", "evidence_ids": ["E-SRC-INT-S01-0014", "E-SRC-INT-S09-0015"], "status": "proposed"},
+    {"requirement_a": "DR09", "requirement_b": "DR10", "correlation": "weak_positive", "rationale": "建模困難時，DR10 可提供相關外掛或工具，補強 DR09 的排除建議。", "evidence_ids": ["E-SRC-INT-S08-0015", "E-SRC-INT-S09-0015"], "status": "proposed"},
+    {"requirement_a": "DR10", "requirement_b": "DR11", "correlation": "weak_positive", "rationale": "工具推薦的分類與簡潔文字須遵循 DR11；DR10 依賴 DR11。", "evidence_ids": ["E-SRC-INT-S04-0017", "E-SRC-INT-S04-0018"], "status": "proposed"},
+    {"requirement_a": "DR10", "requirement_b": "DR21", "correlation": null, "rationale": "DR21 要求核心功能免費，但 DR10 推薦的外部設計與 AI 工具可能付費，兩者關係未能判斷；證據僅顯示使用者希望工具基本免費（S04-0018），未說明推薦對象是否須免費。", "evidence_ids": ["E-SRC-INT-S04-0018", "E-SRC-INT-S04-0016"], "status": "needs_review"},
+    {"requirement_a": "DR12", "requirement_b": "DR13", "correlation": "weak_positive", "rationale": "累積進展記錄與完成意義說明共同回應看不見收穫的問題，可在同一畫面互相補充。", "evidence_ids": ["E-SRC-INT-S13-0013", "E-SRC-INT-S13-0024"], "status": "proposed"},
+    {"requirement_a": "DR12", "requirement_b": "DR14", "correlation": "weak_negative", "rationale": "累積天數或進度數據在進度落後時可能加重焦慮，與穩定情緒目標有張力；需確認落後時的呈現方式。", "evidence_ids": ["E-SRC-INT-S06-0025", "E-SRC-INT-S10-0024", "E-SRC-INT-S04-0013"], "status": "needs_review"},
+    {"requirement_a": "DR12", "requirement_b": "DR16", "correlation": "strong_positive", "rationale": "闖關式獎勵以 DR12 記錄的完成與累積天數為資料來源，視覺化進度與獎勵互相強化。", "evidence_ids": ["E-SRC-INT-S02-0016", "E-SRC-INT-S02-0018"], "status": "proposed"},
+    {"requirement_a": "DR14", "requirement_b": "DR15", "correlation": "weak_positive", "rationale": "DR14 的訊息頻率須遵循 DR15 的提醒設定，避免情緒訊息本身成為新的打擾；DR14 依賴 DR15。", "evidence_ids": ["E-SRC-INT-S10-0024", "E-SRC-INT-S05-0016"], "status": "proposed"},
+    {"requirement_a": "DR14", "requirement_b": "DR17", "correlation": "weak_negative", "rationale": "看見同儕狀態可能引發比較焦慮，與穩定情緒的目標衝突；S02 描述同儕比較帶來焦慮，S07 則認為看到同學在做作業有動力。", "evidence_ids": ["E-SRC-INT-S02-0005", "E-SRC-INT-S02-0006", "E-SRC-INT-S07-0017"], "status": "needs_review"},
+    {"requirement_a": "DR15", "requirement_b": "DR16", "correlation": "weak_negative", "rationale": "遊戲化提醒（例如連續天數中斷的提醒）可能被視為催促，與 DR15 不成為新負擔的目標衝突；S05 與 S13 的態度相反。", "evidence_ids": ["E-SRC-INT-S05-0017", "E-SRC-INT-S13-0016", "E-SRC-INT-S05-0016"], "status": "needs_review"},
+    {"requirement_a": "DR16", "requirement_b": "DR17", "correlation": "weak_positive", "rationale": "闖關獎勵與同儕互動同屬提升投入動力，可共用互動元素；但兩者可分別建造與驗收。", "evidence_ids": ["E-SRC-INT-S02-0018", "E-SRC-INT-S07-0018"], "status": "proposed"},
+    {"requirement_a": "DR17", "requirement_b": "DR18", "correlation": null, "rationale": "兩者都顯示他人狀態（朋友的狀態 vs 組員的進度），是否共用狀態資料與隱私設定不確定，證據未說明兩種場景是否重疊。", "evidence_ids": ["E-SRC-INT-S07-0017", "E-SRC-INT-S15-0016"], "status": "needs_review"}
+  ],
+  "mandatory_review_tags": [
+    {"requirement_id": "DR14", "category": "safety", "note": "使用者可能出現嚴重情緒困擾（S05-0009、S13-0025）；工具為情緒穩定訊息，非醫療或心理諮商，須人工覆核措辭與升級處理。"},
+    {"requirement_id": "DR17", "category": "privacy", "note": "涉及同學或朋友的即時狀態分享，須覆核預設不公開、授權與可撤回機制。"},
+    {"requirement_id": "DR18", "category": "privacy", "note": "涉及團隊成員的進度與工作狀態可見，須覆核可見範圍與是否造成責備風險。"},
+    {"requirement_id": "DR19", "category": "accessibility", "note": "語音操作屬替代輸入方式，須覆核涵蓋的操作範圍與使用情境（例如是否在共用工作空間可用）。"}
+  ],
+  "dr_details": [
+    {
+      "requirement_id": "DR01",
+      "core_name": "截止日與進度時程總覽",
+      "design_objective": "讓使用者不必逐項查找，一眼看清所有作業、專題與比賽的截止日、進度與何時該做什麼。",
+      "trigger_context": "使用者開啟工具或查看時程時，特別是期中期末或多項截止日重疊的時期。",
+      "system_behavior": "依日期彙整各作業、專題與比賽的截止日、進度狀態與預定時段，集中呈現於同一視圖。",
+      "observable_result": "使用者在單一視圖中可看到每一項的截止日、進度與預定做的時段。",
+      "verification": "給定同時含作業、專題與比賽的多項目資料，測試者開啟總覽，僅憑該視圖即可回答每項的截止日、進度狀態與預定時段，無需開啟其他頁面。",
+      "primary_need_ids": ["UR01"],
+      "secondary_need_ids": ["UR02", "UR10", "UR20"],
+      "specification_items": [
+        {"item": "總覽涵蓋項目", "value": "作業、專題與比賽的截止日與進度", "source": "user_statement", "status": "candidate", "evidence_ids": ["E-SRC-INT-S15-0015", "E-SRC-INT-S15-0016", "E-SRC-INT-S10-0007"], "basis": "受訪者要求統整各比賽截止日期、進度並一眼看懂。"},
+        {"item": "呈現形式（時間表／時間軸／視覺化流程／進度條）", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S10-0017", "E-SRC-INT-S11-0017", "E-SRC-INT-S15-0017", "E-SRC-INT-S10-0010"], "basis": "證據提及多種形式，但未選定單一形式，由設計團隊核定。"}
+      ],
+      "open_points": "截止日由使用者輸入或自動匯入、顯示的時間範圍，證據未說明。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR11"],
+      "design_assumptions": [
+        {"assumption": "使用者會把各項作業與比賽的截止日交給工具，或能由工具取得。", "evidence_ids": ["E-SRC-INT-S15-0015", "E-SRC-INT-S06-0010"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者能在一個視圖中看清各項工作的截止日、進度與預定做的時段。",
+      "principal_requirement": "系統須以單一總覽視圖同時呈現使用者所有作業、專題與比賽的截止日、進度狀態與預定時段。",
+      "verification_criteria": [
+        "測試資料含至少兩類項目（作業與比賽）時，總覽同時顯示兩類項目的截止日。",
+        "每個項目旁可見進度狀態與預定時段。",
+        "測試者不需切換頁面即可說出下一個截止的項目與何時該做什麼。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S15-0015", "E-SRC-INT-S15-0016", "E-SRC-INT-S15-0017", "E-SRC-INT-S11-0017", "E-SRC-INT-S10-0010", "E-SRC-INT-S06-0020"],
+        "design_inference": "將截止日、進度與預定時段整合在單一視圖是設計推論；證據只要求一眼看懂，沒有指定資訊分層方式。",
+        "technical_assumptions": [
+          {"assumption": "可取得或由使用者輸入各項目的截止日與進度資料。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR02",
+      "core_name": "作業拆解與優先排序排程",
+      "design_objective": "讓使用者知道一項作業要分成哪些階段、先做什麼，並把各步驟排進時間。",
+      "trigger_context": "使用者提供一項作業或專題，或事情很多不知道先做什麼時。",
+      "system_behavior": "將作業拆為階段性細步驟，依優先順序（可呈現不做的後果與緊急度）排序，並排入使用者的時間。",
+      "observable_result": "使用者看到有順序的步驟清單與每一步的預定時段。",
+      "verification": "給定一項多階段作業與截止日，測試者可看到有順序的步驟與預定時段，且能指出第一個要做的步驟及其排序理由。",
+      "primary_need_ids": ["UR02"],
+      "secondary_need_ids": ["UR01", "UR03", "UR13", "UR20"],
+      "specification_items": [
+        {"item": "排序依據", "value": "不做的後果與緊急度（S10 要求後果比較，S11、S13 要求先做什麼）", "source": "user_statement", "status": "candidate", "evidence_ids": ["E-SRC-INT-S10-0015", "E-SRC-INT-S11-0012", "E-SRC-INT-S13-0022"], "basis": "UR02 合併了不同的排序考量；是否兩者並用由人決定。"},
+        {"item": "步驟粒度", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S03-0015"], "basis": "受訪者要求階段性細任務，但未說明粒度。"}
+      ],
+      "open_points": "後果比較與先做什麼是否合為同一排序、粒度與步驟數量，證據未說明。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR11"],
+      "design_assumptions": [
+        {"assumption": "使用者願意讓工具代為拆解並排序作業。", "evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S03-0015", "E-SRC-INT-S05-0015"], "status": "supported"}
+      ],
+      "functional_objective": "使用者能將作業拆成階段並依優先順序排進時間，知道先做什麼。",
+      "principal_requirement": "系統須將使用者提供的作業拆解為有優先順序的階段性步驟並排入使用者的時間。",
+      "verification_criteria": [
+        "每項輸入作業產出至少一個有順序編號的步驟清單。",
+        "每個步驟有預定時段，且該時段位於作業截止日之前。",
+        "測試者可指出第一個要做的步驟，並看到其排序依據（後果或緊急度）。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S03-0015", "E-SRC-INT-S10-0015", "E-SRC-INT-S10-0016", "E-SRC-INT-S11-0012", "E-SRC-INT-S06-0012", "E-SRC-INT-S06-0020", "E-SRC-INT-S13-0012", "E-SRC-INT-S02-0020"],
+        "design_inference": "排序依據為後果、緊急度或兩者並用，是設計推論，證據顯示不同受訪者的偏重不同。",
+        "technical_assumptions": [
+          {"assumption": "系統能把任意作業可靠地拆解為合理步驟並估計其時間。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR03",
+      "core_name": "啟動第一步引導",
+      "design_objective": "讓使用者在不知如何開始或想逃避時更容易動手。",
+      "trigger_context": "使用者表示不知怎麼開始、想拖延，或遲遲未開啟某項工作。",
+      "system_behavior": "從該工作中選出最小、可立即動手的第一步（優先較簡單者）呈現，並讓使用者選擇開始該步驟。",
+      "observable_result": "使用者收到一個具體的第一步，並能選擇開始。",
+      "verification": "對一項使用者表示不知怎麼開始的工作，系統呈現一個具體的第一步（不超過單一動作的描述），且使用者可從該步驟直接開始，無需先完成完整規劃。",
+      "primary_need_ids": ["UR03"],
+      "secondary_need_ids": [],
+      "specification_items": [
+        {"item": "第一步的挑選原則", "value": "優先從較簡單的步驟開始", "source": "user_statement", "status": "candidate", "evidence_ids": ["E-SRC-INT-S03-0009"], "basis": "S03 描述困難任務時會盡量從簡單的開始。"}
+      ],
+      "open_points": "如何判斷使用者處於逃避狀態（使用者自述或工具推測）證據未說明。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "給出明確的第一步能降低啟動阻力。", "evidence_ids": ["E-SRC-INT-S03-0009", "E-SRC-INT-S02-0024"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者在想逃避或不知怎麼開始時，能更容易啟動並進入工作狀態。",
+      "principal_requirement": "當使用者表示無法開始某項工作時，系統須呈現一個最小的具體第一步並可立即開始。",
+      "verification_criteria": [
+        "使用者表示無法開始後，系統顯示一個單一動作的第一步。",
+        "使用者可一鍵（或一個動作）開始該步驟。",
+        "第一步不需使用者先完成整體規劃。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S03-0022", "E-SRC-INT-S08-0022", "E-SRC-INT-S09-0022", "E-SRC-INT-S12-0022", "E-SRC-INT-S01-0012", "E-SRC-INT-S02-0012", "E-SRC-INT-S07-0012", "E-SRC-INT-S08-0012", "E-SRC-INT-S09-0012", "E-SRC-INT-S03-0009"],
+        "design_inference": "以最小第一步作為啟動機制是設計推論；證據只顯示使用者想更快開始與有人自己會從簡單的開始，未要求此機制。",
+        "technical_assumptions": []
+      }
+    },
+    {
+      "requirement_id": "DR04",
+      "core_name": "聊天式引導規劃與清單調整",
+      "design_objective": "讓使用者在對話中釐清想法並整理成可調整的待辦清單，感覺被陪伴而非被責備。",
+      "trigger_context": "使用者開始規劃，或規劃後檢視進度與份量時。",
+      "system_behavior": "以對話逐步提問、整理成清單；規劃結束後可回顧並調整份量；做不完時協助調整而不責備。",
+      "observable_result": "使用者得到一份經對話產生且可調整的待辦清單，系統回應不含責備用語。",
+      "verification": "測試者以對話完成一份清單、事後調整份量並標示一項未完成，系統的對話回應沒有責備性用語（以非責備措辭規則檢核），且使用者可改期或縮減。",
+      "primary_need_ids": ["UR12"],
+      "secondary_need_ids": ["UR02", "UR10", "UR13", "UR20"],
+      "specification_items": [
+        {"item": "非責備措辭規則", "value": "做不完時以調整為主，不以責備或催促語氣回應", "source": "user_statement", "status": "candidate", "evidence_ids": ["E-SRC-INT-S03-0016", "E-SRC-INT-S13-0015"], "basis": "S03 希望做不完可以調整且不被責備，S13 希望陪伴而不是催稿。"},
+        {"item": "對話輪數或詢問深度", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S14-0017"], "basis": "證據只提到一步一步問，沒有指定輪數。"}
+      ],
+      "open_points": "對話式與表單式規劃的偏好是否因人而異，證據僅有少數人提到聊天引導。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR02", "DR11"],
+      "design_assumptions": [
+        {"assumption": "使用者偏好以對話方式規劃，而非直接填寫表單。", "evidence_ids": ["E-SRC-INT-S03-0017", "E-SRC-INT-S13-0017", "E-SRC-INT-S14-0017"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者在規劃與檢視進度時感覺被陪伴，能調整清單而不被責備。",
+      "principal_requirement": "系統須以非責備的對話引導使用者產生待辦清單，並允許規劃後回顧與調整份量。",
+      "verification_criteria": [
+        "使用者可僅透過對話回答完成一份待辦清單。",
+        "清單完成後使用者可調整份量與改期。",
+        "對話回應不含責備性用語（依非責備措辭規則檢核）。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S03-0015", "E-SRC-INT-S03-0016", "E-SRC-INT-S03-0017", "E-SRC-INT-S13-0015", "E-SRC-INT-S13-0017", "E-SRC-INT-S14-0017", "E-SRC-INT-S05-0016", "E-SRC-INT-S03-0020"],
+        "design_inference": "以對話引導作為共通非責備措辭的載體是設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能進行自然的多輪對話並正確抽取待辦項目。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR05",
+      "core_name": "資料整理歸納與收尾缺漏提示",
+      "design_objective": "讓使用者能快速整理與歸納大量資料，並知道收尾時還剩哪些要補。",
+      "trigger_context": "使用者要整合多份資料、各種檔案格式，或到內容整合與最後收尾階段。",
+      "system_behavior": "將資料分類並歸納為摘要，並列出尚缺或待補齊的項目。",
+      "observable_result": "使用者看到分類後的摘要與一份待補清單。",
+      "verification": "給定含多份不同格式資料的測試集與一份交件項目清單，系統產出的待補清單所列缺項與測試集實際缺項一致，測試者並可在摘要中找回各分類內容。",
+      "primary_need_ids": ["UR04"],
+      "secondary_need_ids": ["UR03", "UR05", "UR09"],
+      "specification_items": [
+        {"item": "支援的資料格式範圍", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S04-0012"], "basis": "S04 提到有各種不同檔案和格式，但沒有指定哪些要支援。"}
+      ],
+      "open_points": "收尾缺漏的判定依據（交件要求來源）證據未說明。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR11"],
+      "design_assumptions": [
+        {"assumption": "使用者願意把資料交給工具處理。", "evidence_ids": ["E-SRC-INT-S02-0022", "E-SRC-INT-S11-0015", "E-SRC-INT-S14-0015"], "status": "supported"}
+      ],
+      "functional_objective": "使用者能快速整理歸納大量資料，並知道收尾還剩哪些要補。",
+      "principal_requirement": "系統須將使用者提供的資料分類歸納為摘要，並列出尚待補齊的項目。",
+      "verification_criteria": [
+        "輸入多份資料後產出分類摘要。",
+        "輸出一份待補項目清單，與測試集已知缺項一致。",
+        "測試者可從摘要追溯到原始資料來源。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S02-0022", "E-SRC-INT-S02-0024", "E-SRC-INT-S04-0012", "E-SRC-INT-S04-0023", "E-SRC-INT-S10-0014", "E-SRC-INT-S11-0014", "E-SRC-INT-S11-0015", "E-SRC-INT-S14-0015", "E-SRC-INT-S06-0015", "E-SRC-INT-S04-0022"],
+        "design_inference": "以缺漏清單回應知道還剩哪些要補是設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能可靠讀取並歸納多種檔案格式的內容，且不遺漏重點。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR06",
+      "core_name": "想法與意見收斂圖表",
+      "design_objective": "讓發散的想法與多方意見收斂成可討論、可決定的重點。",
+      "trigger_context": "使用者想法發散難以收斂，或要整合夥伴、老師等多方意見時。",
+      "system_behavior": "把想法或意見轉成圖示與表格，並列各方案與差異、後果，列出待確認事項。",
+      "observable_result": "使用者得到一份並列比較表與重點摘要。",
+      "verification": "給定一組發散的想法或多方意見，產出的圖表中每項意見皆被歸入某個重點或標為待確認，且測試者可據此指出各方案的差異並做出取捨。",
+      "primary_need_ids": ["UR05"],
+      "secondary_need_ids": ["UR02", "UR04", "UR10", "UR17"],
+      "specification_items": [
+        {"item": "呈現形式", "value": "圖示與表格", "source": "user_statement", "status": "candidate", "evidence_ids": ["E-SRC-INT-S06-0016", "E-SRC-INT-S06-0017"], "basis": "S06 明確提到圖示與表格。"}
+      ],
+      "open_points": "圖示的具體型態與多人意見的輸入方式證據未說明。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR11"],
+      "design_assumptions": [
+        {"assumption": "多方意見可以文字形式輸入或整理，使工具能並列。", "evidence_ids": ["E-SRC-INT-S13-0008", "E-SRC-INT-S13-0014", "E-SRC-INT-S06-0024"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者能把想法與多方意見收斂成可討論、可決定的重點。",
+      "principal_requirement": "系統須將輸入的想法與意見轉成並列差異的圖示與表格，並標出重點與待確認事項。",
+      "verification_criteria": [
+        "每項輸入意見被歸入某個重點或標為待確認。",
+        "表格並列各方案並標示差異與後果。",
+        "測試者可據圖表指出可決定的重點。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S06-0014", "E-SRC-INT-S06-0015", "E-SRC-INT-S06-0016", "E-SRC-INT-S06-0017", "E-SRC-INT-S13-0008", "E-SRC-INT-S13-0014", "E-SRC-INT-S08-0007", "E-SRC-INT-S06-0024", "E-SRC-INT-S10-0016"],
+        "design_inference": "把意見差異攤開放入共享板（與 DR18 搭配）是設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能準確理解並歸類使用者想法與意見內容（S06-0018 要求準確）。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR07",
+      "core_name": "發想靈感與下一步建議",
+      "design_objective": "讓使用者卡在發想時能獲得新的靈感方向與下一步。",
+      "trigger_context": "使用者表示沒靈感、想不出來或卡住時。",
+      "system_behavior": "依使用者的題目與已有想法提供數個靈感方向與建議的下一步，並標示依據。",
+      "observable_result": "使用者看到數個靈感方向與一個建議的下一步，並可選擇其一繼續。",
+      "verification": "對一個卡住的發想情境，系統給出多個與使用者題目相關的靈感方向與至少一個明確下一步，測試者可選擇其一並繼續，不必停在原地。",
+      "primary_need_ids": ["UR06"],
+      "secondary_need_ids": ["UR02", "UR03"],
+      "specification_items": [
+        {"item": "靈感方向數量", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S12-0015"], "basis": "證據要求更多靈感與下一步，未指定數量。"}
+      ],
+      "open_points": "靈感品質的判斷標準（創意是否足夠）證據未說明。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "AI 提供的靈感能幫助使用者跳出卡住狀態。", "evidence_ids": ["E-SRC-INT-S12-0015", "E-SRC-INT-S12-0016", "E-SRC-INT-S14-0015"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者卡在發想時能獲得新的靈感與下一步方向。",
+      "principal_requirement": "當使用者表示卡在發想時，系統須提供多個靈感方向與一個明確的下一步行動。",
+      "verification_criteria": [
+        "輸出包含多個與使用者題目相關的靈感方向。",
+        "輸出包含至少一個可立即採取的下一步。",
+        "每項建議標示其依據的使用者輸入。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S12-0015", "E-SRC-INT-S12-0016", "E-SRC-INT-S07-0012", "E-SRC-INT-S14-0015", "E-SRC-INT-S05-0014", "E-SRC-INT-S07-0005", "E-SRC-INT-S12-0005", "E-SRC-INT-S14-0014"],
+        "design_inference": "標示建議依據為設計推論，目的在讓使用者判斷建議可信度。",
+        "technical_assumptions": [
+          {"assumption": "系統能產生與使用者題目相關且有新意的靈感。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR08",
+      "core_name": "產品結構拆解方案與圖文說明",
+      "design_objective": "讓使用者取得合理的產品結構方案與說明，並自行判斷其合理性。",
+      "trigger_context": "使用者在設計初期需要產品結構與拆件方式，或提供設計圖後。",
+      "system_behavior": "產生結構方案，以圖片呈現拆解結構與拆件方式並附說明理由，不宣稱唯一正確。",
+      "observable_result": "使用者看到圖片化的拆解結構與文字說明。",
+      "verification": "給定設計圖，輸出含拆解結構圖片與每一拆件的說明理由，測試者能依說明自行判斷各拆件是否合理。",
+      "primary_need_ids": ["UR07"],
+      "secondary_need_ids": ["UR08", "UR11"],
+      "specification_items": [
+        {"item": "輸出內容", "value": "圖片、拆件方式與說明", "source": "user_statement", "status": "candidate", "evidence_ids": ["E-SRC-INT-S01-0016", "E-SRC-INT-S01-0017"], "basis": "S01 明確列出圖片、拆件方式與說明。"}
+      ],
+      "open_points": "僅 S01 一位受訪者，需求普遍性不明。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "使用者具備判斷結構合理性的能力，只需要方案與說明作為依據。", "evidence_ids": ["E-SRC-INT-S01-0016"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者能取得合理的結構方案與說明，並自行判斷其合理性。",
+      "principal_requirement": "系統須根據設計圖產生圖文並茂的拆解結構方案，每一拆件附說明理由。",
+      "verification_criteria": [
+        "輸出含拆解結構圖片。",
+        "每一拆件附說明理由。",
+        "輸出不宣稱方案為唯一正確。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S01-0015", "E-SRC-INT-S01-0016", "E-SRC-INT-S01-0017", "E-SRC-INT-S01-0022", "E-SRC-INT-S01-0014", "E-SRC-INT-S01-0018"],
+        "design_inference": "自動由設計圖產生結構（S01-0017 是受訪者提出的方案想法）；結構合理性的評估方式為設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能由設計圖自動辨識並產生拆解結構。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR09",
+      "core_name": "建模與製作困難協助",
+      "design_objective": "讓使用者在建模與實體模型製作遇到困難時獲得具體協助，減少反覆卡關。",
+      "trigger_context": "使用者描述建模或模型製作的具體問題（公差、尺寸、製程、細節）。",
+      "system_behavior": "針對問題提出可嘗試的排除步驟與建議，並說明依據。",
+      "observable_result": "使用者得到針對其問題的排除步驟。",
+      "verification": "給定一組已知的建模或製作問題案例，測試者依系統提供的步驟可解決該問題，或能辨識問題原因，不需重複相同嘗試。",
+      "primary_need_ids": ["UR08"],
+      "secondary_need_ids": ["UR11"],
+      "specification_items": [
+        {"item": "涵蓋的問題類型", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S04-0014", "E-SRC-INT-S15-0014", "E-SRC-INT-S08-0014"], "basis": "證據提到公差、尺寸、製程與細節，但未界定本工具涵蓋哪些。"}
+      ],
+      "open_points": "直接代為製作（S09-0017 的一台什麼都能做的列印機）與提升自身能力（S07-0022）不在本 DR 範圍。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "使用者遇到的問題可由文字描述並得到有用的排除建議。", "evidence_ids": ["E-SRC-INT-S09-0015", "E-SRC-INT-S09-0018"], "status": "needs_evidence"}
+      ],
+      "functional_objective": "使用者在建模與模型製作遇困難時能獲得協助，減少反覆卡關。",
+      "principal_requirement": "系統須針對使用者描述的建模或製作問題提供具體的排除步驟與依據。",
+      "verification_criteria": [
+        "對已知問題案例產生針對該問題的排除步驟。",
+        "每項建議附依據說明。",
+        "測試者依步驟可解決問題或辨識原因。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S09-0015", "E-SRC-INT-S09-0018", "E-SRC-INT-S08-0014", "E-SRC-INT-S08-0018", "E-SRC-INT-S15-0014", "E-SRC-INT-S02-0014", "E-SRC-INT-S04-0014", "E-SRC-INT-S01-0014", "E-SRC-INT-S03-0014"],
+        "design_inference": "以問題導向的排除建議回應卡關是設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統具備足夠的建模、製程與公差知識，能提供可靠的排除建議。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR10",
+      "core_name": "設計與AI工具媒合入口",
+      "design_objective": "讓使用者能快速找到並整合適合當下作業步驟的設計與 AI 工具。",
+      "trigger_context": "使用者在某一作業步驟需要工具協助，但不知道哪個工具適合。",
+      "system_behavior": "依目前步驟推薦用途相符的工具，說明用途與用法，並提供統一入口開啟或查看。",
+      "observable_result": "使用者看到分類後的工具推薦與統一入口。",
+      "verification": "給定一個作業步驟，系統推薦的工具與該步驟用途相符，每項附用途與用法說明，且測試者可從同一入口開啟或查看推薦的工具。",
+      "primary_need_ids": ["UR09"],
+      "secondary_need_ids": ["UR08", "UR10"],
+      "specification_items": [
+        {"item": "涵蓋工具類型", "value": "設計與 AI 生圖、修圖等工具", "source": "user_statement", "status": "candidate", "evidence_ids": ["E-SRC-INT-S04-0015", "E-SRC-INT-S04-0016", "E-SRC-INT-S04-0022"], "basis": "S04 提到 AI 生圖、修圖與設計工具。"}
+      ],
+      "open_points": "是否真正整合（嵌入或連結）第三方工具、工具資料庫的更新方式證據未說明。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR11"],
+      "design_assumptions": [
+        {"assumption": "存在可比對步驟與工具用途的工具資訊，且使用者能存取推薦的工具。", "evidence_ids": ["E-SRC-INT-S04-0015", "E-SRC-INT-S08-0015"], "status": "needs_evidence"}
+      ],
+      "functional_objective": "使用者能快速找到並整合適合當下步驟的工具。",
+      "principal_requirement": "系統須依使用者目前的作業步驟推薦用途相符的工具，並提供統一入口。",
+      "verification_criteria": [
+        "對給定步驟推薦的工具與其用途相符。",
+        "每項推薦附用途與用法說明。",
+        "使用者可從統一入口開啟或查看推薦工具。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S04-0015", "E-SRC-INT-S04-0016", "E-SRC-INT-S04-0022", "E-SRC-INT-S08-0015", "E-SRC-INT-S04-0017", "E-SRC-INT-S09-0015"],
+        "design_inference": "統一入口的形式是設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能取得外部設計與 AI 工具的資訊並與之連結。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR11",
+      "core_name": "簡潔條列介面規則",
+      "design_objective": "讓輔助工具的介面簡單、重點條列、看得懂，不需下複雜指令。",
+      "trigger_context": "使用者與工具的所有輸入與輸出互動。",
+      "system_behavior": "輸出以重點條列與簡短白話呈現，輸入允許簡短口語或逐步提問，不要求複雜指令。",
+      "observable_result": "使用者看到簡短條列，可用簡短口語操作。",
+      "verification": "測試者能不查看說明就用簡短口語完成一項任務，並能在輸出中找到重點條列而無需閱讀長段文字。",
+      "primary_need_ids": ["UR10"],
+      "secondary_need_ids": ["UR01", "UR11"],
+      "specification_items": [
+        {"item": "輸出長度上限", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S08-0017"], "basis": "S08 要求不要冗長，沒有指定長度。"}
+      ],
+      "open_points": "S03-0018 的簡單可愛是否屬風格偏好（可能是直接感知），證據未釐清。",
+      "dr_type": "cross_functional_requirement",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "條列與白話呈現符合多數使用者的閱讀偏好。", "evidence_ids": ["E-SRC-INT-S08-0017", "E-SRC-INT-S14-0017", "E-SRC-INT-S04-0017"], "status": "supported"}
+      ],
+      "functional_objective": "使用者能輕鬆閱讀與操作，不需下複雜指令。",
+      "principal_requirement": "所有輸出須以重點條列與簡短白話呈現，輸入不得要求複雜指令。",
+      "verification_criteria": [
+        "輸出以條列重點呈現，無長段落。",
+        "測試者可用簡短口語完成任務。",
+        "不需查閱指令說明即可操作。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S08-0017", "E-SRC-INT-S14-0017", "E-SRC-INT-S14-0018", "E-SRC-INT-S04-0017", "E-SRC-INT-S03-0018", "E-SRC-INT-S11-0018", "E-SRC-INT-S15-0017", "E-SRC-INT-S15-0018", "E-SRC-INT-S10-0018"],
+        "design_inference": "以橫向規則供其他 DR 引用是設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能理解簡短口語輸入而不需結構化指令。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR12",
+      "core_name": "累積進展與成效記錄",
+      "design_objective": "讓使用者看見自己累積的進展與努力，並看見工具帶來的改善。",
+      "trigger_context": "使用者完成事項後，或想回顧每日與每學期的成果時。",
+      "system_behavior": "記錄完成事項與達成目標，以圖表或數據呈現累積進展、完成速度與改善。",
+      "observable_result": "使用者在圖表中看到累積成果與使用期間的變化。",
+      "verification": "給定一段時間的完成紀錄，圖表中的累積完成數與紀錄一致，且測試者可指出本期與前期的差異。",
+      "primary_need_ids": ["UR14"],
+      "secondary_need_ids": ["UR11", "UR15", "UR16"],
+      "specification_items": [
+        {"item": "呈現形式", "value": "圖表或數據", "source": "user_statement", "status": "candidate", "evidence_ids": ["E-SRC-INT-S13-0018"], "basis": "S13 提到圖表或數據。"},
+        {"item": "累積天數或達成目標的顯示", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S02-0018"], "basis": "S02 提到累積堅持天數，是否採用及進度落後時的呈現由設計團隊核定。"}
+      ],
+      "open_points": "進度落後時的呈現方式（避免加重焦慮）需確認。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "看見累積成果會提升信心與持續使用意願。", "evidence_ids": ["E-SRC-INT-S13-0018", "E-SRC-INT-S13-0024", "E-SRC-INT-S12-0018"], "status": "partly_supported", "counter_evidence_ids": ["E-SRC-INT-S06-0025"]}
+      ],
+      "functional_objective": "使用者能看見自己累積的進展與努力，建立信心與成就感。",
+      "principal_requirement": "系統須記錄使用者完成的事項並以圖表呈現累積進展與完成速度。",
+      "verification_criteria": [
+        "圖表上的累積完成數與紀錄一致。",
+        "使用者可選擇每日或每學期的範圍檢視。",
+        "測試者可指出自己完成事情的速度與內容。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S13-0018", "E-SRC-INT-S13-0024", "E-SRC-INT-S02-0018", "E-SRC-INT-S12-0018", "E-SRC-INT-S13-0013", "E-SRC-INT-S02-0016", "E-SRC-INT-S15-0018"],
+        "design_inference": "把成效回饋視為 UR11 的部分回應是設計推論。",
+        "technical_assumptions": []
+      }
+    },
+    {
+      "requirement_id": "DR13",
+      "core_name": "事項意義與收穫說明",
+      "design_objective": "讓使用者理解所做事項的意義與收穫，不是只被告知要完成。",
+      "trigger_context": "使用者查看或開始某待辦步驟時。",
+      "system_behavior": "在步驟旁顯示該步驟在做什麼、完成後的意義或收穫。",
+      "observable_result": "每個步驟旁可見其意義或收穫說明。",
+      "verification": "測試者隨機抽選待辦步驟，每一步旁都有說明該步驟在做什麼與完成後的意義，且使用者可指出其意義。",
+      "primary_need_ids": ["UR15"],
+      "secondary_need_ids": ["UR12", "UR14", "UR19"],
+      "specification_items": [
+        {"item": "意義說明的內容來源", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S13-0016"], "basis": "S13 要求告知這一步在做什麼，但未說明意義如何得出。"}
+      ],
+      "open_points": "S11-0021、S12-0013 顯示有人沒有動力來源，意義說明是否有效證據薄弱。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR04"],
+      "design_assumptions": [
+        {"assumption": "知道步驟意義會維持使用者投入的動機。", "evidence_ids": ["E-SRC-INT-S13-0016", "E-SRC-INT-S13-0013"], "status": "needs_evidence", "counter_evidence_ids": ["E-SRC-INT-S11-0021", "E-SRC-INT-S12-0013"]}
+      ],
+      "functional_objective": "使用者能理解所做事項的意義與收穫，維持投入的動機。",
+      "principal_requirement": "系統須在每個待辦步驟旁說明該步驟的內容及完成後的意義或收穫。",
+      "verification_criteria": [
+        "抽選的每個步驟皆附有內容與意義說明。",
+        "說明措辭符合非責備規則。",
+        "測試者可說出所選步驟的意義。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S13-0015", "E-SRC-INT-S13-0016", "E-SRC-INT-S13-0013", "E-SRC-INT-S13-0024", "E-SRC-INT-S08-0013", "E-SRC-INT-S13-0025"],
+        "design_inference": "意義說明的產生方式為設計推論，主要由 S13 一位受訪者直接要求。",
+        "technical_assumptions": [
+          {"assumption": "系統能針對使用者個別的事項產生合理的意義與收穫說明。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR14",
+      "core_name": "情緒穩定訊息",
+      "design_objective": "讓使用者在壓力與焦慮升高時能穩住心情、降低心理負擔。",
+      "trigger_context": "使用者表示壓力、焦慮或慌亂時，或進入高壓時期。",
+      "system_behavior": "提供簡短穩定情緒的訊息或引導，說明事情量的整理，措辭遵循非責備規則，頻率遵循提醒設定。",
+      "observable_result": "使用者收到簡短的穩定訊息，不含催促。",
+      "verification": "測試者在模擬高壓情境下觸發系統，收到的訊息符合非責備規則、不含催促用語，且使用者自評焦慮不增加（由人評估）。",
+      "primary_need_ids": ["UR13"],
+      "secondary_need_ids": ["UR03", "UR12", "UR20"],
+      "specification_items": [
+        {"item": "訊息觸發方式與頻率", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S10-0024"], "basis": "S10 要求穩住心情的提醒，但未指定觸發與頻率。"}
+      ],
+      "open_points": "是否辨識使用者嚴重情緒困擾並升級處理（含轉介）須人工決定；本 DR 不假設該能力。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR04", "DR15"],
+      "design_assumptions": [
+        {"assumption": "簡短的情緒穩定訊息能降低焦慮，而不會被視為說教或額外負擔。", "evidence_ids": ["E-SRC-INT-S10-0024", "E-SRC-INT-S13-0017", "E-SRC-INT-S12-0017"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者在壓力與焦慮升高的時刻能穩住心情、降低心理負擔。",
+      "principal_requirement": "當使用者表示壓力或焦慮時，系統須提供非責備、不催促的簡短穩定情緒訊息。",
+      "verification_criteria": [
+        "訊息內不含催促或責備用語。",
+        "訊息簡短，且不增加新的待辦。",
+        "訊息頻率受使用者的提醒設定限制。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S10-0024", "E-SRC-INT-S12-0017", "E-SRC-INT-S13-0017", "E-SRC-INT-S10-0015", "E-SRC-INT-S03-0015", "E-SRC-INT-S03-0016", "E-SRC-INT-S03-0020", "E-SRC-INT-S03-0012", "E-SRC-INT-S11-0013", "E-SRC-INT-S13-0015"],
+        "design_inference": "穩定訊息的形式與內容為設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能偵測或由使用者表示壓力狀態，並產生恰當的訊息。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR15",
+      "core_name": "提醒時機與強度設定",
+      "design_objective": "讓使用者在適當時機被提醒時間，且提醒不成為新的負擔。",
+      "trigger_context": "使用者排定的作業時段之前，以及重要截止日之前。",
+      "system_behavior": "在排定時段前提醒，使用者可設定提醒的開關、頻率與語氣強度，措辭非責備。",
+      "observable_result": "使用者依自己的設定收到提醒，可關閉或調低。",
+      "verification": "測試者將提醒設為關閉、低、高三種設定，實際收到的提醒次數與語氣與設定一致，且各設定下的提醒措辭皆符合非責備規則。",
+      "primary_need_ids": ["UR19"],
+      "secondary_need_ids": ["UR02", "UR12"],
+      "specification_items": [
+        {"item": "提醒預設頻率與語氣", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S05-0016", "E-SRC-INT-S13-0016"], "basis": "S05 與 S13 對提醒強度偏好相反，預設值須由設計團隊核定。"},
+        {"item": "提醒可設定項目", "value": "開關、頻率、語氣強度", "source": "design_derivation", "status": "candidate", "evidence_ids": ["E-SRC-INT-S05-0016", "E-SRC-INT-S13-0016"], "basis": "因 S05 與 S13 偏好相反，以使用者可調整作為折衷。"}
+      ],
+      "open_points": "預設值與是否提供遊戲化提醒（S05-0017）由人決定。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR02", "DR04"],
+      "design_assumptions": [
+        {"assumption": "使用者可調整的提醒足以同時滿足偏好相反的使用者。", "evidence_ids": ["E-SRC-INT-S05-0016", "E-SRC-INT-S13-0016"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者能在適當時機被提醒時間，同時不被提醒壓迫。",
+      "principal_requirement": "系統須在使用者排定的時段前提醒，並讓使用者自行設定提醒的開關、頻率與語氣強度。",
+      "verification_criteria": [
+        "提醒設為關閉時不發送提醒。",
+        "提醒的頻率與語氣與設定一致。",
+        "所有設定下的提醒措辭皆符合非責備規則。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S05-0015", "E-SRC-INT-S05-0016", "E-SRC-INT-S05-0017", "E-SRC-INT-S06-0010", "E-SRC-INT-S13-0015", "E-SRC-INT-S13-0016"],
+        "design_inference": "以可調整設定折衷相反的偏好為設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能在使用者裝置上於指定時間發送提醒。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR16",
+      "core_name": "完成獎勵與闖關回饋",
+      "design_objective": "讓使用者做作業時有趣味與獎勵，提升持續投入的動力。",
+      "trigger_context": "使用者完成一個步驟或階段時。",
+      "system_behavior": "給予可選的小獎勵或闖關式回饋，並視覺化呈現已通過的關卡。",
+      "observable_result": "完成步驟後出現獎勵或闖關回饋，使用者可關閉。",
+      "verification": "測試者完成一個步驟後出現回饋，關閉功能後不再出現，且已通過的關卡數與完成紀錄一致。",
+      "primary_need_ids": ["UR16"],
+      "secondary_need_ids": ["UR14"],
+      "specification_items": [
+        {"item": "獎勵內容與預設開關", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S02-0021"], "basis": "有受訪者希望獎勵也有人不需要，獎勵與預設值由設計團隊核定。"}
+      ],
+      "open_points": "獎勵是否人人適用證據不一致，見 conflicts。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "闖關式回饋能提升持續投入的動力。", "evidence_ids": ["E-SRC-INT-S02-0016", "E-SRC-INT-S02-0017", "E-SRC-INT-S02-0015"], "status": "partly_supported", "counter_evidence_ids": ["E-SRC-INT-S02-0021", "E-SRC-INT-S11-0021"]}
+      ],
+      "functional_objective": "使用者做作業時有趣味與獎勵，提升持續投入的動力。",
+      "principal_requirement": "系統須在使用者完成步驟時提供可選的小獎勵或闖關回饋，並可關閉。",
+      "verification_criteria": [
+        "完成步驟後出現回饋。",
+        "使用者可關閉回饋，關閉後不再出現。",
+        "已通過關卡的數量與完成紀錄一致。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S02-0016", "E-SRC-INT-S02-0017", "E-SRC-INT-S02-0018", "E-SRC-INT-S05-0017", "E-SRC-INT-S02-0021"],
+        "design_inference": "將獎勵設為可關閉選項為設計推論，因證據顯示並非人人需要。",
+        "technical_assumptions": []
+      }
+    },
+    {
+      "requirement_id": "DR17",
+      "core_name": "同儕狀態可見與互動",
+      "design_objective": "讓使用者看見同儕狀態並輕量互動，提升持續投入的動力。",
+      "trigger_context": "使用者想看同學或朋友目前在做什麼，或想互動時。",
+      "system_behavior": "使用者可加入小圈子並看到對方自願分享的狀態，進行輕量互動，狀態分享預設不公開。",
+      "observable_result": "使用者看到小圈子成員自願分享的狀態並可互動。",
+      "verification": "測試者在未開啟分享時看不到他人狀態、開啟後僅有被授權的成員能看到，且互動功能可使用。",
+      "primary_need_ids": ["UR16"],
+      "secondary_need_ids": [],
+      "specification_items": [
+        {"item": "可分享的狀態類別", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S07-0015"], "basis": "S07 提到工作中、洗澡中、放空中，但類別與粒度需由設計團隊核定。"}
+      ],
+      "open_points": "同儕比較壓力（S02-0005）與隱私風險需覆核。僅 S07 為主要來源。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "看到朋友在做作業會促使使用者跟著投入。", "evidence_ids": ["E-SRC-INT-S07-0017", "E-SRC-INT-S07-0021"], "status": "partly_supported", "counter_evidence_ids": ["E-SRC-INT-S02-0005", "E-SRC-INT-S02-0006"]}
+      ],
+      "functional_objective": "使用者能看見同儕狀態並互動，提升持續投入的動力。",
+      "principal_requirement": "系統須讓使用者與其選擇的小圈子成員彼此分享並看見自願公開的狀態，並可輕量互動。",
+      "verification_criteria": [
+        "未開啟分享時他人看不到使用者狀態。",
+        "開啟後僅被授權成員能看到。",
+        "使用者可關閉分享並退出圈子。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S07-0015", "E-SRC-INT-S07-0017", "E-SRC-INT-S07-0018", "E-SRC-INT-S07-0021", "E-SRC-INT-S02-0018"],
+        "design_inference": "預設不公開與授權機制為設計推論，用以降低隱私與比較風險。",
+        "technical_assumptions": [
+          {"assumption": "系統可取得並同步使用者的目前狀態，且連線可用。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR18",
+      "core_name": "團隊分工與進度共享板",
+      "design_objective": "讓團隊的分工與進度透明，成員知道誰還沒完成與何時可開始。",
+      "trigger_context": "團隊合作的作業或專題進行期間。",
+      "system_behavior": "列出各成員負責項目、完成狀態與前後依賴，所有成員看到同一份內容。",
+      "observable_result": "團隊成員在共享板上看到分工、狀態與依賴。",
+      "verification": "給定一個含前後依賴的分工案例，任何成員開啟共享板可指出誰負責哪一項、哪些尚未完成、自己的工作何時才能開始。",
+      "primary_need_ids": ["UR17"],
+      "secondary_need_ids": ["UR01", "UR05"],
+      "specification_items": [
+        {"item": "可見範圍", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S06-0022"], "basis": "證據要求透明化但未說明可見範圍。"}
+      ],
+      "open_points": "透明化可能造成責備與隱私問題，需覆核；達成共識取決於團隊行為。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "團隊成員願意更新自己的狀態並共用同一份板。", "evidence_ids": ["E-SRC-INT-S15-0016", "E-SRC-INT-S15-0024"], "status": "needs_evidence", "counter_evidence_ids": ["E-SRC-INT-S05-0005", "E-SRC-INT-S06-0003"]}
+      ],
+      "functional_objective": "團隊能透明掌握分工與進度，減少因拖延或不溝通造成的落差。",
+      "principal_requirement": "系統須提供團隊共享的分工、完成狀態與依賴板，讓所有成員看到同一份內容。",
+      "verification_criteria": [
+        "共享板列出每項的負責人與完成狀態。",
+        "前後依賴被標示，可看出誰的完成影響誰。",
+        "所有成員看到同一份內容。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S06-0022", "E-SRC-INT-S06-0024", "E-SRC-INT-S15-0016", "E-SRC-INT-S15-0024", "E-SRC-INT-S15-0008", "E-SRC-INT-S15-0007", "E-SRC-INT-S05-0005", "E-SRC-INT-S08-0007"],
+        "design_inference": "共享板的形式為設計推論。",
+        "technical_assumptions": [
+          {"assumption": "團隊成員都能使用工具並同步資料。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR19",
+      "core_name": "設計軟體語音操作替代",
+      "design_objective": "讓使用者在長時間操作設計軟體時減少手腕不適造成的負擔。",
+      "trigger_context": "使用者長時間使用滑鼠與鍵盤操作設計軟體。",
+      "system_behavior": "提供以語音下達的替代操作方式，涵蓋一部分常用操作。",
+      "observable_result": "使用者可用語音完成一部分操作而不使用滑鼠或鍵盤。",
+      "verification": "測試者以語音完成設計團隊核定範圍內的操作，過程中不使用滑鼠與鍵盤，且操作結果與手動操作一致。",
+      "primary_need_ids": ["UR18"],
+      "secondary_need_ids": [],
+      "specification_items": [
+        {"item": "語音涵蓋的操作範圍", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S04-0025"], "basis": "S04 只提到部分語音，未說明範圍。"}
+      ],
+      "open_points": "僅 S04 一位受訪者，且為詢問句；是否能降低手腕負擔需驗證。",
+      "dr_type": "design_solution",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "以語音替代部分操作能減少手腕負擔。", "evidence_ids": ["E-SRC-INT-S04-0024", "E-SRC-INT-S04-0025"], "status": "needs_evidence"}
+      ],
+      "functional_objective": "使用者在長時間操作設計軟體時手腕負擔減少。",
+      "principal_requirement": "系統須提供選用的語音操作，涵蓋設計團隊核定範圍內的設計軟體操作。",
+      "verification_criteria": [
+        "範圍內操作可僅用語音完成。",
+        "語音操作結果與手動操作一致。",
+        "語音操作為選用，不取代原有操作。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S04-0024", "E-SRC-INT-S04-0025"],
+        "design_inference": "語音操作作為替代是受訪者提出的疑問式想法，操作範圍為設計推論。",
+        "technical_assumptions": [
+          {"assumption": "語音辨識準確，且可與第三方設計軟體整合。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR20",
+      "core_name": "工作量與時間餘裕檢視重排",
+      "design_objective": "讓使用者對時間、預期與自身進度保有掌控感，特別是在變動與高密度交件時。",
+      "trigger_context": "使用者規劃時，或因臨時修正、交件期變動而更動內容時。",
+      "system_behavior": "並列已排工作量與可用時間，標出不足或過度集中的時段，可一次重新排程並更新預期完成時間。",
+      "observable_result": "使用者看到時間不足的標示與重排後的預期完成時間。",
+      "verification": "給定超過可用時間的工作量，系統標出不足的時段；使用者變更一項內容後，重排結果的預期完成時間與新資料一致。",
+      "primary_need_ids": ["UR20"],
+      "secondary_need_ids": ["UR01", "UR02"],
+      "specification_items": [
+        {"item": "可用時間的來源", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S10-0022"], "basis": "證據未說明可用時間由使用者輸入或自動推算。"}
+      ],
+      "open_points": "自身狀態（精神、身體）對掌控感的影響（S03-0020）不在本 DR 範圍。",
+      "dr_type": "design_solution",
+      "depends_on": ["DR02"],
+      "design_assumptions": [
+        {"assumption": "使用者能提供或確認自己的可用時間。", "evidence_ids": ["E-SRC-INT-S10-0022", "E-SRC-INT-S02-0020"], "status": "partly_supported"}
+      ],
+      "functional_objective": "使用者能掌握自己能做多少、何時完成，並在變動時重新掌握。",
+      "principal_requirement": "系統須比對已排工作量與可用時間，標出不足時段，並讓使用者一次重新排程。",
+      "verification_criteria": [
+        "超過可用時間時系統標出不足的時段。",
+        "使用者可一次重新排程。",
+        "重排後預期完成時間與新資料一致。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S10-0022", "E-SRC-INT-S03-0020", "E-SRC-INT-S15-0020", "E-SRC-INT-S02-0019", "E-SRC-INT-S02-0020", "E-SRC-INT-S12-0017", "E-SRC-INT-S06-0020", "E-SRC-INT-S13-0012"],
+        "design_inference": "以工作量與時間比對加重排回應掌控感是設計推論。",
+        "technical_assumptions": [
+          {"assumption": "系統能估計每項工作所需時間並取得使用者的可用時間。", "status": "unverified", "evidence_ids": []}
+        ]
+      }
+    },
+    {
+      "requirement_id": "DR21",
+      "core_name": "核心功能免費使用",
+      "design_objective": "滿足部分使用者要求工具免費才願持續使用的條件。",
+      "trigger_context": "使用者使用工具的核心功能時。",
+      "system_behavior": "使用者使用核心功能時不需付費。",
+      "observable_result": "使用核心功能的流程中沒有付費步驟。",
+      "verification": "測試者以全新帳號使用設計團隊核定的核心功能，全程不出現付費要求。",
+      "primary_need_ids": ["UR11"],
+      "secondary_need_ids": [],
+      "specification_items": [
+        {"item": "核心功能的範圍與是否有付費層", "value": null, "source": "design_team_decision", "status": "candidate", "evidence_ids": ["E-SRC-INT-S04-0018", "E-SRC-INT-S12-0018"], "basis": "證據只要求免費，沒有界定範圍。"}
+      ],
+      "open_points": "僅 S04、S12 提到免費；其餘受訪者未提，不應推及全體。",
+      "dr_type": "project_constraint",
+      "depends_on": [],
+      "design_assumptions": [
+        {"assumption": "免費是多數使用者持續使用的條件。", "evidence_ids": ["E-SRC-INT-S04-0018", "E-SRC-INT-S12-0018"], "status": "needs_evidence"}
+      ],
+      "functional_objective": "使用者不因費用而放棄持續使用工具。",
+      "principal_requirement": "系統的核心功能須可免費使用。",
+      "verification_criteria": [
+        "以全新帳號使用核心功能全程無付費要求。",
+        "核心功能範圍由設計團隊核定並載明。"
+      ],
+      "evidence_basis": {
+        "user_evidence_ids": ["E-SRC-INT-S04-0018", "E-SRC-INT-S12-0018"],
+        "design_inference": "將免費視為專案限制而非功能是設計推論。",
+        "technical_assumptions": []
+      }
+    }
+  ],
+  "relation_notes": [
+    {"requirement_id": "DR01", "need_id": "UR01", "reason": "總覽直接呈現截止日、進度與預定時段，對應 UR01 核心。", "evidence_ids": ["E-SRC-INT-S15-0016", "E-SRC-INT-S11-0017", "E-SRC-INT-S15-0015"], "ur_objective": "一眼看清各項作業與專題的截止日、進度與何時該做什麼。", "dr_mechanism": "單一視圖彙整所有項目的截止日、進度狀態與預定時段。", "strength_rationale": "DR01 的核心功能即 UR01 的核心，故為 9。"},
+    {"requirement_id": "DR01", "need_id": "UR02", "reason": "總覽顯示已排入時間的項目，但不負責拆解與排序。", "evidence_ids": ["E-SRC-INT-S06-0020"], "ur_objective": "把作業拆成階段並依優先順序排進時間。", "dr_mechanism": "呈現已排好的時段，並無拆解或排序邏輯。", "strength_rationale": "部分、間接回應，不解決拆解與排序的主要困難，故為 3。"},
+    {"requirement_id": "DR01", "need_id": "UR10", "reason": "總覽以簡潔視圖讓使用者看得懂進度。", "evidence_ids": ["E-SRC-INT-S11-0018", "E-SRC-INT-S10-0018"], "ur_objective": "介面簡單、看得懂，不需下複雜指令。", "dr_mechanism": "進度與截止日集中、可視化顯示。", "strength_rationale": "只涉及進度可讀性，介面整體簡潔由 DR11 負責，故為 3。"},
+    {"requirement_id": "DR01", "need_id": "UR20", "reason": "全貌可見有助於掌握時間。", "evidence_ids": ["E-SRC-INT-S10-0022", "E-SRC-INT-S02-0020"], "ur_objective": "對時間、預期與自身狀態保有掌控感。", "dr_mechanism": "顯示時間與進度全貌供使用者管理。", "strength_rationale": "間接回應，不含工作量與時間的比對，故為 3。"},
+    {"requirement_id": "DR02", "need_id": "UR01", "reason": "將步驟排入時間回應了何時該做什麼，但不彙整全部截止日。", "evidence_ids": ["E-SRC-INT-S06-0020", "E-SRC-INT-S15-0015"], "ur_objective": "一眼看清截止日、進度與何時該做什麼。", "dr_mechanism": "為每個步驟指定預定時段。", "strength_rationale": "明確但非主要回應（主要為 DR01），故為 5。"},
+    {"requirement_id": "DR02", "need_id": "UR02", "reason": "拆解並依優先順序排進時間是 UR02 的核心。", "evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S03-0015", "E-SRC-INT-S11-0012"], "ur_objective": "把作業拆成階段性步驟並依優先順序排進時間，知道先做什麼。", "dr_mechanism": "拆解步驟、排序並排入時間。", "strength_rationale": "直接且高度對應 UR02 核心，故為 9。"},
+    {"requirement_id": "DR02", "need_id": "UR03", "reason": "拆成細步驟讓使用者知道從哪裡開始。", "evidence_ids": ["E-SRC-INT-S02-0024", "E-SRC-INT-S03-0009"], "ur_objective": "不知如何開始時能更容易啟動。", "dr_mechanism": "步驟清單提供起點。", "strength_rationale": "間接，未處理逃避情緒，且啟動引導由 DR03 負責，故為 3。"},
+    {"requirement_id": "DR02", "need_id": "UR13", "reason": "排優先順序可減輕心理負擔。", "evidence_ids": ["E-SRC-INT-S10-0015", "E-SRC-INT-S03-0015"], "ur_objective": "壓力焦慮升高時穩住心情、降低心理負擔。", "dr_mechanism": "優先排序讓使用者不必自己判斷先後。", "strength_rationale": "間接，不處理情緒本身，故為 3。"},
+    {"requirement_id": "DR02", "need_id": "UR20", "reason": "依優先順序分配時間對應使用者描述的掌控方式。", "evidence_ids": ["E-SRC-INT-S02-0020", "E-SRC-INT-S02-0019"], "ur_objective": "對時間與預期保有掌控感。", "dr_mechanism": "整理待辦、依優先順序分配時間。", "strength_rationale": "有明確機制但非主要（主要為 DR20），故為 5。"},
+    {"requirement_id": "DR03", "need_id": "UR03", "reason": "以最小第一步降低啟動阻力，是為 UR03 設計的主要機制。", "evidence_ids": ["E-SRC-INT-S03-0022", "E-SRC-INT-S07-0012", "E-SRC-INT-S03-0009"], "ur_objective": "不知如何開始或想逃避時更容易啟動並進入工作狀態。", "dr_mechanism": "挑出最小、可立即動手的第一步並可立刻開始。", "strength_rationale": "主要回應 UR03，但效果與機制屬設計推論，故為 7 而非 9。"},
+    {"requirement_id": "DR04", "need_id": "UR02", "reason": "對話整理成清單並可調整，是產生有順序計畫的方式。", "evidence_ids": ["E-SRC-INT-S03-0017", "E-SRC-INT-S13-0017"], "ur_objective": "把作業拆成步驟並依優先順序排進時間。", "dr_mechanism": "以對話整理待辦清單（拆解與排序由 DR02 提供）。", "strength_rationale": "清楚機制但非主要解法，故為 5。"},
+    {"requirement_id": "DR04", "need_id": "UR10", "reason": "逐步提問讓使用者不必下複雜指令。", "evidence_ids": ["E-SRC-INT-S14-0017"], "ur_objective": "不需下複雜指令。", "dr_mechanism": "一步一步提問引導。", "strength_rationale": "只是互動方式之一，主要由 DR11 規範，故為 3。"},
+    {"requirement_id": "DR04", "need_id": "UR12", "reason": "對話陪伴釐清想法、可調整且不責備，直接對應 UR12。", "evidence_ids": ["E-SRC-INT-S03-0016", "E-SRC-INT-S03-0017", "E-SRC-INT-S13-0015"], "ur_objective": "規劃與檢視進度時感覺被陪伴而不是被責備或催促。", "dr_mechanism": "對話引導、回顧調整與非責備措辭規則。", "strength_rationale": "直接且高度對應 UR12 核心，故為 9。"},
+    {"requirement_id": "DR04", "need_id": "UR13", "reason": "受訪者提到聊天引導可紓解壓力。", "evidence_ids": ["E-SRC-INT-S13-0017", "E-SRC-INT-S03-0015"], "ur_objective": "穩住心情、降低焦慮與心理負擔。", "dr_mechanism": "對話式陪伴整理。", "strength_rationale": "有明確機制但非專門的情緒穩定功能（主要為 DR14），故為 5。"},
+    {"requirement_id": "DR04", "need_id": "UR20", "reason": "可調整份量讓使用者保有控制。", "evidence_ids": ["E-SRC-INT-S03-0020", "E-SRC-INT-S10-0022"], "ur_objective": "對時間與預期保有掌控感。", "dr_mechanism": "清單回顧與調整份量。", "strength_rationale": "間接，故為 3。"},
+    {"requirement_id": "DR05", "need_id": "UR03", "reason": "整理資訊可減少反覆想從哪裡開始的時間。", "evidence_ids": ["E-SRC-INT-S02-0024"], "ur_objective": "不知如何開始時更容易啟動。", "dr_mechanism": "整理後的摘要降低起手的資訊負擔。", "strength_rationale": "僅非常有限的關聯（共用同一證據），故為 1。"},
+    {"requirement_id": "DR05", "need_id": "UR04", "reason": "分類歸納與缺漏清單直接對應 UR04。", "evidence_ids": ["E-SRC-INT-S02-0022", "E-SRC-INT-S11-0015", "E-SRC-INT-S04-0012"], "ur_objective": "快速整理歸納大量資料並知道收尾還剩哪些要補。", "dr_mechanism": "分類歸納摘要並列出待補項目。", "strength_rationale": "直接且高度對應 UR04 核心，故為 9。"},
+    {"requirement_id": "DR05", "need_id": "UR05", "reason": "統整提案發想的摘要可作為收斂的素材。", "evidence_ids": ["E-SRC-INT-S06-0015", "E-SRC-INT-S06-0014"], "ur_objective": "把發散的想法收斂成可討論的重點。", "dr_mechanism": "歸納摘要。", "strength_rationale": "部分回應，不含並列差異與取捨（DR06），故為 3。"},
+    {"requirement_id": "DR05", "need_id": "UR09", "reason": "UR09 的受訪者要求統整每次提案的資料，與 DR05 的整理行為重疊。", "evidence_ids": ["E-SRC-INT-S04-0022"], "ur_objective": "找到並整合適合當下步驟的設計與 AI 工具。", "dr_mechanism": "整理提案資料。", "strength_rationale": "僅涉及資料統整一小部分，故為 1。"},
+    {"requirement_id": "DR06", "need_id": "UR02", "reason": "列出各方案後果有助於決定先做什麼，共用 S10-0016。", "evidence_ids": ["E-SRC-INT-S10-0016"], "ur_objective": "依優先順序決定先做什麼。", "dr_mechanism": "並列方案與後果。", "strength_rationale": "僅非常有限的關聯，故為 1。"},
+    {"requirement_id": "DR06", "need_id": "UR04", "reason": "收斂圖表也歸納內容，與資料統整重疊。", "evidence_ids": ["E-SRC-INT-S06-0015"], "ur_objective": "整理歸納大量內容。", "dr_mechanism": "將輸入歸為重點。", "strength_rationale": "部分、間接回應，不涉及收尾缺漏，故為 3。"},
+    {"requirement_id": "DR06", "need_id": "UR05", "reason": "圖示表格收斂想法與意見是 UR05 核心。", "evidence_ids": ["E-SRC-INT-S06-0016", "E-SRC-INT-S06-0017", "E-SRC-INT-S13-0008"], "ur_objective": "把發散想法與多方意見收斂成可討論、可決定的重點。", "dr_mechanism": "圖表並列差異並標出重點與待確認事項。", "strength_rationale": "直接且高度對應 UR05 核心，故為 9。"},
+    {"requirement_id": "DR06", "need_id": "UR10", "reason": "圖示與表格讓內容更直覺。", "evidence_ids": ["E-SRC-INT-S06-0017"], "ur_objective": "介面簡單、看得懂。", "dr_mechanism": "以圖示表格呈現。", "strength_rationale": "僅涉及圖表呈現，整體由 DR11 負責，故為 3。"},
+    {"requirement_id": "DR06", "need_id": "UR17", "reason": "把想法與待確認的事攤開讓大家看見差異。", "evidence_ids": ["E-SRC-INT-S06-0024", "E-SRC-INT-S06-0022"], "ur_objective": "讓分工、進度與各方想法透明並達成共識。", "dr_mechanism": "並列各方意見與差異。", "strength_rationale": "清楚機制但只涉及想法透明，不涉及分工與進度（DR18），故為 5。"},
+    {"requirement_id": "DR07", "need_id": "UR02", "reason": "下一步建議部分回應先做什麼。", "evidence_ids": ["E-SRC-INT-S12-0015"], "ur_objective": "知道先做什麼。", "dr_mechanism": "提供建議的下一步。", "strength_rationale": "只針對發想情境，不含完整排序，故為 3。"},
+    {"requirement_id": "DR07", "need_id": "UR03", "reason": "卡在發想而不知如何開始時，下一步建議有助重啟。", "evidence_ids": ["E-SRC-INT-S07-0012", "E-SRC-INT-S09-0012"], "ur_objective": "不知如何開始時更容易啟動。", "dr_mechanism": "發想卡住時提供靈感與下一步。", "strength_rationale": "只涵蓋發想一類，故為 3。"},
+    {"requirement_id": "DR07", "need_id": "UR06", "reason": "靈感與下一步建議直接對應 UR06。", "evidence_ids": ["E-SRC-INT-S12-0015", "E-SRC-INT-S12-0016", "E-SRC-INT-S14-0015"], "ur_objective": "卡在發想時獲得新的靈感與下一步方向。", "dr_mechanism": "提供多個靈感方向與明確的下一步。", "strength_rationale": "直接且高度對應 UR06 核心，故為 9。"},
+    {"requirement_id": "DR08", "need_id": "UR07", "reason": "圖文結構方案讓使用者自行判斷，直接對應 UR07。", "evidence_ids": ["E-SRC-INT-S01-0015", "E-SRC-INT-S01-0016", "E-SRC-INT-S01-0017"], "ur_objective": "取得合理的產品結構方案與說明，並自行判斷合理性。", "dr_mechanism": "產生結構方案、圖片、拆件方式與說明。", "strength_rationale": "直接且高度對應 UR07 核心，故為 9。"},
+    {"requirement_id": "DR08", "need_id": "UR08", "reason": "拆件方式有助於處理拆件列印的不確定。", "evidence_ids": ["E-SRC-INT-S01-0014"], "ur_objective": "建模與製作遇困難時能獲得協助。", "dr_mechanism": "提供拆件方式與說明。", "strength_rationale": "部分、間接回應，不含製作問題排除，故為 3。"},
+    {"requirement_id": "DR08", "need_id": "UR11", "reason": "S01 表示內容具合理性會較願意持續使用。", "evidence_ids": ["E-SRC-INT-S01-0018"], "ur_objective": "工具確實有幫助才願持續使用。", "dr_mechanism": "附說明讓使用者驗證合理性。", "strength_rationale": "僅涉及單一受訪者的一個條件，故為 1。"},
+    {"requirement_id": "DR09", "need_id": "UR08", "reason": "針對具體問題的排除建議是 UR08 的主要回應。", "evidence_ids": ["E-SRC-INT-S09-0015", "E-SRC-INT-S09-0018", "E-SRC-INT-S15-0014"], "ur_objective": "建模與實體模型製作遇困難時獲得協助，減少反覆卡關。", "dr_mechanism": "針對問題提出排除步驟並說明依據。", "strength_rationale": "主要回應 UR08，但不涵蓋代為製作與能力培養，故為 7。"},
+    {"requirement_id": "DR09", "need_id": "UR11", "reason": "有用的建模協助是 S09 常開的條件。", "evidence_ids": ["E-SRC-INT-S09-0018", "E-SRC-INT-S08-0018"], "ur_objective": "確實有幫助且可見成效才願持續使用。", "dr_mechanism": "提供實際解決問題的協助。", "strength_rationale": "只涉及一類功能的有用性，故為 3。"},
+    {"requirement_id": "DR10", "need_id": "UR08", "reason": "協助找到合適的建模外掛。", "evidence_ids": ["E-SRC-INT-S08-0015"], "ur_objective": "建模遇困難時獲得協助。", "dr_mechanism": "推薦工具。", "strength_rationale": "部分、間接，故為 3。"},
+    {"requirement_id": "DR10", "need_id": "UR09", "reason": "媒合與統一入口直接對應 UR09。", "evidence_ids": ["E-SRC-INT-S04-0015", "E-SRC-INT-S04-0016", "E-SRC-INT-S04-0022"], "ur_objective": "快速找到並整合適合當下步驟的設計與 AI 工具。", "dr_mechanism": "依步驟推薦並提供統一入口。", "strength_rationale": "直接且高度對應 UR09 核心，故為 9。"},
+    {"requirement_id": "DR10", "need_id": "UR10", "reason": "分類與簡單文字使工具清單易讀。", "evidence_ids": ["E-SRC-INT-S04-0017"], "ur_objective": "介面簡單、重點條列、看得懂。", "dr_mechanism": "分類並簡單說明工具。", "strength_rationale": "僅涉及推薦清單的呈現，故為 3。"},
+    {"requirement_id": "DR11", "need_id": "UR01", "reason": "直覺易懂的呈現有助一眼看懂。", "evidence_ids": ["E-SRC-INT-S15-0017"], "ur_objective": "一眼看清截止日、進度與何時做什麼。", "dr_mechanism": "條列與簡潔規則。", "strength_rationale": "僅非常有限的關聯，故為 1。"},
+    {"requirement_id": "DR11", "need_id": "UR10", "reason": "簡潔條列規則直接對應 UR10。", "evidence_ids": ["E-SRC-INT-S08-0017", "E-SRC-INT-S14-0017", "E-SRC-INT-S14-0018"], "ur_objective": "介面簡單、重點條列、看得懂，不需下複雜指令。", "dr_mechanism": "條列、白話與不要求複雜指令。", "strength_rationale": "直接且高度對應 UR10 核心，故為 9。"},
+    {"requirement_id": "DR11", "need_id": "UR11", "reason": "介面簡單能看懂進度是持續使用的條件之一。", "evidence_ids": ["E-SRC-INT-S11-0018", "E-SRC-INT-S15-0018"], "ur_objective": "工具確實有幫助才願持續使用。", "dr_mechanism": "降低操作負擔。", "strength_rationale": "只是條件之一，不保證有幫助，故為 3。"},
+    {"requirement_id": "DR12", "need_id": "UR11", "reason": "可見成效是 UR11 的核心之一。", "evidence_ids": ["E-SRC-INT-S12-0018", "E-SRC-INT-S15-0018"], "ur_objective": "工具確實有幫助且可見成效才願持續使用。", "dr_mechanism": "圖表呈現使用期間的改善。", "strength_rationale": "回應可見成效，但不保證實際有幫助，故為 5。"},
+    {"requirement_id": "DR12", "need_id": "UR14", "reason": "累積進展記錄直接對應 UR14。", "evidence_ids": ["E-SRC-INT-S13-0018", "E-SRC-INT-S13-0024", "E-SRC-INT-S02-0018"], "ur_objective": "看見自己累積的進展與努力，建立信心與成就感。", "dr_mechanism": "記錄並以圖表呈現累積進展與完成速度。", "strength_rationale": "直接且高度對應 UR14 核心，故為 9。"},
+    {"requirement_id": "DR12", "need_id": "UR15", "reason": "看見成果有助於找到收穫。", "evidence_ids": ["E-SRC-INT-S13-0013"], "ur_objective": "理解所做事項的意義與收穫。", "dr_mechanism": "呈現累積成果。", "strength_rationale": "部分回應，不說明個別事項意義（DR13），故為 3。"},
+    {"requirement_id": "DR12", "need_id": "UR16", "reason": "累積天數與目標提供持續投入的動力。", "evidence_ids": ["E-SRC-INT-S02-0018", "E-SRC-INT-S02-0016"], "ur_objective": "有趣味、獎勵與同儕互動以提升動力。", "dr_mechanism": "顯示累積堅持天數與達成目標。", "strength_rationale": "部分回應，不含獎勵與互動，故為 3。"},
+    {"requirement_id": "DR13", "need_id": "UR12", "reason": "以說明意義取代催稿，是陪伴的一種方式。", "evidence_ids": ["E-SRC-INT-S13-0015", "E-SRC-INT-S13-0016"], "ur_objective": "感覺被陪伴而不是被責備或催促。", "dr_mechanism": "顯示步驟意義而非催促。", "strength_rationale": "清楚機制但非主要解法（主要為 DR04），故為 5。"},
+    {"requirement_id": "DR13", "need_id": "UR14", "reason": "意義與收穫說明有助於知道收穫在哪。", "evidence_ids": ["E-SRC-INT-S13-0013", "E-SRC-INT-S13-0024"], "ur_objective": "看見累積的進展與努力，建立信心。", "dr_mechanism": "說明完成後的收穫。", "strength_rationale": "部分回應，數據化記錄由 DR12 負責，故為 3。"},
+    {"requirement_id": "DR13", "need_id": "UR15", "reason": "意義說明直接對應 UR15。", "evidence_ids": ["E-SRC-INT-S13-0015", "E-SRC-INT-S13-0016", "E-SRC-INT-S13-0013"], "ur_objective": "理解所做事項的意義與收穫，維持投入的動機。", "dr_mechanism": "在步驟旁顯示內容與意義。", "strength_rationale": "直接對應 UR15 的核心，故為 9；效果證據薄弱，見 coverage。"},
+    {"requirement_id": "DR13", "need_id": "UR19", "reason": "S13 不想被一直催稿，意義說明為提醒之外的替代內容。", "evidence_ids": ["E-SRC-INT-S13-0016"], "ur_objective": "適當時機被提醒但不成為新的負擔。", "dr_mechanism": "以說明取代重複催促。", "strength_rationale": "僅非常有限的關聯（共用證據），故為 1。"},
+    {"requirement_id": "DR14", "need_id": "UR03", "reason": "因焦慮而無法啟動時，穩定訊息可降低阻力。", "evidence_ids": ["E-SRC-INT-S03-0012"], "ur_objective": "想逃避時能更容易啟動。", "dr_mechanism": "先降低焦慮。", "strength_rationale": "間接，不提供啟動步驟，故為 3。"},
+    {"requirement_id": "DR14", "need_id": "UR12", "reason": "不責備、不催促的穩定訊息屬於陪伴。", "evidence_ids": ["E-SRC-INT-S13-0015", "E-SRC-INT-S03-0016"], "ur_objective": "感覺被陪伴而不是被責備或催促。", "dr_mechanism": "遵循非責備措辭規則的穩定訊息。", "strength_rationale": "清楚機制但非主要解法，故為 5。"},
+    {"requirement_id": "DR14", "need_id": "UR13", "reason": "情緒穩定訊息直接對應 UR13 的直接要求。", "evidence_ids": ["E-SRC-INT-S10-0024", "E-SRC-INT-S12-0017", "E-SRC-INT-S13-0017"], "ur_objective": "壓力與焦慮升高時穩住心情、降低心理負擔。", "dr_mechanism": "在高壓時提供簡短穩定訊息。", "strength_rationale": "直接且高度對應 UR13-A，故為 9。"},
+    {"requirement_id": "DR14", "need_id": "UR20", "reason": "穩住心態有助於對自身狀態的掌控。", "evidence_ids": ["E-SRC-INT-S03-0020", "E-SRC-INT-S10-0020"], "ur_objective": "對自身狀態保有掌控感。", "dr_mechanism": "穩定訊息。", "strength_rationale": "間接，不影響時間與預期，故為 3。"},
+    {"requirement_id": "DR15", "need_id": "UR02", "reason": "S05 要求提醒什麼時間該做什麼。", "evidence_ids": ["E-SRC-INT-S05-0015"], "ur_objective": "知道先做什麼並排進時間。", "dr_mechanism": "於排定時段提醒。", "strength_rationale": "僅非常有限的關聯，故為 1。"},
+    {"requirement_id": "DR15", "need_id": "UR12", "reason": "可調整、不催促的提醒避免變成壓力。", "evidence_ids": ["E-SRC-INT-S13-0015", "E-SRC-INT-S05-0016"], "ur_objective": "感覺被陪伴而不是被催促。", "dr_mechanism": "可設定強度、非責備措辭。", "strength_rationale": "清楚機制但非主要解法，故為 5。"},
+    {"requirement_id": "DR15", "need_id": "UR19", "reason": "可設定的提醒直接對應 UR19。", "evidence_ids": ["E-SRC-INT-S05-0015", "E-SRC-INT-S05-0016", "E-SRC-INT-S13-0016"], "ur_objective": "在適當時機被提醒時間，但提醒不成為新的負擔。", "dr_mechanism": "於排定時段前提醒，使用者可設定開關、頻率與語氣。", "strength_rationale": "直接且高度對應 UR19 核心，故為 9。"},
+    {"requirement_id": "DR16", "need_id": "UR14", "reason": "完成小步驟的成就感與闖關回饋。", "evidence_ids": ["E-SRC-INT-S02-0016"], "ur_objective": "建立信心與成就感。", "dr_mechanism": "完成後給予回饋並視覺化關卡。", "strength_rationale": "部分回應，不含累積進展數據，故為 3。"},
+    {"requirement_id": "DR16", "need_id": "UR16", "reason": "獎勵與闖關式回饋直接回應 UR16 的獎勵與趣味部分。", "evidence_ids": ["E-SRC-INT-S02-0015", "E-SRC-INT-S02-0017"], "ur_objective": "做作業時有趣味、獎勵與同儕互動以提升動力。", "dr_mechanism": "完成步驟後給予獎勵與闖關回饋。", "strength_rationale": "主要回應獎勵與趣味部分，同儕互動由 DR17 負責，故為 7。"},
+    {"requirement_id": "DR17", "need_id": "UR16", "reason": "同儕狀態與輕量互動回應 UR16 的同儕互動部分。", "evidence_ids": ["E-SRC-INT-S07-0015", "E-SRC-INT-S07-0017", "E-SRC-INT-S07-0018"], "ur_objective": "有趣味、獎勵與同儕互動以提升動力。", "dr_mechanism": "加入小圈子、看到自願分享的狀態並互動。", "strength_rationale": "主要回應同儕互動部分，獎勵與趣味由 DR16 負責，故為 7。"},
+    {"requirement_id": "DR18", "need_id": "UR01", "reason": "誰還沒完成、自己的工作何時可開始屬於時程可見。", "evidence_ids": ["E-SRC-INT-S15-0016"], "ur_objective": "一眼看清截止日、進度與何時該做什麼。", "dr_mechanism": "共享板顯示依賴與狀態。", "strength_rationale": "清楚機制但只涵蓋團隊部分，故為 5。"},
+    {"requirement_id": "DR18", "need_id": "UR05", "reason": "共享板可作為團隊討論多方想法的平台。", "evidence_ids": ["E-SRC-INT-S08-0007"], "ur_objective": "將多方意見收斂成可決定的重點。", "dr_mechanism": "共享內容。", "strength_rationale": "間接，收斂由 DR06 負責，故為 3。"},
+    {"requirement_id": "DR18", "need_id": "UR17", "reason": "分工、進度與依賴透明直接對應 UR17。", "evidence_ids": ["E-SRC-INT-S06-0022", "E-SRC-INT-S15-0016", "E-SRC-INT-S15-0024"], "ur_objective": "分工、進度與各方想法透明並達成共識。", "dr_mechanism": "共享分工、狀態與依賴板。", "strength_rationale": "主要回應分工與進度透明，想法透明（DR06）與共識非本 DR 能保證，故為 7。"},
+    {"requirement_id": "DR19", "need_id": "UR18", "reason": "語音操作替代以減少滑鼠鍵盤使用。", "evidence_ids": ["E-SRC-INT-S04-0024", "E-SRC-INT-S04-0025"], "ur_objective": "長時間操作設計軟體時減少手腕不適造成的負擔。", "dr_mechanism": "為部分常用操作提供語音替代。", "strength_rationale": "主要回應，但範圍有限且效果未驗證，故為 7。"},
+    {"requirement_id": "DR20", "need_id": "UR01", "reason": "量感的可見有助於掌握事情多少。", "evidence_ids": ["E-SRC-INT-S12-0017"], "ur_objective": "一眼看清各項作業的進度與何時該做什麼。", "dr_mechanism": "工作量與時間並列。", "strength_rationale": "部分、間接，故為 3。"},
+    {"requirement_id": "DR20", "need_id": "UR02", "reason": "重排時使用優先順序與時段。", "evidence_ids": ["E-SRC-INT-S13-0012", "E-SRC-INT-S06-0020"], "ur_objective": "拆成步驟並依優先順序排進時間。", "dr_mechanism": "一次重新排程。", "strength_rationale": "不負責拆解，僅在變動時重排，故為 3。"},
+    {"requirement_id": "DR20", "need_id": "UR20", "reason": "工作量與時間比對與重排對應時間與預期的掌控。", "evidence_ids": ["E-SRC-INT-S10-0022", "E-SRC-INT-S15-0020", "E-SRC-INT-S03-0020"], "ur_objective": "對時間、預期與自身狀態保有掌控感。", "dr_mechanism": "標出時間不足並可重新排程。", "strength_rationale": "主要回應時間與預期掌控，自身狀態不在範圍內，故為 7。"},
+    {"requirement_id": "DR21", "need_id": "UR11", "reason": "免費是 UR11 提到的條件之一。", "evidence_ids": ["E-SRC-INT-S04-0018", "E-SRC-INT-S12-0018"], "ur_objective": "有幫助且可見成效（也有人要求免費）才願持續使用。", "dr_mechanism": "核心功能不收費。", "strength_rationale": "明確但僅涵蓋免費條件，不涉及有幫助與成效，故為 5。"}
+  ],
+  "coverage": [
+    {"need_id": "UR01", "status": "full", "supporting_requirement_ids": ["DR01", "DR02", "DR18", "DR20", "DR11"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR02", "status": "full", "supporting_requirement_ids": ["DR02", "DR04", "DR07", "DR01", "DR06", "DR15", "DR20"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR03", "status": "partial", "supporting_requirement_ids": ["DR03", "DR02", "DR07", "DR14", "DR05"], "gap": "UR03-A 中改善拖延除了啟動機制外還涉及身體狀態（S03-0024）與動力，現有 DR 未處理身體不適；各機制效果未驗證。", "disposition_proposal": "由設計團隊判斷是否需要處理身體不適影響啟動的情況，或列為範圍例外。",
+      "aspect_coverage": [
+        {"aspect_id": "UR03-A", "status": "partial", "supporting_requirement_ids": ["DR03", "DR02"], "gap": "想更快開始、改善拖延涉及啟動以外的因素（身體狀態、動力）；DR03 的有效性屬設計推論未驗證。"},
+        {"aspect_id": "UR03-B", "status": "full", "supporting_requirement_ids": ["DR03", "DR02", "DR07", "DR14"], "gap": null}
+      ]},
+    {"need_id": "UR04", "status": "full", "supporting_requirement_ids": ["DR05", "DR06"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR05", "status": "full", "supporting_requirement_ids": ["DR06", "DR05", "DR18"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR06", "status": "full", "supporting_requirement_ids": ["DR07"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR07", "status": "full", "supporting_requirement_ids": ["DR08"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR08", "status": "partial", "supporting_requirement_ids": ["DR09", "DR08", "DR10"], "gap": "DR09 以問題排除建議回應卡關，但未涵蓋 S09-0017 要求的直接代為製作，也未涵蓋 S07-0022 加強自身製作能力；S08-0015 的產品命名由 UR06 處理。", "disposition_proposal": "由研究者判斷代為製作與能力培養是否納入本案範圍，或列為範圍例外。"},
+    {"need_id": "UR09", "status": "partial", "supporting_requirement_ids": ["DR10", "DR05"], "gap": "DR10 推薦並提供統一入口，但 S04-0022 要求統整所有設計工具的 app；實際整合第三方工具的可行性未驗證。", "disposition_proposal": "由設計團隊判斷整合深度（連結或嵌入），或列為範圍例外。"},
+    {"need_id": "UR10", "status": "full", "supporting_requirement_ids": ["DR11", "DR01", "DR04", "DR06", "DR10"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR11", "status": "partial", "supporting_requirement_ids": ["DR12", "DR21", "DR09", "DR11", "DR08"], "gap": "沒有任何 DR 達到 7：沒有單一 DR 可確保工具整體確實有幫助；DR12 與 DR21 各回應可見成效與免費，確實有幫助取決於其他 DR 的實際成效，尚無成效衡量設計。", "disposition_proposal": "由研究者與設計團隊決定是否增加成效衡量機制，或視為整體設計的結果而列為範圍例外。"},
+    {"need_id": "UR12", "status": "full", "supporting_requirement_ids": ["DR04", "DR13", "DR14", "DR15"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR13", "status": "partial", "supporting_requirement_ids": ["DR14", "DR04", "DR02"], "gap": "UR13-B 的壓力情境含睡眠不足、身體疲勞與運動不足（S10-0025、S13-0025），現有 DR 未回應；DR14 的效果未驗證。", "disposition_proposal": "由研究者判斷健康面因素是否納入範圍，或列為範圍例外。",
+      "aspect_coverage": [
+        {"aspect_id": "UR13-A", "status": "full", "supporting_requirement_ids": ["DR14", "DR04", "DR02"], "gap": null},
+        {"aspect_id": "UR13-B", "status": "partial", "supporting_requirement_ids": ["DR14", "DR04"], "gap": "壓力情境中的健康面成因（睡眠、疲勞、運動）與團隊衝突等不在 DR 範圍內；此面向為推論性支持。"}
+      ]},
+    {"need_id": "UR14", "status": "full", "supporting_requirement_ids": ["DR12", "DR13", "DR16"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR15", "status": "partial", "supporting_requirement_ids": ["DR13", "DR12"], "gap": "DR13 回應意義與收穫的說明，但直接要求者僅 S13，S11-0021、S12-0013 顯示有人缺乏動力來源；意義說明是否足以維持投入證據薄弱。", "disposition_proposal": "保留 DR13 並於後續研究補充證據，或由研究者決定是否另增動機相關設計。"},
+    {"need_id": "UR16", "status": "full", "supporting_requirement_ids": ["DR16", "DR17", "DR12"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR17", "status": "partial", "supporting_requirement_ids": ["DR18", "DR06"], "gap": "DR18 與 DR06 提供分工、進度與想法的透明，但達成共識取決於團隊行為（S05-0005、S06-0003 顯示有組員不溝通），工具無法保證共識。", "disposition_proposal": "由研究者判斷共識達成是否列為工具範圍外，或補充討論與決議記錄的設計。"},
+    {"need_id": "UR18", "status": "partial", "supporting_requirement_ids": ["DR19"], "gap": "DR19 僅提供語音替代操作，未涵蓋其他可能的手腕負擔來源；僅 S04 一位受訪者，效果未驗證。", "disposition_proposal": "保留 DR19 為待驗證，或由研究者決定列為範圍例外。"},
+    {"need_id": "UR19", "status": "full", "supporting_requirement_ids": ["DR15", "DR13"], "gap": null, "disposition_proposal": null},
+    {"need_id": "UR20", "status": "partial", "supporting_requirement_ids": ["DR20", "DR02", "DR01", "DR04", "DR14"], "gap": "DR20 回應時間與預期掌控，自身狀態（精神、身體）對掌控感的影響（S03-0020）僅由 DR14 間接回應（3）。", "disposition_proposal": "由研究者判斷自身狀態掌控是否需另增設計，或列為範圍例外。"}
+  ],
+  "negative_impacts": [
+    {"requirement_id": "DR01", "affected": "UR13", "risk": "完整呈現多項截止日可能讓使用者越看越慌，加重焦慮。", "evidence_ids": ["E-SRC-INT-S10-0024", "E-SRC-INT-S06-0025"], "handling_proposal": "提供可收合或分段的顯示，搭配 DR14；是否採用由設計團隊決定。"},
+    {"requirement_id": "DR03", "affected": "UR12", "risk": "催促使用者開始可能被視為壓力。", "evidence_ids": ["E-SRC-INT-S05-0016", "E-SRC-INT-S13-0016"], "handling_proposal": "僅在使用者表示無法開始時才提供第一步，措辭遵循非責備規則。"},
+    {"requirement_id": "DR05", "affected": "UR05", "risk": "整理歸納可能遺漏或扭曲使用者的原意。", "evidence_ids": ["E-SRC-INT-S06-0018"], "handling_proposal": "摘要附原始來源追溯，由使用者確認。"},
+    {"requirement_id": "DR07", "affected": "UR06", "risk": "AI 靈感可能不貼切，使用者可能過度依賴。", "evidence_ids": ["E-SRC-INT-S12-0015"], "handling_proposal": "標示建議依據並由使用者選擇。"},
+    {"requirement_id": "DR09", "affected": "UR08", "risk": "不正確的公差、尺寸或製程建議可能造成列印或製作失敗。", "evidence_ids": ["E-SRC-INT-S03-0007", "E-SRC-INT-S01-0014"], "handling_proposal": "建議附依據並提示使用者驗證後再製作；由人覆核。"},
+    {"requirement_id": "DR12", "affected": "UR13", "risk": "累積天數中斷或進度落後的畫面可能加重焦慮或自責。", "evidence_ids": ["E-SRC-INT-S06-0025", "E-SRC-INT-S04-0013"], "handling_proposal": "落後時以中性方式呈現並與 DR14 搭配；呈現方式由設計團隊核定。"},
+    {"requirement_id": "DR14", "affected": "使用者（嚴重情緒困擾者）", "risk": "工具可能無法適當處理嚴重情緒困擾，或被視為說教。", "evidence_ids": ["E-SRC-INT-S05-0009", "E-SRC-INT-S13-0025"], "handling_proposal": "標示 safety 強制覆核，明確說明工具非醫療或諮商；是否升級處理由人決定。"},
+    {"requirement_id": "DR15", "affected": "UR12", "risk": "提醒本身可能成為新的負擔或催稿壓力，且受訪者偏好相反。", "evidence_ids": ["E-SRC-INT-S05-0016", "E-SRC-INT-S13-0016"], "handling_proposal": "使用者可調整或關閉，預設值由設計團隊核定。"},
+    {"requirement_id": "DR16", "affected": "UR12", "risk": "獎勵或連續天數機制可能被視為情緒勒索或造成壓力。", "evidence_ids": ["E-SRC-INT-S05-0017", "E-SRC-INT-S02-0021"], "handling_proposal": "設為可關閉的選項。"},
+    {"requirement_id": "DR17", "affected": "UR13", "risk": "看見同儕狀態可能引發比較壓力，並涉及他人狀態隱私。", "evidence_ids": ["E-SRC-INT-S02-0005", "E-SRC-INT-S02-0006", "E-SRC-INT-S02-0025"], "handling_proposal": "預設不公開、由使用者逐項授權；標示 privacy 強制覆核。"},
+    {"requirement_id": "DR18", "affected": "團隊成員", "risk": "進度透明可能造成互相責備或暴露個人落後；成員可能不願更新狀態。", "evidence_ids": ["E-SRC-INT-S15-0007", "E-SRC-INT-S06-0003"], "handling_proposal": "限定可見範圍並以非責備方式呈現；標示 privacy 強制覆核。"}
+  ],
+  "roof_screening": [
+    {"pair": "DR01~DR02", "screen": "synergy", "note": "共用排程資料，DR02 的排程為 DR01 總覽的內容。"},
+    {"pair": "DR01~DR03", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR04", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR05", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR06", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR07", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR08", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR09", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR10", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR11", "screen": "dependency", "note": "DR01 呈現須遵循 DR11 規則。"},
+    {"pair": "DR01~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR14", "screen": "conflict", "note": "完整顯示截止日可能加重焦慮。"},
+    {"pair": "DR01~DR15", "screen": "synergy", "note": "提醒時間與總覽時段一致。"},
+    {"pair": "DR01~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR01~DR20", "screen": "synergy", "note": "工作量比對結果標示於總覽。"},
+    {"pair": "DR01~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR03", "screen": "synergy", "note": "第一步可取自拆解步驟。"},
+    {"pair": "DR02~DR04", "screen": "dependency", "note": "DR04 使用 DR02 的拆解與排序。"},
+    {"pair": "DR02~DR05", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR06", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR07", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR08", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR09", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR10", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR11", "screen": "dependency", "note": "DR02 輸出須遵循 DR11 規則。"},
+    {"pair": "DR02~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR15", "screen": "dependency", "note": "DR15 提醒來自 DR02 排程。"},
+    {"pair": "DR02~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR02~DR20", "screen": "dependency", "note": "DR20 的比對與重排使用 DR02 的步驟與優先順序。"},
+    {"pair": "DR02~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR04", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR05", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR06", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR07", "screen": "synergy", "note": "DR07 的下一步可作為第一步來源。"},
+    {"pair": "DR03~DR08", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR09", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR10", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR11", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR14", "screen": "synergy", "note": "先降低焦慮再提供第一步。"},
+    {"pair": "DR03~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR03~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR05", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR06", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR07", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR08", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR09", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR10", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR11", "screen": "dependency", "note": "DR04 對話與條列遵循 DR11。"},
+    {"pair": "DR04~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR13", "screen": "dependency", "note": "DR13 遵循 DR04 的非責備措辭。"},
+    {"pair": "DR04~DR14", "screen": "dependency", "note": "DR14 遵循 DR04 的非責備措辭。"},
+    {"pair": "DR04~DR15", "screen": "dependency", "note": "DR15 遵循 DR04 的非責備措辭。"},
+    {"pair": "DR04~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR04~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR06", "screen": "synergy", "note": "整理結果可作為收斂圖表輸入。"},
+    {"pair": "DR05~DR07", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR08", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR09", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR10", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR11", "screen": "dependency", "note": "DR05 呈現遵循 DR11。"},
+    {"pair": "DR05~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR05~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR07", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR08", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR09", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR10", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR11", "screen": "dependency", "note": "DR06 圖表遵循 DR11。"},
+    {"pair": "DR06~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR18", "screen": "synergy", "note": "意見差異可放入共享板。"},
+    {"pair": "DR06~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR06~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR08", "screen": "synergy", "note": "結構方案可作為靈感建議的一種形式。"},
+    {"pair": "DR07~DR09", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR10", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR11", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR07~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR09", "screen": "synergy", "note": "拆件方式與製作問題排除互相補充。"},
+    {"pair": "DR08~DR10", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR11", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR08~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR10", "screen": "synergy", "note": "建模外掛推薦可補強排除建議。"},
+    {"pair": "DR09~DR11", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR09~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR11", "screen": "dependency", "note": "DR10 呈現遵循 DR11。"},
+    {"pair": "DR10~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR10~DR21", "screen": "uncertain", "note": "推薦的外部工具是否須免費，證據未說明。"},
+    {"pair": "DR11~DR12", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR13", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR11~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR12~DR13", "screen": "synergy", "note": "進展記錄與意義說明互補。"},
+    {"pair": "DR12~DR14", "screen": "conflict", "note": "進度落後的畫面可能加重焦慮。"},
+    {"pair": "DR12~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR12~DR16", "screen": "synergy", "note": "獎勵以完成記錄為資料來源。"},
+    {"pair": "DR12~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR12~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR12~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR12~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR12~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR13~DR14", "screen": "no_flag", "note": null},
+    {"pair": "DR13~DR15", "screen": "no_flag", "note": null},
+    {"pair": "DR13~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR13~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR13~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR13~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR13~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR13~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR14~DR15", "screen": "dependency", "note": "DR14 訊息頻率遵循 DR15 設定。"},
+    {"pair": "DR14~DR16", "screen": "no_flag", "note": null},
+    {"pair": "DR14~DR17", "screen": "conflict", "note": "同儕狀態可能引發比較焦慮。"},
+    {"pair": "DR14~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR14~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR14~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR14~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR15~DR16", "screen": "conflict", "note": "遊戲化提醒可能被視為催促。"},
+    {"pair": "DR15~DR17", "screen": "no_flag", "note": null},
+    {"pair": "DR15~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR15~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR15~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR15~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR16~DR17", "screen": "synergy", "note": "共同提升投入動力，可共用互動元素。"},
+    {"pair": "DR16~DR18", "screen": "no_flag", "note": null},
+    {"pair": "DR16~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR16~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR16~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR17~DR18", "screen": "uncertain", "note": "兩者皆顯示他人狀態，是否共用資料與隱私設定不確定。"},
+    {"pair": "DR17~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR17~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR17~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR18~DR19", "screen": "no_flag", "note": null},
+    {"pair": "DR18~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR18~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR19~DR20", "screen": "no_flag", "note": null},
+    {"pair": "DR19~DR21", "screen": "no_flag", "note": null},
+    {"pair": "DR20~DR21", "screen": "no_flag", "note": null}
+  ],
+  "_meta": {
+    "subagent": "smpf-qfd-translator",
+    "notes": "21 DRs; 420 relation cells all assessed (0 null); no importance proposals per handbook v0.10.7; no h_j / ranking computed."
+  }
+}

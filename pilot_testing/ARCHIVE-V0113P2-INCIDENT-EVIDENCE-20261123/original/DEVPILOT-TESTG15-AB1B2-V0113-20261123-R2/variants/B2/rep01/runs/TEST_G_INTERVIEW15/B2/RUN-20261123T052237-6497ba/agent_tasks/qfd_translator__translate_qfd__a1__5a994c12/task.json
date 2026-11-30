@@ -1,0 +1,3113 @@
+{
+  "task_id": "qfd_translator__translate_qfd__a1__5a994c12",
+  "subagent": "smpf-qfd-translator",
+  "agent_id": "qfd_translator",
+  "task": "translate_qfd",
+  "case_id": "TEST_G_INTERVIEW15",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-11-23T06:18:41.697+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "qfd_translator/translate_qfd@v3+r0107+r0108+csi01+9533ad6ad6",
+  "instructions": "# SMPF–MAS common constraints (prompt v3)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n\n\n# Task: translate_qfd\nFor the approved URs, propose implementable, verifiable design requirements (DR01, DR02, ...). Avoid adjective-only requirements such as \"friendly\" or \"trustworthy\". For EVERY approved UR give a relation: strength 0 (confirmed unrelated), 1, 3, 5, 7 or 9, or `null` if you cannot evaluate it. Direction: `positive` for 1–9, `none` for 0, `undetermined` for null. Record negative effects only in `conflicts` or as roof correlations, never as negative numbers. `linked_need_ids` = URs with strength > 0. Optionally propose roof correlations between DRs (`strong_positive`, `weak_positive`, `strong_negative`, `weak_negative`, `none`, or `null` = not evaluated) and `mandatory_review_tags` (safety, privacy, accessibility, regulatory). Do not change importance values that were supplied to you.\n\nUR importance (engine supplement RD-G2IMP-20261113; this paragraph takes precedence over any older wording in the role specification or SOP that says importance is only supplied by the research team). `inputs.user_importance_ratings` are ratings the research team already gave: keep them, never re-score or comment on them, and write no proposal for those URs. For EVERY UR in `inputs.importance_needed_for` write exactly one entry in `importance_proposals` using `inputs.importance_rubric` (a CANDIDATE, unratified, rubric; do not call it an official rule): `need_id`; `candidate_score` = integer 1–5, or `null` when you abstain (never 0); `evidence_ids` = evidence ids from `inputs.evidence` that support the score, at least one of them cited by that UR itself; `rationale` = why the evidence implies that importance, from user-side evidence only (state what users said or did, and how often or in how many contexts); `score_source` = `ai_estimate` always (it is never a user's own rating); `status` = `proposed` when the evidence clearly supports one score, `needs_review` when a score is possible but the evidence is thin, conflicting or only researcher inference, `abstain` when the evidence does not show how much the need matters; `uncertainty_note` = what is uncertain (or null); `rubric_anchor` = the anchor level you applied (or null). Do not infer importance from the UR's category or level, do not invent evidence, and do not copy one score to all URs because they sit in the same category. If no UR needs importance, return `importance_proposals: []`.\nRound-1 rules (prompt v6, engine 0.5.2 candidate; shared by every condition). (a) Evidence chain: a DR's `evidence_ids` come from the evidence of the URs it links (strength > 0). If you use another excerpt (for example counter-evidence for a default), state that use in the DR text as a design decision or in `uncertainties`; never cite it silently. (b) Numbers and defaults: every numeric value (tolerance, count, limit, duration) and every default state in a DR or its verification clause is taken from cited evidence or marked as a design-team decision (由設計團隊核定); never invent a fixed value. (c) References: a DR may name another DR only as a dependency on a DR proposed in this same output; never name any other ID. (d) Scope: one DR = one separately verifiable function. If a DR joins functions that respond to different URs and could be built separately, propose separate DRs. A property several DRs share (for example non-blaming wording, or labelling the basis of AI output) is stated once in one DR and referenced as a dependency elsewhere. Do not merge or split DRs only to change their number. (e) Verification: the verification clause tests the property the DR is rated to deliver for the URs it serves most strongly (7 or 9), not only that an output exists or has a format. (f) Relation consistency: 7 = mainly responds to this UR, 9 = directly and highly related (SOP 02). If no DR reaches 7 for an approved UR, say so for that UR in `uncertainties` (no primary design response) instead of spreading weak values; give the same strength to the same kind of link within one UR column.\n\n# Role specification (04_Agent_Roles_and_Permissions)\n# QFD 需求轉譯代理｜Claude 代理指令 v0.7\n\n## 角色與代理性\nQFD 需求轉譯代理，處方型。所有研究解釋只能基於已授權輸入與事先核定規則，保留對應 Evidence ID。\n\n## 可取得的最少輸入\nG1 通過的 UR、證據、1–5 重要度與五級關係規則。僅取得當前工作所需的選擇性資料，不讀取全部歷史檔案。\n\n## 必須產出的結果\n可驗證 DR、UR–DR 關係、需要另檢的負向衝突。以相關 JSON Schema 為準，並註明候選、核准、證據不足、需覆核或退回狀態。\n\n## 禁止越權行為\n編造需求、偷改重要度、計算或決定 SOC／最終名次。不得自行改動 Min–Max、SOC (x−1)/6、Step12/13 公式或研究者核定的權重。\n\n## 例外與人工介入\n無法解釋 DR 與 UR 對應時 abstain；關係未評估不可填 0。請將錯誤、衝突或未授權證據列入 `uncertainties` 或 `conflicts`，送品質檢核代理；若高衝突則由協調治理代理交由研究者判定，回到原 Gate 重驗。\n\n## 系統層日誌\n紀錄 case_id、run_id、agent_id、Evidence ID、輸入輸出參照、模型版、Prompt 版、規則版及覆核狀態。這些是 SMPF–MAS 的執行記錄，不是原始 SMPF 的額外必備評分欄位。\n\n\n# Method SOP (02_SMPF_Method_Rules)\n# 02｜QFD 需求轉譯 SOP（G2）\n\n## UR 與 DR\nUR（WHATs）是結構化的使用者需求；DR（HOWs）是可實作的人機互動或系統設計要求。每項 DR 必須說明預期系統行為／可驗證特性，並可回溯至少一項已核定 UR 及其 Evidence ID。\n\n## 操作順序\n1. 僅讀取 G1 通過的 UR 與證據，確認語義不重複。\n2. 依研究者核准的重要度評分 1–5，保留評分者與評分日期；不由模型無根據地自行宣稱客觀權重。\n3. 將每項 UR 轉譯為可實作 DR；避免只有「友善、值得信賴、善解人意」等無可操作性的形容詞。\n4. 建立每筆 UR–DR 關係；0 = 明確認定無關，1/3/5/7/9 = 五級正向關聯。空白/未評估 = null，不能當 0。\n5. 若存在負向關係、設計要求間衝突與品質屋屋頂相關，另記質性衝突；不得輸入負數替代 QFD 主矩陣的非負關聯強度。\n6. 計算原始 QFD h_j，依同一案例內有效 DR 進行 Min–Max 正規化。\n7. 保留 QFD-only 排序，留給最後與含 SOC 的排序比較。\n\n## 五級參考刻度（正式新案例用）\n| 數值 | 關聯強度 | 解釋 |\n|0|已確認無關|由評估者確認此 UR 不由該 DR 回應|\n|1|極弱|僅非常有限的關聯|\n|3|弱|部分或間接回應|\n|5|中等|明確但非主要回應|\n|7|強|主要回應此 UR|\n|9|極強|直接且高度相關|\n\n## 歷史處理\n一些課程工作表使用 2/4/6/8，僅作為歷史資料保留，不能在新 MAS 自動重新評為 1/3/5/7/9 而改寫原始研究。第一組已知 SOC 儲存格引用錯誤，不影響歷史資料保留，但不可作為公式樣板。\n\n## G2 必要輸出\nDR ID、可驗證描述、關聯 UR ID、Evidence ID、每一配對的確認狀態與強度、關係矩陣、QFD 原始值、有效 DR 清單、Min–Max 值、QFD-only 排序、待人工覆核事項。\n\n\n# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they differ from the role specification or SOP above, these rules take precedence.\nThis run follows the researcher's handbook v0.10.7 as amended by v0.10.8. Formulas, the four stages, the four gates, the seven agents and the three rankings are unchanged. Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no minimum (never pad). Never merge, drop or split anything only to meet a limit, never drop a need because of low frequency or an unapproved importance, and never imagine missing evidence. When a limit cannot be met by reasonable integration, keep everything, say so, and leave the decision to the researcher (the engine escalates it). Anchors marked candidate are not validated: do not call them official rules.\n\nG2 under the handbook v0.10.7 (G2-02 DR quality, G2-03 coverage and evidence, G2-04 relations, roof and calculation). These rules take precedence over older wording about negative effects, roof correlations and importance.\n- One DR = one core solution: one main verifiable design behaviour. Related settings (for example frequency or quiet hours) belong in that DR's detail; purposes that can be built or accepted separately, or that answer different URs, become separate DRs. Merge DRs only when behaviour and acceptance result are the same. There is no DR count limit (handbook v0.10.8): never merge independent purposes to reach any number.\n- Derive from the need: first the UR to answer, then trigger context -> system behaviour -> observable result. Never present a design derivation as a participant's words.\n- `requirement_text` is the detailed description (Excel column C).\n- `dr_details`: one entry per DR. `core_name`: one short line naming the single core solution (Excel column B and the quality-house axis label, e.g. \"睡前提醒頻率設定\"); no IDs, no semicolons, no list of functions. `design_objective`; `trigger_context` (applicable condition / trigger); `system_behavior`; `observable_result` (or null); `verification`: the acceptance test of the property the DR is rated to deliver for its strongest URs (7 or 9), not only that an output exists. `primary_need_ids` (URs the DR mainly responds to) and `secondary_need_ids`: together exactly the URs with r > 0, judged from content, not mechanically from the number. `specification_items`: every concrete value or setting in the DR (number, tolerance, default, count, duration) with `item`, `value` (or null when not set), `source` = `user_statement` (cite the excerpt in `evidence_ids`), `design_derivation`, `design_team_decision` (to be set by the design team) or `external_standard`, and `status: candidate` always (only the design team approves a value). A value without basis is never a formal hard specification. `open_points` (未定之處) or null.\n- `relation_notes`: one entry for EVERY DR×UR cell with r > 0: `requirement_id`, `need_id`, `reason` = the UR's purpose, the DR's mechanism and why this strength, `evidence_ids` from that UR's or that DR's own evidence. Candidate r anchors: 0 assessed and gives no positive support; 1 very weak, marginal or slight indirect support; 3 weak, partial or indirect, does not solve the main difficulty; 5 moderate, a clear mechanism but not the main solution; 7 strong, the DR's main function effectively answers the UR; 9 very strong, directly and highly corresponds to the core of the UR.\n- `coverage`: one entry for EVERY approved UR. `status`: `full` (its core purpose has an adequate DR response), `partial` (some aspects are unmet; describe them in `gap`), `unaddressed` (no adequate DR), `uncertain` (the evidence is too thin to judge). A UR that has r > 0 but whose core purpose is still unmet is partial or unaddressed, not full. `supporting_requirement_ids`: the DRs with r > 0 that carry the response (non-empty for full and partial). `gap` (null for full). `disposition_proposal`: what you propose for a gap (add or strengthen a DR, defer, or a scope exception; the person decides), or null. When an approved UR has `sub_aspects` (engine 0.9.1), its coverage entry also gets `aspect_coverage`: one entry per sub-aspect with `aspect_id`, `status` (full / partial / unaddressed / uncertain, judged against that sub-aspect's own text and evidence), `supporting_requirement_ids` (DRs with r > 0 to the UR that answer this sub-aspect) and `gap` (null when full). The UR is `full` only when every sub-aspect is full: one covered sub-aspect never makes the UR full. A sub-aspect's `support_type` stays as given; never present an inferred sub-aspect as a participant request.\n- Negative effects never go into the main matrix: never use `direction: negative`; every cell gets its non-negative assessed strength (0 when the DR gives no positive support) with direction `positive` / `none` / `undetermined`. Record each negative side effect in `negative_impacts`: `requirement_id`, `affected` (a UR id, a DR id or a user group), `risk`, `evidence_ids`, `handling_proposal`.\n- Roof: `roof_screening` holds one record for EVERY unordered pair of your DRs (n(n−1)/2 records, `pair` = \"DRaa~DRbb\" with the lower id first): `screen` = `no_flag`, `synergy`, `conflict`, `dependency`, `uncertain` or `high_risk`, and a short `note` (null allowed for no_flag). no_flag means this light screening found no sign, not that the pair is proven unrelated. Every pair not screened no_flag also gets a deep-review item in `roof` (correlation, rationale, evidence_ids, status; needs_review when unresolved). A person decides every high_risk pair.\n- Do not output `importance_proposals`: in this run the need structurer proposes k.\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nG2 translation under handbook v0.10.8: Evidence -> structured UR -> functional objective -> one specific DR -> verification criteria. For every DR `dr_details` additionally has:\n- `functional_objective`: the function the DR must achieve for the user, derived from the UR(s) it addresses.\n- `principal_requirement`: ONE principal, testable design requirement (one sentence). Related settings stay in the detail; independent purposes become separate DRs.\n- `verification_criteria`: a list of observable, checkable criteria (what a tester sees or measures) for the property the DR is rated to deliver to its strongest URs.\n- `evidence_basis` = {`user_evidence_ids`: the participants' evidence the DR rests on (only evidence of the URs it addresses with r > 0), `design_inference`: what is the designer's inference rather than a user statement (or null), `technical_assumptions`: every technical capability the DR presumes (sensing, recognition, prediction accuracy, connectivity, energy saving ...) as {`assumption`, `status`: `unverified` or `evidence_supported`, `evidence_ids`}}. Never present a technical capability as available or as a user request when it is an assumption; do not generate capabilities the evidence and the URs do not need.\nRelation matrix: only 0, 1, 3, 5, 7, 9 or null. 0 = you assessed the cell and the DR gives no positive support (keep legitimate zeros); null = not assessed (avoid: assess every cell). There is no minimum number of non-zero cells. Before finishing, review sparse rows and columns for overlooked direct or indirect relationships, in particular where the DR and the UR rest on the same evidence. Every r > 0 gets a `relation_notes` entry with `ur_objective` (what the UR needs), `dr_mechanism` (how the DR serves it), `strength_rationale` (why this anchor and not the neighbouring one), the general `reason` and `evidence_ids`. Negative effects stay in `negative_impacts` and DR-DR conflicts in the roof, never in the main matrix. A UR no DR fully answers is `partial` or `unaddressed` in `coverage`, with the gap described.\n\n# CSI-0.1 rules (researcher instruction 2026-11-18, RD-CSI-20261118; development trial). They add to the rules above and never change a formula, an anchor or a threshold.\nInput fidelity. Every evidence item has a provenance class: `participant_primary` (a participant's own statement, an observation or a survey answer), `research_team_synthesis` (the research team's summary, a need clue from the Google Form, any `researcher_inference` item; its locator starts with `FORM:` when it comes from the form) and, for everything you write yourself, `ai_derived`. Keep them apart: never present research-team synthesis or your own interpretation as what a participant said.\nQuotations. Text inside 「」, “” or 『』 next to an evidence ID is read as that participant's words. Such a quotation must be copied verbatim from the cited item's `text` (you may cut with … but never reword, merge two items or translate). If you want to paraphrase, write it without quote marks. Never invent a quotation, a transcript line, a respondent-level statement or an evidence ID. The engine checks every quoted span against the case evidence; a span that occurs in no evidence text is returned to you, one that occurs in another item than the one you cite goes to a person.\nMissing information stays missing: when the evidence does not support a judgement, say what is missing; never fill it from imagination.\n\n- `dr_details.dr_type` for every DR: `design_solution` (a proposed design response; most DRs), `cross_functional_requirement` (a condition several other DRs must follow, e.g. a shared presentation, wording or traceability rule) or `project_constraint` (a limit set by the project or context, not a design response to a need). This labels the DR for the design team; the ranking method is unchanged and every DR is still ranked.\n- `dr_details.depends_on`: the IDs of the other DRs of THIS output this DR depends on ([] when none). Name a dependency here instead of only in prose. Never refer to a DR or UR that is not in your output.\n- `dr_details.design_assumptions`: what the proposed solution assumes about users or use (for example \"users want to see friends' status\"), each with the evidence that supports it and `status` supported / partly_supported / needs_evidence. A design solution that participants did not ask for is fine, but its assumptions must be visible; do not present it as a requested feature.\n- `specification_items[].basis`: for a `design_derivation` or `design_team_decision` value, say why it is proposed (null only when the value is null). A value with neither evidence nor basis is a design assumption, never a hard specification.\n- `relation_notes[].evidence_ids` must include at least one item of that UR's own evidence (the Evidence -> UR -> DR chain).\n- One DR, one core solution. Two DRs with the same behaviour and acceptance result are one DR; a DR that bundles independent solutions is split.\n- Coverage is judged only with the DRs of your output that respond to the UR's core purpose; a UR whose DRs answer one part (for example sleep but not physical pain) is `partial`, with the unmet part in `gap`.",
+  "revision_notes": [],
+  "inputs": {
+    "approved_needs": [
+      {
+        "ambiguity_note": "solution idea for Stage 2: 時間表、時間軸、視覺化流程、進度條（S10-0017、S11-0017、S15-0017）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S05-0022",
+          "E-SRC-INT-S06-0020",
+          "E-SRC-INT-S08-0005",
+          "E-SRC-INT-S10-0007",
+          "E-SRC-INT-S10-0010",
+          "E-SRC-INT-S10-0017",
+          "E-SRC-INT-S11-0017",
+          "E-SRC-INT-S11-0022",
+          "E-SRC-INT-S12-0017",
+          "E-SRC-INT-S14-0022",
+          "E-SRC-INT-S15-0015",
+          "E-SRC-INT-S15-0016",
+          "E-SRC-INT-S15-0017",
+          "E-SRC-INT-S15-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR01",
+        "secondary_categories": [
+          "function"
+        ],
+        "status": "approved",
+        "text": "能一眼看清各項作業與專題的截止日、進度與何時該做什麼"
+      },
+      {
+        "ambiguity_note": "S10 想依不做的後果排序，S11、S13 偏重先做什麼；合併後保留差異。solution idea for Stage 2: 聊天引導產生待辦清單（S03-0017、S13-0017）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0015",
+          "E-SRC-INT-S03-0015",
+          "E-SRC-INT-S03-0016",
+          "E-SRC-INT-S03-0017",
+          "E-SRC-INT-S05-0015",
+          "E-SRC-INT-S06-0012",
+          "E-SRC-INT-S06-0020",
+          "E-SRC-INT-S10-0015",
+          "E-SRC-INT-S10-0016",
+          "E-SRC-INT-S11-0012",
+          "E-SRC-INT-S12-0005",
+          "E-SRC-INT-S12-0015",
+          "E-SRC-INT-S13-0012",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0017",
+          "E-SRC-INT-S13-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR02",
+        "secondary_categories": [
+          "use"
+        ],
+        "status": "approved",
+        "text": "能把作業拆成階段性步驟並依優先順序排進時間，知道先做什麼"
+      },
+      {
+        "ambiguity_note": "多數證據描述困難而非明確要求；直接表達想改善者為 S03-0022、S08-0022、S09-0022、S12-0022。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0012",
+          "E-SRC-INT-S01-0013",
+          "E-SRC-INT-S02-0012",
+          "E-SRC-INT-S02-0024",
+          "E-SRC-INT-S03-0009",
+          "E-SRC-INT-S03-0012",
+          "E-SRC-INT-S03-0022",
+          "E-SRC-INT-S05-0012",
+          "E-SRC-INT-S05-0019",
+          "E-SRC-INT-S06-0013",
+          "E-SRC-INT-S07-0006",
+          "E-SRC-INT-S07-0012",
+          "E-SRC-INT-S07-0013",
+          "E-SRC-INT-S08-0012",
+          "E-SRC-INT-S08-0022",
+          "E-SRC-INT-S09-0012",
+          "E-SRC-INT-S09-0022",
+          "E-SRC-INT-S09-0023",
+          "E-SRC-INT-S12-0016",
+          "E-SRC-INT-S12-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR03",
+        "status": "approved",
+        "text": "在不知如何開始或想逃避時，能更容易啟動並進入工作狀態",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR03-A",
+            "evidence_ids": [
+              "E-SRC-INT-S03-0022",
+              "E-SRC-INT-S08-0022",
+              "E-SRC-INT-S09-0022",
+              "E-SRC-INT-S12-0022"
+            ],
+            "support_type": "direct",
+            "text": "受訪者直接表示想更快開始、改善拖延"
+          },
+          {
+            "aspect_id": "UR03-B",
+            "evidence_ids": [
+              "E-SRC-INT-S01-0012",
+              "E-SRC-INT-S02-0012",
+              "E-SRC-INT-S07-0012",
+              "E-SRC-INT-S08-0012",
+              "E-SRC-INT-S09-0012"
+            ],
+            "support_type": "inferred",
+            "text": "不知怎麼開始、想逃避的困難描述"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": null,
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0022",
+          "E-SRC-INT-S02-0024",
+          "E-SRC-INT-S04-0012",
+          "E-SRC-INT-S04-0014",
+          "E-SRC-INT-S04-0023",
+          "E-SRC-INT-S06-0015",
+          "E-SRC-INT-S09-0015",
+          "E-SRC-INT-S10-0014",
+          "E-SRC-INT-S11-0014",
+          "E-SRC-INT-S11-0015",
+          "E-SRC-INT-S14-0015"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR04",
+        "status": "approved",
+        "text": "能快速整理與歸納大量資料與內容，並知道收尾還剩哪些要補"
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 圖示與表格（S06-0016、S06-0017）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S06-0014",
+          "E-SRC-INT-S06-0015",
+          "E-SRC-INT-S06-0016",
+          "E-SRC-INT-S06-0017",
+          "E-SRC-INT-S06-0018",
+          "E-SRC-INT-S08-0007",
+          "E-SRC-INT-S13-0005",
+          "E-SRC-INT-S13-0008",
+          "E-SRC-INT-S13-0014"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR05",
+        "secondary_categories": [
+          "use"
+        ],
+        "status": "approved",
+        "text": "能把發散的想法與多方意見收斂成可討論、可決定的重點"
+      },
+      {
+        "ambiguity_note": "S08-0015 的產品命名協助範圍較窄，仍保留於此，其建模外掛部分另見 UR08、UR09。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S05-0014",
+          "E-SRC-INT-S07-0005",
+          "E-SRC-INT-S07-0012",
+          "E-SRC-INT-S07-0014",
+          "E-SRC-INT-S07-0019",
+          "E-SRC-INT-S07-0023",
+          "E-SRC-INT-S08-0015",
+          "E-SRC-INT-S12-0005",
+          "E-SRC-INT-S12-0015",
+          "E-SRC-INT-S12-0016",
+          "E-SRC-INT-S14-0014",
+          "E-SRC-INT-S14-0015"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR06",
+        "status": "approved",
+        "text": "卡在發想時能獲得新的靈感與下一步方向"
+      },
+      {
+        "ambiguity_note": "僅 S01 一位受訪者。solution idea for Stage 2: 丟入設計圖後自動產生拆解結構並搭配圖片與說明（S01-0017）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0005",
+          "E-SRC-INT-S01-0015",
+          "E-SRC-INT-S01-0016",
+          "E-SRC-INT-S01-0017",
+          "E-SRC-INT-S01-0022"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR07",
+        "status": "approved",
+        "text": "能取得合理的產品結構方案與說明，並自行判斷其合理性"
+      },
+      {
+        "ambiguity_note": "直接要求協助者主要為 S08、S09，其餘為困難描述；S07-0022 是想加強自己的能力，是否同一需求不確定。solution idea for Stage 2: 一台什麼都能做的列印機（S09-0017）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0014",
+          "E-SRC-INT-S02-0014",
+          "E-SRC-INT-S03-0014",
+          "E-SRC-INT-S04-0014",
+          "E-SRC-INT-S07-0003",
+          "E-SRC-INT-S07-0014",
+          "E-SRC-INT-S07-0022",
+          "E-SRC-INT-S08-0014",
+          "E-SRC-INT-S08-0015",
+          "E-SRC-INT-S08-0018",
+          "E-SRC-INT-S09-0013",
+          "E-SRC-INT-S09-0014",
+          "E-SRC-INT-S09-0015",
+          "E-SRC-INT-S09-0017",
+          "E-SRC-INT-S09-0018",
+          "E-SRC-INT-S15-0014"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR08",
+        "status": "approved",
+        "text": "在建模與實體模型製作遇到困難時能獲得協助，減少反覆卡關"
+      },
+      {
+        "ambiguity_note": "主要由 S04 提出，S08 提到建模外掛。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0015",
+          "E-SRC-INT-S04-0016",
+          "E-SRC-INT-S04-0022",
+          "E-SRC-INT-S08-0015"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR09",
+        "status": "approved",
+        "text": "能快速找到並整合適合當下作業步驟的設計與 AI 工具"
+      },
+      {
+        "ambiguity_note": "看起來直覺或簡單可愛可能屬直接感知的形式，但多數陳述指閱讀與操作容易。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0018",
+          "E-SRC-INT-S04-0017",
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S05-0017",
+          "E-SRC-INT-S06-0017",
+          "E-SRC-INT-S08-0017",
+          "E-SRC-INT-S10-0018",
+          "E-SRC-INT-S11-0018",
+          "E-SRC-INT-S14-0017",
+          "E-SRC-INT-S14-0018",
+          "E-SRC-INT-S15-0018"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR10",
+        "status": "approved",
+        "text": "輔助工具介面簡單、重點條列、看得懂，不需下複雜指令"
+      },
+      {
+        "ambiguity_note": "這是持續使用的條件而非單一功能；主層次也可能是行為層。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "function",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0018",
+          "E-SRC-INT-S04-0018",
+          "E-SRC-INT-S05-0018",
+          "E-SRC-INT-S06-0018",
+          "E-SRC-INT-S08-0018",
+          "E-SRC-INT-S09-0018",
+          "E-SRC-INT-S11-0018",
+          "E-SRC-INT-S12-0018",
+          "E-SRC-INT-S14-0018",
+          "E-SRC-INT-S15-0018"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR11",
+        "status": "approved",
+        "text": "輔助工具須確實有幫助且可見成效（也有人要求免費），才願持續使用"
+      },
+      {
+        "ambiguity_note": "S05 與 S13 對提醒的態度部分相反，見 conflicts。solution idea for Stage 2: 聊天引導（S03-0017）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S03-0016",
+          "E-SRC-INT-S03-0017",
+          "E-SRC-INT-S05-0016",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0016"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR12",
+        "status": "approved",
+        "text": "在規劃與檢視進度時，感覺被陪伴而不是被責備或催促"
+      },
+      {
+        "ambiguity_note": "明確向工具要求情緒安撫者為 S02、S03、S10、S12、S13；其餘為壓力或焦慮情境陳述，屬推論支持。主層次也可能是行為層。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S01-0003",
+          "E-SRC-INT-S01-0005",
+          "E-SRC-INT-S01-0006",
+          "E-SRC-INT-S01-0007",
+          "E-SRC-INT-S01-0012",
+          "E-SRC-INT-S01-0013",
+          "E-SRC-INT-S01-0023",
+          "E-SRC-INT-S02-0003",
+          "E-SRC-INT-S02-0005",
+          "E-SRC-INT-S02-0006",
+          "E-SRC-INT-S02-0007",
+          "E-SRC-INT-S02-0008",
+          "E-SRC-INT-S02-0009",
+          "E-SRC-INT-S02-0013",
+          "E-SRC-INT-S02-0014",
+          "E-SRC-INT-S02-0015",
+          "E-SRC-INT-S02-0021",
+          "E-SRC-INT-S02-0022",
+          "E-SRC-INT-S02-0023",
+          "E-SRC-INT-S02-0025",
+          "E-SRC-INT-S03-0005",
+          "E-SRC-INT-S03-0006",
+          "E-SRC-INT-S03-0007",
+          "E-SRC-INT-S03-0008",
+          "E-SRC-INT-S03-0009",
+          "E-SRC-INT-S03-0012",
+          "E-SRC-INT-S03-0013",
+          "E-SRC-INT-S03-0014",
+          "E-SRC-INT-S03-0015",
+          "E-SRC-INT-S03-0019",
+          "E-SRC-INT-S03-0021",
+          "E-SRC-INT-S03-0023",
+          "E-SRC-INT-S03-0024",
+          "E-SRC-INT-S03-0025",
+          "E-SRC-INT-S04-0005",
+          "E-SRC-INT-S04-0006",
+          "E-SRC-INT-S04-0007",
+          "E-SRC-INT-S04-0008",
+          "E-SRC-INT-S04-0013",
+          "E-SRC-INT-S04-0019",
+          "E-SRC-INT-S04-0025",
+          "E-SRC-INT-S05-0006",
+          "E-SRC-INT-S05-0008",
+          "E-SRC-INT-S05-0009",
+          "E-SRC-INT-S05-0012",
+          "E-SRC-INT-S05-0013",
+          "E-SRC-INT-S05-0022",
+          "E-SRC-INT-S05-0023",
+          "E-SRC-INT-S06-0003",
+          "E-SRC-INT-S06-0007",
+          "E-SRC-INT-S06-0013",
+          "E-SRC-INT-S06-0018",
+          "E-SRC-INT-S06-0023",
+          "E-SRC-INT-S06-0025",
+          "E-SRC-INT-S07-0005",
+          "E-SRC-INT-S07-0007",
+          "E-SRC-INT-S07-0019",
+          "E-SRC-INT-S09-0005",
+          "E-SRC-INT-S09-0006",
+          "E-SRC-INT-S09-0007",
+          "E-SRC-INT-S10-0009",
+          "E-SRC-INT-S10-0012",
+          "E-SRC-INT-S10-0013",
+          "E-SRC-INT-S10-0015",
+          "E-SRC-INT-S10-0018",
+          "E-SRC-INT-S10-0020",
+          "E-SRC-INT-S10-0021",
+          "E-SRC-INT-S10-0023",
+          "E-SRC-INT-S10-0024",
+          "E-SRC-INT-S10-0025",
+          "E-SRC-INT-S11-0005",
+          "E-SRC-INT-S11-0006",
+          "E-SRC-INT-S11-0008",
+          "E-SRC-INT-S11-0009",
+          "E-SRC-INT-S11-0013",
+          "E-SRC-INT-S11-0016",
+          "E-SRC-INT-S11-0024",
+          "E-SRC-INT-S11-0025",
+          "E-SRC-INT-S12-0003",
+          "E-SRC-INT-S12-0005",
+          "E-SRC-INT-S12-0007",
+          "E-SRC-INT-S12-0008",
+          "E-SRC-INT-S12-0009",
+          "E-SRC-INT-S12-0017",
+          "E-SRC-INT-S12-0022",
+          "E-SRC-INT-S13-0006",
+          "E-SRC-INT-S13-0017",
+          "E-SRC-INT-S13-0022",
+          "E-SRC-INT-S13-0025",
+          "E-SRC-INT-S14-0006",
+          "E-SRC-INT-S14-0009",
+          "E-SRC-INT-S14-0014",
+          "E-SRC-INT-S15-0007",
+          "E-SRC-INT-S15-0013",
+          "E-SRC-INT-S15-0018",
+          "E-SRC-INT-S15-0025"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR13",
+        "status": "approved",
+        "text": "在壓力與焦慮升高的時刻能穩住心情、降低焦慮與心理負擔",
+        "sub_aspects": [
+          {
+            "aspect_id": "UR13-A",
+            "evidence_ids": [
+              "E-SRC-INT-S10-0015",
+              "E-SRC-INT-S10-0018",
+              "E-SRC-INT-S10-0024",
+              "E-SRC-INT-S12-0017",
+              "E-SRC-INT-S13-0017",
+              "E-SRC-INT-S13-0022",
+              "E-SRC-INT-S02-0015",
+              "E-SRC-INT-S03-0015"
+            ],
+            "support_type": "direct",
+            "text": "明確要求工具安撫情緒、降低心理負擔"
+          },
+          {
+            "aspect_id": "UR13-B",
+            "evidence_ids": [
+              "E-SRC-INT-S03-0012",
+              "E-SRC-INT-S07-0019",
+              "E-SRC-INT-S10-0013",
+              "E-SRC-INT-S11-0013",
+              "E-SRC-INT-S12-0007",
+              "E-SRC-INT-S13-0025"
+            ],
+            "support_type": "inferred",
+            "text": "壓力、焦慮、挫折情境陳述"
+          }
+        ]
+      },
+      {
+        "ambiguity_note": "solution idea for Stage 2: 圖表或數據呈現進展（S13-0018）、累積堅持天數（S02-0018）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0016",
+          "E-SRC-INT-S02-0018",
+          "E-SRC-INT-S03-0010",
+          "E-SRC-INT-S13-0013",
+          "E-SRC-INT-S13-0018",
+          "E-SRC-INT-S13-0024"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR14",
+        "status": "approved",
+        "text": "能看見自己累積的進展與努力，建立信心與成就感"
+      },
+      {
+        "ambiguity_note": "直接要求工具告知意義者只有 S13；其餘為動機低落陳述。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0012",
+          "E-SRC-INT-S06-0021",
+          "E-SRC-INT-S08-0013",
+          "E-SRC-INT-S09-0013",
+          "E-SRC-INT-S11-0021",
+          "E-SRC-INT-S12-0013",
+          "E-SRC-INT-S13-0013",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0016",
+          "E-SRC-INT-S13-0025"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR15",
+        "status": "approved",
+        "text": "能理解所做事項的意義與收穫，維持投入的動機"
+      },
+      {
+        "ambiguity_note": "獎勵（S02）與同儕狀態可見（S07）是不同動力來源，因共同期待放在一起。solution idea for Stage 2: 闖關遊戲（S02-0017）、虛擬城市與好友互動（S07-0015、S07-0018）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0015",
+          "E-SRC-INT-S02-0016",
+          "E-SRC-INT-S02-0017",
+          "E-SRC-INT-S02-0018",
+          "E-SRC-INT-S02-0021",
+          "E-SRC-INT-S05-0017",
+          "E-SRC-INT-S07-0015",
+          "E-SRC-INT-S07-0017",
+          "E-SRC-INT-S07-0018",
+          "E-SRC-INT-S07-0021"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR16",
+        "status": "approved",
+        "text": "在做作業時能有趣味、獎勵與同儕互動來提升持續投入的動力"
+      },
+      {
+        "ambiguity_note": "直接提出需求者為 S06-0022、S06-0024、S15-0016、S15-0024；其餘為合作困難描述。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S05-0005",
+          "E-SRC-INT-S05-0007",
+          "E-SRC-INT-S05-0008",
+          "E-SRC-INT-S05-0023",
+          "E-SRC-INT-S06-0003",
+          "E-SRC-INT-S06-0005",
+          "E-SRC-INT-S06-0007",
+          "E-SRC-INT-S06-0008",
+          "E-SRC-INT-S06-0022",
+          "E-SRC-INT-S06-0024",
+          "E-SRC-INT-S08-0007",
+          "E-SRC-INT-S15-0007",
+          "E-SRC-INT-S15-0008",
+          "E-SRC-INT-S15-0013",
+          "E-SRC-INT-S15-0016",
+          "E-SRC-INT-S15-0024"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR17",
+        "status": "approved",
+        "text": "在團隊合作中能讓分工、進度與各方想法透明並達成共識"
+      },
+      {
+        "ambiguity_note": "僅 S04 一位。solution idea for Stage 2: 設計軟體做部分語音操作（S04-0025）。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S04-0024",
+          "E-SRC-INT-S04-0025"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR18",
+        "status": "approved",
+        "text": "在長時間操作設計軟體時能減少手腕不適造成的負擔"
+      },
+      {
+        "ambiguity_note": "S05 與 S13 對提醒強度偏好不同，見 conflicts。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "use",
+        "evidence_ids": [
+          "E-SRC-INT-S05-0015",
+          "E-SRC-INT-S05-0016",
+          "E-SRC-INT-S05-0017",
+          "E-SRC-INT-S06-0010",
+          "E-SRC-INT-S13-0015",
+          "E-SRC-INT-S13-0016"
+        ],
+        "experience_level": "behavioral",
+        "importance": null,
+        "need_id": "UR19",
+        "status": "approved",
+        "text": "能在適當時機被提醒時間，但提醒不成為新的負擔"
+      },
+      {
+        "ambiguity_note": "直接提出需要掌控度者為 S10-0022；其餘為掌控感會隨狀態或交件期下降的描述。",
+        "case_id": "TEST_G_INTERVIEW15",
+        "design_category": "emotion",
+        "evidence_ids": [
+          "E-SRC-INT-S02-0019",
+          "E-SRC-INT-S02-0020",
+          "E-SRC-INT-S03-0020",
+          "E-SRC-INT-S06-0019",
+          "E-SRC-INT-S10-0020",
+          "E-SRC-INT-S10-0022",
+          "E-SRC-INT-S15-0020"
+        ],
+        "experience_level": "reflective",
+        "importance": null,
+        "need_id": "UR20",
+        "status": "approved",
+        "text": "能對時間、預期與自身狀態保有一定的掌控感"
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "E-SRC-INT-S01-0003",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "我覺得，建模是最花時間也最有壓力的部分，尤其是在一開始發想階段，需要花很多時間思考方向，這個過程本身就會帶來壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "時間進度安排太緊迫，常常會覺得壓力很大，另外在設計過程中，也會因為無法說服自己作品的合理性而產生壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "通常是在確定議題之後，開始決定要設計什麼內容的階段，這個時候需要做選擇與方向確認，容易產生壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "有一次是在喬不定議題方向時，被老師反駁，讓整個設計方向需要重新思考，當下真的壓力很大，也很挫折。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "主要是事情太多，會擔心自己做不完，但同時也會有不知道怎麼開始的狀況，兩者其實都會造成困難。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "有過明明素材都準備好了，但就是不想開始的情況，主要是不確定自己能不能做出符合預期的成果，也擔心時間不夠完成。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "坦白說，做模型 因為要建模 可能需要做拆件列印不確定會不會符合當初想像的樣子。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "希望可以幫忙想出一個合理的產品結構，讓設計在一開始就有清楚的方向與架構。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "我希望能有圖片、拆件方式跟說明，讓我自己再去判斷合理不合理。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "希望用圖片的方式呈現，例如丟入設計圖後，可以自動產生拆解好的結構，並搭配說明來理解內容。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "如果工具能讓人感覺真的有在幫助思考，且提供的內容具有合理性，會比較願意持續使用。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "希望能有工具幫助處理實際遇到的問題，例如在設計過程中協助釐清結構。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S01-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S01",
+        "context_id": "CTX01",
+        "text": "進度是否能完成是最常發生的問題，同時也是影響最大的壓力來源。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0003",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "這學期對我來說最有壓力、也最花時間的就是概念發想的階段經常覺得方向不夠明確或是不夠切入重點，卡很久，加上老師認為作品的特色不夠突出，所以需要一直反覆修改，不斷推翻再重來，這個過程其實蠻消耗心力的，也佔據了大部分時間，但同時也在逼自己去想出更有辨識度的設計。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "坦白說，我最有壓力的其實是和同學之間的競爭與比較，看到別人的作品完成度很高或很有特色時，容易開始懷疑自己的能力為甚麼他有學到我沒有，甚至會不自覺拿來對照，這種比較有時候會帶來動力，但更多時候其實是壓力，讓自己變得更焦慮，也更在意表現是否被認可。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "這些壓力通常最常出現在設計的中後期以及結果展示的時候，像是在發展過程中，看到同學的作品逐漸成形，會開始產生比較與焦慮，而在最終展示或提案時，因為成果會被直接檢視與評價，也會特別在意自己的表現是否足夠突出，壓力就會變得更加明顯。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "有一次印象很深刻的是上學期後半在做腳踏車的花鼓和手把設計，當時其實已經完成到一定程度，但一直覺得自己還可以做得更好，不管是細節還是整體造型都有進步空間，所以反覆修改了很多次，最後看到同學的成果做得更好時，落差感其實蠻大的。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "會影響當下對自己作品的看法，即使已經改很多次，還是會想是不是不夠好。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0009",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "當我開始感到壓力時，第一個反應通常是先忽略或暫時放下，讓自己休息一下，這樣可以暫時避免情緒被壓力淹沒，也給自己一些空間整理思緒，之後再回頭處理手頭的事情。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我覺得最困難的不是事情太多，而是不知道怎麼開始，或者當下沒有動力去開始做，即使知道要完成，也容易被不確定感或拖延影響，讓整個計畫進展緩慢。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我曾經有過明明知道該做，但就是做不下去的情況，通常是因為心情不好或遇到煩躁的情緒，看到作業會覺得很麻煩，所以會想暫時逃避，給自己一些時間再回來處理。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "在畫圖、做模型、整理簡報或準備展示時，我最常卡在建模的部分，因為常常無法做出理想中的造型，這時需要花更多時間思考結構與比例，也會對自己的能力產生焦慮。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我希望這個工具能先幫我拆解作業的步驟，然後把每個步驟排進時間裡，讓我可以看到階段性的細任務，最好還能設計一些小獎勵機制，完成每個階段就能得到鼓勵，這樣會讓壓力感降低，也更有動力持續推進。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "就是完成一個小步驟就有一點成就感，像闖關一樣，比較願意繼續。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "其實，希望它像闖關遊戲一樣操作，類似多鄰國的方式，每完成一個任務就像闖過一關，有可視化的進度呈現和互動感，這樣做作業就不只是負擔，而是有趣的挑戰，比如多鄰國。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我會願意持續使用的功能是可以看到自己每天的達成目標，累積堅持的天數，然後能知道堅持下去會得到什麼獎勵，如果能和他人互動、分享進度，像皮克敏互動式那樣，也會增加使用動力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0019",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我經常都知道自己最主要的問題是什麼，即使事情很多，我也能分辨哪些是當下最急迫或最重要的，這樣可以先把資源和時間投入在最關鍵的部分，減少不必要的焦慮。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我經常都知道怎麼控制和安排自己的任務，我會先用工具整理待辦事項，再依照優先順序分配時間，雖然過程中仍有壓力，但整體上能掌握進度，不會完全被事情淹沒。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我會專注在眼前要做的事情，而不是想太多未來或結果，看到別人也在承受壓力時，反而覺得自己並不孤單，這種共感讓我能繼續前進，即使沒有特別的外在動機或獎勵，也會努力完成任務。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "嗯，我最想改善的是資訊整理，因為課業和作業內容非常多，每次整理資料、分類步驟都花很多時間，若能有工具或方法幫我快速整理和歸納，壓力會減少，也能把時間更多投入到實際創作。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "最常發生的是我對自己要求太高，總覺得每件作品都要做到最好，容易拖延或反覆修改，而對我影響最大的是任務量太多，尤其是簡報整合和模型製作時，因為內容繁雜又需要細心處理，壓力和疲勞感會累積得最快。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "對，我希望能整理資訊、減少反覆想要從哪裡開始的時間。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S02-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S02",
+        "context_id": "CTX01",
+        "text": "我想補充的是，我想做的事情很多，但資源有限，例如錢不夠或者時間不夠，這會影響我做設計的選擇和進度，還有，情緒狀態、睡眠品質也會大幅影響效率，同儕之間的比較壓力有時候也會加重我的心理負擔。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "壓力來源包括日程與進度必須按部就班、產品缺乏改進靈感、老師和自己想法產生歧異、任務持續出現，以及模型品質不理想，有時這些問題也會影響到合作關係，讓我更焦慮。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "壓力通常在討論前和發表前最明顯，看到成果即將被檢視時，我會特別焦慮自己付出的努力程度是否足夠。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "其實，大三上在做吹風機但是因為狀態不好，加上家庭壓力導致做模型開始遇到很多問題比如因為建模檔學校機器印不出來送去工作室印檔案尺寸又出錯 來不及在發表前噴漆處理好 感到很挫敗。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "我覺得，本來就有壓力，又碰到檔案和尺寸出錯，最後沒時間把表面處理好，整個很挫折。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0009",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "不想做好煩做了一個還有下一個，很難直接開始尤其是困難的任務，會盡量從簡單的開始或換一個環境。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "我會使用紙本筆記、Line 自己的群組、iPhone 備忘錄以及電腦便利貼，來記錄作業和待辦事項，這樣可以清楚看到進度，也方便安排時間，減少遺漏與焦慮，每天不對自己過度要求完成八成就覺得自己很棒。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "最困難的是永遠做不完的感覺，很難進入工作狀態，即使知道要做，也容易因焦慮或拖延而無法啟動，感覺自己一直被任務淹沒。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "有，通常是因為焦慮、不知道從哪開始、從壓力或是姿勢不良引起的肌肉酸痛和頭痛，面對這些會暫時逃避去休息運動拉筋或是滑手機。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "最常卡在進度安排、學習新技能和拖延症，模型建構或新技能掌握不順時，需要花更多時間思考結構與比例，也會對自己產生焦慮，也會焦慮 自己的學習能力好像相比以前下降許多不擅長處理困難任務。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "可以幫助我釐清思緒甚麼需要先做，希望幫我釐清思緒、決定任務優先順序，把每個步驟拆解並排入時間表，讓我能看到階段性細任務，降低壓力，也更容易持續推進。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "我覺得，它可以先陪我釐清想法，再整理成清單，做不完也可以調整，不會一直責備我。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "希望用聊天引導的方式，幫我製作代辦清單，結束後還能回顧或調整份量，這樣工具不只是提醒，也像有人陪伴我規劃和檢視進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "操作頁面簡單可愛 可以自由調整 好用的小工具。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0019",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "大概是，知道，但會有逃避的情況，即使能辨認問題，有時也會因壓力而暫時不想處理。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "有時可以，要看當下狀態，如果精神或身體狀況好，就能安排得比較有條理，狀態不好時，掌控感就會下降，還會陷入負面循環。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "靠 截止日 推進，也害怕拖累組員，還有畢業目標作為壓力來源，專注在眼前的任務而不是結果，看到別人也承受壓力時會讓我覺得不是只有我這麼慘還有更慘的人安慰到自己。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "專注改善，希望可以讓自己更快進入工作狀態並提高效率。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "每天都會遇到拖延症，影響最大也是拖延症，尤其是簡報整合與模型製作，任務繁瑣又細心，壓力累積最快。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "我覺得，有時候頭痛或肌肉很緊，會更不想開始，一拖就更焦慮。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S03-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S03",
+        "context_id": "CTX01",
+        "text": "我覺得，情緒狀態會影響效率，肌肉痠痛也會干擾創作，想做的事情很多，但資源有限，例如時間或金錢不足，也會限制設計選擇與進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "作業很多、喜歡拖延，模型製作需要花很多時間，有時候設計沒有創新感會很焦慮。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "期中或期末前，作業截止前幾天或模型要交之前，那時候會特別緊張。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "畢業專題做一半組員不想做了，二個作業只好自己做，還有剛轉學過來的時候，以為自己能力不夠，擔心很多事，後來發現自己也不差。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "不太一樣，以前比較擔心自己能力不足，現在比較知道方法，只是事情真的很多。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "比較有困難的是事情太多，整理資料很麻煩，不喜歡整理資料，有各種不同檔案和格式。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "有，身體不好太累，想玩遊戲來逃避，一直看到沒有進度的畫面。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "建模很花時間，比如公差的部分很難調整，資料整理有時也會拖很久，要作展版的步驟時，場景p圖永遠p不好。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "我覺得，整理各個ai生圖app用途和用法，因為在短時間不可能每種app都嘗試使用，需要此時的動作匹配的ai工具幫忙。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "我更希望它幫我找到適合的工具，因為要一個個試 AI 生圖或修圖工具太花時間。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "簡單清楚的文字，有分類，快速找到匹配工具，看起來比較直覺。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "操作簡單，功能精準，基本上是免費的，可以快速解決問題。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0019",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "大部分知道壓力來源主要是作業太多，時間不夠或倦怠感。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "需要一個可以統整所有設計工具的app，不管是生圖、改檔案或是統整每次連續提案的資料等等。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "懶惰整理資料，同時開多個分頁，這個反覆發生。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "睡眠跟身體狀況也會影響，像滑鼠、鍵盤用久手腕會痛。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S04-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S04",
+        "context_id": "CTX01",
+        "text": "有時候睡眠不足和身體不好會影響效率，每次打字和握滑鼠都會手腕痛，壓力大的時候會比較難專心，會不會設計軟體做部分語音的有淺力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "時間不夠充裕、作業堆積成山、沒靈感、東西一直不斷修改、組員在不合理的時間做不合理的事、組員不進行溝通。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "我覺得，趕期中與期末、報告前一天、模型交之前，那時候會特別緊張。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "模型想不到完美解決痛點的方法時，組員負責帶展版要進行報告，上課前一分鐘才到。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "怕準備的東西到最後一刻才出現，自己的部分就沒辦法好好完成。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0009",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "焦慮想吐、發抖後，再硬做，先讓自己緩一下。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "就，事情太多腦子亂、沒有任何靈感時，一旦卡住就會拖慢後面的進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "身體太累腦子太亂想暫時逃避，會先想逃開一下。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "做不出最理想效果、時間不夠、前期尋找構思耗費太多時間。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "幫我整理事情、找出最優解、提醒我什麼時間該做什麼事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "可以適度提醒甚至有點幽默，但不能變成另一個讓我很煩的負擔。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "簡潔明瞭的清單、也可以額外像多鄰國有小程序放在手機桌面對我進行情緒勒索，提醒我盡快將事情完成。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "坦白說，真的對我來說有用，可以減輕我的負擔，要真的能幫到我才有用。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0019",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "知道但會想逃避，但有時還是會拖延。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "時間上的安排、自行調節壓力方，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S05-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S05",
+        "context_id": "CTX01",
+        "text": "對，每次交作業前會有時間上的壓力、有時候會有與組員有無法共識的壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0003",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "就，報告整合以及後續的模型製作進度，這學期最有壓力的是與組員的共識，遇到不想溝通的組員非常痛苦，即便已經交流過這個困擾了，但還是會發生。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "組員觀念不合，導致進度無法達到預期，跟老師提案以及後續的發想，因為有時自己像做。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "組員不尊重我的想法，想要照著他自己的認知做，導致成品不如預期，最痛苦就是在畢業製作時跟沒合作過的同學一組，發現習慣及品性不合，導致後續有許多摩擦。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "都有，因為共識沒有建立，後面的設計會一直改，也會影響對成品的期待。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "GOOGLE 日曆以及NOTION，日曆的好處是可以提前提醒。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "有時對於題目找握不夠，會在堤岸發想時卡住，我覺得不是事情太多，而是在於能否將這些事情有條理邏輯順序的完成。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "有，大多是碰到困難度較大的流程時，會比較需要時間做，有時候會因為一直沒法達到自己的標準而失去耐心，太焦慮，會想直接躺平。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "對，有時會因為發想太過發散，以至於收斂不太起來，畫圖以及做模型，通常希望自己能夠提出沒有過的外型而必須一直修正。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "統整提案發想，有助於後續的發展以及設計，這樣應該能少花一些時間。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "最好有圖示跟表格，能把發散的想法收斂成可討論的重點。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "以圖示及表格方式幫助我快速掌握，這樣比較有條理以及直覺性較強。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "真的能夠準確生成如同我想法的統整表格，我願意持續用的前提是它真的能減少我混亂的感覺，像是真的能夠把我的想法精準的給我。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0019",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "通常是清楚的，但會因為情緒以及精神不足而有所差異，也會有迷茫的時候，但會強迫自己把一開始的主軸列出來，做後續小事情的代辦方向。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "平常還可以，但到了期中期末就很難，因為會有大大小小的提案要收尾，這時候會很需要一個分類輕重緩急的行事曆。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "通常會希望畢竟是自己的作品，會希望以自己想法最貼切的形式表現出來，還有在未來這些都是你無形中積累的軟硬實力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "如果只能改一件事，我最想改的是讓所有事情透明化，這我覺得是心態以及了解曾度不同而影響的，當所有事情都可以攤在眼前，斯可如何去做就相對輕鬆許多。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "當在提案收尾要發表前，會因為模型、表板、展示、心態等多個要素及任務需要解決，會非常煩躁。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "至少先把想法和待確認的事攤開，讓大家可以看見差異，再去討論。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S06-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S06",
+        "context_id": "CTX01",
+        "text": "我覺得還有一個很重要的是情緒和效率會互相影響，有時候不是因為事情真的很多才做不完，而是因為一焦慮，整個效率就變差，然後看到進度落後又更焦慮，最後形成惡性循環，(認同)。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0003",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "最花時間的是想造型，然後建模有時也會卡住。想法在腦袋裡跟做出來是兩回事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "對，發想的時候最有壓力。就是很想做一個東西，可是試了又做不出來。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "通常一開始想主題，或是進到建模的時候，會突然不知道怎麼繼續。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "有一次提案全部被老師否定，當下真的覺得很挫折，因為又要回到前面重想。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "我覺得是不知道怎麼開始。尤其是發想，有時候想很久也沒有結果。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "有啊，就是會拖延，不想面對眼前卡住的事情，會先想逃開一下。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "功能跟外型的發想都會卡，建模也會。有想法不代表軟體一定做得出來。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "我反而會想要一個虛擬城市，可以加好友、看大家的狀態，像工作中、洗澡中、放空中。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "嗯，我想看到同學或朋友現在在做什麼。如果有人顯示正在做作業，我可能也會想跟著認真。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "如果朋友之間可以互動就會比較有趣，比如去對方的虛擬房間澆花，或玩雙人小遊戲。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0019",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "通常知道是發想卡住，但一想到自己想不出來就很崩潰，反而更不想碰。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "主要還是要畢業，而且看到同學有做出來，自己沒有，就會很想追上進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "大概是，如果要改善，我想加強實體模型製作的能力，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S07-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S07",
+        "context_id": "CTX01",
+        "text": "最常見就是提案想不出來，總覺得創意不夠，這件事影響最大。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "成果展示太趕了，校內發表跟比賽的截止時間安排又不太一致，所以很難排。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "嗯，有一次發表前一天，大家一直用很沒效率的方式討論，講了很久還是沒有決定，製作進度就被拖住。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "比較難的是不知道怎麼開始，有時候根本不想打開那個工作。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "有，尤其畢業製作。我有時候會覺得不知道做這件事有什麼意義，就不想動。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "模型要做得精細，細節怎麼安排最麻煩，常常一個地方卡住很久。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "希望能幫忙想產品名稱，或幫我找真正好用的建模外掛。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "就直接條列重點給我，不要很多冗長的內容，看起來比較直覺。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "如果可以省掉一直重複處理細節的步驟，我會比較願意打開。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S08-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S08",
+        "context_id": "CTX01",
+        "text": "我最想改掉的就是拖延，能早點開始事情就沒那麼趕。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "作品要交出去，尤其是模型的部分，壓力就很大。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "大概都在發表之前，東西要一次整理好，那時候會特別緊張。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "有一次老師把分數登記反了，我差一點就被當，那個時候真的壓力很大。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "就是不知道怎麼開始，尤其想法還沒確定的時候。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "有。有時候想法明明有了，實際做出來卻差很多，就不想繼續。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "模型製作最卡，真的很麻煩，會卡在實際的製作過程。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "就，如果有工具可以幫我建模、做模型、渲染、排展板，甚至整理要跟老師討論的內容，當然最好。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "理想上就是我講完，它可以直接做出東西，像一台什麼都能做的列印機。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "最需要的是建模協助，這個功能有用我才會常開。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "最想改善拖延，這個真的影響很多事情，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S09-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S09",
+        "context_id": "CTX01",
+        "text": "最常發生的也是拖延，尤其對作品不滿意的時候更不想做。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "一堆事情的截止日卡在一起(學校發表&企業討論日)、模型列印或建不出來。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0009",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "要先調整情緒跟心態，不然很影響後面做事情的心態跟節奏，真的來不及就硬著頭皮上，沒時間了，這時候身體跟心情都顧不上，生出來再說。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0010",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "Notion，集中放置所有設計相關待辦的事情跟資料，要得檔案及內容都在同一個軟體哩，方便記錄追蹤自己做了哪些事，有進度條顯示。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "坦白說，事情一多造成腦子混亂沒頭緒，壓力突然上來會有點拖延症害踏沒法做完。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "自己給自己的壓力，會設想很多情境，包掛對於專案的完整度，心理因素大過於事情壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "內容整合、最後收尾，常常一個地方卡住很久。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "幫我分析哪個不做後果比較嚴重，有優先排序出來好處理後面的事項，減輕執行中的心理負擔。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "兩個都要，最好把各方案的後果列出來，我比較能決定。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "列點清單式，時間軸，視覺化流程，有對比方案分析。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "對，操作跟視覺上很簡單、看得懂進度，有一些安撫情緒效果的互動或文字激勵??。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "外在因素控制不了一點，只能控制自己，盡量讓自己穩住心態跟情緒，才能做好後續的呈現。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "聽音樂，調動一下情緒跟心情，想像一下做完就能休息，再撐一下子，或者做完了我能學到甚麼，或者強烈看見自己進步??。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "能對於手頭上的東西有一點掌控度 ，比如時間管理、預期管理、自我管理，能影響到自身產出相關的因素都需要做點控制。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0023",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "其實，不想做，但沒時間了、想做好但沒時間，身體撐不住。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "除了清單，也能有一些讓我穩住心情的提醒，至少別讓我越看越慌。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S10-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S10",
+        "context_id": "CTX01",
+        "text": "睡眠不足影響情緒，情緒影響效率，專案進度或完善度會影響企圖心。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "最大的壓力是時間不夠，很多事情都卡在後面，尤其事情靠在一起的時候更明顯。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "大概報告前一週，或模型要交之前，那時候會特別緊張。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "情緒真的會影響效率，越焦慮越慢，跟做作業的狀態也有關。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0009",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "對，我會先休息一下，把情緒調整回來再做，先讓自己緩一下。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "不知道先做什麼比較困難，事情一多就會亂，一旦卡住就會拖慢後面的進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "會啊，太焦慮或太亂的時候，就算知道要做也做不下去。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "其實，常卡在內容整合和最後收尾，東西要一起交時尤其麻煩。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "希望能幫我整理內容和收尾工作，讓我知道還剩哪些要補。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "情緒真的會影響效率，越焦慮越慢，跟做作業的狀態也有關。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "時間表就好，我比較想看清楚什麼時候該做什麼。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "介面簡單、能看得懂進度，我才會想繼續用，要真的能幫到我才有用。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0021",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "老實說沒什麼特別的動力，因為沒有選擇，作業就是得完成。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "最想改善時間安排，別每次都拖到最後，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "情緒真的會影響效率，越焦慮越慢，跟做作業的狀態也有關。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S11-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S11",
+        "context_id": "CTX01",
+        "text": "情緒真的會影響效率，越焦慮越慢，跟做作業的狀態也有關。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0003",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "專題進度緊迫，特別是當你感覺時間一直在過，但靈感卻完全卡住，或者是腦中想出的造型與結構，在實際建模或製作模型時怎麼做都做不出來，這種挫折跟截稿壓力是最大負擔。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "沒有靈感導致提案概念一直被老師否決回去重做、時間壓力導致心態身體和努力的動作和方向變形，常會覺得思緒很亂，不知道怎麼有效率地把它們清掉。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "除了系上模型還有自己的教程，多重壓力，一堆東西擠在一起的恐慌感，以及那種「沒時間卻又做不好」的狀態下，整個人會陷入嚴重的焦慮，甚至想逃避。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "常常是一起來，沒有靈感又要交件，就會一直覺得時間在流失。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0009",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "找到發洩的方式（比如跟別人聊天）、如果真的很趕那就先做，但同時還是會跟別人聊天（自己舒壓的方式）。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "因為沒有發自內心想要去做這件事，沒有動力來源就不大想做，不如做一些我真正想做的事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "提供給我更多有關設計的靈感，或是我下一步應該先做什麼。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "我想要有一些新的靈感，也希望它幫我看下一步，至少不要整個停住。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "大概是，清單、流程視覺化，明確感受到事情的量感，跟分析後帶來情緒的安撫感。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "具有一定的效益、免費，能明確看見自己在使用的這段期間有大幅改善生活或進步。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S12-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S12",
+        "context_id": "CTX01",
+        "text": "我覺得，不要拖延症！早點開始做，但還是蠻看當下的心態跟情緒，畢竟事多壓力大容易很地落，導致行動力低下，盡量早做~避免崩潰。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0005",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "時間和工作日期分配、與產學端討論意見分歧、同時要考量教授的回覆、取捨多餘的設計要素、彙整大量意見。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "去台灣設計研究院討論與發表的一整週都很焦慮，那時候會特別緊張。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "坦白說，最難的是取捨，每個人都有在意的部分，我要把那些意見整理成可以往下做的方向。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0012",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "短時間內事情太多且內容廣泛，不知道如何規劃每天進度。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "我覺得，從這些事情找不到成就感，不知道具體收穫是什麼，所以不想做。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "內容整合是一件很困難的事，尤其與夥伴、老師等多方意見同時提出的時候必須要學會抉擇。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "整理待辦事項順序與其完成的意義，提醒我該完成的時間點，適時給予陪伴而不是催稿的壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "坦白說，我不想它一直催稿，我比較希望能告訴我這一步在做什麼、完成後有什麼意義。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "清單式的待辦事項與文字輔助內容和處理方向，聊天室引導紓解壓力。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "幫我記錄每個學期的學習進展，讓我透過圖表或數據看見自己的努力是有根據的，待辦事項可以看見自己完成事情的速度和內容，給自己信心。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "任務順序、情緒支持，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "坦白說，有時候忙一整學期卻不知道收穫在哪，看到累積的成果會比較有信心。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S13-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S13",
+        "context_id": "CTX01",
+        "text": "坦白說，睡眠不足與運動量不夠導致精神不集中、容易陷入憂鬱情緒難以排解，但是截止時間不等人、情緒影響思考的結果不同，通常較無靈感，偏向為了給進度而做的東西，找不到學習意義。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0006",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "通常發表前兩天，所有事情就會擠在一起，那時候會特別緊張。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0009",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "通常先吃個飯、休息一下，我要先放鬆心情才做得下去。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "畫圖最卡，沒創意或沒想法的時候會越想越焦慮。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "坦白說，希望它可以幫我整理資料，也給一點發想上的刺激。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "條列式就好，或一步一步問我也可以，看起來比較直覺。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "不要我下很複雜的指令，最好講一下它就懂，要真的能幫到我才有用。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S14-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S14",
+        "context_id": "CTX01",
+        "text": "我想把時間安排好，盡量提前做完，不要每次都在最後趕。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0007",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "新一代&青春設計節繳交前，由於我是負責圖面與排版，但就是給我多少時間就能做出多少品質，但做前期的組員總愛拖到最後一刻，然後壓力都給到我身上，我謝謝他們。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0008",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "我負責圖面跟排版，要等前面設計確定，組員拖到最後，我能處理的時間就被壓縮了。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0013",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "太累，有時候會想為甚麼自己做特別多，很不平衡。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0014",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "畫圖階段常卡在方向確認，模型製作常受限於尺寸與製程問題。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0015",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "幫我快速統整各個比賽截止日期的交件時間與進度排程。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0016",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "比賽截止日、誰還沒完成、我的工作什麼時候才能開始，最好一眼就看懂。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0017",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "時間表、視覺化流程、，看起來比較直覺。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0018",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "其實，能即時整理進度、降低混亂感、操作簡單且確實有助於安排作業的功能，較能提升持續使用意願。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0020",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "一般情況下尚可安排，但在高密度交件期間，掌控感會明顯下降，容易受到外部條件與臨時修正影響。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0022",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "時間安排與作業分配問題，這會讓我比較好做事。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0024",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "不一定，討論很多，但如果前一步沒完成，後面還是動不了，分工要清楚比較重要。"
+      },
+      {
+        "evidence_id": "E-SRC-INT-S15-0025",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "S15",
+        "context_id": "CTX01",
+        "text": "作業效率低下，且當壓力過高或休息不足時，會直接影響判斷與執行品質。"
+      }
+    ],
+    "relation_scale": [
+      0,
+      1,
+      3,
+      5,
+      7,
+      9
+    ],
+    "qfd_rules": {
+      "directional_relationships": "positive score 1,3,5,7,9; separately review negative conflicts; do not add negative values into numeric QFD sum",
+      "historical_intermediate_2_4_6_8": "preserve historical values; NOT allowed in new MAS generation",
+      "importance_formula": "h_j=sum_i(k_i*r_ij)",
+      "missing_not_zero": true,
+      "normalization_denominator_zero": "STOP and human/quality review; do not silently assign 0 or 1",
+      "qfd_normalization": "(h_j - min(h_valid))/(max(h_valid) - min(h_valid))",
+      "qfd_normalization_reference": "only evaluated, active design requirements of same case",
+      "qfd_raw": "h_j=sum_i(k_i*r_ij)",
+      "rel_strength_nonnegative": true,
+      "relationship_scale": [
+        1,
+        3,
+        5,
+        7,
+        9
+      ],
+      "roof_excluded_from_h": true,
+      "unrelated_is_explicit_zero": true,
+      "user_need_importance_rating": {
+        "per_user_need": true,
+        "scale": "1–5"
+      }
+    },
+    "handbook_v0107": {
+      "dr_limit": null,
+      "coverage_statuses": [
+        "full",
+        "partial",
+        "unaddressed",
+        "uncertain"
+      ],
+      "roof_screen_values": [
+        "no_flag",
+        "synergy",
+        "conflict",
+        "dependency",
+        "uncertain",
+        "high_risk"
+      ],
+      "specification_sources": [
+        "user_statement",
+        "design_derivation",
+        "design_team_decision",
+        "external_standard"
+      ]
+    }
+  },
+  "inputs_hash": "5a994c1200d254f4486a6599a6b9f10217d37e56f566ccf5b0d7378c57fe2d69",
+  "output_path": "/Users/adat/SMPF-MAS-v1-pilot-v0113p2/pilot_testing/DEVPILOT-TESTG15-AB1B2-V0113-20261123-R2/variants/B2/rep01/runs/TEST_G_INTERVIEW15/B2/RUN-20261123T052237-6497ba/agent_tasks/qfd_translator__translate_qfd__a1__5a994c12/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "requirement_id",
+            "requirement_text",
+            "linked_need_ids",
+            "evidence_ids",
+            "relations",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "requirement_id": {
+              "type": "string"
+            },
+            "requirement_text": {
+              "type": "string"
+            },
+            "linked_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "relations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "need_id",
+                  "strength"
+                ],
+                "properties": {
+                  "need_id": {
+                    "type": "string"
+                  },
+                  "strength": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          1,
+                          3,
+                          5,
+                          7,
+                          9
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "positive",
+                      "negative",
+                      "none",
+                      "undetermined"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "qfd_raw": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "roof": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_a",
+            "requirement_b",
+            "correlation",
+            "status"
+          ],
+          "properties": {
+            "requirement_a": {
+              "type": "string"
+            },
+            "requirement_b": {
+              "type": "string"
+            },
+            "correlation": {
+              "enum": [
+                "strong_positive",
+                "weak_positive",
+                "strong_negative",
+                "weak_negative",
+                "none",
+                null
+              ]
+            },
+            "rationale": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "status": {
+              "enum": [
+                "proposed",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "mandatory_review_tags": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "category"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "category": {
+              "enum": [
+                "safety",
+                "privacy",
+                "accessibility",
+                "regulatory"
+              ]
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "dr_details": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "core_name",
+            "design_objective",
+            "trigger_context",
+            "system_behavior",
+            "observable_result",
+            "verification",
+            "primary_need_ids",
+            "secondary_need_ids",
+            "specification_items",
+            "open_points",
+            "dr_type",
+            "depends_on",
+            "design_assumptions",
+            "functional_objective",
+            "principal_requirement",
+            "verification_criteria",
+            "evidence_basis"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "core_name": {
+              "type": "string"
+            },
+            "design_objective": {
+              "type": "string"
+            },
+            "trigger_context": {
+              "type": "string"
+            },
+            "system_behavior": {
+              "type": "string"
+            },
+            "observable_result": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "type": "string"
+            },
+            "primary_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "secondary_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "specification_items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item",
+                  "value",
+                  "source",
+                  "status",
+                  "evidence_ids",
+                  "basis"
+                ],
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "enum": [
+                      "user_statement",
+                      "design_derivation",
+                      "design_team_decision",
+                      "external_standard"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "candidate",
+                      "approved"
+                    ]
+                  },
+                  "evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "basis": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "open_points": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dr_type": {
+              "enum": [
+                "design_solution",
+                "cross_functional_requirement",
+                "project_constraint"
+              ]
+            },
+            "depends_on": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "design_assumptions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "assumption",
+                  "evidence_ids",
+                  "status"
+                ],
+                "properties": {
+                  "assumption": {
+                    "type": "string"
+                  },
+                  "evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "status": {
+                    "enum": [
+                      "supported",
+                      "partly_supported",
+                      "needs_evidence"
+                    ]
+                  },
+                  "counter_evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "risk_ref": {
+                    "type": "string"
+                  },
+                  "mitigation_effectiveness": {
+                    "enum": [
+                      "unverified"
+                    ]
+                  },
+                  "correction_ref": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "functional_objective": {
+              "type": "string"
+            },
+            "principal_requirement": {
+              "type": "string"
+            },
+            "verification_criteria": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence_basis": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "user_evidence_ids",
+                "design_inference",
+                "technical_assumptions"
+              ],
+              "properties": {
+                "user_evidence_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "design_inference": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "technical_assumptions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "assumption",
+                      "status",
+                      "evidence_ids"
+                    ],
+                    "properties": {
+                      "assumption": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "unverified",
+                          "evidence_supported"
+                        ]
+                      },
+                      "evidence_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "relation_notes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "need_id",
+            "reason",
+            "evidence_ids",
+            "ur_objective",
+            "dr_mechanism",
+            "strength_rationale"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "need_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ur_objective": {
+              "type": "string"
+            },
+            "dr_mechanism": {
+              "type": "string"
+            },
+            "strength_rationale": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "coverage": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "need_id",
+            "status",
+            "supporting_requirement_ids",
+            "gap",
+            "disposition_proposal"
+          ],
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "full",
+                "partial",
+                "unaddressed",
+                "uncertain"
+              ]
+            },
+            "supporting_requirement_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "gap": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "disposition_proposal": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "aspect_coverage": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "aspect_id",
+                  "status",
+                  "supporting_requirement_ids",
+                  "gap"
+                ],
+                "properties": {
+                  "aspect_id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "full",
+                      "partial",
+                      "unaddressed",
+                      "uncertain"
+                    ]
+                  },
+                  "supporting_requirement_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "gap": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "negative_impacts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "affected",
+            "risk",
+            "evidence_ids",
+            "handling_proposal"
+          ],
+          "properties": {
+            "requirement_id": {
+              "type": "string"
+            },
+            "affected": {
+              "type": "string"
+            },
+            "risk": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "handling_proposal": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "roof_screening": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pair",
+            "screen",
+            "note"
+          ],
+          "properties": {
+            "pair": {
+              "type": "string"
+            },
+            "screen": {
+              "enum": [
+                "no_flag",
+                "synergy",
+                "conflict",
+                "dependency",
+                "uncertain",
+                "high_risk"
+              ]
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "requirements",
+      "roof",
+      "mandatory_review_tags",
+      "dr_details",
+      "relation_notes",
+      "coverage",
+      "negative_impacts",
+      "roof_screening"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8+CSI-0.1-20261118"
+}
