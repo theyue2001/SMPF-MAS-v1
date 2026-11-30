@@ -1,0 +1,47 @@
+# R3 C｜真實 Claude Code 代理的語意驗收（合成案例 SYN_R3_LAUNDRY）
+
+2026-11-30｜DEVELOPMENT｜Claude Code 2.1.332｜註冊模型 `claude-sonnet-5-5`（啟動器固定；輔助的 haiku 呼叫來自 Claude Code 本身）
+
+**目的**：機械驗收（引擎、權限、CLI）已在 `R3_C_LIVE_REGRESSION_20261130`。這一份看的是真實 LLM 代理在 R3 規則下的語意行為，對應 T10–T12、T14 與 RG01–RG10。案例是專為驗收寫的虛構合成資料，內含刻意的陷阱，例如反證、單人需求、模糊陳述、同一人重複、一句兩需求、相反偏好，以及沒有證據的管理端提案。
+
+**誰做了什麼**：
+- 每個 run 都在隔離的執行套件內，由套件自己的 Claude Code 工作階段依 `next-actions` 派發子代理（`tools/r3_semantic_live.py drive`）。
+- 人的那一側由套件外的操作工作階段處理（`tools/r3_semantic_person.py`），包括閘門決定、Step 5／Step 10 的共識匯入、暫停。這一側全部記為 `claude_code_transcription`、`simulated_researcher`，逐字引用授權（`person_side/AUTHORIZATION_QUOTE.txt`），而且依開跑前登記的原則決定（`person_side/DECISION_POLICY.md`）。
+- **這些模擬決定不是研究者的決定**。強制的安全、隱私、無障礙覆核一律沒有模擬；研究者停止（r3-stop）也沒有使用。
+- 驗收判定見 `ACCEPTANCE_RESULTS.json`，由 `make_acceptance_results.py` 產生。它是操作工作階段依實跑記錄所做的判斷，不是研究者的驗收。
+
+## 各 build
+
+| 資料夾 | 引擎 | run | 結果 | 這一輪找到的缺陷（已修） |
+|---|---|---|---|---|
+| 本層（build0701） | 0.20.0 | A `RUN-…080338-bb50f6` | A：第一階段 D04 停滯停止（R06 判不出核心），release blocked，匯出 _BLOCKED | — |
+| 本層（build0701） | 0.20.0 | B1 `RUN-…081124-f70a23` | B1：G1 沒有語意 QC | **0.20.1**：R3 設定沒有 `semantic_qc` 時 B1 完全沒有 QC 回合；第三階段說明含交換 ID，會被外送檢查擋下 |
+| `build2_engine_0.20.1` | 0.20.1 | B1 `RUN-…081951-7fface` | 人的退回讓代理重編所有 UR、改未點名的核心狀態 | **0.20.2**：人的同階段退回綁定點名議題的範圍；`next-actions` 對執行中的 run 列出 advance |
+| `build3_engine_0.20.2` | 0.20.2 | B1 `RUN-…083402-a69284` | 範圍封包沒有基準，代理寫不出輸出 | **0.20.3**：範圍封包附上綁定的基準 |
+| `build4_engine_0.20.3` | 0.20.3 | B1 `RUN-…084123-637595` | 從套件外匯入共識後被誤標 PROVENANCE_COMPROMISED（保留為開發證據） | **0.20.4**：使用建立 run 時記錄的稽核鏡像路徑 |
+| `build5_engine_0.20.4` | 0.20.4 | B1 `RUN-…092034-f0db3d` | 一路到 G4，停在等待強制覆核（6 項），release in_progress、匯出被拒 | **0.20.5**：成對的衝突／roof 記錄改為獨立項目；越權後下一輪不再綁定被拒的版本（原本 G2 最後在原授權外改了 DR08~DR11）；B1 代理的範圍說明 |
+| `build6_engine_0.20.5` | 0.20.5 | B1 `RUN-…095418-a659cc` | G1、G2 的局部修訂都在範圍內（越權 0）；G2 隱私高風險衝突阻擋後被代理以未驗證的緩解降級，QC 指出未化解，以 pause 停在 G2 | **0.20.6**：範圍退回與 A 自我修訂的基準改為輸出合約格式（原本衝突是字串，照抄就違反 schema） |
+| `build7_engine_0.20.6` | 0.20.6 | A `RUN-…102911-f38d8e` | A：自檢收斂 6→5→2，仍在第一階段 D04 停止（UR09 判不出核心），匯出 _BLOCKED | — |
+
+被標為 PROVENANCE_COMPROMISED 的 build4 run 不再繼續，也不比較。每一輪都沒有因為結果不好而重跑；新 build 只用於驗證修正後的引擎，舊結果全部保留。
+
+## 交給研究者的觀察（不是引擎缺陷，本驗收沒有替研究者決定）
+
+1. **R06 判不出核心，在 A 是死路。** A 沒有人可以釐清，證據不足時必然走到 D04 停止，兩次 A 實跑都停在第一階段。B1 也常出現，每個 run 1–4 個；build6 的代理依證據誠實維持 undetermined，最後只能靠研究者釐清，本驗收以標明 SIMULATED 的釐清通過。
+2. **以代理自述為依據的阻擋，可以被代理在修訂中改標掉。** R05 的重大性（build5 DR03）與 R08 的衝突嚴重度（build6 DR09~DR10）都是如此。改標後引擎就不再阻擋，只剩建議等級的語意 QC 指出問題。強制標籤（隱私、無障礙、安全）判定的重大性不受影響。
+3. **語意 QC 不收斂。** 每一次完整審查都會找出新的建議項，所以「直到 QC 沒有建議」不能作為停止條件。
+4. **其他：** consensus-import 之後 run 仍停在等待，直到有人 advance；`decide` 在套件內可執行，但被記為轉錄；議題主體指向不存在的候選（例如 C13）時，A 的修訂範圍會變成 ALL。
+
+## 檔案
+
+| 路徑 | 內容 |
+|---|---|
+| `ACCEPTANCE_RESULTS.json`、`make_acceptance_results.py` | 各項判定、理由、證據路徑 |
+| `extracts/<run>/` | 各 run 的唯讀擷取：每一版階段輸出、閘門報告、語意 QC、人的請求與決定、共識交換檔、匯出與匯出檢查、執行日誌 |
+| `*/sessions/` | 套件工作階段的 stream-json、摘要、stderr |
+| `*/snapshots/` | status、next-actions、verify-run、packet-status、r3-release、r3-audit、consensus-status |
+| `*/person_side/` | 授權引文、事前登記的決定原則（含補充條款）、每一個人方動作的紀錄 `ACTIONS.jsonl` |
+| `*/BUILD_RECORD.json`、`*/STATE.json` | 套件建置紀錄與 run 位置 |
+| `SHA256SUMS.txt` | 本資料夾全部檔案的雜湊 |
+
+run 本身留在 `~/SMPF_R3_ISOLATION_DEV/<build>/` 的執行套件內，`extracts/` 是它們的副本。

@@ -10,6 +10,7 @@ ends with `release-run`, so the package's next orchestrating session can own the
     python tools/r3_semantic_person.py revise   --out <evidence> --request REQ-.. --stage stage1 --issue-ids a b --rationale "..."
     python tools/r3_semantic_person.py consensus --out <evidence> --step 10 --seed 5202
     python tools/r3_semantic_person.py advance  --out <evidence>
+    python tools/r3_semantic_person.py pause    --out <evidence> --request REQ-.. --rationale "..."
 """
 from __future__ import annotations
 
@@ -64,11 +65,11 @@ def decision(a, kind: str) -> list:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("accept", "revise", "consensus", "advance"):
+    for name in ("accept", "revise", "pause", "consensus", "advance"):
         s = sub.add_parser(name)
         s.add_argument("--out", required=True)
         s.add_argument("--cond", default="B1", choices=("A", "B1"))
-        if name in ("accept", "revise"):
+        if name in ("accept", "revise", "pause"):
             s.add_argument("--request", required=True)
             s.add_argument("--rationale", required=True)
         if name == "revise":
@@ -84,6 +85,8 @@ def main(argv=None) -> int:
         res = decision(a, "accept")
     elif a.cmd == "revise":
         res = decision(a, "request_revision")
+    elif a.cmd == "pause":
+        res = decision(a, "pause")
     elif a.cmd == "consensus":
         sim = engine("consensus-simulate", "--step", a.step, "--seed", a.seed, rd)
         res = [sim]
