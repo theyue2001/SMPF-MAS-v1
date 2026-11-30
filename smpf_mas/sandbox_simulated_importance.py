@@ -31,6 +31,8 @@ GENERATOR = "ai_candidate_unchanged_v1"
 GENERATOR_RANDOM = "uniform_int_1_5_seeded_v1"  # only for a UR with NO usable AI candidate, only with an explicit seed
 GENERATOR_COMBINED = GENERATOR + "+" + GENERATOR_RANDOM
 GENERATOR_DECISION = "RD-SIMK-FALLBACK-20261130"  # docs/DECISION_REGISTER_SUPPLEMENT.md
+# Scope limit of that decision: NOT for the handbook v0.11 R3 / Experiment 2 v0.5-R3 flow (k and SOC come only from real
+# target-user consensus there; simulated values are labelled development fixtures only, refused in formal mode).
 PROVENANCE = importance.PROV_SIM_FILL
 PROVENANCE_RANDOM = importance.PROV_SIM_RANDOM
 REVIEW_STATUS = importance.REVIEW_SIM_FILL
