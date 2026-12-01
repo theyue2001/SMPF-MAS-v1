@@ -33,7 +33,7 @@
 | C-7a（RD-R3-C7-20261201）：R3 run 以 R3 發布為準 | `c1d8193` | 0.23.5 | 1282 OK |
 | build5 以 0.23.5 再匯出（狀態列無舊層 PROVISIONAL） | `5693ada`；矩陣產生於 `5693ada`，PASS 27／PARTIAL 0 | 0.23.5 | — |
 | D10 凍結草稿工具；13 項工程證據 | `10b6a25` | 0.24.0 | 1286 OK |
-| D10 開發套件預演（ISO-DEV-20261201-D10DRAFT，兩次 ZIP 雜湊相同） | 見 git log（本報告的 commit） | 0.24.0 | — |
+| D10 開發套件預演（ISO-DEV-20261201-D10DRAFT，兩次 ZIP 雜湊相同） | `88fca81`；矩陣產生於 `88fca81`，PASS 27／PARTIAL 0 | 0.24.0 | — |
 | 本報告 | 見 git log（本報告的 commit） | 0.24.0 | — |
 
 基準到現在共 78 個 commit。分支沒有推送，也沒有合併回 main；main 上有其他工作階段在跑 DEV2-R9 pilot。
