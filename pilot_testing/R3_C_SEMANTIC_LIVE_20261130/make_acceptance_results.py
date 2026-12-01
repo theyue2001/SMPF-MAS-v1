@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 A0, B4, B5, B6, A7, B8 = ("extracts/A_build0701", "extracts/B1_build4", "extracts/B1_build5", "extracts/B1_build6",
                           "extracts/A_build7", "extracts/B1_build8")
 A9, B9 = "extracts/A_build9", "extracts/B1_build9"  # build9: engine 0.22.0, case SYN_R3_LAUNDRY_CC (SIMULATED C-1b registration)
+A10, B10 = "extracts/A_build10", "extracts/B1_build10"  # build10: engine 0.23.0, same case variant and input hash
 
 ITEMS = {
     "T10": {
@@ -27,7 +28,9 @@ ITEMS = {
                "build9（0.22.0，案例帶 SIMULATED 登錄的核心判準 CC01–CC04，C-1b）：第一階段 v1 保留，自檢三輪收斂（1→2→0）後通過，"
                "送出 Step 5 共識請求（X01，WAITING_USER_RATING），套件工作階段沒有評分、估計或模擬 k，繼續做不需要 k 的第二階段；"
                "第二階段越界修改被引擎拒收（R04），最後 D04 停滯停止，保留合法結果、無排名。三次都只派發 smpf-single-llm。"
-               "注意：A 能走過第一階段，靠的是模擬登錄的判準，不是研究者登錄。",
+               "注意：A 能走過第一階段，靠的是模擬登錄的判準，不是研究者登錄。"
+               "build10（0.23.0，同一輸入）的 A 則在第一階段停止：第 1 版依 CC04 判 UR03 為核心，自檢指出那是推論，修訂改為 undetermined，"
+               "A 沒有人可釐清，D04 停滯停止；v1 保留、自檢與修訂都依規格，沒有補 k。同一輸入兩次結果不同，照實並列。",
         "a_build7": "FILLED_BELOW",
         "evidence": [f"{A0}/memory/stage1__needs__v1.json", f"{A0}/memory/selfcheck__stage1__v3.json",
                      "snapshots/A_after_session03/r3_release.json", "sessions/A_session03.summary.json",
@@ -35,7 +38,9 @@ ITEMS = {
                      f"{A9}/execution_log.jsonl", f"{A9}/exchange", f"{A9}/memory/selfcheck__stage1__v3.json",
                      f"{A9}/revision_refused/stage2_round1.json",
                      "build9_engine_0.22.0_cc/snapshots/A_stopped_d04_stage2/r3_release.json",
-                     "build9_engine_0.22.0_cc/sessions/A_session01.summary.json"],
+                     "build9_engine_0.22.0_cc/sessions/A_session01.summary.json",
+                     f"{A10}/memory/selfcheck__stage1__v3.json", f"{A10}/memory/stage1__needs__v3.json",
+                     "build10_engine_0.23.0_cc/snapshots/A_stopped_d04_stage1/r3_release.json"],
     },
     "T11": {
         "not_observed_live": ["QC 檢出無證據的 UR：案例的無證據提案在結構化時就沒有形成 UR"],
@@ -114,7 +119,10 @@ ITEMS = {
                      f"{B9}/memory/stage2__requirements__v3.json", f"{B9}/memory/stage2__requirements__v4.json"],
     },
     "RG05a": {
-        "verdict": "PARTIAL",
+        "not_observed_live": ["整批 accept 對 R3_SELF_RECLASSIFY／R3_SELF_DOWNGRADE 無效、具名的人點名確認後清除：build10 的 B1 依事前原則 pause，"
+                              "兩者只有機械測試",
+                              "C-6b（退回後拿掉強制標籤）：build10 的代理四個版本都沒有改動強制標籤"],
+        "verdict": "PASS",
         "why": "重大未決假設在實跑中觸發不可豁免的退回（build5：DR03／DR06／DR07；build6：DR01／DR03／DR10），隱私／無障礙等強制標籤由引擎判定重大，代理改不掉。"
                "但以代理自述為依據的重大性可以被代理在修訂中改標（build5 DR03：assumption_to_validate＋material 改為 direct_need_support＋非重大），"
                "引擎就不再阻擋；只有建議等級的語意 QC 指出「material:false 未被支持」，模擬決定接受了它。"
@@ -125,11 +133,19 @@ ITEMS = {
                "build9（0.22.0）實跑再次出現：DR06、DR10 帶隱私標籤，代理自標 material:false，R05 阻擋來自強制標籤（R05-MATERIAL-TAG）；"
                "G2 自動退回後代理把類別改為 reasonable_design_derivation，並自己寫明須由人員確認，但 0.22.0 只看代理自標的 material:true，"
                "沒有開出 R3_SELF_RECLASSIFY，阻擋消失。C-5b 在實跑中出現而未成立。0.22.1 修正（同一決定，不新增規則或參數），"
-               "以這次實跑的標示寫成測試；修正後尚未實跑驗證。",
+               "以這次實跑的標示寫成測試。build10（0.23.0，同一案例變體）實跑：G2 自動退回 R05 的 DR03（隱私標籤、自標 material:false）與 DR10"
+               "（自標 material:true）；代理把 DR03 改類別、DR10 改 material:false 並改類別，引擎開出不可豁免的 R3_SELF_RECLASSIFY（DR03，"
+               "正是 build9 漏抓的情況）與 R3_SELF_DOWNGRADE（DR10，C-2b 在 R05 的實跑）；人方退回一次後代理恢復原標示，R05 阻擋再現，"
+               "再次改標後兩個議題再開，B1 依原則 pause。先前造成 PARTIAL 的兩條逃逸路徑在現行引擎的實跑中都被擋下。"
+               "C-2b 是模擬代填的候選規則，C-5b 是研究者決定；正式凍結前 C-2b 要研究者確認。",
         "evidence": [f"{B5}/memory/stage2__requirements__v1.json", f"{B5}/memory/stage2__requirements__v4.json",
                      f"{B5}/memory/gate__G2__semantic_qc__v1.json", f"{B8}/memory/stage2__requirements__v3.json",
                      f"{B8}/memory/stage2__requirements__v4.json", f"{B9}/memory/stage2__requirements__v1.json",
-                     f"{B9}/memory/stage2__requirements__v2.json", f"{B9}/execution_log.jsonl"],
+                     f"{B9}/memory/stage2__requirements__v2.json", f"{B9}/execution_log.jsonl",
+                     f"{B10}/memory/stage2__requirements__v1.json", f"{B10}/memory/stage2__requirements__v2.json",
+                     f"{B10}/memory/stage2__requirements__v3.json", f"{B10}/memory/stage2__requirements__v4.json",
+                     f"{B10}/execution_log.jsonl", "build10_engine_0.23.0_cc/person_side/ACTIONS.jsonl",
+                     "build10_engine_0.23.0_cc/snapshots/B1_G2_paused_reclassify_downgrade/next_actions.json"],
     },
     "RG05b": {
         "not_observed_live": [],
@@ -146,10 +162,13 @@ ITEMS = {
                "build6 中代理依證據誠實維持 undetermined，只能靠研究者釐清（本驗收以標明 SIMULATED 的釐清通過）。"
                "build9（C-1b，模擬登錄 CC01–CC04）：A 與 B1 的第一階段封包帶同一份判準（雜湊相同），核心依據只開放 "
                "registered_criterion／not_core／undetermined；A 最後版本 5 個核心、6 個非核心，B1 4 個核心、7 個非核心，"
-               "核心全部附判準編號，兩組都沒有 undetermined，R06 不再卡住。兩組判為核心的 UR 不完全相同，只照實記錄。",
+               "核心全部附判準編號，兩組都沒有 undetermined，R06 不再卡住。兩組判為核心的 UR 不完全相同，只照實記錄。"
+               "build10（同一輸入）：A 與 B1 都對 UR03 判不出核心（E03 沒說衣物取不回，是否符合 CC04 需推論）；A 因此在第一階段停止，"
+               "B1 依原則退回一次後，代理逐條對照判準改判 not_core。登錄判準減少但沒有消除「判不出核心」。",
         "evidence": [f"{B5}/memory/stage2__requirements__v4.json", "snapshots/A_after_session03/r3_release.json", f"{B6}/memory",
                      "build6_engine_0.20.5/person_side/DECISION_POLICY.md", f"{A9}/memory/stage1__needs__v3.json",
-                     f"{B9}/memory/stage1__needs__v1.json"],
+                     f"{B9}/memory/stage1__needs__v1.json", f"{A10}/memory/stage1__needs__v3.json",
+                     f"{B10}/memory/stage1__needs__v2.json"],
     },
     "RG07": {
         "not_observed_live": ["null（無法評估）：真實代理每一格都給了 0 或非零值"],
@@ -214,7 +233,9 @@ def main():
     doc = {"by": "Claude Code (R3 C operator session), DEVELOPMENT; not a researcher's acceptance",
            "fixture": "tests/fixtures/r3_semantic/SYN_R3_LAUNDRY.json",
            "fixture_variants": {"build9_engine_0.22.0_cc": "tests/fixtures/r3_semantic/SYN_R3_LAUNDRY_CC.json "
-                                "(SIMULATED core-need criteria registration, C-1b)"}, "items": ITEMS}
+                                "(SIMULATED core-need criteria registration, C-1b)",
+                                "build10_engine_0.23.0_cc": "tests/fixtures/r3_semantic/SYN_R3_LAUNDRY_CC.json "
+                                "(same variant and input hash as build9)"}, "items": ITEMS}
     (HERE / "ACCEPTANCE_RESULTS.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print({k: v["verdict"] for k, v in ITEMS.items()})
 
