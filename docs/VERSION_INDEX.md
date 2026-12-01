@@ -24,7 +24,7 @@
 | 14 | `pilot_testing/R3_D10_FREEZE_DRAFT_20261201/README.md`、`docs/r3_acceptance/prereq_engineering_evidence.json` | D10 凍結草稿（引擎 0.24.0 `freeze-draft`）的開發套件預演：兩包可重現的 ZIP 雜湊、13 項清單與工程證據；研究者欄位留空，不是凍結也不是簽核 |
 | 15 | `docs/R3_DEV_CASE_INVENTORY_20261201.md`、`configs/development_case_registry.v1.json` | D09／前置檢核第 12 項：開發案例盤點（17 筆，含睡眠案例）與指紋排除清單（不存原文）；`dev-case-overlap` 只讀比對，不判定資格（引擎 0.25.0） |
 | 16 | `pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/README.md` | 網站驗收補測：引擎實跑的完整／阻擋 X05 與 build8 修訂回合交給網站（本機測試資料庫）；XT-07、XT-11、XT-25 由 PARTIAL／NOT_TESTED 改為 PASS |
-| 17 | `pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/engine_run_B1/README.md` | 網站評分檔匯入實跑中的 B1 run：新套件 ISO-DEV-20261201T055407Z-1024，run 停在 Step 8 等待時匯入網站匯出的 X02（值來自登記產生器種子 5701），Step 8 計算完成；事前登記 6 項全 PASS |
+| 17 | `pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/engine_run_B1/README.md` | 網站評分檔匯入實跑中的 B1 run：新套件 ISO-DEV-20261201T055407Z-1024，run 停在 Step 8 等待時匯入網站匯出的 X02（值來自登記產生器種子 5701），Step 8 計算完成；事前登記 6 項全 PASS。補充原則 1 繼續推進到 Step 10，G2 依原則暫停（DR04、DR06、DR10 重大假設未決），未能到達 |
 
 **第 1–5 列的狀態**：
 - 第 1–5 列是 v0.11 手冊的檔案，要由研究者或開發者用 `tools/apply_v011_manual.py` 套用。
