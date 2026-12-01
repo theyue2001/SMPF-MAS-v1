@@ -11,11 +11,19 @@ Where the runs wait (WAITING_SAFETY_REVIEW, not a human analysis review and not 
 Only a person records a review (`python -m smpf_mas safety-review`); an execution-package session cannot. A real
 reviewer is never replaced by a simulated decision (CLAUDE.md): there is no generator here. Before a FORMAL run the
 researcher names the qualified reviewers (A6); that designation is not part of this engine.
+
+Engine 0.23.4 (RD-R3-SIMREVIEW-20261201): when the researcher explicitly authorizes it for a DEVELOPMENT run, a review
+may be recorded with a `simulated_*` reviewer role. It must quote that authorization, is refused outside DEVELOPMENT,
+is stored with `simulated_review: true` and a SIMULATED_SAFETY_REVIEW label, and the release record and the exports
+say so. It is not a review by any person and never replaces a named reviewer's review in a formal evaluation.
 """
 from __future__ import annotations
 
-from . import itemhash
-from .util import new_id
+from . import evaluation_mode, itemhash
+from .util import new_id, sha256_text
+
+SIMULATED_LABEL = ("SIMULATED_SAFETY_REVIEW: development test value, not a review by any person; never a FORMAL basis "
+                   "(RD-R3-SIMREVIEW-20261201)")
 
 REVIEW_KEY = "human/safety_reviews"
 CATEGORIES = ("safety", "privacy", "accessibility", "regulatory")
@@ -75,7 +83,8 @@ def states(view, condition: str) -> list[dict]:
                         reviewer_id=last["reviewer_id"] if last else None,
                         reviewer_role=last["reviewer_role"] if last else None,
                         reviewed_at=last["recorded_at"] if last else None,
-                        conditions=last.get("conditions") if last else None))
+                        conditions=last.get("conditions") if last else None,
+                        simulated=bool(last.get("simulated_review")) if last else False))
     return out
 
 
@@ -92,8 +101,10 @@ def ready(view, condition: str) -> list[dict]:
 
 
 def submit(ctx, condition: str, requirement_id: str, category: str, outcome: str, reviewer_id: str,
-           reviewer_role: str, rationale: str, conditions: list | None, now: str) -> dict:
-    """Validate and store one review (person only; the CLI refuses inside an execution package)."""
+           reviewer_role: str, rationale: str, conditions: list | None, now: str,
+           simulated_authorization: str | None = None) -> dict:
+    """Validate and store one review (person only; the CLI refuses inside an execution package). A `simulated_*`
+    reviewer role is a SIMULATED development review: DEVELOPMENT only, quoting the researcher's authorization."""
     view = ctx.memory.view("human")
     subj = next((s for s in subjects(view, condition) if (s["requirement_id"], s["category"]) ==
                  (requirement_id, category)), None)
@@ -115,6 +126,18 @@ def submit(ctx, condition: str, requirement_id: str, category: str, outcome: str
                 errs.append(f"condition {i + 1} needs condition, responsible_role and due")
     elif conds:
         errs.append("conditions belong to a conditional outcome")
+    simulated = (reviewer_role or "").strip().lower().startswith(evaluation_mode.SIMULATED_DECISION_ROLE_PREFIX)
+    auth = (simulated_authorization or "").strip()
+    if simulated:
+        if not evaluation_mode.is_development(ctx.config, getattr(ctx, "sandbox", None) is not None):
+            errs.append("a simulated review (reviewer role simulated_*) is accepted only in DEVELOPMENT mode; a FORMAL "
+                        "run needs the named reviewer's own review")
+        if not auth:
+            errs.append("a simulated review quotes the researcher's explicit authorization for it "
+                        "(--simulated-authorization-text / -file; RD-R3-SIMREVIEW-20261201)")
+    elif auth:
+        errs.append("a simulated-review authorization belongs to a simulated_* reviewer role; a person's review "
+                    "carries none")
     if errs:
         ctx.log.event("safety_review_refused", agent_id="human", status="refused",
                       details={"requirement_id": requirement_id, "category": category, "errors": errs})
@@ -124,10 +147,14 @@ def submit(ctx, condition: str, requirement_id: str, category: str, outcome: str
            "reviewer_role": reviewer_role.strip(), "rationale": rationale.strip(), "conditions": conds,
            "recorded_at": now, "scope": "safety / privacy / accessibility / compliance only; no analysis instruction",
            "evaluation_mode": ctx.config.get("evaluation_mode")}
+    if simulated:
+        rec.update({"simulated_review": True, "label": SIMULATED_LABEL, "simulated_authorization": auth,
+                    "simulated_authorization_sha256": sha256_text(auth)})
     doc = dict(view.get(REVIEW_KEY) or {"reviews": []})
     doc["reviews"] = list(doc.get("reviews") or []) + [rec]
     view.put(REVIEW_KEY, doc)
     ctx.log.event("safety_review_recorded", agent_id="human", status=outcome, reviewer_role=reviewer_role,
                   details={k: rec[k] for k in ("review_id", "requirement_id", "category", "outcome", "reviewer_id",
-                                               "dr_item_hash")} | {"conditions": len(conds)})
+                                               "dr_item_hash")} | {"conditions": len(conds),
+                                                                   "simulated_review": simulated})
     return rec

@@ -254,7 +254,8 @@ def gather(run_dir) -> dict:
                "scores": _scores(reqs, calc2, calc3, pri, rel["ranks_publishable"]),
                "weights": ((info.get("config") or {}).get("soc_weights_approval") or {}),
                "stage_status": _stage_status(legal, rel, st, stage_env),
-               "contains_simulated": ratings["simulated"] or _simulated_decisions(v),
+               "contains_simulated": ratings["simulated"] or _simulated_decisions(v)
+               or bool(rel.get("simulated_mandatory_reviews")),
                "log_files": _log_files(run_dir)}
         return out
     finally:
@@ -460,6 +461,8 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
         "created_at": now,
         "note": ("DEVELOPMENT：開發結果，非正式評估成果" + ("；含 SIMULATED_USER_CONSENSUS 模擬共識值，不是使用者評分"
                                                          if data["contains_simulated"] else "")
+                 + (f"；{rel['simulated_mandatory_reviews']} 項強制覆核是 SIMULATED_SAFETY_REVIEW 模擬值，不是具名覆核者的覆核"
+                    if rel.get("simulated_mandatory_reviews") else "")
                  + f"；候選規則 {data['ruleset']['ruleset_id']} 未凍結") if dev else None,
         "sealed_at": now,
         "release": {"analysis_status": rel["analysis_status"], "product_validation_status": "not_validated",

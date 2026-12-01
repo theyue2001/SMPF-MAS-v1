@@ -29,12 +29,16 @@ def r3_pages(p, data: dict) -> None:
             ["產品驗證", "not_validated（未驗證）"],
             ["正式評估資格", "不符合：" + "；".join(rel["formal_eligibility"]["reasons"])
              if not rel["formal_eligibility"]["eligible"] else "符合"],
-            ["含模擬值", "是（SIMULATED_USER_CONSENSUS 等開發模擬值，不是使用者評分）" if data["contains_simulated"] else "否"],
+            ["含模擬值", ("是（SIMULATED_USER_CONSENSUS 等開發模擬值，不是使用者評分"
+                      + ("；SIMULATED_SAFETY_REVIEW 模擬強制覆核，不是具名覆核者的覆核"
+                         if rel.get("simulated_mandatory_reviews") else "") + "）")
+             if data["contains_simulated"] else "否"],
             ["阻擋／未完成原因", "；".join(rel["reasons"]) or "無"],
             ["合法成果階段", "、".join(rel["legal_stages"]) or "無"],
             ["各階段", "；".join(f"Stage {s['stage']} {STAGE_ZH[s['status']]}" for s in data["stage_status"])],
             ["強制覆核", "；".join(f"{r['requirement_id']} {r['category']} {REVIEW_ZH.get(r['status'], r['status'])}"
                                + (f"（{r.get('reviewer_role')}）" if r.get("reviewer_role") else "")
+                               + ("［SIMULATED，非真人覆核］" if r.get("simulated") else "")
                                for r in rel["mandatory_reviews"]) or "無強制覆核標籤"],
             ["排序政策", rx.POLICY_ZH],
             ["候選規則", f"{data['ruleset']['ruleset_id']}（{data['ruleset']['status']}，研究者於 RG 測試後凍結）"]]

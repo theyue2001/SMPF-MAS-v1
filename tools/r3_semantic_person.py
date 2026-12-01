@@ -11,6 +11,9 @@ ends with `release-run`, so the package's next orchestrating session can own the
     python tools/r3_semantic_person.py consensus --out <evidence> --step 10 --seed 5202
     python tools/r3_semantic_person.py advance  --out <evidence>
     python tools/r3_semantic_person.py pause    --out <evidence> --request REQ-.. --rationale "..."
+    python tools/r3_semantic_person.py simreview --out <evidence> --requirement DR06 --category privacy \\
+        --outcome conditional --conditions <json> --rationale "..." --authorization-file <txt>
+        (engine 0.23.4; only where the researcher authorized SIMULATED mandatory reviews, RD-R3-SIMREVIEW-20261201)
 """
 from __future__ import annotations
 
@@ -67,10 +70,18 @@ def decision(a, kind: str) -> list:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("accept", "revise", "pause", "consensus", "advance"):
+    for name in ("accept", "revise", "pause", "consensus", "advance", "simreview"):
         s = sub.add_parser(name)
         s.add_argument("--out", required=True)
         s.add_argument("--cond", default="B1", choices=("A", "B1"))
+        if name == "simreview":  # a SIMULATED mandatory review the researcher explicitly authorized for this run
+            s.add_argument("--requirement", required=True)
+            s.add_argument("--category", required=True, choices=("safety", "privacy", "accessibility", "regulatory"))
+            s.add_argument("--outcome", required=True, choices=("pass", "conditional", "block"))
+            s.add_argument("--conditions")
+            s.add_argument("--rationale", required=True)
+            s.add_argument("--authorization-file", required=True,
+                           help="the researcher's verbatim authorization for SIMULATED reviews of this run")
         if name in ("accept", "revise", "pause"):
             s.add_argument("--request", required=True)
             s.add_argument("--rationale", required=True)
@@ -94,6 +105,13 @@ def main(argv=None) -> int:
         res = decision(a, "request_revision")
     elif a.cmd == "pause":
         res = decision(a, "pause")
+    elif a.cmd == "simreview":
+        args = ["safety-review", rd, "--requirement", a.requirement, "--category", a.category, "--outcome", a.outcome,
+                "--reviewer-id", "SIMULATED-claude-code", "--reviewer-role", "simulated_safety_reviewer",
+                "--rationale", a.rationale, "--simulated-authorization-file", str(Path(a.authorization_file).resolve())]
+        if a.conditions:
+            args += ["--conditions", str(Path(a.conditions).resolve())]
+        res = [engine(*args)]
     elif a.cmd == "consensus":
         sim = engine("consensus-simulate", "--step", a.step, "--seed", a.seed, rd)
         res = [sim]

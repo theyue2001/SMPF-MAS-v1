@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.23.3"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.23.4"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -300,6 +300,10 @@ ENGINE_VERSION = "0.23.3"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # agent rule text (rules_r3.md 4b, 8) and the R3_PRICE_TERM message; behaviour unchanged.
                           # 0.23.3 X05 exchange id: a hex tag that carried 'B1' / 'B2' by chance (about 1 export in 25,
                           # an intermittent failure of the T14 export test) is re-hashed with a counter; clean ids unchanged.
+                          # 0.23.4 RD-R3-SIMREVIEW-20261201: a mandatory safety review with a simulated_* reviewer role
+                          # (researcher-authorized, DEVELOPMENT only, quoting the authorization) is stored as
+                          # SIMULATED_SAFETY_REVIEW and labelled in the release record, X05, PDF and workbook; refused
+                          # in FORMAL. Before, a simulated_* role was accepted with no label.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

@@ -373,6 +373,61 @@ class SharedSafetyReview(Flows):
         self.assertEqual(cli("r3-release", run.run_dir)[1]["analysis_status"], "blocked")
 
 
+class SimulatedSafetyReview(Flows):
+    """Engine 0.23.4 (RD-R3-SIMREVIEW-20261201): a researcher-authorized SIMULATED review in a DEVELOPMENT run is
+    stored and labelled as such; it needs the quoted authorization and is refused in FORMAL."""
+    AUTH = "研究者授權原話（測試）"
+
+    def sr(self, run, role, *extra):
+        return cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
+                   "--reviewer-id", "SIM-01", "--reviewer-role", role, "--rationale", "SIMULATED 測試", *extra)
+
+    def test_needs_the_quoted_authorization_and_is_labelled_everywhere(self):
+        from smpf_mas import r3_export
+        folder = self.folder()
+        run = self.new_a(folder)
+        self.assertEqual(self.drive_a(run, folder, edit=tag_dr02)["status"], "waiting_safety_review")
+        with self.assertRaises(SystemExit):  # a simulated role without the researcher's authorization
+            self.sr(run, "simulated_safety_reviewer")
+        with self.assertRaises(SystemExit):  # an authorization on a person's role would mislabel it
+            self.sr(run, "safety_reviewer", "--simulated-authorization-text", self.AUTH)
+        rec = self.sr(run, "simulated_safety_reviewer", "--simulated-authorization-text", self.AUTH)[1]["recorded"]
+        self.assertTrue(rec["simulated_review"])
+        self.assertIn("SIMULATED_SAFETY_REVIEW", rec["label"])
+        self.assertEqual(rec["simulated_authorization"], self.AUTH)
+        self.assertTrue(self.events(run, "safety_review_recorded")[-1]["details"]["simulated_review"])
+        self.assertEqual(run.advance()["status"], "completed")
+        rel = cli("r3-release", run.run_dir)[1]
+        self.assertEqual((rel["analysis_status"], rel["simulated_mandatory_reviews"]), ("complete", 1))
+        self.assertTrue(rel["mandatory_reviews"][0]["simulated"])
+        self.assertTrue(any("SIMULATED_SAFETY_REVIEW" in r for r in rel["formal_eligibility"]["reasons"]))
+        data = r3_export.gather(run.run_dir)
+        self.assertTrue(data["contains_simulated"])
+        self.assertEqual(data["release"]["simulated_mandatory_reviews"], 1)
+
+    def test_a_person_review_carries_no_simulated_label(self):
+        folder = self.folder()
+        run = self.new_a(folder)
+        self.drive_a(run, folder, edit=tag_dr02)
+        rec = self.sr(run, "safety_reviewer")[1]["recorded"]
+        self.assertNotIn("simulated_review", rec)
+        run.advance()
+        rel = cli("r3-release", run.run_dir)[1]
+        self.assertEqual(rel["simulated_mandatory_reviews"], 0)
+        self.assertFalse(rel["mandatory_reviews"][0]["simulated"])
+
+    def test_refused_outside_development(self):
+        from smpf_mas import safety_review
+        folder = self.folder()
+        run = self.new_a(folder)
+        self.drive_a(run, folder, edit=tag_dr02)
+        run.ctx.config = dict(run.ctx.config, evaluation_mode="FORMAL")  # in memory only
+        with self.assertRaises(safety_review.SafetyReviewError) as cm:
+            safety_review.submit(run.ctx, "A", "DR02", "safety", "pass", "SIM-01", "simulated_safety_reviewer",
+                                 "x", [], "2026-12-01T00:00:00+00:00", simulated_authorization=self.AUTH)
+        self.assertIn("DEVELOPMENT", str(cm.exception))
+
+
 class ResearcherStop(Flows):
     def test_no_consensus_stops_both_conditions_with_a_partial_release(self):
         folder = self.folder()

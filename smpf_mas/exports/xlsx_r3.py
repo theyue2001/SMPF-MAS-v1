@@ -83,7 +83,8 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
         i += 1
         conds = "；".join(f"{c.get('condition')}（{c.get('responsible_role')}，{c.get('due')}）"
                          for c in r.get("conditions") or [] if isinstance(c, dict)) or "—"
-        row(ws, i, [r["requirement_id"], r["category"], REVIEW_ZH.get(r["status"], r["status"]),
+        row(ws, i, [r["requirement_id"], r["category"], REVIEW_ZH.get(r["status"], r["status"])
+                    + ("（SIMULATED，非真人覆核）" if r.get("simulated") else ""),
                     r.get("reviewer_id") or "—", r.get("reviewer_role") or "—", r.get("reviewed_at") or "—", conds])
     widths(ws, [22, 70, 30, 18, 20, 26, 50])
 

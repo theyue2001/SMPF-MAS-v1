@@ -801,13 +801,16 @@ def cmd_safety_review(args):
     refuse_in_package_session("safety-review")
     _r3_run_or_exit(args.run_dir, "the shared mandatory safety review record belongs to rule revision R3 runs")
     conds = json.loads(Path(args.conditions).read_text(encoding="utf-8")) if args.conditions else []
+    auth = args.simulated_authorization_text  # engine 0.23.4 (RD-R3-SIMREVIEW-20261201): simulated_* role only
+    if args.simulated_authorization_file:
+        auth = Path(args.simulated_authorization_file).read_text(encoding="utf-8")
     with run_lock(args.run_dir):
         run = open_run(args.run_dir)
         try:
             try:
                 rec = safety_review.submit(run.ctx, run.ctx.condition_id, args.requirement, args.category,
                                            args.outcome, args.reviewer_id, args.reviewer_role, args.rationale, conds,
-                                           now_iso())
+                                           now_iso(), simulated_authorization=auth)
             except safety_review.SafetyReviewError as exc:
                 raise SystemExit(f"refused: {exc}") from exc
         finally:
@@ -1243,6 +1246,10 @@ def build_parser():
     sr.add_argument("--reviewer-role", required=True)
     sr.add_argument("--rationale", required=True, help="the safety reason (no analysis instruction)")
     sr.add_argument("--conditions", help="JSON file: [{condition, responsible_role, due}] for a conditional pass")
+    sr.add_argument("--simulated-authorization-text",
+                    help="0.23.4: with a simulated_* reviewer role only (DEVELOPMENT): the researcher's verbatim "
+                         "authorization for a SIMULATED review (RD-R3-SIMREVIEW-20261201)")
+    sr.add_argument("--simulated-authorization-file", help="UTF-8 file with that verbatim authorization")
     sr.set_defaults(fn=cmd_safety_review)
     rs = sub.add_parser("r3-stop", help="0.18.0 (R3 B6): the researcher stops a run that cannot be completed; the "
                                         "legal results stay, the release is partial or blocked (person only)")

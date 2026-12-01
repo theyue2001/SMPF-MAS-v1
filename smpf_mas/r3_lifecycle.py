@@ -618,7 +618,12 @@ def release(condition: str, state: dict, reviews: list, config: dict | None, sim
     formal.append(f"candidate rules {r3_audit.RULESET_ID} not frozen")
     if simulated:
         formal.append("contains SIMULATED_USER_CONSENSUS values")
+    sim_reviews = [r for r in reviews if r.get("simulated")]  # engine 0.23.4 (RD-R3-SIMREVIEW-20261201)
+    if sim_reviews:
+        formal.append(f"{len(sim_reviews)} mandatory safety review(s) are SIMULATED_SAFETY_REVIEW values, not a named "
+                      "reviewer's review")
     return {"condition": condition, "analysis_status": analysis, "reasons": reasons,
+            "simulated_mandatory_reviews": len(sim_reviews),
             "ranks_publishable": analysis == "complete",
             "legal_stages": list(state.get("legal_stages") or []), "stop": stop or None,
             "product_validation": "not_validated",

@@ -146,7 +146,9 @@ def next_actions(run_dir) -> dict:
                                f"{run_dir} --requirement <DR> --category <c> --outcome pass|conditional|block "
                                "--reviewer-id <id> --reviewer-role <role> --rationale <text>`, then advance. Claude "
                                "Code never records, simulates or decides a review; it answers safety only and gives "
-                               "no analysis instruction."})
+                               "no analysis instruction. (A SIMULATED review exists only where the researcher "
+                               "explicitly authorizes one for a DEVELOPMENT run, RD-R3-SIMREVIEW-20261201; never "
+                               "from an execution-package session.)"})
     if s.get("status") == "stopped":  # engine 0.18.0 (R3 B6, R10 / D04)
         actions.append({"type": "stopped", "stop": s.get("stop"),
                         "how": "STOP. The run ended without a complete analysis (D04 or the researcher's stop); the "

@@ -8,7 +8,9 @@ The orchestrating session never decides, rates, imports or simulates; it stops a
 lease and exits. The development-side steps (SIMULATED_USER_CONSENSUS import under RD-R3-SHEET-20261130 A7, simulated
 gate decisions) are made afterwards by the person-side operator from outside the package, recorded under its own
 Claude Code session as a transcription (never as a person typing), each followed by `release-run`. Mandatory
-safety / privacy / accessibility reviews are never simulated. A and B1 run one after the other (T16-3).
+safety / privacy / accessibility reviews are never simulated, except where the researcher explicitly authorized it
+for one run (RD-R3-SIMREVIEW-20261201: build5 only, labelled SIMULATED_SAFETY_REVIEW, engine 0.23.4). A and B1 run
+one after the other (T16-3).
 
     python tools/r3_semantic_live.py setup --out <evidence dir> [--model-id claude-sonnet-5-5]
     python tools/r3_semantic_live.py drive --out <evidence dir> --cond A [--model sonnet] [--max-turns 150]
