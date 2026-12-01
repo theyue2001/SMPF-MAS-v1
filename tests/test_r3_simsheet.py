@@ -6,7 +6,8 @@ by relabelling alone. A non-waivable person-confirmation issue R3_SELF_DOWNGRADE
 that names the issue clears it (a bulk accept never does; a simulated confirmation is refused when the DRs carry a
 safety / privacy / accessibility tag); in A nobody confirms it, so it stays open. The whole revision chain is read, so
 another round never launders the downgrade. Live origin: build5 DR03 (R05) and build6 DR09~DR10 (R08).
-An assumption-class relabel that keeps material true is NOT covered (live build8, observation C-5, researcher pending).
+Engine 0.22.0, C-5b (RD-R3-C5-20261201, researcher decision): the same person confirmation when a material assumption
+returned for R05 is reclassified from assumption_to_validate to a resolved class (live build8: DR01, DR04, DR11, DR09).
 
 C-1b: a case may carry the researcher's pre-registered core-need criteria (bundle `background_scope.core_need_criteria`,
 pilot folder `run_config.json` `core_need_criteria`). A and B1 get the same list in their stage-1 packet and the shared
@@ -90,11 +91,20 @@ class DowngradeFindingsC2b(unittest.TestCase):
         found = lc.downgrade_findings("stage2", v2, lambda k, v: store.get(v), {})
         self.assertEqual([(f[0], f[2]) for f in found], [("R3_SELF_DOWNGRADE", "DR01")])
         self.assertEqual(found[0][5]["lowered"], "material True -> False")
-        # not covered (C-5, researcher pending): material kept true, only the class relabelled
+        # C-5b (0.22.0): material kept true, only the class relabelled to a resolved class
         relabel = _revise(v1, 1, MATERIAL, lambda e: e["dr_details"][0]["r3_assumption"].update(
             assumption_class="reasonable_design_derivation"))
         store[3] = relabel
-        self.assertEqual(lc.downgrade_findings("stage2", relabel, lambda k, v: store.get(v), {}), [])
+        get = lambda k, v: store.get(v)  # noqa: E731
+        found = lc.downgrade_findings("stage2", relabel, get, {})
+        self.assertEqual([(f[0], f[2], f[4]) for f in found], [("R3_SELF_RECLASSIFY", "DR01", False)])
+        self.assertEqual(found[0][5]["reclassified"], "class assumption_to_validate -> reasonable_design_derivation")
+        off = {"r3_candidate_params": {"reclassify_after_return_needs_person": False}}
+        self.assertEqual(lc.downgrade_findings("stage2", relabel, get, off), [])
+        stricter = _revise(v1, 1, MATERIAL, lambda e: e["dr_details"][0]["r3_assumption"].update(
+            assumption_class="no_need_basis_or_material_risk"))
+        store[4] = stricter
+        self.assertEqual(lc.downgrade_findings("stage2", stricter, get, {}), [])  # not an escape
 
 
 def material_then_lowered(state):
@@ -192,6 +202,64 @@ class DowngradeInB1(Flows):
         self.decide(run, "accept", issue_ids=[i["issue_id"] for i in req["issues"]])  # a named person confirms
         self.assertEqual(len(self.events(run, "r3_downgrade_confirmed")), 1)
         run.close()
+
+
+def material_then_reclassified(state):
+    """translate_qfd: DR01 carries a material assumption to validate; the scoped revision keeps material true and
+    reclassifies it as a reasonable design derivation (the live build8 pattern)."""
+    def edit(task, out):
+        if task != "translate_qfd":
+            return
+        state["n"] = state.get("n", 0) + 1
+        a = out["dr_details"][0]["r3_assumption"]
+        a.update(material=True, material_basis=["decides_need_response"], validation_direction="原型測試",
+                 responsible_role="設計團隊", timing="原型前",
+                 assumption_class="assumption_to_validate" if state["n"] == 1 else "reasonable_design_derivation")
+    return edit
+
+
+class ReclassifyC5b(Flows):
+    decide = DowngradeInB1.decide
+
+    def test_b1_needs_a_named_person_and_a_keeps_it_open(self):
+        folder = self.folder()
+        case, run = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        edit = material_then_reclassified({})
+        st = self.pump_b1(run, folder, edit=edit)
+        while st["status"] == "awaiting_human" and run.requests()[0]["gate_id"] == "G1":
+            self.decide(run, "accept")
+            st = self.pump_b1(run, folder, edit=edit)
+        if st["status"] == "waiting_user_rating":
+            from tests.r3_helpers import fill_consensus
+            fill_consensus(run, seed=963)
+            st = self.pump_b1(run, folder, edit=edit)
+        self.assertEqual((st["status"], st["phase"]), ("awaiting_human", "G2"), st)
+        req = run.requests()[0]
+        rec = [i for i in req["issues"] if i["code"] == "R3_SELF_RECLASSIFY"]
+        self.assertEqual([(i["subject"], i["waivable"]) for i in rec], [("DR01", False)])
+        self.decide(run, "accept")  # a bulk accept never clears it
+        st = self.pump_b1(run, folder, edit=edit)
+        req2 = run.requests()[0]
+        self.assertEqual([i["subject"] for i in req2["issues"] if i["code"] == "R3_SELF_RECLASSIFY"], ["DR01"])
+        self.decide(run, "accept", issue_ids=[i["issue_id"] for i in req2["issues"]])
+        ev = self.events(run, "r3_downgrade_confirmed")
+        self.assertEqual(ev[-1]["details"]["subjects"], ["DR01"])
+        waivers = run.ctx.memory.get("human", case.case_id, "workflow/waivers")
+        self.assertIn("C-5b", [w for w in waivers.values() if w.get("code") == "R3_SELF_RECLASSIFY"][0]["rule"])
+        run.close()
+        a = self.new_a(folder)
+        state = {}
+
+        def edit_a(task, out):
+            material_then_lowered(state)(task, out)
+            if task == "self_revise_requirements":
+                for d in out["dr_details"]:
+                    if d["requirement_id"] == "DR01":
+                        d["r3_assumption"]["assumption_class"] = "reasonable_design_derivation"
+        res = self.drive_a(a, folder, edit=edit_a)
+        self.assertEqual((res["status"], res["stop"]["stage"]), ("stopped", "stage2"), res)
+        opened = {k for h in a._st["self_check"]["stage2"]["history"] for k in h["open"]}
+        self.assertIn("stage2:R3_SELF_RECLASSIFY:DR01", opened)
 
 
 class DowngradeInA(Flows):

@@ -301,6 +301,7 @@ def scope_findings(stage: str, base_env: dict | None, env: dict, scope: dict) ->
 
 # ---------------------------------------------------------------- C-2b: an agent's own label lowered after a return
 DOWNGRADE = "R3_SELF_DOWNGRADE"
+RECLASSIFY = "R3_SELF_RECLASSIFY"  # engine 0.22.0 (C-5b, RD-R3-C5-20261201)
 DOWNGRADE_WATCH = {"R3_ASSUMPTION_MATERIAL_UNRESOLVED": "R05", "R3_CONFLICT_HIGH": "R08"}
 
 
@@ -327,11 +328,21 @@ def _label(env: dict, kind: str, subject: str):
     return None
 
 
+def _blocking_r05(was) -> bool:
+    return isinstance(was, dict) and was.get("material") is True \
+        and was.get("assumption_class") == "assumption_to_validate"
+
+
+def _reclassified(was, now) -> bool:
+    """C-5b: a blocking material assumption to validate whose class became a resolved one (direct_need_support /
+    reasonable_design_derivation); a stricter class (no_need_basis_or_material_risk) is not an escape."""
+    return _blocking_r05(was) and isinstance(now, dict) \
+        and now.get("assumption_class") not in r3_audit.UNRESOLVED_CLASSES
+
+
 def _lowered(kind: str, was, now) -> bool:
     if kind == "R05":  # materiality: a blocking material assumption to validate whose material flag became false
-        return isinstance(was, dict) and was.get("material") is True \
-            and was.get("assumption_class") == "assumption_to_validate" \
-            and isinstance(now, dict) and now.get("material") is False
+        return _blocking_r05(was) and isinstance(now, dict) and now.get("material") is False
     return isinstance(was, dict) and was.get("severity") == "high" \
         and (now is None or now.get("severity") in ("medium", "low"))
 
@@ -359,7 +370,9 @@ def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -
     medium / low, or the conflict record dropped) while the DRs are still active. The lowered label would lift the block
     by itself, so a non-waivable person-confirmation issue opens instead. The whole revision chain is read, so a further
     round never launders the downgrade. (code, severity, subject, message, waivable, content, eids)"""
-    if stage != "stage2" or not env or not r3_audit.params(config)["self_downgrade_needs_person"]:
+    p = r3_audit.params(config)
+    on_down, on_recl = p["self_downgrade_needs_person"], p["reclassify_after_return_needs_person"]
+    if stage != "stage2" or not env or not (on_down or on_recl):
         return []
     active = {r.get("requirement_id") for r in env.get("requirements") or [] if isinstance(r, dict)}
     tags: dict = {}
@@ -378,9 +391,28 @@ def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -
             if not sides or not sides <= active:
                 continue
             was, now = _label(base, kind, subj), _label(env, kind, subj)
-            if not _lowered(kind, was, now):
+            if on_down and _lowered(kind, was, now):
+                code_out = DOWNGRADE
+            elif on_recl and kind == "R05" and _reclassified(was, now):
+                code_out = RECLASSIFY
+            else:
                 continue
             cats = sorted(set().union(*(tags.get(s, set()) for s in sides)) & cats_on)
+            if code_out == RECLASSIFY:  # engine 0.22.0 (C-5b): the same person confirmation as C-2b
+                what = f"class {was.get('assumption_class')} -> {now.get('assumption_class')}"
+                content = {"rule": "R05-RECLASSIFY", "kind": kind, "returned_for": code,
+                           "anchor_version": sc["base_ref"].get("version"), "reclassified": what,
+                           "mandatory_tags": cats, "current_record_sha256": sha256_obj(now)[:16]}
+                found[subj] = (RECLASSIFY, "escalate", subj,
+                               f"{subj}: after the revision returned for {code} (v{content['anchor_version']}), the "
+                               f"agent changed the assumption class ({what}) while the design it rests on is not shown "
+                               "to be validated; the block would lift by relabelling alone. C-5b (researcher "
+                               "decision, candidate rule): B1 needs a person's accept naming this issue (a bulk accept "
+                               "does not clear it"
+                               + (f"; a simulated confirmation is refused, the DR carries {'/'.join(cats)}" if cats
+                                  else "")
+                               + "); A records it unresolved", False, content, [])
+                continue
             what = (f"material {was.get('material')} -> {now.get('material')}" if kind == "R05"
                     else f"severity {was.get('severity')} -> {(now or {}).get('severity') or 'no conflict record'}")
             # the decision ID stays out of the message: its date digits trip the outbound identifier check of the

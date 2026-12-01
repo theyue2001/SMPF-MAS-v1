@@ -1294,8 +1294,9 @@ class MASRun:
                           for i in named_c}
                 tagged = {k: v for k, v in tagged.items() if v}
                 if tagged:
-                    raise DecisionError(f"C-2b (RD-R3-SIMSHEET-20261201): {tagged} carry a mandatory review tag; a "
-                                        "simulated decision never confirms a downgrade there (CLAUDE.md: the named "
+                    raise DecisionError(f"C-2b / C-5b (RD-R3-SIMSHEET-20261201, RD-R3-C5-20261201): {tagged} carry a "
+                                        "mandatory review tag; a simulated decision never confirms a downgrade or "
+                                        "reclassification there (CLAUDE.md: the named "
                                         "person's review of safety / privacy / accessibility is never replaced by a "
                                         "simulated accept)")
             confirmable = [i["issue_id"] for i in named_c]
@@ -1344,7 +1345,10 @@ class MASRun:
                 waivers[iid] = {"request_id": req["request_id"], "code": open_ids[iid]["code"],
                                 "subject": open_ids[iid]["subject"], "reviewer_id": dec["reviewer_id"],
                                 "reviewer_role": dec["reviewer_role"], "decided_at": dec["decided_at"],
-                                "explicit_confirmation": True, "rule": "R05R08-DOWNGRADE (C-2b, RD-R3-SIMSHEET-20261201)",
+                                "explicit_confirmation": True,
+                                "rule": ("R05-RECLASSIFY (C-5b, RD-R3-C5-20261201)"
+                                         if open_ids[iid]["code"] == "R3_SELF_RECLASSIFY"
+                                         else "R05R08-DOWNGRADE (C-2b, RD-R3-SIMSHEET-20261201)"),
                                 **({"simulated": True} if evaluation_mode.is_simulated_decision(dec) else {})}
             if confirmable:
                 self.ctx.log.event("r3_downgrade_confirmed", gate_id=gate, agent_id="coordinator", status="confirmed",

@@ -66,6 +66,8 @@ DEFAULT_PARAMS = {
     # engine 0.21.0 (C-2b, RD-R3-SIMSHEET-20261201, SIMULATED fill pending the researcher): an agent's own label
     # lowered after a return on that very issue opens a person-confirmation issue instead of silently lifting the block
     "self_downgrade_needs_person": True,          # R05R08-DOWNGRADE
+    # engine 0.22.0 (C-5b, RD-R3-C5-20261201, researcher decision): the same for an assumption-class relabel
+    "reclassify_after_return_needs_person": True,  # R05-RECLASSIFY
     # engine 0.21.0 (C-1b, same simulated fill): with a researcher registration, core status rests on it alone
     "core_by_registered_criteria": True,          # R06-CORE-REGISTERED
     # engine 0.21.0 (Q1 (a), same simulated fill): price / cost wishes are a project constraint, not a UR or DR; the
@@ -89,6 +91,9 @@ RULES = {
                           ("sole_primary_response_is_material", "sole_primary_min_strength")),
     "R05-MATERIAL-BLOCK": ("R05", "重大且未解決的假設阻擋", ()),
     "R06-CORE": ("R06", "每個 UR 標示是否核心及依據（研究目標、證據明示、缺失使主要任務或心理支持無法成立）；不得依頻率或 k", ()),
+    "R05-RECLASSIFY": ("R05", "同一議題（重大未決假設）退回之後，代理把假設類別由待驗證改為已解決的類別（直接需求支持／合理設計推導）："
+                       "另開不可豁免議題，處理方式與 C-2b 相同（C-5b，研究者決定的候選規則）",
+                       ("reclassify_after_return_needs_person",)),
     "R02-PRICE-SCOPE": ("R02", "只要求免費、便宜或低成本的陳述是專案限制，不是使用者需求：候選記為 out_of_scope 並寫原因，不形成 UR，"
                         "也不衍生 DR；引擎只以 info 標示含價格詞的 UR／DR，不阻擋（Q1 (a)，模擬代填的候選規則）", ("price_terms",)),
     "R06-CORE-REGISTERED": ("R06", "研究者事前登錄核心需求判準時，A 與 B1 都只依這份登錄判定核心：核心須以 registered_criterion "
@@ -124,9 +129,10 @@ NON_WAIVABLE = frozenset({"R3_EVIDENCE_ROLE_MIXED", "R3_SUPPORT_ROLE_MISMATCH", 
                           "R3_CORE_UNDETERMINED", "R3_CONFLICT_HIGH", "R3_CONFLICT_SEVERITY_FLOOR", "ROOF_HIGH_RISK",
                           # engine 0.18.0 (R3 B6): R04 scope, the shared safety review
                           "R3_REVISION_OUT_OF_SCOPE", "R3_REVISION_BASE_MISMATCH", "R3_SCOPE_EXPANSION_REQUEST",
-                          "R3_SAFETY_REVIEW_BLOCK", "R3_SAFETY_REVIEW_PENDING", "R3_SELF_DOWNGRADE"})
+                          "R3_SAFETY_REVIEW_BLOCK", "R3_SAFETY_REVIEW_PENDING", "R3_SELF_DOWNGRADE",
+                          "R3_SELF_RECLASSIFY"})
 # engine 0.21.0 (C-2b): non-waivable for a bulk accept, cleared only by a person's accept that names the issue
-PERSON_CONFIRMABLE = frozenset({"R3_SELF_DOWNGRADE"})
+PERSON_CONFIRMABLE = frozenset({"R3_SELF_DOWNGRADE", "R3_SELF_RECLASSIFY"})  # 0.22.0: + C-5b
 RULE_OF_CODE = {
     "R3_EVIDENCE_LINK_INVALID": "R01-ROLE", "R3_EVIDENCE_ROLE_MISSING": "R01-ROLE", "R3_EVIDENCE_ROLE_MIXED": "R01-ROLE",
     "R3_SUPPORT_ROLE_MISMATCH": "R01-ROLE", "R3_COUNTEREVIDENCE_UNHANDLED": "R01-COUNTER",
@@ -145,7 +151,7 @@ RULE_OF_CODE = {
     "R3_NEGATIVE_IMPACT_NEED": "R08-NEGATIVE-UR",
     "R3_REVISION_OUT_OF_SCOPE": "R04-SCOPE", "R3_REVISION_BASE_MISMATCH": "R04-SCOPE",
     "R3_SCOPE_EXPANSION_REQUEST": "R04-DEPENDENCY", "R3_SELF_DOWNGRADE": "R05R08-DOWNGRADE",
-    "R3_PRICE_TERM": "R02-PRICE-SCOPE",
+    "R3_PRICE_TERM": "R02-PRICE-SCOPE", "R3_SELF_RECLASSIFY": "R05-RECLASSIFY",
 }
 
 

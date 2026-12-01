@@ -51,9 +51,10 @@ def save_state(out: Path, st: dict) -> None:
 def cmd_setup(a) -> int:
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
-    rec = iso.build(FIXTURE, out_root=a.pkg_root, config_path=CONFIG, model_id=a.model_id, python=a.python)
+    fixture = Path(a.fixture).resolve() if a.fixture else FIXTURE  # build9: the C-1b variant with a registration
+    rec = iso.build(fixture, out_root=a.pkg_root, config_path=CONFIG, model_id=a.model_id, python=a.python)
     (out / "BUILD_RECORD.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
-    st = {"build_id": rec["build_id"], "fixture": str(FIXTURE.relative_to(REPO)), "fixture_sha256": live.sha(FIXTURE),
+    st = {"build_id": rec["build_id"], "fixture": str(fixture.relative_to(REPO)), "fixture_sha256": live.sha(fixture),
           "config": str(CONFIG.relative_to(REPO)), "model_id_registered": a.model_id,
           "packages": {c: v["project_root"] for c, v in rec["packages"].items()},
           "runs": {}, "sessions": []}
@@ -62,9 +63,9 @@ def cmd_setup(a) -> int:
     return 0
 
 
-def instruction(cond: str, run_dir: str | None, max_iter: int) -> str:
+def instruction(cond: str, run_dir: str | None, max_iter: int, fixture_name: str = FIXTURE.name) -> str:
     sub = " or ".join(SUBAGENTS[cond])
-    start = ("1) Create the run: python -m smpf_mas run --case cases/" + FIXTURE.name + f" --condition {cond} "
+    start = ("1) Create the run: python -m smpf_mas run --case cases/" + fixture_name + f" --condition {cond} "
              f"--backend claude_code --config configs/{CONFIG.name} and read the run_dir it prints.\n") if not run_dir \
         else f"1) The run is {run_dir} (already created). Do not create another run.\n"
     return (start +
@@ -92,7 +93,8 @@ def cmd_drive(a) -> int:
     run_dir = st["runs"].get(a.cond)
     n = sum(1 for s in st["sessions"] if s["cond"] == a.cond) + 1
     name = f"{a.cond}_session{n:02d}"
-    cmd = [str(pkg / iso.LAUNCHER), "-p", instruction(a.cond, run_dir, a.max_iter), "--output-format", "stream-json",
+    cmd = [str(pkg / iso.LAUNCHER), "-p", instruction(a.cond, run_dir, a.max_iter, Path(st["fixture"]).name),
+           "--output-format", "stream-json",
            "--verbose", "--model", a.model, "--no-session-persistence", "--max-turns", str(a.max_turns)]
     sessions = out / "sessions"
     sessions.mkdir(exist_ok=True)
@@ -157,6 +159,7 @@ def main(argv=None) -> int:
     s.add_argument("--out", required=True)
     s.add_argument("--pkg-root", default=None)
     s.add_argument("--model-id", default="claude-sonnet-5-5")
+    s.add_argument("--fixture", default=None, help="case bundle (default: SYN_R3_LAUNDRY.json)")
     s.add_argument("--python", default=sys.executable)
     d = sub.add_parser("drive")
     d.add_argument("--out", required=True)
