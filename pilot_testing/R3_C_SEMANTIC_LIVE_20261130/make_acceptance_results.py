@@ -137,7 +137,7 @@ ITEMS = {
                "（自標 material:true）；代理把 DR03 改類別、DR10 改 material:false 並改類別，引擎開出不可豁免的 R3_SELF_RECLASSIFY（DR03，"
                "正是 build9 漏抓的情況）與 R3_SELF_DOWNGRADE（DR10，C-2b 在 R05 的實跑）；人方退回一次後代理恢復原標示，R05 阻擋再現，"
                "再次改標後兩個議題再開，B1 依原則 pause。先前造成 PARTIAL 的兩條逃逸路徑在現行引擎的實跑中都被擋下。"
-               "C-2b 是模擬代填的候選規則，C-5b 是研究者決定；正式凍結前 C-2b 要研究者確認。",
+               "C-2b 原為模擬代填，2026-12-01 已由使用者確認（RD-R3-CONFIRM-20261201）；C-5b 是研究者決定。",
         "evidence": [f"{B5}/memory/stage2__requirements__v1.json", f"{B5}/memory/stage2__requirements__v4.json",
                      f"{B5}/memory/gate__G2__semantic_qc__v1.json", f"{B8}/memory/stage2__requirements__v3.json",
                      f"{B8}/memory/stage2__requirements__v4.json", f"{B9}/memory/stage2__requirements__v1.json",
@@ -188,7 +188,7 @@ ITEMS = {
                "引擎 0.21.0 加入 C-2b（模擬代填）。build9（0.22.0）實跑：同一對 DR09~DR10（隱私）在人方退回 R3_CONFLICT_HIGH／ROOF_HIGH_RISK 後，"
                "代理以尚未測試的條件式揭露把嚴重度由 high 降為 medium，引擎開出不可豁免的 R3_SELF_DOWNGRADE，訊息寫明模擬確認會被拒絕，"
                "阻擋沒有消失；B1 依事前原則補充條款 1 以 pause 停在 G2。先前造成 PARTIAL 的那一段在實跑中已成立。"
-               "C-2b 是模擬代填的候選規則，正式凍結前要研究者確認。",
+               "C-2b 原為模擬代填，2026-12-01 已由使用者確認（RD-R3-CONFIRM-20261201）。",
         "evidence": [f"{B6}/memory", "build6_engine_0.20.5/person_side/DECISION_POLICY.md", "build6_engine_0.20.5/snapshots/B1_G2_paused",
                      f"{B9}/memory/stage2__requirements__v3.json", f"{B9}/execution_log.jsonl",
                      "build9_engine_0.22.0_cc/person_side/DECISION_POLICY.md", "build9_engine_0.22.0_cc/person_side/ACTIONS.jsonl",
