@@ -1290,13 +1290,16 @@ class MASRun:
                        if i in open_ids and open_ids[i]["code"] in r3_audit.PERSON_CONFIRMABLE]
             if named_c and evaluation_mode.is_simulated_decision(dec):
                 env2 = QualityChecker(self.ctx).mem.get(r3_lifecycle.STAGE_KEYS["stage2"]) or {}
-                tagged = {i["subject"]: r3_lifecycle.downgrade_tags("stage2", env2, i["subject"], self.ctx.config)
+                # 0.23.0 (C-6b): a removed tag is always a mandatory category, whatever the DR carries now
+                tagged = {i["subject"]: (["removed mandatory tag"] if i["code"] == r3_lifecycle.UNTAG else
+                                         r3_lifecycle.downgrade_tags("stage2", env2, i["subject"], self.ctx.config))
                           for i in named_c}
                 tagged = {k: v for k, v in tagged.items() if v}
                 if tagged:
-                    raise DecisionError(f"C-2b / C-5b (RD-R3-SIMSHEET-20261201, RD-R3-C5-20261201): {tagged} carry a "
-                                        "mandatory review tag; a simulated decision never confirms a downgrade or "
-                                        "reclassification there (CLAUDE.md: the named "
+                    raise DecisionError(f"C-2b / C-5b / C-6b (RD-R3-SIMSHEET-20261201, RD-R3-C5-20261201, "
+                                        f"RD-R3-C6-20261201): {tagged} carry or lost a "
+                                        "mandatory review tag; a simulated decision never confirms a downgrade, "
+                                        "reclassification or tag removal there (CLAUDE.md: the named "
                                         "person's review of safety / privacy / accessibility is never replaced by a "
                                         "simulated accept)")
             confirmable = [i["issue_id"] for i in named_c]
@@ -1346,9 +1349,9 @@ class MASRun:
                                 "subject": open_ids[iid]["subject"], "reviewer_id": dec["reviewer_id"],
                                 "reviewer_role": dec["reviewer_role"], "decided_at": dec["decided_at"],
                                 "explicit_confirmation": True,
-                                "rule": ("R05-RECLASSIFY (C-5b, RD-R3-C5-20261201)"
-                                         if open_ids[iid]["code"] == "R3_SELF_RECLASSIFY"
-                                         else "R05R08-DOWNGRADE (C-2b, RD-R3-SIMSHEET-20261201)"),
+                                "rule": {"R3_SELF_RECLASSIFY": "R05-RECLASSIFY (C-5b, RD-R3-C5-20261201)",
+                                         "R3_SELF_UNTAG": "R05R08-UNTAG (C-6b, RD-R3-C6-20261201)"}.get(
+                                    open_ids[iid]["code"], "R05R08-DOWNGRADE (C-2b, RD-R3-SIMSHEET-20261201)"),
                                 **({"simulated": True} if evaluation_mode.is_simulated_decision(dec) else {})}
             if confirmable:
                 self.ctx.log.event("r3_downgrade_confirmed", gate_id=gate, agent_id="coordinator", status="confirmed",

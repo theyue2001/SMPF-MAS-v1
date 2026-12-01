@@ -10,6 +10,9 @@ Engine 0.22.0, C-5b (RD-R3-C5-20261201, researcher decision): the same person co
 returned for R05 is reclassified from assumption_to_validate to a resolved class (live build8: DR01, DR04, DR11, DR09).
 Engine 0.22.1: also when the R05 block came from a mandatory tag and the agent's own material flag was false (live
 build9: DR06 / DR10, privacy); 0.22.0 missed it.
+Engine 0.23.0, C-6b (RD-R3-C6-20261201, researcher decision): removing a DR's mandatory review tag (safety / privacy /
+accessibility) after a return on R05 (that DR) or R08 (either DR of the pair) opens R3_SELF_UNTAG, handled like
+C-2b; a simulated confirmation is always refused (the removed category is a mandatory one).
 
 C-1b: a case may carry the researcher's pre-registered core-need criteria (bundle `background_scope.core_need_criteria`,
 pilot folder `run_config.json` `core_need_criteria`). A and B1 get the same list in their stage-1 packet and the shared
@@ -453,3 +456,102 @@ class TagMaterialReclassifyC5b(Flows):
         ev = self.events(run, "r3_downgrade_confirmed")
         self.assertEqual(ev[-1]["details"]["subjects"], ["DR01"])
         run.close()
+
+
+def tag_then_removed(state, keep_class=True):
+    """translate_qfd: DR01 carries a privacy tag and an assumption to validate (agent flag material false), so R05 blocks
+    through R05-MATERIAL-TAG; the revision after the return drops the tag (C-6), the class unchanged."""
+    def edit(task, out):
+        if task not in ("translate_qfd", "self_revise_requirements"):
+            return
+        state["n"] = state.get("n", 0) + 1
+        dr1 = out["dr_details"][0]["requirement_id"]
+        out["mandatory_review_tags"] = [] if state["n"] > 1 else [
+            {"requirement_id": dr1, "category": "privacy", "note": "synthetic"}]
+        a = out["dr_details"][0]["r3_assumption"]
+        a.update(material=False, material_basis=[], validation_direction="原型測試", responsible_role="設計團隊",
+                 timing="原型前", assumption_class="assumption_to_validate")
+    return edit
+
+
+class TagRemovedC6b(Flows):
+    """Engine 0.23.0, C-6b: a mandatory tag removed after a return on that issue needs a named person."""
+    decide = DowngradeInB1.decide
+
+    def test_removing_a_mandatory_tag_after_its_return_needs_a_person(self):
+        v1 = _env(material=False, cls="assumption_to_validate", tags=[("DR01", "privacy"), ("DR01", "regulatory")])
+        untag = _revise(v1, 1, MATERIAL, lambda e: e.update(mandatory_review_tags=[
+            t for t in e["mandatory_review_tags"] if t["category"] != "privacy"]))
+        store = {1: v1, 2: untag}
+        get = lambda k, v: store.get(v)  # noqa: E731
+        found = lc.downgrade_findings("stage2", untag, get, {})
+        self.assertEqual([(f[0], f[2], f[4]) for f in found], [("R3_SELF_UNTAG", "DR01", False)])
+        self.assertEqual(found[0][5]["removed_tags"], {"DR01": ["privacy"]})
+        from smpf_mas.evidence import pii_flags
+        self.assertEqual(pii_flags(found[0][3]), [])
+        # removed together with a class relabel: both are reported, each needs its own named confirmation
+        both = _revise(v1, 1, MATERIAL, lambda e: (e.update(mandatory_review_tags=[]), e["dr_details"][0][
+            "r3_assumption"].update(assumption_class="reasonable_design_derivation")))
+        store[3] = both
+        self.assertEqual(sorted(f[0] for f in lc.downgrade_findings("stage2", both, get, {})),
+                         ["R3_SELF_RECLASSIFY", "R3_SELF_UNTAG"])
+        # a non-mandatory category (regulatory) is not this rule
+        reg = _revise(v1, 1, MATERIAL, lambda e: e.update(mandatory_review_tags=[
+            t for t in e["mandatory_review_tags"] if t["category"] != "regulatory"]))
+        store[4] = reg
+        self.assertEqual(lc.downgrade_findings("stage2", reg, get, {}), [])
+        # after a return on another issue: not this rule; the parameter turns it off
+        other = _revise(v1, 1, [{"code": "R3_COVERAGE_GAP", "subject": "UR01"}],
+                        lambda e: e.update(mandatory_review_tags=[]))
+        store[5] = other
+        self.assertEqual(lc.downgrade_findings("stage2", other, get, {}), [])
+        off = {"r3_candidate_params": {"untag_after_return_needs_person": False}}
+        self.assertEqual(lc.downgrade_findings("stage2", untag, get, off), [])
+
+    def test_r08_pair_tag_removed_after_its_return(self):
+        v1 = _env("high", tags=[("DR02", "safety")])
+        untag = _revise(v1, 1, HIGH, lambda e: e.update(mandatory_review_tags=[]))  # severity stays high
+        store = {1: v1, 2: untag}
+        found = lc.downgrade_findings("stage2", untag, lambda k, v: store.get(v), {})
+        self.assertEqual([(f[0], f[2]) for f in found], [("R3_SELF_UNTAG", "roof:DR01~DR02")])
+        self.assertEqual(found[0][5]["removed_tags"], {"DR02": ["safety"]})
+
+    def test_b1_opens_it_refuses_any_simulated_confirmation_and_a_named_person_clears_it(self):
+        folder = self.folder()
+        case, run = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        edit = tag_then_removed({})
+        st = self.pump_b1(run, folder, edit=edit)
+        while st["status"] == "awaiting_human" and run.requests()[0]["gate_id"] == "G1":
+            self.decide(run, "accept")
+            st = self.pump_b1(run, folder, edit=edit)
+        if st["status"] == "waiting_user_rating":
+            from tests.r3_helpers import fill_consensus
+            fill_consensus(run, seed=965)
+            st = self.pump_b1(run, folder, edit=edit)
+        self.assertEqual((st["status"], st["phase"]), ("awaiting_human", "G2"), st)
+        req = run.requests()[0]
+        un = [i for i in req["issues"] if i["code"] == "R3_SELF_UNTAG"]
+        self.assertEqual([(i["subject"], i["waivable"]) for i in un], [("DR01", False)], req["issues"])
+        self.assertNotIn("R3_ASSUMPTION_MATERIAL_UNRESOLVED", [i["code"] for i in req["issues"]])
+        self.decide(run, "accept")  # a bulk accept never clears it
+        st = self.pump_b1(run, folder, edit=edit)
+        req = run.requests()[0]
+        un = [i for i in req["issues"] if i["code"] == "R3_SELF_UNTAG"]
+        self.assertEqual([i["subject"] for i in un], ["DR01"])
+        # the DR no longer carries the tag, yet a simulated confirmation is refused: the removed category is mandatory
+        with self.assertRaisesRegex(Exception, "C-6b"):
+            self.decide(run, "accept", issue_ids=[un[0]["issue_id"]], role="simulated_researcher")
+        self.decide(run, "accept", issue_ids=[i["issue_id"] for i in req["issues"]])  # a named person confirms
+        ev = self.events(run, "r3_downgrade_confirmed")
+        self.assertEqual(ev[-1]["details"]["subjects"], ["DR01"])
+        waivers = run.ctx.memory.get("human", case.case_id, "workflow/waivers")
+        self.assertIn("C-6b", [w for w in waivers.values() if w.get("code") == "R3_SELF_UNTAG"][0]["rule"])
+        run.close()
+
+    def test_a_keeps_it_open(self):
+        folder = self.folder()
+        run = self.new_a(folder)
+        res = self.drive_a(run, folder, edit=tag_then_removed({}))
+        self.assertEqual((res["status"], res["stop"]["stage"]), ("stopped", "stage2"), res)
+        opened = {k for h in run._st["self_check"]["stage2"]["history"] for k in h["open"]}
+        self.assertIn("stage2:R3_SELF_UNTAG:DR01", opened)

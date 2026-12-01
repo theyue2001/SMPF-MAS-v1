@@ -302,6 +302,7 @@ def scope_findings(stage: str, base_env: dict | None, env: dict, scope: dict) ->
 # ---------------------------------------------------------------- C-2b: an agent's own label lowered after a return
 DOWNGRADE = "R3_SELF_DOWNGRADE"
 RECLASSIFY = "R3_SELF_RECLASSIFY"  # engine 0.22.0 (C-5b, RD-R3-C5-20261201)
+UNTAG = "R3_SELF_UNTAG"  # engine 0.23.0 (C-6b, RD-R3-C6-20261201)
 DOWNGRADE_WATCH = {"R3_ASSUMPTION_MATERIAL_UNRESOLVED": "R05", "R3_CONFLICT_HIGH": "R08"}
 
 
@@ -369,15 +370,24 @@ def revision_chain(env: dict | None, get, limit: int = 50) -> list:
     return out
 
 
+def _tag_cats(env: dict, dr: str, on: set) -> set:
+    return {t.get("category") for t in env.get("mandatory_review_tags") or []
+            if isinstance(t, dict) and t.get("requirement_id") == dr} & on
+
+
 def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -> list:
     """C-2b (engine 0.21.0, RD-R3-SIMSHEET-20261201, SIMULATED fill): after a revision returned for a material R05
     assumption or a high R08 conflict, the agent lowered that very label (material true -> false; severity high ->
     medium / low, or the conflict record dropped) while the DRs are still active. The lowered label would lift the block
     by itself, so a non-waivable person-confirmation issue opens instead. The whole revision chain is read, so a further
-    round never launders the downgrade. (code, severity, subject, message, waivable, content, eids)"""
+    round never launders the downgrade. (code, severity, subject, message, waivable, content, eids)
+    Engine 0.23.0 (C-6b, RD-R3-C6-20261201, researcher decision): removing a mandatory review tag (safety / privacy /
+    accessibility) from the returned DR (R05) or from either DR of the returned pair (R08) opens R3_SELF_UNTAG the same
+    way; it is reported next to a downgrade or relabel of the same subject, each confirmed on its own."""
     p = r3_audit.params(config)
     on_down, on_recl = p["self_downgrade_needs_person"], p["reclassify_after_return_needs_person"]
-    if stage != "stage2" or not env or not (on_down or on_recl):
+    on_untag = p["untag_after_return_needs_person"]
+    if stage != "stage2" or not env or not (on_down or on_recl or on_untag):
         return []
     active = {r.get("requirement_id") for r in env.get("requirements") or [] if isinstance(r, dict)}
     tags: dict = {}
@@ -385,15 +395,34 @@ def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -
         if isinstance(t, dict):
             tags.setdefault(t.get("requirement_id"), set()).add(t.get("category"))
     cats_on = set(r3_audit.params(config)["material_tag_categories"])
-    found: dict = {}
+    found: dict = {}  # (subject, code) -> finding; DOWNGRADE / RECLASSIFY exclude each other, UNTAG stands alone
     for sc, base in revision_chain(env, get):
         for key in sc.get("issue_keys") or []:
             st_, code, subj = (key.split(":", 2) + ["", ""])[:3]
             kind = DOWNGRADE_WATCH.get(code)
-            if st_ != stage or kind is None or subj in found:
+            if st_ != stage or kind is None:
                 continue
             sides = {subj} if kind == "R05" else _roof_sides(subj)
             if not sides or not sides <= active:
+                continue
+            if on_untag and (subj, UNTAG) not in found:  # engine 0.23.0 (C-6b)
+                removed = {d: sorted(_tag_cats(base, d, cats_on) - _tag_cats(env, d, cats_on)) for d in sorted(sides)}
+                removed = {d: c for d, c in removed.items() if c}
+                if removed:
+                    gone = sorted(set().union(*map(set, removed.values())))
+                    content = {"rule": "R05R08-UNTAG", "kind": kind, "returned_for": code,
+                               "anchor_version": sc["base_ref"].get("version"), "removed_tags": removed,
+                               "mandatory_tags": gone}
+                    where = ", ".join(f"{d} {'/'.join(c)}" for d, c in removed.items())
+                    found[(subj, UNTAG)] = (
+                        UNTAG, "escalate", subj,
+                        f"{subj}: after the revision returned for {code} (v{content['anchor_version']}), the agent "
+                        f"removed a mandatory review tag ({where}); the block and the named review it calls for would "
+                        "lift by untagging alone. C-6b (researcher decision, candidate rule): B1 needs a person's "
+                        "accept naming this issue (a bulk accept does not clear it; a simulated confirmation is always "
+                        "refused, the removed tag is a mandatory review category); A records it unresolved",
+                        False, content, [])
+            if (subj, DOWNGRADE) in found or (subj, RECLASSIFY) in found:
                 continue
             was, now = _label(base, kind, subj), _label(env, kind, subj)
             if on_down and _lowered(kind, was, now):
@@ -408,7 +437,7 @@ def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -
                 content = {"rule": "R05-RECLASSIFY", "kind": kind, "returned_for": code,
                            "anchor_version": sc["base_ref"].get("version"), "reclassified": what,
                            "mandatory_tags": cats, "current_record_sha256": sha256_obj(now)[:16]}
-                found[subj] = (RECLASSIFY, "escalate", subj,
+                found[(subj, RECLASSIFY)] = (RECLASSIFY, "escalate", subj,
                                f"{subj}: after the revision returned for {code} (v{content['anchor_version']}), the "
                                f"agent changed the assumption class ({what}) while the design it rests on is not shown "
                                "to be validated; the block would lift by relabelling alone. C-5b (researcher "
@@ -425,7 +454,7 @@ def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -
             content = {"rule": "R05R08-DOWNGRADE", "kind": kind, "returned_for": code,
                        "anchor_version": sc["base_ref"].get("version"), "lowered": what, "mandatory_tags": cats,
                        "current_record_sha256": sha256_obj(now)[:16] if now is not None else None}
-            found[subj] = (DOWNGRADE, "escalate", subj,
+            found[(subj, DOWNGRADE)] = (DOWNGRADE, "escalate", subj,
                            f"{subj}: after the revision returned for {code} (v{content['anchor_version']}), the agent "
                            f"lowered its own label ({what}); the block would lift by relabelling alone. C-2b "
                            "(simulated checklist fill, candidate rule): B1 needs a person's accept naming this issue "
