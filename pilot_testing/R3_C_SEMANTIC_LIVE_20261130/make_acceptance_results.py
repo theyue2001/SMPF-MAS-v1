@@ -83,8 +83,9 @@ ITEMS = {
                "B1 由等待覆核走到 G4 檢核通過、run 完成（計算驗證不一致 0、verify-run／verify-log 正常）；引擎 0.23.4 匯出：r3-release complete、"
                "ranks_publishable true、export check pass、X05-75E525B8130C 封存（ID 不含 B1／B2）。模擬覆核在發布紀錄、X05、PDF、活頁簿都標示 "
                "SIMULATED_SAFETY_REVIEW，正式資格理由列出；package 內的 0.20.4 引擎讀同一 run 不會顯示這個標示（0.23.4 補上）。"
-               "匯出狀態列另有舊 v0.10.10 G2 層的 PROVISIONAL（UR05、UR10 部分覆蓋，DR03~DR05、DR07~DR11 屋頂強負），兩個引擎相同，"
-               "列為待研究者判斷的觀察事項。匯出為 DRAFT，因設計團隊未決策，沒有代選。",
+               "匯出狀態列另有舊 v0.10.10 G2 層的 PROVISIONAL（UR05、UR10 部分覆蓋，DR03~DR05、DR07~DR11 屋頂強負），兩個引擎相同；"
+               "研究者選 C-7a（RD-R3-C7-20261201，R3 run 以 R3 發布為準），0.23.5 再匯出後狀態列不再有 PROVISIONAL，export check pass，"
+               "X05-9CBEB82182EF。匯出為 DRAFT，因設計團隊未決策，沒有代選。",
         "evidence": [f"{A0}/exports", f"{A0}/export_checks", "build5_engine_0.20.4/snapshots/B1_waiting_safety_review_G4/r3_release.json",
                      "build5_engine_0.20.4/person_side/DECISION_POLICY_ADDENDUM_1_SIMREVIEW.md",
                      "build5_engine_0.20.4/person_side/AUTHORIZATION_QUOTE_SIMREVIEW.txt",
@@ -92,7 +93,7 @@ ITEMS = {
                      "build5_engine_0.20.4/snapshots/B1_completed_after_simreview_engine_0.23.4",
                      "build5_engine_0.20.4/snapshots/B1_completed_after_simreview_pkg_engine_0.20.4",
                      f"{B5S}/exports", f"{B5S}/export_checks", f"{B5S}/exchange/sealed",
-                     f"{B5S}/memory/human__safety_reviews__v6.json"],
+                     f"{B5S}/memory/human__safety_reviews__v6.json", "build5_engine_0.20.4/exports_after_C7a_engine_0.23.5"],
     },
     "RG01": {
         "not_observed_live": ["引擎阻擋錯置的證據角色（R3_SUPPORT_ROLE_MISMATCH 等）：真實代理沒有錯置，只有 QC 對過強的反證角色提出建議"],

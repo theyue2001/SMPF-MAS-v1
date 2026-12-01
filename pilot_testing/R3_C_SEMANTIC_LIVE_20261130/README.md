@@ -43,6 +43,9 @@ build10 用 0.23.0（0.22.1 的 C-5b 修正與 C-6b）在同一案例變體、�
 - **引擎版本**：人方步驟由 r3int 的 0.23.4 執行，套件內的引擎仍是 0.20.4。兩個版本的快照都保留：
   - 0.20.4 的 r3-release 不會顯示「模擬覆核」的標示，0.23.4 補上了。
   - 匯出狀態列另有舊 v0.10.10 G2 層的 PROVISIONAL，兩個引擎結果相同（`snapshots/B1_completed_after_simreview_engine_0.23.4/g2_v01010_release_both_engines.txt`）。
+- **C-7a 再匯出**：研究者選 C-7a（`RD-R3-C7-20261201`）後，用 0.23.5 再匯出一次，存在 `build5_engine_0.20.4/exports_after_C7a_engine_0.23.5/`。
+  - 狀態列不再有 PROVISIONAL，R11 顯示「不適用：R3 run 以 R3 發布狀態為準」；export check pass，X05-9CBEB82182EF。
+  - 只是重新匯出，run 沒有任何改變；0.23.4 的第一次匯出保留在 `extracts/B1_build5_simreview/`。
 
 被標為 PROVENANCE_COMPROMISED 的 build4 run 不再繼續，也不比較。每一輪都沒有因為結果不好而重跑；新 build 只用於驗證修正後的引擎，舊結果全部保留。
 
@@ -56,7 +59,7 @@ build10 用 0.23.0（0.22.1 的 C-5b 修正與 C-6b）在同一案例變體、�
    - R3 發布層：r3-release 判定 complete，名次可公開。
    - 舊 G2 層：匯出狀態列同時寫「PROVISIONAL（G2 有阻擋議題，僅診斷用）」，依據是 UR05、UR10 部分覆蓋，以及 DR03~DR05、DR07~DR11 屋頂強負相關（G2 曾以可豁免議題模擬 accept）。
 
-   R3 run 是否還要套用舊層的標示，需研究者判定，本驗收沒有修改。
+   研究者選 C-7a（`RD-R3-C7-20261201`）：R3 run 以 R3 發布為準。引擎 0.23.5 實作，build5 再匯出後狀態列不再有 PROVISIONAL。
 6. **其他：** consensus-import 之後 run 仍停在等待，直到有人 advance；`decide` 在套件內可執行，但被記為轉錄；議題主體指向不存在的候選（例如 C13）時，A 的修訂範圍會變成 ALL。
 
 ## 檔案
