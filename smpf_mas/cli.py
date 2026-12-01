@@ -819,6 +819,22 @@ def cmd_safety_review(args):
     return 0
 
 
+def cmd_freeze_draft(args):
+    """Engine 0.24.0 (D10): a freeze DRAFT for the researcher - verify-pair, two deterministic package ZIPs and their
+    hashes, the engine source and the 13 checklist items with empty researcher fields. Never freezes or signs."""
+    from . import freeze
+    evidence = json.loads(Path(args.evidence).read_text(encoding="utf-8")) if args.evidence else None
+    try:
+        doc = freeze.draft(args.package_a, args.package_b, args.out, evidence)
+    except freeze.FreezeError as exc:
+        raise SystemExit(f"refused: {exc}") from exc
+    _print({"status": doc["status"], "frozen": doc["frozen"], "out": str(Path(args.out).resolve()),
+            "packages": [{k: p[k] for k in ("condition", "package_id", "zip", "zip_sha256", "content_digest")}
+                         for p in doc["packages"]],
+            "not_freezable_because": doc["not_freezable_because"]})
+    return 0 if doc["status"] != "REFUSED" else 2
+
+
 def cmd_r3_stop(args):
     """Engine 0.18.0 (R3 B6, R10 / D04 / D05): the researcher stops a run that cannot be completed (no user consensus
     obtainable, a resource limit, or another documented reason). The legal results stay; the release is partial or
@@ -1311,6 +1327,15 @@ def build_parser():
     iev.add_argument("--denied", action="store_true")
     iev.add_argument("--last", type=int, default=0)
     iso.set_defaults(fn=cmd_isolation)
+    fz = sub.add_parser("freeze-draft", help="0.24.0 (D10): a freeze draft for the researcher (verify-pair, two "
+                                             "deterministic package ZIP hashes, engine source, the 13 checklist items "
+                                             "with empty researcher fields); never freezes or signs")
+    fz.add_argument("--package-a", required=True)
+    fz.add_argument("--package-b", required=True)
+    fz.add_argument("--out", required=True, help="a new (or empty) folder")
+    fz.add_argument("--evidence", help="JSON {source, items: {\"1\": {status, evidence, missing}, ...}}: the "
+                                       "developers' engineering evidence (never a sign-off)")
+    fz.set_defaults(fn=cmd_freeze_draft)
     vr = sub.add_parser("verify-run", help="0.13.0: integrity verification of consumed outputs, snapshots, ledgers, "
                                            "log chain, memory hashes and packet folders (read-only)")
     vr.add_argument("run_dir")

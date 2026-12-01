@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.23.5"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.24.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -307,6 +307,9 @@ ENGINE_VERSION = "0.23.5"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.23.5 C-7a (RD-R3-C7-20261201): an R3 run is released by its R3 release status; the
                           # v0.10.10 R11 G2 release is recorded as NOT_APPLICABLE_R3 (its result kept as internal audit data)
                           # and no BLOCKED / PROVISIONAL from it reaches the status line, eligibility, gate states or pages.
+                          # 0.24.0 D10 freeze draft (`freeze-draft`, smpf_mas/freeze.py): verify-pair, two deterministic
+                          # package ZIPs and hashes, engine source, the 13 checklist items with empty researcher fields;
+                          # always DRAFT_UNSIGNED or REFUSED - it never freezes or signs (automatic sign-off is forbidden).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
