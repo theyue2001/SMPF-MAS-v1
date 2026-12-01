@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.23.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.23.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -296,6 +296,8 @@ ENGINE_VERSION = "0.23.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # a simulated confirmation is always refused (parameter untag_after_return_needs_person).
                           # 0.23.1 labels only (RD-R3-CONFIRM-20261201): C-1b and C-2b are now user-confirmed, not a
                           # simulated fill, in the rule texts and the C-2b issue message; Q1 (a) stays a simulated fill.
+                          # 0.23.2 labels only (RD-R3-Q-20261201): Q1 (a) is the user's choice in the rule texts, the
+                          # agent rule text (rules_r3.md 4b, 8) and the R3_PRICE_TERM message; behaviour unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

@@ -73,6 +73,7 @@ DEFAULT_PARAMS = {
     # engine 0.21.0 (C-1b, same fill; user-confirmed RD-R3-CONFIRM-20261201): with a researcher registration,
     # core status rests on it alone
     "core_by_registered_criteria": True,          # R06-CORE-REGISTERED
+    # Q1 (a) is the user's choice (RD-R3-Q-20261201).
     # engine 0.21.0 (Q1 (a), same simulated fill): price / cost wishes are a project constraint, not a UR or DR; the
     # engine only flags them (info, never blocks: a keyword is not a judgement)
     "price_terms": ["免費", "低成本", "便宜", "收費", "付費", "費用", "價格", "價錢", "free of charge", "low cost",
@@ -101,7 +102,7 @@ RULES = {
                      "另開不可豁免議題，處理方式與 C-2b 相同，模擬確認一律拒絕（C-6b，研究者決定的候選規則）",
                      ("untag_after_return_needs_person",)),
     "R02-PRICE-SCOPE": ("R02", "只要求免費、便宜或低成本的陳述是專案限制，不是使用者需求：候選記為 out_of_scope 並寫原因，不形成 UR，"
-                        "也不衍生 DR；引擎只以 info 標示含價格詞的 UR／DR，不阻擋（Q1 (a)，模擬代填的候選規則）", ("price_terms",)),
+                        "也不衍生 DR；引擎只以 info 標示含價格詞的 UR／DR，不阻擋（Q1 (a)，使用者選定的候選規則）", ("price_terms",)),
     "R06-CORE-REGISTERED": ("R06", "研究者事前登錄核心需求判準時，A 與 B1 都只依這份登錄判定核心：核心須以 registered_criterion "
                             "指名適用的判準；都不適用為非核心；只有無法判斷判準是否適用時才是判不出（C-1b，使用者確認的候選規則）",
                             ("core_by_registered_criteria",)),
@@ -421,7 +422,7 @@ def price_findings(items: list, text_key: str, id_key: str, kind: str, config: d
         if hit:
             out.append(_finding("R3_PRICE_TERM", "info", it.get(id_key), f"{it.get(id_key)} ({kind}) names {hit}: a "
                                 "wish for something to be free, cheap or low-cost is a project constraint, not a "
-                                f"{kind} (Q1 (a), simulated checklist fill; flagged only, a person reads it)",
+                                f"{kind} (Q1 (a), researcher's choice; flagged only, a person reads it)",
                                 content={"terms": hit}))
     return out
 
