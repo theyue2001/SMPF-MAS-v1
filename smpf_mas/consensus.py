@@ -128,12 +128,19 @@ def validate_response(step: int, pending: dict, pending_sha: str, resp: dict, *,
                        "group imports are refused")
     if resp["evaluation_mode"] != run_mode:
         out.append(f"evaluation_mode {resp['evaluation_mode']} is not this run's mode {run_mode}")
+    m = resp["hash_conventions"]["item_hash_method"]
+    pm = (pending.get("hash_conventions") or {}).get("item_hash_method")
+    if pm and m != pm:  # engine 0.25.2 (RD-R3-SIMSHEET2-20261201 P4-9)
+        out.append(f"V-03: hash_conventions.item_hash_method {m!r} differs from the pending list's {pm!r}; item "
+                   "hashes are compared under one method only")
     if run_mode == "FORMAL":
         if resp["contains_simulated"]:
             out.append("V-06: a FORMAL run refuses simulated or synthetic ratings")
-        m = resp["hash_conventions"]["item_hash_method"]
-        if m.endswith("-draft") or m.startswith("PENDING-"):
-            out.append(f"V-06: item hash method {m} is not frozen (RG04); a FORMAL import is refused")
+        # engine 0.25.2 (P4-9): the freeze is the engine's own method status, never what the file claims
+        for label, meth in (("this engine's", itemhash.METHOD_ID), ("the file's", m)):
+            if meth.endswith("-draft") or meth.startswith("PENDING-"):
+                out.append(f"V-06: {label} item hash method {meth} is not frozen (RG04); a FORMAL import is refused")
+                break
         pres = resp.get("presentation")
         if not pres:
             out.append("V-23: FORMAL needs the presentation record (DEC-11)")

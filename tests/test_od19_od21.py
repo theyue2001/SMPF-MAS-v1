@@ -454,18 +454,31 @@ class TestOD21FormalFreeze(TmpCase):
         case = load_case(folder)
         run = MASRun.create(case, "B1", FileBackend(case.fixture_dir, "synthetic_fixture"), self.formal(case),
                             self.runs)
-        review_until_blocked(run, case)
+        # engine 0.25.2 (RD-R3-SIMSHEET2-20261201 P4-2): a declared FORMAL run refuses synthetic_test_reviewer /
+        # synthetic_script decisions even on a synthetic case, so the gates are moved by a unit-test person role
+        person = {"reviewer_id": "unit-test-person", "reviewer_role": "automated_test", "channel": "test"}
+        st = run.advance()
+        while st["status"] == "awaiting_human":
+            req = run.requests()[0]
+            waivable = [i["issue_id"] for i in req["issues"] if i["waivable"]]
+            if not waivable or "accept" not in req["allowed_decisions"]:
+                break
+            run.submit_decision(dict(person, request_id=req["request_id"], decision="accept", issue_ids=waivable,
+                                     rationale="unit-test acceptance (synthetic case)"))
+            st = run.advance()
         self.assertEqual(open_codes(run), {"IMPORTANCE_MISSING"})
         cfg = self.formal(case)
         k = {"importance_records": [{"need_id": "UR03", "score": 3, "source_or_protocol": "synthetic test entry"}]}
+        with self.assertRaisesRegex(DecisionError, "declared FORMAL run refuses synthetic_test_reviewer"):
+            decide(run, "provide_input", payload=k)
         for payload in ({"soc_weights_approval": cfg["soc_weights_approval"]},
                         {"integration_weights_approval": cfg["integration_weights_approval"]},
                         {"method_decision": cfg["method_decision"]},
                         dict(k, soc_weights_approval=cfg["soc_weights_approval"])):
             with self.assertRaises(DecisionError) as cm:
-                decide(run, "provide_input", payload=payload)
+                decide(run, "provide_input", payload=payload, **person)
             self.assertIn("RD-OD21", str(cm.exception))
         self.assertEqual(run.ctx.memory.latest_version("human", "human/weights/soc"), 1)  # the frozen record only
-        decide(run, "provide_input", payload=k)  # k_i is still a human input
+        decide(run, "provide_input", payload=k, **person)  # k_i is still a human input
         st = run.advance()
         self.assertNotEqual(st["phase"], "G2")

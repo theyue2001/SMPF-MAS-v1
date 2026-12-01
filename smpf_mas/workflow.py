@@ -1216,6 +1216,11 @@ class MASRun:
                 raise DecisionError("provenance.instruction_source must be chat_message or ask_user_question")
             prov["instruction_sha256"] = sha256_text(text)
         meta = self.coord.mem.get("input/case_meta") or {}
+        if rules_r3.declared_formal(self.ctx.config) and (dec.get("reviewer_role") == "synthetic_test_reviewer" or
+                                                          dec.get("channel") == "synthetic_script"):
+            # engine 0.25.2 (RD-R3-SIMSHEET2-20261201 P4-2): not left to the case label alone
+            raise DecisionError("a declared FORMAL run refuses synthetic_test_reviewer / synthetic_script decisions "
+                                "whatever the case label: a formal gate needs a person's decision")
         if dec.get("reviewer_role") == "synthetic_test_reviewer":
             if meta.get("case_type") != "synthetic":
                 raise DecisionError("synthetic_test_reviewer decisions are only allowed on synthetic cases")

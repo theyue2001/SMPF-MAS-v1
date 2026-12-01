@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.25.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.25.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -316,6 +316,10 @@ ENGINE_VERSION = "0.25.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.25.1 RD-R3-SIMSHEET2-20261201 rehearsal: a formal config refuses any SOC-weight / alpha-beta /
                           # method approval whose role or provenance is simulated_* or synthetic_test_reviewer (before, only
                           # the schema was checked; the gap was hidden only because the R3 candidate rules are not frozen).
+                          # 0.25.2 rehearsal P4 (a run created as FORMAL R3, rules frozen in the test process only): a declared
+                          # FORMAL run refuses synthetic_test_reviewer / synthetic_script decisions whatever the case label
+                          # (P4-2); a consensus file's item_hash_method must equal the pending list's, and the FORMAL RG04
+                          # freeze check reads the engine's own method, not the file's claim (P4-9).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
