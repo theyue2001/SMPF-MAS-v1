@@ -1,14 +1,14 @@
 # R3 整合交接報告
 
-2026-11-30（2026-12-01 更新：build8 上游變更實跑、勾選表模擬代填與實作、C-5b、build9 實跑、0.22.1、C-6b、build10 實跑、使用者確認與指定審查者、Q1／Q2／EVIDENCE 選定、X05 交換 ID 修正）｜DEVELOPMENT｜分支 `dev/r3-integration`（worktree `SMPF-MAS-v1-r3int`，未推送）｜引擎 0.23.3｜`allow_formal_run=false`
+2026-11-30（2026-12-01 更新：build8 上游變更實跑、勾選表模擬代填與實作、C-5b、build9 實跑、0.22.1、C-6b、build10 實跑、使用者確認與指定審查者、Q1／Q2／EVIDENCE 選定、X05 交換 ID 修正、研究者授權的 build5 模擬強制覆核與 0.23.4）｜DEVELOPMENT｜分支 `dev/r3-integration`（worktree `SMPF-MAS-v1-r3int`，未推送）｜引擎 0.23.4｜`allow_formal_run=false`
 
 這份是 R3 整合（手冊 v0.11 R3、實驗二控制規範 v0.5-R3）的交接摘要。研究者只需要審這一份；細節在各節列出的文件與證據中。
 
 ## 0. 結論
 
 - **完成範圍**：B0–B8 工作包全部完成；v0.11 手冊與合併後的 CLAUDE.md 已由使用者本人套用；C 驗收已完成。
-- **驗收結果**：T01–T16、RG01–RG10，共 28 項，**PASS 26、PARTIAL 1、FAIL 0**。T16（同時執行）未通過，依研究者決定 T16-3 只依序執行。2026-12-01 的 build8 補跑跨階段上游變更，T12、RG04 由 PARTIAL 改為 PASS；同日 build9（0.22.0，SIMULATED 登錄核心判準）讓 A 走過第一階段、C-2b 實跑成立，T10、RG08a 由 PARTIAL 改為 PASS。build9 中 C-5b 漏抓由強制標籤推定的重大，0.22.1 修正；build10（0.23.0）實跑中修正後的 C-5b 與 R05 的 C-2b 都成立，RG05a 由 PARTIAL 改為 PASS。剩下的 PARTIAL 只有 T14（需具名真人完成強制覆核，不得模擬）。
-- **驗收中修正的缺陷**：真實代理找出 6 個引擎缺陷，都已修正並補上測試。測試 1260 項通過（skipped=5）。公式 `smpf_scoring.py` 雜湊 `c2edfc6a…` 從頭到尾沒變。
+- **驗收結果**：T01–T16、RG01–RG10，共 28 項，**PASS 27、PARTIAL 0、FAIL 0**。T16（同時執行）未通過，依研究者決定 T16-3 只依序執行。2026-12-01 的 build8 補跑跨階段上游變更，T12、RG04 由 PARTIAL 改為 PASS；同日 build9（0.22.0，SIMULATED 登錄核心判準）讓 A 走過第一階段、C-2b 實跑成立，T10、RG08a 由 PARTIAL 改為 PASS。build9 中 C-5b 漏抓由強制標籤推定的重大，0.22.1 修正；build10（0.23.0）實跑中修正後的 C-5b 與 R05 的 C-2b 都成立，RG05a 由 PARTIAL 改為 PASS。研究者授權以模擬值處理 build5 的 6 項強制覆核（`RD-R3-SIMREVIEW-20261201`）後，build5 B1 完成並完整發布匯出，T14 由 PARTIAL 改為 PASS；這些覆核標為 SIMULATED_SAFETY_REVIEW，不是任何人的覆核，具名真人覆核後的完整發布仍未觀察到。
+- **驗收中修正的缺陷**：真實代理找出 6 個引擎缺陷，都已修正並補上測試。測試 1280 項通過（skipped=5，引擎 0.23.4）。公式 `smpf_scoring.py` 雜湊 `c2edfc6a…` 從頭到尾沒變。
 - **還不能進正式實驗**。13 項前置檢核仍待研究者簽核，其中 4 項沒有工程證據可提供（第 6 節）。研究者要決定的事項列在第 7 節。2026-12-01 依使用者指示，C-1～C-4 與 M、Q1、Q2、ENG-RC-EVIDENCE 先以模擬值代填（`RD-R3-SIMSHEET-20261201`），同日已全部由使用者確認或選定（`RD-R3-CONFIRM-20261201`、`RD-R3-Q-20261201`；M 只確認開發用登錄）；build8 的新觀察 C-5 由研究者選定 C-5b（`RD-R3-C5-20261201`）。需要改引擎的 C-2b、C-1b、Q1 (a) 已在 0.21.0、C-5b 在 0.22.0 做成可關閉的候選規則，0.22.1 修正 C-5b 的漏抓（`docs/R3_SIMSHEET_IMPLEMENTATION.md`）。build9 的新觀察 C-6 由研究者選定 C-6b（`RD-R3-C6-20261201`），0.23.0 實作。
 
 ## 1. 基準與最終版本
@@ -28,7 +28,9 @@
 | 使用者確認（RD-R3-CONFIRM-20261201）與標示更新 | `fa46565`；判定文字 `2dae5f6`；矩陣產生於 `2dae5f6`，結果不變 | 0.23.1 | 1276 OK |
 | Q1／Q2／EVIDENCE 選定（RD-R3-Q-20261201）與標示更新 | `0455746` | 0.23.2 | 1276 OK |
 | X05 交換 ID 修正（隨機出現 B1／B2） | `28c9128`；矩陣產生於 `28c9128`，PASS 26／PARTIAL 1 | 0.23.3 | 1277 OK |
-| 本報告 | 見 git log（本報告的 commit） | 0.23.3 | — |
+| 模擬強制覆核的標示與 FORMAL 拒收（RD-R3-SIMREVIEW-20261201）；build5 原則補充 1 | `5856c5a`（記錄覆核之前） | 0.23.4 | 1280 OK |
+| build5 模擬覆核、完成與匯出；T14 改判 | 證據與判定 `177921e`；矩陣產生於 `177921e`，PASS 27／PARTIAL 0 | 0.23.4 | — |
+| 本報告 | 見 git log（本報告的 commit） | 0.23.4 | — |
 
 基準到現在共 78 個 commit。分支沒有推送，也沒有合併回 main；main 上有其他工作階段在跑 DEV2-R9 pilot。
 
@@ -91,7 +93,7 @@
 | A 條件 | T10 | PASS（build9）。單一 LLM、自檢、局部修訂、v1 保留都成立；有 SIMULATED 登錄判準時，build9 的 A 走過第一階段、送出 Step 5 請求、沒有自補 k；同一輸入的 build10 A 仍因判不出核心停在第一階段（C-1 在有登錄時仍可能出現）。計算前的阻擋式等待沒有實跑 |
 | B1 條件 | T11 | PASS。每個 Gate 都有獨立 QC；Step 5／10 會等待；條件式人工介入正常 |
 | 上游變更 | T12 | PASS（build8）。改已核准的第一階段後，G1 核准變成歷史、整段重跑、同閘門重驗；Step 5 只沿用文字沒變的 UR04；第二階段依新 UR 重跑並重驗 G2。G2 已核准後再改上游仍只有機械測試 |
-| 匯出 | T14 | **PARTIAL**。_BLOCKED 匯出與匯出拒絕有實跑；完整發布需要真人覆核，不得模擬 |
+| 匯出 | T14 | PASS（build5）。_BLOCKED 匯出、匯出拒絕、完整發布的匯出都有實跑；完整發布前的 6 項強制覆核是研究者授權的 SIMULATED 值，具名真人覆核後的完整發布未觀察到 |
 | 分析規則 | RG01–RG10 | 12 項全部 PASS（RG05a、RG08a 經 build9、build10 由 PARTIAL 改為 PASS） |
 
 **語意驗收的條件**：
@@ -132,7 +134,8 @@
 - **C-5**（build8 新觀察）代理保留「重大」，只把假設類別由「待驗證」改為「合理設計推導」，R05 阻擋就消失（build8 共 4 次）。**研究者已選 C-5b**（`RD-R3-C5-20261201`），0.22.0 實作，0.22.1 修正漏抓由強制標籤推定的重大（build9），build10 實跑成立。
 - **C-6**（build9 新觀察）R3 修訂路徑沒有偵測代理在退回後拿掉自己 DR 的強制標籤；拿掉標籤同樣會解除由標籤推定的重大。**研究者已選 C-6b**（`RD-R3-C6-20261201`），0.23.0 實作，build10 未觀察（代理沒有拿掉標籤）；「同一議題」比照 C-2b 的兩種退回（R05、R08），這個工程詮釋請確認。
 - **C-2b 的詮釋**：「整批 accept 無效，只有點名該議題的 accept 才算」，已由使用者確認（`RD-R3-CONFIRM-20261201`）。C-6b 的「同一議題」詮釋（R05、R08 兩種退回）也已確認。
-- **具名真人審查**：使用者指定審查者為廖千岳。Claude Code 沒有以其名義記錄任何審查；待審項目（build5 的 6 項強制覆核、build9／build10 暫停中的 G2 決定）與指令在 `docs/R3_NAMED_REVIEW_SHEET_20261201.md`，結果欄位留空，由審查者本人在自己的終端機記錄。
+- **具名真人審查**：使用者指定審查者為廖千岳。Claude Code 沒有以其名義記錄任何審查。之後使用者自稱就是本人，授權「直接用模擬直處理」（`RD-R3-SIMREVIEW-20261201`）：build5 的 6 項強制覆核以 SIMULATED_SAFETY_REVIEW 記錄（覆核者 `SIMULATED-claude-code`，不是廖千岳），這是與 CLAUDE.md 那一行不同、只限這個 run 的例外。build9／build10 暫停中的 G2 決定不在範圍內，仍可依 `docs/R3_NAMED_REVIEW_SHEET_20261201.md` 由審查者本人記錄。
+- **C-7**（build5 完成後新觀察）R3 發布判定 complete，匯出狀態列卻同時有舊 v0.10.10 G2 層的 PROVISIONAL（UR05、UR10 部分覆蓋；DR03~DR05、DR07~DR11 屋頂強負），兩個引擎版本結果相同。R3 run 是否還要套用舊層標示，需研究者決定（`docs/R3_C_ACCEPTANCE.md` 第 5 節）。
 
 **沿用的待決**：
 - **M** 開發用 `claude-sonnet-5-5`、證據採 `modelUsage`：開發用登錄已由使用者確認；正式模型登錄仍待定。
@@ -183,7 +186,7 @@
 
 | 路徑 | 內容 |
 |---|---|
-| `docs/R3_C_ACCEPTANCE.md` | 驗收報告：矩陣、PARTIAL 缺什麼、build8、build9、build10、7 個缺陷、C-1～C-6 |
+| `docs/R3_C_ACCEPTANCE.md` | 驗收報告：矩陣、原本的 PARTIAL（T14）、build8、build9、build10、build5 模擬覆核、缺陷、C-1～C-7 |
 | `docs/R3_SIMSHEET_IMPLEMENTATION.md` | C-2b、C-1b（已由使用者確認）、Q1 (a)（使用者選定）在 0.21.0、C-5b 在 0.22.0／0.22.1、C-6b 在 0.23.0 的實作、詮釋與未做的部分 |
 | `docs/R3_NAMED_REVIEW_SHEET_20261201.md` | 給指定審查者的審查單：待審項目、指令，結果欄位留空 |
 | `docs/r3_acceptance/acceptance_matrix.json` | 矩陣原始資料（`tools/r3_acceptance.py` 可重跑） |

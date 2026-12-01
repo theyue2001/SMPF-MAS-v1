@@ -13,11 +13,18 @@ DEVELOPMENT｜分支 `dev/r3-integration`｜審查者：**廖千岳**（使用�
 
 **先知道的限制**：這三個 run 都是合成案例的開發試跑，Step 5／Step 10 用的是登記產生器的 SIMULATED 共識。即使完成真人審查，結果也只適用 DEVELOPMENT，`formal_eligibility` 仍為不合格，不能作正式依據。完成 A 部分可以補上驗收 T14「完整發布的匯出」的機制檢查。
 
-所有指令在 `/Users/adat/SMPF-MAS-v1-r3int` 執行（目前引擎 0.23.3）。若引擎因版本或狀態拒絕，請把訊息轉給 Claude Code，不要改用模擬。
+所有指令在 `/Users/adat/SMPF-MAS-v1-r3int` 執行（目前引擎 0.23.4）。若引擎因版本或狀態拒絕，請把訊息轉給 Claude Code，不要改用模擬。
+
+> **2026-12-01 更新（A 部分）**：使用者說「我就是本人，我授權你直接用模擬直處理」（`RD-R3-SIMREVIEW-20261201`）。之後 A 部分的 6 項已由 Claude Code 依事前原則以 **SIMULATED_SAFETY_REVIEW** 記錄：
+> - 一律 conditional；
+> - 覆核者 `SIMULATED-claude-code`，**不是廖千岳的覆核**；
+> - build5 B1 已完成並匯出。
+>
+> 真人覆核仍可補記：照下面的指令由本人執行，引擎以最新一筆為準，會取代模擬值，匯出前的標示也會跟著改變。B 部分沒有變動。
 
 ---
 
-## A. 強制覆核：build5 B1（停在 G4 等待覆核，T14）
+## A. 強制覆核：build5 B1（原本停在 G4 等待覆核，T14；目前為 SIMULATED 值）
 
 run：`/Users/adat/SMPF_R3_ISOLATION_DEV/ISO-DEV-20261130T092030Z-7c3f/B_SMPF_MAS/runs/SYN_R3_LAUNDRY/B1/RUN-20261130T092034-f0db3d`（以下記為 `$RUN5`）
 
