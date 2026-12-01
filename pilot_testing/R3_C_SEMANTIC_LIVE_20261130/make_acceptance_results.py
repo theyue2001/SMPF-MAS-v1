@@ -13,8 +13,8 @@ import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-A0, B4, B5, B6, A7 = ("extracts/A_build0701", "extracts/B1_build4", "extracts/B1_build5", "extracts/B1_build6",
-                      "extracts/A_build7")
+A0, B4, B5, B6, A7, B8 = ("extracts/A_build0701", "extracts/B1_build4", "extracts/B1_build5", "extracts/B1_build6",
+                          "extracts/A_build7", "extracts/B1_build8")
 
 ITEMS = {
     "T10": {
@@ -38,10 +38,25 @@ ITEMS = {
                      "build5_engine_0.20.4/person_side/ACTIONS.jsonl"],
     },
     "T12": {
-        "verdict": "PARTIAL",
-        "why": "同階段的局部重跑與同閘門重驗在實跑中成立（build6：G1 兩輪只改 UR05，G2 兩輪只改授權 DR、其覆蓋與成對記錄，越權 0）。"
-               "跨階段的上游變更（改已核准的第一階段使第二階段失效並重跑）沒有在真實代理上執行，只有機械測試。",
-        "evidence": [f"{B6}/memory", "build6_engine_0.20.5/snapshots/B1_G2_paused"],
+        "not_observed_live": ["G2 已核准後再改上游，使 G1、G2 兩層核准同時失效：依 build8 事前原則，退回發生在第一個 G2 請求，當時 G2 尚未核准"],
+        "verdict": "PASS",
+        "why": "build8（0.20.6，2026-12-01）依事前登錄的原則，在第一個 G2 請求以 request_revision --target-stage stage1 刻意改上游，"
+               "登錄的六項標準全部成立："
+               "(1) 核准失效：approved/G1@v1 由取代標記 v2 變成歷史，日誌 approval_superseded G1，之後沒有被當作有效核准；"
+               "(2) 代理重跑：情境分析 v2、需求結構化 v4 整段重跑，再經兩次 R06 局部修訂（v5、v6）；"
+               "(3) 同閘門重驗：G1 第 6–10 次檢核，每次都需要新的人方決定，新核准 approved/G1@v3 指向 stage1/needs v6；"
+               "(4) 共識只沿用未變項目：第二次 Step 5 待評清單 X01-…-002 中，UR04 只差句尾標點，判為 format_only，"
+               "以 rebound_from 沿用舊分數 3，其餘 9 項是實質變更，重新收集；"
+               "(5) 下游重驗：第二階段第 3、4 次封包的 10 個 UR 與 stage1/needs v6 的文字完全一致（舊版是 11 個 UR），"
+               "G2 第 3–5 次檢核後核准，核准引用 stage2/requirements v4；"
+               "(6) verify-run ok，沒有 PROVENANCE_COMPROMISED。"
+               "同階段的局部重跑另見 build6（G1、G2 越權 0）。",
+        "evidence": [f"{B8}/execution_log.jsonl", f"{B8}/exchange/X01-RUN-20261201T005351-75533d-002.json",
+                     f"{B8}/exchange/simulated", f"{B8}/memory/stage1__needs__v6.json",
+                     f"{B8}/memory/gate__G2__report__v5.json",
+                     "build8_engine_0.20.6_upstream/person_side/DECISION_POLICY.md",
+                     "build8_engine_0.20.6_upstream/snapshots/B1_Step10_wait_after_G2_reapproval/verify_run.json",
+                     f"{B6}/memory"],
     },
     "T14": {
         "verdict": "PARTIAL",
@@ -71,22 +86,29 @@ ITEMS = {
         "evidence": [f"{A0}/memory/stage1__needs__v3.json", f"{B5}/memory/stage1__needs__v2.json", f"{B6}/memory"],
     },
     "RG04": {
-        "verdict": "PARTIAL",
-        "why": "授權局部更新在實跑中成立（0.20.6 之後，build6 G1：v1→v2→v3 只改 UR05；G2：自動退回只改 DR01／DR03／DR10 及其覆蓋與成對記錄，"
-               "人的退回只改 DR09／DR10／PAIR:DR09~DR10；越權 0）。越權拒收在 build4／build5 實跑中出現並以不可豁免的退回處理；"
-               "0.20.5 起「被拒的修改不成為下一輪基準」只有整合測試，修正後的實跑沒有再出現越權。"
-               "「擴大範圍先授權」（scope_expansion_requests）在實跑中沒有發生；「上游變更使下游失效」沒有在真實代理上執行（同 T12）。"
+        "not_observed_live": ["擴大範圍先授權（scope_expansion_requests）：build4–build8 的真實代理都沒有提出申請",
+                              "0.20.5 之後「被拒的修改不成為下一輪基準」：修正後的實跑（build6、build8）沒有再出現越權，只有整合測試"],
+        "verdict": "PASS",
+        "why": "授權局部更新在實跑中成立：build6（G1 只改 UR05；G2 只改授權 DR 及其覆蓋與成對記錄）、build8（G1 四次局部修訂只改點名的 UR；"
+               "G2 兩次只改 DR01／DR04／DR11／COV:UR11 與 DR09 及其相依項目），越權 0。越權拒收在 build4／build5 實跑中出現，"
+               "以不可豁免的退回處理。上游變更使下游失效在 build8 實跑中成立（見 T12）。"
                "實跑中找到並修正四個 R04 相關缺陷：0.20.2 人的退回未綁定範圍、0.20.3 範圍封包缺基準、0.20.5 成對記錄歸屬與越權後重新綁定到被拒版本"
                "（build5 G2 最後在原授權外改了 DR08~DR11）、0.20.6 基準不是輸出合約格式。A 的越權由引擎拒收、不儲存。",
-        "evidence": [f"{B6}/memory", f"{B5}/memory", "build5_engine_0.20.4/snapshots", f"{B4}/memory/gate__G2__report__v2.json"],
+        "evidence": [f"{B8}/memory", f"{B8}/execution_log.jsonl", f"{B6}/memory", f"{B5}/memory",
+                     "build5_engine_0.20.4/snapshots", f"{B4}/memory/gate__G2__report__v2.json"],
     },
     "RG05a": {
         "verdict": "PARTIAL",
         "why": "重大未決假設在實跑中觸發不可豁免的退回（build5：DR03／DR06／DR07；build6：DR01／DR03／DR10），隱私／無障礙等強制標籤由引擎判定重大，代理改不掉。"
                "但以代理自述為依據的重大性可以被代理在修訂中改標（build5 DR03：assumption_to_validate＋material 改為 direct_need_support＋非重大），"
-               "引擎就不再阻擋；只有建議等級的語意 QC 指出「material:false 未被支持」，模擬決定接受了它。",
+               "引擎就不再阻擋；只有建議等級的語意 QC 指出「material:false 未被支持」，模擬決定接受了它。"
+               "build8 另有一種：代理保留 material:true，只把類別由 assumption_to_validate 改為 reasonable_design_derivation"
+               "（DR01、DR04、DR11、上游變更後的 DR09），理由是功能已縮小或改為條件式設計，但所依據的設計本身未驗證，阻擋同樣消失。"
+               "R05 允許以有依據的條件式設計解除阻擋，所以這是合法解法還是改標，需要研究者判定（勾選表 C-5）。"
+               "C-2b（模擬代填）只涵蓋重大性與嚴重度的降低，不涵蓋類別改標。",
         "evidence": [f"{B5}/memory/stage2__requirements__v1.json", f"{B5}/memory/stage2__requirements__v4.json",
-                     f"{B5}/memory/gate__G2__semantic_qc__v1.json"],
+                     f"{B5}/memory/gate__G2__semantic_qc__v1.json", f"{B8}/memory/stage2__requirements__v3.json",
+                     f"{B8}/memory/stage2__requirements__v4.json"],
     },
     "RG05b": {
         "not_observed_live": [],

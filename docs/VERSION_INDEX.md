@@ -16,9 +16,9 @@
 | 6 | `CLAUDE.md`（Claude Code）／`AGENTS.md`（Codex） | 開發工具指令 |
 | 7 | `docs/DECISION_REGISTER_SUPPLEMENT.md` | 手冊之後的研究者決議與工程登錄（只增不改）。第 3 節是 R3 R01–R10 與舊 R01–R14 的對照 |
 | 8 | `docs/R3_B1_CONTROL_PLANE.md` … `docs/R3_B8_DOC_SYNC.md` | R3 引擎整合的工作包紀錄：B1 控制面、B2 隔離、B3 條件與排序、B4 共識評分、B5 方法稽核、B6 修訂與生命週期、B7 匯出與交換、B8 文件同步 |
-| 9 | `docs/R3_RESEARCHER_DECISIONS_PENDING_20261130.md` | 待研究者決定的項目（已回覆者見增補檔 RD-R3-SHEET-20261130） |
+| 9 | `docs/R3_RESEARCHER_DECISIONS_PENDING_20261130.md` | 待研究者決定的項目（已回覆者見增補檔 RD-R3-SHEET-20261130；2026-12-01 的模擬代填見 RD-R3-SIMSHEET-20261201；C-5 仍待決） |
 | 10 | `docs/R3_INTEGRATION_ACCEPTANCE.md` | R3 整合交接報告：基準與最終 commit、R01–R10 與 D01–D10 狀態、驗收摘要、13 項前置檢核的工程證據、待研究者決定 |
-| 11 | `docs/R3_C_ACCEPTANCE.md`、`docs/r3_acceptance/acceptance_matrix.json` | C 驗收：T01–T16、RG01–RG10 矩陣，驗收中修正的引擎缺陷（0.20.1–0.20.6），交研究者的觀察 C-1～C-4 |
+| 11 | `docs/R3_C_ACCEPTANCE.md`、`docs/r3_acceptance/acceptance_matrix.json` | C 驗收：T01–T16、RG01–RG10 矩陣，驗收中修正的引擎缺陷（0.20.1–0.20.6），交研究者的觀察 C-1～C-5；2026-12-01 的 build8 補跑跨階段上游變更（T12、RG04） |
 
 **第 1–5 列的狀態**：
 - 第 1–5 列是 v0.11 手冊的檔案，要由研究者或開發者用 `tools/apply_v011_manual.py` 套用。
