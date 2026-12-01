@@ -9,7 +9,7 @@ DEVELOPMENT｜分支 `dev/r3-integration`｜審查者：**廖千岳**（使用�
 - CLAUDE.md：強制審查標籤（安全、隱私、無障礙）的真人審查不得以模擬取代；審查結果與理由必須是審查者本人的判斷。
 - 引擎也這樣規定：`safety-review` 只限本人，提示寫明「Claude Code never records, simulates or decides a review」；在 Claude Code 裡執行的決定只會被記為轉錄（`claude_code_transcription`），不是本人輸入。
 
-所以這份單子只整理「要審什麼、在哪裡、怎麼記錄」。**結果、理由、條件欄位全部留空，由廖千岳本人判斷並在自己的終端機執行**（管道 `cli`）。也可以用本機介面：`python -m smpf_mas ui`。
+所以這份單子只整理「要審什麼、在哪裡、怎麼記錄」。**結果、理由、條件欄位全部留空，由廖千岳本人判斷並在自己的終端機執行**（管道 `cli`）。B 部分的 G2 決定也可以用本機介面（`python -m smpf_mas ui`）；A 部分的強制覆核介面沒有支援，只能用指令。
 
 **先知道的限制**：這三個 run 都是合成案例的開發試跑，Step 5／Step 10 用的是登記產生器的 SIMULATED 共識。即使完成真人審查，結果也只適用 DEVELOPMENT，`formal_eligibility` 仍為不合格，不能作正式依據。完成 A 部分可以補上驗收 T14「完整發布的匯出」的機制檢查。
 
