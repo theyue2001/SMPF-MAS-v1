@@ -23,6 +23,7 @@
 | 13 | `docs/R3_NAMED_REVIEW_SHEET_20261201.md` | 給指定審查者的審查單：build5 的 6 項強制覆核（2026-12-01 已依研究者授權以 SIMULATED 值記錄，RD-R3-SIMREVIEW-20261201；真人覆核仍可補記）與 build9／build10 暫停中的 G2 決定；結果欄位留空，由審查者本人記錄 |
 | 14 | `pilot_testing/R3_D10_FREEZE_DRAFT_20261201/README.md`、`docs/r3_acceptance/prereq_engineering_evidence.json` | D10 凍結草稿（引擎 0.24.0 `freeze-draft`）的開發套件預演：兩包可重現的 ZIP 雜湊、13 項清單與工程證據；研究者欄位留空，不是凍結也不是簽核 |
 | 15 | `docs/R3_DEV_CASE_INVENTORY_20261201.md`、`configs/development_case_registry.v1.json` | D09／前置檢核第 12 項：開發案例盤點（17 筆，含睡眠案例）與指紋排除清單（不存原文）；`dev-case-overlap` 只讀比對，不判定資格（引擎 0.25.0） |
+| 16 | `pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/README.md` | 網站驗收補測：引擎實跑的完整／阻擋 X05 與 build8 修訂回合交給網站（本機測試資料庫）；XT-07、XT-11、XT-25 由 PARTIAL／NOT_TESTED 改為 PASS |
 
 **第 1–5 列的狀態**：
 - 第 1–5 列是 v0.11 手冊的檔案，要由研究者或開發者用 `tools/apply_v011_manual.py` 套用。

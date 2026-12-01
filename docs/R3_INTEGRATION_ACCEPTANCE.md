@@ -35,6 +35,7 @@
 | D10 凍結草稿工具；13 項工程證據 | `10b6a25` | 0.24.0 | 1286 OK |
 | D10 開發套件預演（ISO-DEV-20261201-D10DRAFT，兩次 ZIP 雜湊相同） | `88fca81`；矩陣產生於 `88fca81`，PASS 27／PARTIAL 0 | 0.24.0 | — |
 | D09 開發案例排除清單與 `dev-case-overlap` | 見 git log（本報告的 commit） | 0.25.0 | 1291 OK |
+| 網站驗收補測 XT-07／XT-11／XT-25（引擎實檔；網站 `089bc51` 未修改） | 見 git log（本報告的 commit） | 0.25.0 | — |
 | 本報告 | 見 git log（本報告的 commit） | 0.25.0 | — |
 
 基準到現在共 78 個 commit。分支沒有推送，也沒有合併回 main；main 上有其他工作階段在跑 DEV2-R9 pilot。
@@ -122,7 +123,7 @@
 | 7 | 中斷與重跑 | PASS（工程） | T06、T07、T09；工作階段鎖實跑 | 研究者覆核 |
 | 8 | 環境隔離 | PASS（依序）／同時 FAIL | T01–T05；配對鎖與工作階段鎖實跑；T16 | 已依 T16-3 只依序執行 |
 | 9 | 日誌與存檔 | PASS（工程） | T07、T08；每個實跑 run 的 verify-run 都正常 | 研究者覆核 |
-| 10 | 評估規則 | NOT_TESTED | 引擎端只有 X05 匯出與合成樣本（網站驗證器 0 問題） | 網站端串接驗收、六指標、盲評錨點、招募與倫理 |
+| 10 | 評估規則 | NOT_TESTED | 引擎 X05 匯出與合成樣本（網站驗證器 0 問題）；用引擎實跑的交換檔補測網站 XT-07、XT-11、XT-25，三項 PASS（`pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/`，本機測試資料庫） | 網站部署環境的串接驗收、六指標、盲評錨點、招募與倫理 |
 | 11 | 資料倫理 | NOT_TESTED | 開發案例排除清單與只讀比對指令 `dev-case-overlap`（0.25.0）可在選案時使用 | 正式案例未選（D09）；選定後的來源、授權、去識別紀錄與比對結果；研究者確認未曾開發 |
 | 12 | 開發小型試行 | PARTIAL | 合成案例的 A、B1 實跑；A 正確停止；B1 沒有自行補值（模擬共識都有標示）；C-1、C-2 已決定；開發案例盤點完成：17 筆指紋排除清單，含睡眠案例（`docs/R3_DEV_CASE_INVENTORY_20261201.md`） | 正式候選選定後執行 `dev-case-overlap`，由研究者確認排除；六組課程歷史來源沒有指紋，需人工核對 |
 | 13 | 系統版本凍結 | PARTIAL（只有工具） | `freeze-draft`（0.24.0）：verify-pair、兩包可重現的 ZIP 雜湊、引擎來源、13 項清單（研究者欄位留空）；開發套件的預演草稿在 `pilot_testing/R3_D10_FREEZE_DRAFT_20261201/` | 正式套件（需 D09）、網站版本、13 項逐項由研究者簽核；凍結本身由研究者執行 |
@@ -201,5 +202,6 @@
 | `pilot_testing/R3_C_SEMANTIC_LIVE_20261130/` | 語意實跑證據 |
 | `pilot_testing/R3_D10_FREEZE_DRAFT_20261201/`、`docs/r3_acceptance/prereq_engineering_evidence.json` | D10 凍結草稿的開發套件預演（未簽核）與 13 項工程證據 |
 | `docs/R3_DEV_CASE_INVENTORY_20261201.md`、`configs/development_case_registry.v1.json` | D09／第 12 項：開發案例盤點與指紋排除清單（不存原文）、`dev-case-overlap` 用法與限制 |
+| `pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/` | 網站驗收補測：引擎實跑的 X05、X01 交給網站（XT-07、XT-11、XT-25 PASS） |
 | `pilot_testing/R3_C_LIVE_REGRESSION_20261130/`、`R3_B2_ISOLATION_LIVE_20261130/`、`R3_T16_PARALLEL_ISOLATION_20261130/`、`R3_PAIR_LOCK_LIVE_20261130/`、`R3_SESSION_LOCK_LIVE_20261130/`、`R3_T04_SOC_ATTEMPTS_RETRY_20261130/` | 機械層真實 CLI 證據 |
 | `docs/VERSION_INDEX.md` | 現行與歷史文件索引 |
