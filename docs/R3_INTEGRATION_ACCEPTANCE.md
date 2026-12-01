@@ -1,6 +1,6 @@
 # R3 整合交接報告
 
-2026-11-30（2026-12-01 更新：build8 上游變更實跑、勾選表模擬代填與實作、C-5b、build9 實跑、0.22.1、C-6b、build10 實跑、使用者確認與指定審查者、Q1／Q2／EVIDENCE 選定、X05 交換 ID 修正、研究者授權的 build5 模擬強制覆核與 0.23.4）｜DEVELOPMENT｜分支 `dev/r3-integration`（worktree `SMPF-MAS-v1-r3int`，未推送）｜引擎 0.23.4｜`allow_formal_run=false`
+2026-11-30（2026-12-01 更新：build8 上游變更實跑、勾選表模擬代填與實作、C-5b、build9 實跑、0.22.1、C-6b、build10 實跑、使用者確認與指定審查者、Q1／Q2／EVIDENCE 選定、X05 交換 ID 修正、研究者授權的 build5 模擬強制覆核與 0.23.4、C-7a 與 0.23.5）｜DEVELOPMENT｜分支 `dev/r3-integration`（worktree `SMPF-MAS-v1-r3int`，未推送）｜引擎 0.23.5｜`allow_formal_run=false`
 
 這份是 R3 整合（手冊 v0.11 R3、實驗二控制規範 v0.5-R3）的交接摘要。研究者只需要審這一份；細節在各節列出的文件與證據中。
 
@@ -8,7 +8,7 @@
 
 - **完成範圍**：B0–B8 工作包全部完成；v0.11 手冊與合併後的 CLAUDE.md 已由使用者本人套用；C 驗收已完成。
 - **驗收結果**：T01–T16、RG01–RG10，共 28 項，**PASS 27、PARTIAL 0、FAIL 0**。T16（同時執行）未通過，依研究者決定 T16-3 只依序執行。2026-12-01 的 build8 補跑跨階段上游變更，T12、RG04 由 PARTIAL 改為 PASS；同日 build9（0.22.0，SIMULATED 登錄核心判準）讓 A 走過第一階段、C-2b 實跑成立，T10、RG08a 由 PARTIAL 改為 PASS。build9 中 C-5b 漏抓由強制標籤推定的重大，0.22.1 修正；build10（0.23.0）實跑中修正後的 C-5b 與 R05 的 C-2b 都成立，RG05a 由 PARTIAL 改為 PASS。研究者授權以模擬值處理 build5 的 6 項強制覆核（`RD-R3-SIMREVIEW-20261201`）後，build5 B1 完成並完整發布匯出，T14 由 PARTIAL 改為 PASS；這些覆核標為 SIMULATED_SAFETY_REVIEW，不是任何人的覆核，具名真人覆核後的完整發布仍未觀察到。
-- **驗收中修正的缺陷**：真實代理找出 6 個引擎缺陷，都已修正並補上測試。測試 1280 項通過（skipped=5，引擎 0.23.4）。公式 `smpf_scoring.py` 雜湊 `c2edfc6a…` 從頭到尾沒變。
+- **驗收中修正的缺陷**：真實代理找出 6 個引擎缺陷，都已修正並補上測試。測試 1282 項通過（skipped=5，引擎 0.23.5）。公式 `smpf_scoring.py` 雜湊 `c2edfc6a…` 從頭到尾沒變。
 - **還不能進正式實驗**。13 項前置檢核仍待研究者簽核，其中 4 項沒有工程證據可提供（第 6 節）。研究者要決定的事項列在第 7 節。2026-12-01 依使用者指示，C-1～C-4 與 M、Q1、Q2、ENG-RC-EVIDENCE 先以模擬值代填（`RD-R3-SIMSHEET-20261201`），同日已全部由使用者確認或選定（`RD-R3-CONFIRM-20261201`、`RD-R3-Q-20261201`；M 只確認開發用登錄）；build8 的新觀察 C-5 由研究者選定 C-5b（`RD-R3-C5-20261201`）。需要改引擎的 C-2b、C-1b、Q1 (a) 已在 0.21.0、C-5b 在 0.22.0 做成可關閉的候選規則，0.22.1 修正 C-5b 的漏抓（`docs/R3_SIMSHEET_IMPLEMENTATION.md`）。build9 的新觀察 C-6 由研究者選定 C-6b（`RD-R3-C6-20261201`），0.23.0 實作。
 
 ## 1. 基準與最終版本
@@ -30,7 +30,9 @@
 | X05 交換 ID 修正（隨機出現 B1／B2） | `28c9128`；矩陣產生於 `28c9128`，PASS 26／PARTIAL 1 | 0.23.3 | 1277 OK |
 | 模擬強制覆核的標示與 FORMAL 拒收（RD-R3-SIMREVIEW-20261201）；build5 原則補充 1 | `5856c5a`（記錄覆核之前） | 0.23.4 | 1280 OK |
 | build5 模擬覆核、完成與匯出；T14 改判 | 證據與判定 `177921e`；矩陣產生於 `177921e`，PASS 27／PARTIAL 0 | 0.23.4 | — |
-| 本報告 | 見 git log（本報告的 commit） | 0.23.4 | — |
+| C-7a（RD-R3-C7-20261201）：R3 run 以 R3 發布為準 | `c1d8193` | 0.23.5 | 1282 OK |
+| build5 以 0.23.5 再匯出（狀態列無舊層 PROVISIONAL） | `5693ada`；矩陣產生於 `5693ada`，PASS 27／PARTIAL 0 | 0.23.5 | — |
+| 本報告 | 見 git log（本報告的 commit） | 0.23.5 | — |
 
 基準到現在共 78 個 commit。分支沒有推送，也沒有合併回 main；main 上有其他工作階段在跑 DEV2-R9 pilot。
 

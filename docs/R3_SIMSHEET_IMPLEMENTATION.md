@@ -1,6 +1,6 @@
 # 模擬代填決定與 C-5b、C-6b 的實作（引擎 0.21.0–0.23.2）
 
-2026-12-01｜DEVELOPMENT｜分支 `dev/r3-integration`｜依據 `RD-R3-SIMSHEET-20261201`（模擬代填）、`RD-R3-C5-20261201`（研究者決定 C-5b）、`RD-R3-C6-20261201`（研究者決定 C-6b）、`RD-R3-CONFIRM-20261201`（使用者確認 C-1b、C-2b）與 `RD-R3-Q-20261201`（使用者選定 Q1 (a)）
+2026-12-01｜DEVELOPMENT｜分支 `dev/r3-integration`｜依據 `RD-R3-SIMSHEET-20261201`（模擬代填）、`RD-R3-C5-20261201`（研究者決定 C-5b）、`RD-R3-C6-20261201`（研究者決定 C-6b）、`RD-R3-CONFIRM-20261201`（使用者確認 C-1b、C-2b）、`RD-R3-Q-20261201`（使用者選定 Q1 (a)）與 `RD-R3-C7-20261201`（研究者決定 C-7a）
 
 **這些規則原本來自模擬代填**。使用者 2026-12-01 指示「你就用模擬值即可，你自己勾選」，開發端依此代填，只適用 DEVELOPMENT。同日使用者回覆「其他都照你建議」（`RD-R3-CONFIRM-20261201`）：**C-1b、C-2b 已由使用者確認**（引擎 0.23.1 的規則文字與議題訊息隨之改標）；**Q1 (a) 已由使用者選定**（`RD-R3-Q-20261201`，引擎 0.23.2 的規則文字、代理說明與 `R3_PRICE_TERM` 訊息隨之改標，行為不變）。改選時只要改參數或移除對應程式。三項都依 RD-R3-SHEET-20261130 A5 做成「候選規則＋參數＋事件紀錄」，屬 `R3-CANDIDATE-RULES-v0`，沒有凍結。
 
@@ -83,6 +83,24 @@
 - **代理說明**：`rules_r3.md` 第一階段 4b、第二階段 8，A 與 B1 讀同一份。只要求免費、便宜或低成本的陳述屬專案限制：候選記為 `out_of_scope` 並寫原因，不形成 UR，也不衍生 DR。陳述中若另有使用上的問題，保留問題本身作為 UR。
 - **引擎**：UR、DR 文字含價格詞時，只以 `R3_PRICE_TERM` 標示（info），不阻擋，也不交人。關鍵字不等於判斷，所以不讓它擋住 A 或 B1。
 
+## C-7a｜R3 run 以 R3 發布為準（引擎 0.23.5，研究者決定）
+
+**背景**：build5 完成後，R3 的 r3-release 判定 complete，但舊 v0.10.10 的 R11 G2 條件放行層判定 BLOCKED，匯出狀態列因此同時寫 PROVISIONAL。
+
+**實作**：
+- **R3 run 的處理**：`audit_v01010.facts` 遇到 R3 run，就用 `rules_v01010.superseded_by_r3` 把 R11 放行紀錄換成 `NOT_APPLICABLE_R3`，標示「不適用：R3 run 以 R3 發布狀態為準」，provisional 為 false，阻擋清單為空。
+- **舊層結果**：原本的結果只留在 `not_applied_v01010`，作為內部稽核資料。
+- **不再顯示舊層判定的地方**：
+  - 狀態列；
+  - 正式資格理由；
+  - 閘門有效狀態，G3、G4 不再標「依賴 G2（BLOCKED）」；
+  - PDF 與 Excel 的「G2 放行」列；
+  - R01–R14 頁。
+- **不受影響**：非 R3 的 v0.10.10 run 不變；R3 自己的阻擋（R05、R08、強制覆核、D04）不受影響。
+- **不在範圍內**：R09 議題生命週期與 k 審查等其他舊層標示。
+
+**測試**（`tests/test_r3_b7.py` 的 `C7aOldG2LayerNotApplied`，在 0.23.4 上失敗）：讓舊層判定 BLOCKED 的 R3 B1 run，匯出時狀態列、PDF、Excel 都沒有舊層的 PROVISIONAL／BLOCKED，export check 通過。同一個 run 拿掉 `rule_revision` 後，舊層仍判 BLOCKED。
+
 ## 改動的檔案
 
 | 檔案 | 內容 |
@@ -95,5 +113,6 @@
 | `smpf_mas/cases.py`、`smpf_mas/memory.py`、`smpf_mas/agents/domain.py` | 案例欄位、需求結構化代理的讀取權限、第一階段封包 |
 | `smpf_mas/schemas/stage1_output.schema.json` | `basis` 加 `registered_criterion`；新增 `criterion_ids` |
 | `smpf_mas/prompts/rules_r3.md`、`smpf_mas/prompts/tasks.md` | 代理說明：C-1b（4a）、Q1 (a)（4b、8）、C-2b（7；A 的自我修訂） |
+| `smpf_mas/rules_v01010.py`、`smpf_mas/audit_v01010.py`、`smpf_mas/exports/v01010.py`、`pdf_v0109.py`、`xlsx_v0109.py` | C-7a：R3 run 的 R11 放行紀錄為 `NOT_APPLICABLE_R3`（0.23.5） |
 
 議題訊息不放決定編號，因為其中的日期數字會觸發封包的外送識別碼檢查（A 的自檢封包）。決定編號留在執行日誌與確認紀錄。
