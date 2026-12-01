@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.24.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.25.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -310,6 +310,9 @@ ENGINE_VERSION = "0.24.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.24.0 D10 freeze draft (`freeze-draft`, smpf_mas/freeze.py): verify-pair, two deterministic
                           # package ZIPs and hashes, engine source, the 13 checklist items with empty researcher fields;
                           # always DRAFT_UNSIGNED or REFUSED - it never freezes or signs (automatic sign-off is forbidden).
+                          # 0.25.0 D09 / item 12: development-case exclusion registry (fingerprints only, no evidence text;
+                          # configs/development_case_registry.v1.json, tools/build_dev_case_registry.py) and the read-only
+                          # `dev-case-overlap` check of a candidate case; it reports overlaps and never decides eligibility.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

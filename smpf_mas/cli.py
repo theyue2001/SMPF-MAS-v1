@@ -819,6 +819,16 @@ def cmd_safety_review(args):
     return 0
 
 
+def cmd_dev_case_overlap(args):
+    """Engine 0.25.0 (D09, item 12): read-only fingerprint comparison of a candidate case with the development-case
+    registry. Reports overlaps; never decides eligibility."""
+    from . import dev_cases
+    reg = dev_cases.load_registry(args.registry) if args.registry else None
+    res = dev_cases.overlap(args.case, reg)
+    _print(res)
+    return 0 if res["status"] == "NO_OVERLAP_FOUND" else 3
+
+
 def cmd_freeze_draft(args):
     """Engine 0.24.0 (D10): a freeze DRAFT for the researcher - verify-pair, two deterministic package ZIPs and their
     hashes, the engine source and the 13 checklist items with empty researcher fields. Never freezes or signs."""
@@ -1336,6 +1346,12 @@ def build_parser():
     fz.add_argument("--evidence", help="JSON {source, items: {\"1\": {status, evidence, missing}, ...}}: the "
                                        "developers' engineering evidence (never a sign-off)")
     fz.set_defaults(fn=cmd_freeze_draft)
+    dco = sub.add_parser("dev-case-overlap", help="0.25.0 (D09): does a candidate case share a case id, input hash, "
+                                                  "source file or any evidence text with a development case? "
+                                                  "Read-only; not an eligibility decision")
+    dco.add_argument("--case", required=True, help="pilot-case folder or bundle .json")
+    dco.add_argument("--registry", help="default configs/development_case_registry.v1.json")
+    dco.set_defaults(fn=cmd_dev_case_overlap)
     vr = sub.add_parser("verify-run", help="0.13.0: integrity verification of consumed outputs, snapshots, ledgers, "
                                            "log chain, memory hashes and packet folders (read-only)")
     vr.add_argument("run_dir")
