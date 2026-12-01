@@ -21,6 +21,7 @@
 | 11 | `docs/R3_C_ACCEPTANCE.md`、`docs/r3_acceptance/acceptance_matrix.json` | C 驗收：T01–T16、RG01–RG10 矩陣（PASS 27、PARTIAL 0；T14 的完整發布用研究者授權的 SIMULATED 強制覆核），驗收中修正的引擎缺陷（0.20.1–0.20.6、0.22.1、0.23.3、0.23.4），交研究者的觀察 C-1～C-7（C-7 已選 C-7a，RD-R3-C7-20261201，0.23.5）；2026-12-01 的 build8 補跑跨階段上游變更（T12、RG04），build9 實跑 C-1b、C-2b、C-5b 與 A 的第一階段（T10），build10 以 0.23.0 確認 C-5b 修正 |
 | 12 | `docs/R3_SIMSHEET_IMPLEMENTATION.md` | 2026-12-01 模擬代填決定（C-2b、C-1b、Q1 (a)）在引擎 0.21.0、研究者決定 C-5b 在 0.22.0 的實作與 0.22.1 修正、C-6b 在 0.23.0 的實作；C-1b、C-2b 已由使用者確認，Q1 (a) 由使用者選定 |
 | 13 | `docs/R3_NAMED_REVIEW_SHEET_20261201.md` | 給指定審查者的審查單：build5 的 6 項強制覆核（2026-12-01 已依研究者授權以 SIMULATED 值記錄，RD-R3-SIMREVIEW-20261201；真人覆核仍可補記）與 build9／build10 暫停中的 G2 決定；結果欄位留空，由審查者本人記錄 |
+| 14 | `pilot_testing/R3_D10_FREEZE_DRAFT_20261201/README.md`、`docs/r3_acceptance/prereq_engineering_evidence.json` | D10 凍結草稿（引擎 0.24.0 `freeze-draft`）的開發套件預演：兩包可重現的 ZIP 雜湊、13 項清單與工程證據；研究者欄位留空，不是凍結也不是簽核 |
 
 **第 1–5 列的狀態**：
 - 第 1–5 列是 v0.11 手冊的檔案，要由研究者或開發者用 `tools/apply_v011_manual.py` 套用。

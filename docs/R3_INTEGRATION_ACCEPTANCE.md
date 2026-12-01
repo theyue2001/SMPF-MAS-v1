@@ -1,6 +1,6 @@
 # R3 整合交接報告
 
-2026-11-30（2026-12-01 更新：build8 上游變更實跑、勾選表模擬代填與實作、C-5b、build9 實跑、0.22.1、C-6b、build10 實跑、使用者確認與指定審查者、Q1／Q2／EVIDENCE 選定、X05 交換 ID 修正、研究者授權的 build5 模擬強制覆核與 0.23.4、C-7a 與 0.23.5）｜DEVELOPMENT｜分支 `dev/r3-integration`（worktree `SMPF-MAS-v1-r3int`，未推送）｜引擎 0.23.5｜`allow_formal_run=false`
+2026-11-30（2026-12-01 更新：build8 上游變更實跑、勾選表模擬代填與實作、C-5b、build9 實跑、0.22.1、C-6b、build10 實跑、使用者確認與指定審查者、Q1／Q2／EVIDENCE 選定、X05 交換 ID 修正、研究者授權的 build5 模擬強制覆核與 0.23.4、C-7a 與 0.23.5、D10 凍結草稿與 0.24.0）｜DEVELOPMENT｜分支 `dev/r3-integration`（worktree `SMPF-MAS-v1-r3int`，未推送）｜引擎 0.24.0｜`allow_formal_run=false`
 
 這份是 R3 整合（手冊 v0.11 R3、實驗二控制規範 v0.5-R3）的交接摘要。研究者只需要審這一份；細節在各節列出的文件與證據中。
 
@@ -8,7 +8,7 @@
 
 - **完成範圍**：B0–B8 工作包全部完成；v0.11 手冊與合併後的 CLAUDE.md 已由使用者本人套用；C 驗收已完成。
 - **驗收結果**：T01–T16、RG01–RG10，共 28 項，**PASS 27、PARTIAL 0、FAIL 0**。T16（同時執行）未通過，依研究者決定 T16-3 只依序執行。2026-12-01 的 build8 補跑跨階段上游變更，T12、RG04 由 PARTIAL 改為 PASS；同日 build9（0.22.0，SIMULATED 登錄核心判準）讓 A 走過第一階段、C-2b 實跑成立，T10、RG08a 由 PARTIAL 改為 PASS。build9 中 C-5b 漏抓由強制標籤推定的重大，0.22.1 修正；build10（0.23.0）實跑中修正後的 C-5b 與 R05 的 C-2b 都成立，RG05a 由 PARTIAL 改為 PASS。研究者授權以模擬值處理 build5 的 6 項強制覆核（`RD-R3-SIMREVIEW-20261201`）後，build5 B1 完成並完整發布匯出，T14 由 PARTIAL 改為 PASS；這些覆核標為 SIMULATED_SAFETY_REVIEW，不是任何人的覆核，具名真人覆核後的完整發布仍未觀察到。
-- **驗收中修正的缺陷**：真實代理找出 6 個引擎缺陷，都已修正並補上測試。測試 1282 項通過（skipped=5，引擎 0.23.5）。公式 `smpf_scoring.py` 雜湊 `c2edfc6a…` 從頭到尾沒變。
+- **驗收中修正的缺陷**：真實代理找出 6 個引擎缺陷，都已修正並補上測試。測試 1286 項通過（skipped=5，引擎 0.24.0）。公式 `smpf_scoring.py` 雜湊 `c2edfc6a…` 從頭到尾沒變。
 - **還不能進正式實驗**。13 項前置檢核仍待研究者簽核，其中 4 項沒有工程證據可提供（第 6 節）。研究者要決定的事項列在第 7 節。2026-12-01 依使用者指示，C-1～C-4 與 M、Q1、Q2、ENG-RC-EVIDENCE 先以模擬值代填（`RD-R3-SIMSHEET-20261201`），同日已全部由使用者確認或選定（`RD-R3-CONFIRM-20261201`、`RD-R3-Q-20261201`；M 只確認開發用登錄）；build8 的新觀察 C-5 由研究者選定 C-5b（`RD-R3-C5-20261201`）。需要改引擎的 C-2b、C-1b、Q1 (a) 已在 0.21.0、C-5b 在 0.22.0 做成可關閉的候選規則，0.22.1 修正 C-5b 的漏抓（`docs/R3_SIMSHEET_IMPLEMENTATION.md`）。build9 的新觀察 C-6 由研究者選定 C-6b（`RD-R3-C6-20261201`），0.23.0 實作。
 
 ## 1. 基準與最終版本
@@ -32,7 +32,9 @@
 | build5 模擬覆核、完成與匯出；T14 改判 | 證據與判定 `177921e`；矩陣產生於 `177921e`，PASS 27／PARTIAL 0 | 0.23.4 | — |
 | C-7a（RD-R3-C7-20261201）：R3 run 以 R3 發布為準 | `c1d8193` | 0.23.5 | 1282 OK |
 | build5 以 0.23.5 再匯出（狀態列無舊層 PROVISIONAL） | `5693ada`；矩陣產生於 `5693ada`，PASS 27／PARTIAL 0 | 0.23.5 | — |
-| 本報告 | 見 git log（本報告的 commit） | 0.23.5 | — |
+| D10 凍結草稿工具；13 項工程證據 | `10b6a25` | 0.24.0 | 1286 OK |
+| D10 開發套件預演（ISO-DEV-20261201-D10DRAFT，兩次 ZIP 雜湊相同） | 見 git log（本報告的 commit） | 0.24.0 | — |
+| 本報告 | 見 git log（本報告的 commit） | 0.24.0 | — |
 
 基準到現在共 78 個 commit。分支沒有推送，也沒有合併回 main；main 上有其他工作階段在跑 DEV2-R9 pilot。
 
@@ -79,7 +81,7 @@
 | D07 必要條件與重試 | 完成（B1）：技術重試獨立計數，初次之後最多 2 次；完整性異常立即停止 |
 | D08 評估範圍 | 引擎端評估工具列為 LEGACY；盲評由網站負責；引擎只匯出 X05 |
 | D09 正式案例 | **未實作**：開發案例的排除清單要等正式案例選定後才能做 |
-| D10 凍結 | **未實作**：凍結指令（13 項、manifest、兩包 ZIP 雜湊）屬正式凍結前的工作；`allow_formal_run=false` |
+| D10 凍結 | **草稿工具已實作（0.24.0）**：`freeze-draft` 產生凍結草稿（verify-pair、兩包可重現的 ZIP 雜湊、引擎來源、13 項清單），研究者欄位一律留空，狀態永遠是 DRAFT_UNSIGNED 或 REFUSED，不凍結也不簽核。簽核與凍結本身由研究者執行，引擎沒有這一步；`allow_formal_run=false` |
 
 ## 5. 機制驗收摘要
 
@@ -106,23 +108,23 @@
 
 ## 6. 13 項前置檢核
 
-依 `08_Evaluation_Protocol/04_正式實驗前置檢核.md`。下表的「工程證據」是開發端能提供的證據狀態，**不是簽核**：每一列仍待研究者覆核，表中沒有任何一列可以自動簽核。
+依 `08_Evaluation_Protocol/04_正式實驗前置檢核.md`。下表的「工程證據」是開發端能提供的證據狀態，**不是簽核**：每一列仍待研究者覆核，表中沒有任何一列可以自動簽核。同一份內容的機器可讀版本在 `docs/r3_acceptance/prereq_engineering_evidence.json`，`freeze-draft --evidence` 會把它放進草稿的「工程證據」欄，研究者欄位仍留空。
 
 | # | 檢核事項 | 工程證據 | 證據 | 缺什麼 |
 |---|---|---|---|---|
 | 1 | 模型版本 | NEEDS_APPROVAL | 套件固定 `claude-sonnet-5-5`；實跑紀錄的 modelUsage | M 正式模型 ID；Claude Code 自己的輔助 haiku 呼叫屬不可控制項，要研究者接受 |
 | 2 | 共同規則 | NEEDS_APPROVAL | A、B1 拿到同一份 `rules_r3.md`；同一組稽核函式；公式雜湊不變 | 候選規則凍結；SOC 權重；0.20.5 新增的代理說明待檢視 |
-| 3 | A 規則 | PARTIAL | T10：單一 LLM、自檢、局部修訂、不呼叫其他代理 | C-1：A 遇到判不出核心時沒有出口 |
-| 4 | B1 規則 | PASS（工程） | build5 從 G1 跑到 G4：七角色實際派發、每個 Gate 都有獨立 QC、治理與權限 | 研究者覆核 |
+| 3 | A 規則 | PASS（工程） | T10 PASS（build9：A 以自檢通過第一階段、送出 Step 5 請求、沒有自行補 k）；C-1b 登錄核心判準已實作並經確認；build7、build10 的 A 依 D04 正確停止 | 研究者覆核；核心判準在凍結前仍是候選規則 |
+| 4 | B1 規則 | PASS（工程） | build5 從 G1 跑到 G4：七角色實際派發、每個 Gate 都有獨立 QC、治理與權限；強制覆核（研究者授權的 SIMULATED 值）之後完成並發布 | 研究者覆核 |
 | 5 | 修訂與停止 | PARTIAL | D04 實跑觸發；範圍修訂與跨階段上游失效實跑成立（build8） | 停滯門檻、資源上限（R-2）、人工終止條件待核定 |
-| 6 | 人工介入 | PARTIAL | Step 5／10 的等待實跑過；B1 退回原 Gate 實跑過 | 真實使用者的共識評分從未執行（只用過模擬共識） |
+| 6 | 人工介入 | PARTIAL | Step 5／10 的等待實跑過；B1 退回原 Gate 實跑過；強制覆核未完成時不得發布，實跑過（build5） | 真實使用者的共識評分從未執行（只用過模擬共識）；強制覆核只有研究者授權的模擬值，沒有具名真人覆核 |
 | 7 | 中斷與重跑 | PASS（工程） | T06、T07、T09；工作階段鎖實跑 | 研究者覆核 |
 | 8 | 環境隔離 | PASS（依序）／同時 FAIL | T01–T05；配對鎖與工作階段鎖實跑；T16 | 已依 T16-3 只依序執行 |
 | 9 | 日誌與存檔 | PASS（工程） | T07、T08；每個實跑 run 的 verify-run 都正常 | 研究者覆核 |
 | 10 | 評估規則 | NOT_TESTED | 引擎端只有 X05 匯出與合成樣本（網站驗證器 0 問題） | 網站端串接驗收、六指標、盲評錨點、招募與倫理 |
 | 11 | 資料倫理 | NOT_TESTED | — | 正式案例未選（D09） |
-| 12 | 開發小型試行 | PARTIAL | 合成案例的 A、B1 實跑；A 正確停止；B1 沒有自行補值（模擬共識都有標示） | 開發案例證據盤點；C-1、C-2 的處理 |
-| 13 | 系統版本凍結 | NOT_TESTED | — | 凍結指令（D10）、manifest、兩包 ZIP 雜湊、研究者簽核 |
+| 12 | 開發小型試行 | PARTIAL | 合成案例的 A、B1 實跑；A 正確停止；B1 沒有自行補值（模擬共識都有標示）；C-1、C-2 已決定 | 開發案例證據盤點（含睡眠案例）及其排除於正式使用 |
+| 13 | 系統版本凍結 | PARTIAL（只有工具） | `freeze-draft`（0.24.0）：verify-pair、兩包可重現的 ZIP 雜湊、引擎來源、13 項清單（研究者欄位留空）；開發套件的預演草稿在 `pilot_testing/R3_D10_FREEZE_DRAFT_20261201/` | 正式套件（需 D09）、網站版本、13 項逐項由研究者簽核；凍結本身由研究者執行 |
 
 ## 7. 待研究者決定
 
@@ -196,5 +198,6 @@
 | `docs/R3_BASELINE_20261130.md` | 基準與 R2 事故證據保全 |
 | `docs/R3_RESEARCHER_DECISIONS_PENDING_20261130.md`、`docs/DECISION_REGISTER_SUPPLEMENT.md`（RD-R3-SHEET-20261130、RD-R3-SIMSHEET-20261201、RD-R3-C5／C6／CONFIRM／Q-20261201） | 研究者的決定、模擬代填與待決 |
 | `pilot_testing/R3_C_SEMANTIC_LIVE_20261130/` | 語意實跑證據 |
+| `pilot_testing/R3_D10_FREEZE_DRAFT_20261201/`、`docs/r3_acceptance/prereq_engineering_evidence.json` | D10 凍結草稿的開發套件預演（未簽核）與 13 項工程證據 |
 | `pilot_testing/R3_C_LIVE_REGRESSION_20261130/`、`R3_B2_ISOLATION_LIVE_20261130/`、`R3_T16_PARALLEL_ISOLATION_20261130/`、`R3_PAIR_LOCK_LIVE_20261130/`、`R3_SESSION_LOCK_LIVE_20261130/`、`R3_T04_SOC_ATTEMPTS_RETRY_20261130/` | 機械層真實 CLI 證據 |
 | `docs/VERSION_INDEX.md` | 現行與歷史文件索引 |
