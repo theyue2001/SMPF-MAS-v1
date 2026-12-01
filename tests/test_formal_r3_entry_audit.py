@@ -13,7 +13,7 @@ import os
 import unittest
 from unittest import mock
 
-from smpf_mas import consensus, r3_audit, safety_review, sandbox
+from smpf_mas import consensus, itemhash, r3_audit, r3_export, safety_review, sandbox
 from smpf_mas import sandbox_simulated_importance as sim_k
 from smpf_mas import sandbox_simulated_soc as sim_soc
 from smpf_mas.agents.backends import ClaudeCodeTaskBackend
@@ -40,7 +40,7 @@ def formal_r3_config() -> dict:
     return cfg
 
 
-class FormalR3EntryAudit(TmpCase):
+class _FormalHelpers:
     def setUp(self):
         super().setUp()
         patcher = mock.patch.object(r3_audit, "RULESET_STATUS", "frozen")
@@ -97,6 +97,9 @@ class FormalR3EntryAudit(TmpCase):
         run.submit_decision(dict(PERSON, request_id=req["request_id"], decision="accept", issue_ids=waivable,
                                  rationale="unit-test fixture acceptance (synthetic case)"))
 
+
+
+class FormalR3EntryAudit(_FormalHelpers, TmpCase):
     def test_every_simulated_entry_point_is_refused_on_a_formal_r3_run(self):
         folder = self.folder()
 
@@ -225,6 +228,168 @@ class FormalR3EntryAudit(TmpCase):
         accepted = [k for k in refused_expected if self.results[k]["result"] != "REFUSED"]
         self.assertEqual(accepted, [], {k: self.results[k] for k in accepted})
         self.assertEqual(self.results["control_formal_file_problems"]["result"], "ONLY_RG04")
+
+
+
+class FormalR3FromG2(_FormalHelpers, TmpCase):
+    """P4b (plan pilot_testing/R3_PRE_FORMAL_ACCEPTANCE_20261201/P4b_PLAN.md): the entry points P4 could not reach.
+    The item-hash method is also renamed to a non-draft id inside the test process only (the hash algorithm is
+    unchanged), so a FORMAL consensus import is possible and the run reaches G2, Step 10, G3 and G4."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(itemhash, "METHOD_ID", "SMPF-ITEMHASH-1-TESTFROZEN")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.trail = []
+
+    def formal_file(self, run, step, seed, exchange_id, **over):
+        """Unit-test fixture answering the open pending list: FORMAL, not simulated, presentation record present.
+        The integers come from the seeded generator; they are fixture values, not a user consensus."""
+        w = waiting(run)
+        raw = (run.run_dir / w["export"]).read_bytes()
+        pending = json.loads(raw)
+        spec = consensus.STEPS[step]
+        doc = consensus.simulate_response(step, dict(pending, evaluation_mode="DEVELOPMENT"),
+                                          hashlib.sha256(raw).hexdigest(), seed=seed, exchange_id=exchange_id,
+                                          created_at=now_iso(), confirmed={},
+                                          source_versions={"system": "evaluation_website", "system_version": "unit-test-p4b"})
+        doc.update(evaluation_mode="FORMAL", contains_simulated=False, rater_group_id="UNIT-TEST-GROUP",
+                   note="unit-test fixture; not a user consensus",
+                   presentation={"session_id": "UNIT-TEST-SESSION", "position_in_session": 1,
+                                 "order_scheme_id": "unit-test", "version_order_draw": "unit-test",
+                                 "item_order": [it[spec["id"]] for it in pending["items"]],
+                                 "item_order_seed": "unit-test"})
+        for r in doc["records"]:
+            r["confirmed_by"] = "unit-test-person"
+        doc.update(over)
+        return pending, raw, doc
+
+    def import_doc(self, run, key, doc, expect_refused=True):
+        before = consensus._imports(run.ctx.memory.view("human"))
+        path = self.tmp / f"{key}.json"
+        path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        try:
+            res = consensus.import_file(run.ctx, run.run_dir, path, "unit-test-person", now_iso())
+            if expect_refused:
+                self.record(key, False, res)
+            return res
+        except consensus.ConsensusError as exc:
+            if expect_refused:
+                self.record(key, True, exc)
+                self.assertEqual(consensus._imports(run.ctx.memory.view("human")), before, key)
+                return None
+            raise
+
+    def gate_probes(self, run, gate):
+        self.try_decision(run, f"{gate}-simulated_role", "simulated_researcher", "test")
+        self.try_decision(run, f"{gate}-synthetic_test_reviewer", "synthetic_test_reviewer", "synthetic_script")
+        for key in ("importance_records", "soc_rating_review"):
+            try:
+                run._validate_inputs({key: []}, {"reviewer_role": "researcher", "decided_at": "t"})
+                self.record(f"{gate}-input_{key}", False, "accepted")
+            except DecisionError as exc:
+                self.record(f"{gate}-input_{key}", True, exc)
+        subj = safety_review.subjects(run.ctx.memory.view("human"), "B1")
+        if subj:
+            s0 = subj[0]
+            try:
+                safety_review.submit(run.ctx, "B1", s0["requirement_id"], s0["category"], "pass", "probe",
+                                     "simulated_researcher", "P4b probe", [], now_iso(), simulated_authorization=AUTH)
+                self.record(f"{gate}-simulated_safety_review", False, "stored")
+            except safety_review.SafetyReviewError as exc:
+                self.record(f"{gate}-simulated_safety_review", True, exc)
+
+    def test_simulated_entry_points_from_g2_on(self):
+        folder = self.folder()
+
+        def edit(task, out):  # fixtures: UR01 and the first DR flagged for review (G1 / G2 requests); DR02 privacy tag
+            if task == "structure_needs":
+                out["needs"][0]["status"] = "needs_review"
+            if task == "translate_qfd":
+                out["mandatory_review_tags"] = [{"requirement_id": "DR02", "category": "privacy", "note": "synthetic"}]
+                out["requirements"][0]["status"] = "needs_review"
+        case, run = self.mas(folder, config=formal_r3_config(), backend=ClaudeCodeTaskBackend())
+        st = self.pump(run, folder, edit)
+        while st["status"] == "awaiting_human" and run.requests()[0]["gate_id"] == "G1":
+            self.accept_as_person(run)
+            st = self.pump(run, folder, edit)
+        self.assertEqual((st["status"], waiting(run)["step"]), ("waiting_user_rating", 5), st)
+        pending, _, doc = self.formal_file(run, 5, 5801, "XW-P4B-S5-0001")
+        self.assertEqual(pending["hash_conventions"]["item_hash_method"], "SMPF-ITEMHASH-1-TESTFROZEN")
+        res = self.import_doc(run, "control_step5_formal_import", doc, expect_refused=False)
+        self.results["control_step5_formal_import"] = {"result": res["status"], "detail": str(res)[:300]}
+        st = self.pump(run, folder, edit)
+        probed = set()
+        for _ in range(20):
+            self.trail.append(f"{st['status']} {st.get('phase')}")
+            if st["status"] == "awaiting_human":
+                req = run.requests()[0]
+                gate = req["gate_id"]
+                if gate not in probed:
+                    probed.add(gate)
+                    self.gate_probes(run, gate)
+                subj = safety_review.subjects(run.ctx.memory.view("human"), "B1")
+                if gate == "G4" and subj and not run.ctx.memory.view("human").get(safety_review.REVIEW_KEY):
+                    for s0 in subj:  # fixture: a unit-test person's review, the only kind FORMAL accepts
+                        safety_review.submit(run.ctx, "B1", s0["requirement_id"], s0["category"], "pass",
+                                             "unit-test-person", "researcher", "unit-test fixture", [], now_iso())
+                    self.results["control_G4_person_safety_review"] = {"result": "RECORDED", "detail": len(subj)}
+                    st = self.pump(run, folder, edit)
+                    continue
+                blocking = sorted({i["code"] for i in run.requests()[0]["issues"] if not i["waivable"]})
+                if blocking:  # a person cannot accept these; record where the FORMAL run stops (P4b finding)
+                    self.results[f"{gate}_blocked"] = {"result": "BLOCKED", "detail": blocking}
+                    break
+                self.accept_as_person(run)
+                self.results[f"control_{gate}_person_accept"] = {"result": "ACCEPTED", "detail": ""}
+            elif st["status"] == "waiting_user_rating":
+                step = waiting(run)["step"]
+                self.assertEqual(step, 10, st)
+                try:
+                    consensus.simulate_file(run.ctx, run.run_dir, 10, 808, now_iso())
+                    self.record("S10-1_consensus_simulate", False, "file written")
+                except consensus.ConsensusError as exc:
+                    self.record("S10-1_consensus_simulate", True, exc)
+                _, raw, good = self.formal_file(run, 10, 5802, "XW-P4B-S10-0001")
+                pend = json.loads(raw)
+                dev = consensus.simulate_response(10, dict(pend, evaluation_mode="DEVELOPMENT"),
+                                                  hashlib.sha256(raw).hexdigest(), seed=5803,
+                                                  exchange_id="XSIM-P4B-S10", created_at=now_iso(), confirmed={},
+                                                  source_versions={"system": "evaluation_website", "system_version": "unit-test-p4b"})
+                self.import_doc(run, "S10-2a_dev_generator_file", dev)
+                self.import_doc(run, "S10-2b_formal_label_but_simulated",
+                                dict(copy.deepcopy(good), exchange_id="XW-P4B-S10-0002", contains_simulated=True))
+                self.import_doc(run, "S10-3_method_differs",
+                                dict(copy.deepcopy(good), exchange_id="XW-P4B-S10-0003",
+                                     hash_conventions=dict(good["hash_conventions"],
+                                                           item_hash_method="SMPF-ITEMHASH-1-draft")))
+                res = self.import_doc(run, "control_step10_formal_import", good, expect_refused=False)
+                self.results["control_step10_formal_import"] = {"result": res["status"], "detail": str(res)[:300]}
+            else:
+                break
+            st = self.pump(run, folder, edit)
+        self.results["trail"] = {"result": st["status"], "detail": self.trail}
+        if st["status"] in ("completed", "complete", "done", "released"):
+            data = r3_export.gather(run.run_dir)
+            doc = r3_export.sealed_results(data)
+            flat = json.dumps(doc, ensure_ascii=False)
+            ok = doc["evaluation_mode"] == "FORMAL" and doc["contains_simulated"] is False and "SIMULATED" not in flat
+            self.results["X05-1_formal_x05"] = {"result": "CLEAN" if ok else "LABEL_PROBLEM",
+                                                "detail": {"evaluation_mode": doc["evaluation_mode"],
+                                                           "contains_simulated": doc["contains_simulated"],
+                                                           "x05_problems": r3_export.x05_problems(doc)}}
+        for key in ("G4-simulated_role", "X05-1_formal_x05"):
+            self.results.setdefault(key, {"result": "NOT_REACHED", "detail": "the run stops at G3 (see G3_blocked)"})
+        probes = {k: v for k, v in self.results.items() if v["result"] in ("REFUSED", "ACCEPTED")
+                  and not k.startswith("control_")}
+        accepted = [k for k, v in probes.items() if v["result"] == "ACCEPTED"]
+        self.assertTrue(probes)
+        self.assertEqual(accepted, [], {k: self.results[k] for k in accepted})
+        # P4b finding (engine 0.25.2, not fixed: needs the researcher's confirmation): a declared FORMAL R3 run applies
+        # the v0.10.9 participant-rating rule at G3 although R3 refuses participant_soc_ratings as input and takes SOC
+        # from the Step 10 consensus, so G3 cannot pass. This assertion pins the current behaviour until that decision.
+        self.assertEqual(self.results.get("G3_blocked", {}).get("detail"), ["SOC_PARTICIPANT_RATING_MISSING"])
 
 
 if __name__ == "__main__":
