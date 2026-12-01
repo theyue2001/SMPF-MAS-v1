@@ -54,7 +54,8 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
             fill=review_fill if bad or (ge.get(h["gate"]) or {}).get("effective_kind") in ("blocked", "provisional", "stale") else None)
         i += 1
     rel = (el.get("rules_v01010") or {}).get("release")
-    if rel:  # Round 6: a gate can be historically passed AND currently valid AND still carry blocking issues (R11)
+    # Round 6: a gate can be historically passed AND currently valid AND still carry blocking issues (R11); 0.23.5 C-7a: an R3 run shows its R3 release instead (RD-R3-C7-20261201)
+    if rel and not rel.get("superseded_by_r3"):
         row(ws, i, ["G2 條件放行（R11）", rel["state"], f"阻擋 {rel['n_blocking']}／不阻擋 {rel['n_nonblocking']}", "—", rel["downstream_label"],
                     "歷史通過與目前有效只說明核准紀錄與內容指紋；放行狀態另看阻擋議題", "—"],
             fill=review_fill if rel["state"] == "BLOCKED" else None)

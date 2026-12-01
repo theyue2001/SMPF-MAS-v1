@@ -126,6 +126,9 @@ def facts(view, info, env2, calc2, needs, active, reg, conflict_states, recheck,
                                     "decision_refs": ["RD-R9-SIM-D2", "RD-R9-SIM-D3", "RD-R9-SIM-D4"],
                                     "note": "SIMULATED development decisions; they only add blockers, never remove one"}
     cfg = info.get("config")
+    from . import rules_r3
+    if rules_r3.is_r3(cfg):  # engine 0.23.5, C-7a (RD-R3-C7-20261201): the R3 release status governs an R3 run
+        release = r10.superseded_by_r3(release)
     gaps = {rid: g for rid in active if (g := r10.dr_field_gaps(det.get(rid) or {}))}
     partial = sorted(c["need_id"] for c in env2.get("coverage") or [] if c.get("status") not in ("full", None))
     focus = sorted(set(focus_urs(needs, env2)) | set(partial))

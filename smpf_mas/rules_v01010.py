@@ -210,6 +210,23 @@ def g2_release(open_items: list, conflicts_open_high: list, ctx: dict, developme
             "formal_blocked": provisional and not development}
 
 
+R3_NOT_APPLICABLE = "NOT_APPLICABLE_R3"
+R3_NOT_APPLICABLE_LABEL = "不適用：R3 run 以 R3 發布狀態（r3-release）為準（RD-R3-C7-20261201）"
+
+
+def superseded_by_r3(release: dict) -> dict:
+    """Engine 0.23.5 (RD-R3-C7-20261201, C-7a): an R3 run is released by its R3 release status (r3_lifecycle.release:
+    complete / partial / blocked), not by this R11 layer. The R11 result is kept only as internal audit data
+    (`not_applied_v01010`); no BLOCKED / PROVISIONAL from it reaches a status line, an eligibility reason, a gate's
+    effective state or an export page. R3's own blocks (R05, R08, mandatory reviews, D04) are unaffected."""
+    return {"state": R3_NOT_APPLICABLE, "blocking": [], "nonblocking": [], "n_blocking": 0, "n_nonblocking": 0,
+            "diagnostic_downstream_allowed": True, "downstream_label": R3_NOT_APPLICABLE_LABEL, "provisional": False,
+            "development_only_diagnostic": False, "formal_blocked": False, "superseded_by_r3": True,
+            "rule_decision": "RD-R3-C7-20261201",
+            "not_applied_v01010": {k: release.get(k) for k in ("state", "n_blocking", "n_nonblocking", "downstream_label")}
+            | {"blocking": [{k: b.get(k) for k in ("code", "subject", "type")} for b in release.get("blocking") or []]}}
+
+
 # ------------------------------------------------------------------------------------------------ R12 risk screen
 RISK_CATEGORIES = ("privacy", "safety", "accessibility", "security", "regulatory", "other_significant")
 RISK_CATEGORY_ZH = {"privacy": "隱私", "safety": "安全", "accessibility": "無障礙", "security": "資訊安全",

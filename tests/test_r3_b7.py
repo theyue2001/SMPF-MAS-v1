@@ -325,3 +325,55 @@ class ExchangeIdNoConditionLabel(unittest.TestCase):
                 self.assertEqual(got, old)
             self.assertEqual(got, rx.exchange_id_for(data, eid))  # deterministic
         self.assertGreater(hit, 0)  # the old formula did produce such ids in this range
+
+
+class C7aOldG2LayerNotApplied(Base):
+    """Engine 0.23.5, C-7a (RD-R3-C7-20261201): an R3 run is released by its R3 release status; the v0.10.10 R11 G2
+    release is NOT_APPLICABLE_R3 and its BLOCKED / PROVISIONAL never reaches the status line, eligibility or pages."""
+
+    def test_superseded_record_keeps_the_old_result_only_as_audit_data(self):
+        from smpf_mas import rules_v01010 as r10
+        old = r10.g2_release([], ["DR05~DR17"], {}, True)
+        self.assertEqual((old["state"], old["provisional"]), ("BLOCKED", True))
+        new = r10.superseded_by_r3(old)
+        self.assertEqual((new["state"], new["provisional"], new["n_blocking"], new["blocking"]),
+                         (r10.R3_NOT_APPLICABLE, False, 0, []))
+        self.assertEqual(new["not_applied_v01010"]["state"], "BLOCKED")
+        self.assertEqual(new["not_applied_v01010"]["blocking"][0]["subject"], "DR05~DR17")
+
+    def test_a_blocked_old_layer_does_not_mark_an_r3_export_provisional(self):
+        from unittest import mock
+        from smpf_mas import evaluation_mode, g2_audit, rules_v01010 as r10
+        from smpf_mas.runs import open_run
+        folder = self.folder()
+        b1, st = self.complete_b1(folder)
+        self.assertEqual(st["status"], "completed")
+        orig = r10.g2_release
+
+        def blocked(items, pairs, ctx, development):  # the old layer finds an open high-risk conflict
+            return orig(items, list(pairs) + ["DR01~DR02"], ctx, development)
+
+        with mock.patch.object(r10, "g2_release", blocked):
+            run = open_run(b1.run_dir)
+            try:
+                v = run.ctx.memory.view("human")
+                info = read_json(b1.run_dir / "run.json")
+                rel = g2_audit.deterministic(v, info)["rules_v01010"]["release"]
+                self.assertEqual((rel["state"], rel["not_applied_v01010"]["state"]), (r10.R3_NOT_APPLICABLE, "BLOCKED"))
+                legacy = dict(info, config={k: x for k, x in info["config"].items() if k != "rule_revision"})
+                self.assertEqual(g2_audit.deterministic(v, legacy)["rules_v01010"]["release"]["state"], "BLOCKED")
+                el = evaluation_mode.eligibility(v, info)
+                self.assertFalse(el["provisional"])
+                self.assertFalse(any("G2 條件放行為 BLOCKED" in r for r in el["formal_eligibility"]["reasons"]))
+            finally:
+                run.ctx.memory.close()
+            res = export_run(b1.run_dir)
+        self.assertEqual(res["export_check"]["status"], "pass", res["export_check"])
+        self.assertNotIn("PROVISIONAL", res["result_status"])
+        _, xtext = workbook_text(res["xlsx"])
+        ptext = pdf_text(res["pdf"])
+        for t in ("PROVISIONAL（G2", "G2 條件放行為 BLOCKED", "依賴 G2（BLOCKED）", "BLOCKED：有"):
+            self.assertNotIn(t, xtext + ptext, t)
+        self.assertIn("RD-R3-C7-20261201", ptext)
+        self.assertIn("RD-R3-C7-20261201", xtext)
+

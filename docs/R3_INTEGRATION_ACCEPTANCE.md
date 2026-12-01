@@ -135,7 +135,7 @@
 - **C-6**（build9 新觀察）R3 修訂路徑沒有偵測代理在退回後拿掉自己 DR 的強制標籤；拿掉標籤同樣會解除由標籤推定的重大。**研究者已選 C-6b**（`RD-R3-C6-20261201`），0.23.0 實作，build10 未觀察（代理沒有拿掉標籤）；「同一議題」比照 C-2b 的兩種退回（R05、R08），這個工程詮釋請確認。
 - **C-2b 的詮釋**：「整批 accept 無效，只有點名該議題的 accept 才算」，已由使用者確認（`RD-R3-CONFIRM-20261201`）。C-6b 的「同一議題」詮釋（R05、R08 兩種退回）也已確認。
 - **具名真人審查**：使用者指定審查者為廖千岳。Claude Code 沒有以其名義記錄任何審查。之後使用者自稱就是本人，授權「直接用模擬直處理」（`RD-R3-SIMREVIEW-20261201`）：build5 的 6 項強制覆核以 SIMULATED_SAFETY_REVIEW 記錄（覆核者 `SIMULATED-claude-code`，不是廖千岳），這是與 CLAUDE.md 那一行不同、只限這個 run 的例外。build9／build10 暫停中的 G2 決定不在範圍內，仍可依 `docs/R3_NAMED_REVIEW_SHEET_20261201.md` 由審查者本人記錄。
-- **C-7**（build5 完成後新觀察）R3 發布判定 complete，匯出狀態列卻同時有舊 v0.10.10 G2 層的 PROVISIONAL（UR05、UR10 部分覆蓋；DR03~DR05、DR07~DR11 屋頂強負），兩個引擎版本結果相同。R3 run 是否還要套用舊層標示，需研究者決定（`docs/R3_C_ACCEPTANCE.md` 第 5 節）。
+- **C-7**（build5 完成後新觀察）R3 發布判定 complete，匯出狀態列卻同時有舊 v0.10.10 G2 層的 PROVISIONAL（UR05、UR10 部分覆蓋；DR03~DR05、DR07~DR11 屋頂強負），兩個引擎版本結果相同。研究者選 **C-7a**（`RD-R3-C7-20261201`）：R3 run 以 R3 發布為準，引擎 0.23.5 實作（`docs/R3_C_ACCEPTANCE.md` 第 5 節）。
 
 **沿用的待決**：
 - **M** 開發用 `claude-sonnet-5-5`、證據採 `modelUsage`：開發用登錄已由使用者確認；正式模型登錄仍待定。

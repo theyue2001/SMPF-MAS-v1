@@ -43,7 +43,8 @@ def v0109_pages(p) -> None:
                      {"v": c["state_zh"], "mark": "red"} if c["state"] in ("stale", "invalid_dependency") else c["state_zh"],
                      eff, "、".join(c["changed"]) or "—"])
     rel = (el.get("rules_v01010") or {}).get("release")
-    if rel:  # Round 6: historical approval and current validity do not say the gate has no blocking issue
+    # Round 6: historical approval and current validity do not say the gate has no blocking issue; 0.23.5 C-7a: an R3 run shows its R3 release instead (RD-R3-C7-20261201)
+    if rel and not rel.get("superseded_by_r3"):
         rows.append(["G2 放行", {"v": rel["state"], "mark": "red" if rel["state"] == "BLOCKED" else None},
                      f"阻擋 {rel['n_blocking']}／不阻擋 {rel['n_nonblocking']}", "—",
                      {"v": rel["downstream_label"], "mark": "red" if rel["provisional"] else None},

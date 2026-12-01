@@ -106,6 +106,7 @@ def rule_rows(x: dict) -> list:
         ["R10", "一案一個整合品質屋，無 UR／DR 數量上限，單一正規化範圍",
          f"UR {hq.get('n_ur')}×DR {hq.get('n_dr')}＝{hq.get('matrix_cells')} 格；上限：無"],
         ["R11", "G2 條件放行；DEVELOPMENT 可跑診斷 G3／G4，但保持 PROVISIONAL",
+         rel.get("downstream_label") if rel.get("superseded_by_r3") else
          f"{rel.get('state')}：阻擋 {rel.get('n_blocking')}、不阻擋 {rel.get('n_nonblocking')}；{rel.get('downstream_label')}"],
         ["R12", "動態風險篩查（隱私、安全、無障礙等）；不只依歷史八項；機制涉及個人或位置資料者重新審視",
          f"篩查 {len(x.get('risk_screen') or [])} 項 DR"],
