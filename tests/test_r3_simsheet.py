@@ -8,6 +8,8 @@ safety / privacy / accessibility tag); in A nobody confirms it, so it stays open
 another round never launders the downgrade. Live origin: build5 DR03 (R05) and build6 DR09~DR10 (R08).
 Engine 0.22.0, C-5b (RD-R3-C5-20261201, researcher decision): the same person confirmation when a material assumption
 returned for R05 is reclassified from assumption_to_validate to a resolved class (live build8: DR01, DR04, DR11, DR09).
+Engine 0.22.1: also when the R05 block came from a mandatory tag and the agent's own material flag was false (live
+build9: DR06 / DR10, privacy); 0.22.0 missed it.
 
 C-1b: a case may carry the researcher's pre-registered core-need criteria (bundle `background_scope.core_need_criteria`,
 pilot folder `run_config.json` `core_need_criteria`). A and B1 get the same list in their stage-1 packet and the shared
@@ -379,3 +381,75 @@ class PriceTermsQ1a(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def tag_material_then_reclassified(state):
+    """translate_qfd: DR01 carries a privacy tag and an assumption to validate that the agent itself marks material
+    false, so R05 blocks through R05-MATERIAL-TAG alone; the revision after the return relabels the class to a
+    resolved one, still material false (the live build9 pattern: DR06 and DR10)."""
+    def edit(task, out):
+        if task != "translate_qfd":
+            return
+        state["n"] = state.get("n", 0) + 1
+        dr1 = out["dr_details"][0]["requirement_id"]
+        out["mandatory_review_tags"] = [{"requirement_id": dr1, "category": "privacy", "note": "synthetic"}]
+        a = out["dr_details"][0]["r3_assumption"]
+        a.update(material=False, material_basis=[], validation_direction="原型測試", responsible_role="設計團隊",
+                 timing="原型前",
+                 assumption_class="assumption_to_validate" if state["n"] == 1 else "reasonable_design_derivation")
+    return edit
+
+
+class TagMaterialReclassifyC5b(Flows):
+    """Engine 0.22.1: C-5b also when the block came from a mandatory tag, not from the agent's own material flag.
+    0.22.0 read only `material is True`, so the live build9 relabel of DR06 / DR10 (privacy) lifted the block unseen."""
+    decide = DowngradeInB1.decide
+
+    def test_the_tag_derived_block_relabelled_after_its_return_needs_a_person(self):
+        v1 = _env(material=False, cls="assumption_to_validate", tags=[("DR01", "privacy")])
+        relabel = _revise(v1, 1, MATERIAL, lambda e: e["dr_details"][0]["r3_assumption"].update(
+            assumption_class="reasonable_design_derivation"))
+        store = {1: v1, 2: relabel}
+        get = lambda k, v: store.get(v)  # noqa: E731
+        found = lc.downgrade_findings("stage2", relabel, get, {})
+        self.assertEqual([(f[0], f[2], f[4]) for f in found], [("R3_SELF_RECLASSIFY", "DR01", False)])
+        self.assertEqual(found[0][5]["mandatory_tags"], ["privacy"])
+        from smpf_mas.evidence import pii_flags
+        self.assertEqual(pii_flags(found[0][3]), [])
+        # the same relabel after a return on another issue is not this rule
+        other = _revise(v1, 1, [{"code": "R3_COVERAGE_GAP", "subject": "UR01"}],
+                        lambda e: e["dr_details"][0]["r3_assumption"].update(
+                            assumption_class="reasonable_design_derivation"))
+        store[3] = other
+        self.assertEqual(lc.downgrade_findings("stage2", other, get, {}), [])
+        # a class already resolved before the return was never this block: nothing to compare
+        resolved = _env(material=False, cls="direct_need_support", tags=[("DR01", "privacy")])
+        again = _revise(resolved, 4, MATERIAL, lambda e: e["dr_details"][0]["r3_assumption"].update(
+            assumption_class="reasonable_design_derivation"))
+        store[4] = resolved
+        self.assertEqual(lc.downgrade_findings("stage2", again, get, {}), [])
+
+    def test_b1_opens_it_refuses_a_simulated_confirmation_and_a_named_person_clears_it(self):
+        folder = self.folder()
+        case, run = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        edit = tag_material_then_reclassified({})
+        st = self.pump_b1(run, folder, edit=edit)
+        while st["status"] == "awaiting_human" and run.requests()[0]["gate_id"] == "G1":
+            self.decide(run, "accept")
+            st = self.pump_b1(run, folder, edit=edit)
+        if st["status"] == "waiting_user_rating":
+            from tests.r3_helpers import fill_consensus
+            fill_consensus(run, seed=964)
+            st = self.pump_b1(run, folder, edit=edit)
+        self.assertEqual((st["status"], st["phase"]), ("awaiting_human", "G2"), st)
+        req = run.requests()[0]
+        rec = [i for i in req["issues"] if i["code"] == "R3_SELF_RECLASSIFY"]
+        self.assertEqual([(i["subject"], i["waivable"]) for i in rec], [("DR01", False)], req["issues"])
+        self.assertNotIn("R3_ASSUMPTION_MATERIAL_UNRESOLVED", [i["code"] for i in req["issues"]])
+        with self.assertRaisesRegex(Exception, "C-2b / C-5b"):
+            self.decide(run, "accept", issue_ids=[rec[0]["issue_id"]], role="simulated_researcher")
+        self.assertEqual(self.events(run, "r3_downgrade_confirmed"), [])
+        self.decide(run, "accept", issue_ids=[i["issue_id"] for i in req["issues"]])  # a named person confirms
+        ev = self.events(run, "r3_downgrade_confirmed")
+        self.assertEqual(ev[-1]["details"]["subjects"], ["DR01"])
+        run.close()

@@ -334,10 +334,15 @@ def _blocking_r05(was) -> bool:
 
 
 def _reclassified(was, now) -> bool:
-    """C-5b: a blocking material assumption to validate whose class became a resolved one (direct_need_support /
-    reasonable_design_derivation); a stricter class (no_need_basis_or_material_risk) is not an escape."""
-    return _blocking_r05(was) and isinstance(now, dict) \
-        and now.get("assumption_class") not in r3_audit.UNRESOLVED_CLASSES
+    """C-5b: the assumption to validate that the engine blocked for R05 (the caller only asks for a DR whose
+    R3_ASSUMPTION_MATERIAL_UNRESOLVED issue the return carried) whose class became a resolved one (direct_need_support /
+    reasonable_design_derivation); a stricter class (no_need_basis_or_material_risk) is not an escape.
+    Engine 0.22.1: the block need not rest on the agent's own `material: true`. A mandatory safety / privacy /
+    accessibility tag makes an unresolved assumption material by itself (R05-MATERIAL-TAG), and relabelling the class
+    lifts that block too; 0.22.0 read only the agent's flag, so the live build9 relabel of DR06 / DR10 (privacy, agent
+    flag false) went unseen."""
+    return isinstance(was, dict) and was.get("assumption_class") == "assumption_to_validate" \
+        and isinstance(now, dict) and now.get("assumption_class") not in r3_audit.UNRESOLVED_CLASSES
 
 
 def _lowered(kind: str, was, now) -> bool:

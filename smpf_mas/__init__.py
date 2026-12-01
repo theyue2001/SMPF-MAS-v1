@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.22.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.22.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -288,6 +288,9 @@ ENGINE_VERSION = "0.22.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.22.0 C-5b (RD-R3-C5-20261201, researcher decision 2026-12-01): after a return on a
                           # material R05 assumption, reclassifying it from assumption_to_validate to a resolved class
                           # opens R3_SELF_RECLASSIFY, handled like C-2b (parameter reclassify_after_return_needs_person).
+                          # 0.22.1 C-5b fix (live build9): the relabel is caught also when the R05 block came from a
+                          # mandatory safety / privacy / accessibility tag (R05-MATERIAL-TAG) and the agent's own
+                          # material flag was false; 0.22.0 read only the flag. Same decision, no new rule or parameter.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
