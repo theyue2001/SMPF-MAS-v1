@@ -19,6 +19,7 @@
 | 9 | `docs/R3_RESEARCHER_DECISIONS_PENDING_20261130.md` | 待研究者決定的項目（已回覆者見增補檔 RD-R3-SHEET-20261130；2026-12-01 的模擬代填見 RD-R3-SIMSHEET-20261201；C-5 仍待決） |
 | 10 | `docs/R3_INTEGRATION_ACCEPTANCE.md` | R3 整合交接報告：基準與最終 commit、R01–R10 與 D01–D10 狀態、驗收摘要、13 項前置檢核的工程證據、待研究者決定 |
 | 11 | `docs/R3_C_ACCEPTANCE.md`、`docs/r3_acceptance/acceptance_matrix.json` | C 驗收：T01–T16、RG01–RG10 矩陣，驗收中修正的引擎缺陷（0.20.1–0.20.6），交研究者的觀察 C-1～C-5；2026-12-01 的 build8 補跑跨階段上游變更（T12、RG04） |
+| 12 | `docs/R3_SIMSHEET_IMPLEMENTATION.md` | 2026-12-01 模擬代填決定（C-2b、C-1b、Q1 (a)）在引擎 0.21.0 的實作；不是研究者的判斷，正式凍結前要確認 |
 
 **第 1–5 列的狀態**：
 - 第 1–5 列是 v0.11 手冊的檔案，要由研究者或開發者用 `tools/apply_v011_manual.py` 套用。

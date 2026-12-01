@@ -1,6 +1,6 @@
 # R3 C｜驗收（T01–T16、RG01–RG10）
 
-2026-11-30（2026-12-01 補 build8）｜DEVELOPMENT｜分支 `dev/r3-integration`｜引擎 0.20.6｜矩陣產生於 commit `fd6d84c` 加上 build8 證據｜依據 `08_Evaluation_Protocol/05_機制補測與驗收.md`、`07_Pilot_Cases/R3_缺口補測.md`
+2026-11-30（2026-12-01 補 build8）｜DEVELOPMENT｜分支 `dev/r3-integration`｜實跑引擎 0.20.6，矩陣在 0.21.0（`23de5e7`）重產，結果不變｜依據 `08_Evaluation_Protocol/05_機制補測與驗收.md`、`07_Pilot_Cases/R3_缺口補測.md`
 
 ## 結論
 
@@ -35,7 +35,7 @@
 
 ## 2. 矩陣
 
-「測試」欄是對應的自動測試在 `fd6d84c` 上的通過數；「實跑」欄是證據資料夾自己的判定。完整內容在 `docs/r3_acceptance/acceptance_matrix.json`。
+「測試」欄是對應的自動測試在 `23de5e7`（引擎 0.21.0）上的通過數；「實跑」欄是證據資料夾自己的判定。完整內容在 `docs/r3_acceptance/acceptance_matrix.json`。
 
 | 項目 | 層 | 內容 | 測試 | 實跑 | 判定 |
 |---|---|---|---|---|---|
@@ -148,7 +148,7 @@
 - **發現：** 代理保留 `material: true`，只把假設類別由 `assumption_to_validate` 改為 `reasonable_design_derivation`，理由是功能已縮小或改為條件式設計，但所依據的設計本身未驗證；阻擋就消失。build8 發生 4 次：第一輪 DR01、DR04、DR11，上游變更後 DR09。
 - **為什麼要研究者決定：** R05 本來就允許「先提出有依據的條件式設計或縮小功能」來解除阻擋，所以這可能是合法解法，也可能只是改標。C-2b 只涵蓋重大性與嚴重度，不涵蓋這種類別改標。
 
-**2026-12-01 模擬代填**：使用者指示「你就用模擬值即可，你自己勾選」。C-1b、C-2b、C-3a、C-4a、M（開發用）、Q1 (a)、Q2 (a)、ENG-RC-EVIDENCE（依 Q2）以 SIMULATED 代填，登錄為 `RD-R3-SIMSHEET-20261201`。這不是研究者的判斷，正式凍結前每一項都要研究者本人確認。C-5 是之後才出現的，不在代填範圍內。
+**2026-12-01 模擬代填**：使用者指示「你就用模擬值即可，你自己勾選」。C-1b、C-2b、C-3a、C-4a、M（開發用）、Q1 (a)、Q2 (a)、ENG-RC-EVIDENCE（依 Q2）以 SIMULATED 代填，登錄為 `RD-R3-SIMSHEET-20261201`。這不是研究者的判斷，正式凍結前每一項都要研究者本人確認。C-5 是之後才出現的，不在代填範圍內。需要改引擎的 C-2b、C-1b、Q1 (a) 已在 0.21.0 做成可關閉的候選規則（`docs/R3_SIMSHEET_IMPLEMENTATION.md`）；RG05a、RG08a 的實跑判定仍是 0.20.6 的結果，0.21.0 的 C-2b 還沒有實跑。
 
 ## 6. 限制
 
