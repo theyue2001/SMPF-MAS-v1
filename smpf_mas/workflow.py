@@ -1351,7 +1351,8 @@ class MASRun:
                                 "explicit_confirmation": True,
                                 "rule": {"R3_SELF_RECLASSIFY": "R05-RECLASSIFY (C-5b, RD-R3-C5-20261201)",
                                          "R3_SELF_UNTAG": "R05R08-UNTAG (C-6b, RD-R3-C6-20261201)"}.get(
-                                    open_ids[iid]["code"], "R05R08-DOWNGRADE (C-2b, RD-R3-SIMSHEET-20261201)"),
+                                    open_ids[iid]["code"],
+                                    "R05R08-DOWNGRADE (C-2b, RD-R3-SIMSHEET-20261201, RD-R3-CONFIRM-20261201)"),
                                 **({"simulated": True} if evaluation_mode.is_simulated_decision(dec) else {})}
             if confirmable:
                 self.ctx.log.event("r3_downgrade_confirmed", gate_id=gate, agent_id="coordinator", status="confirmed",

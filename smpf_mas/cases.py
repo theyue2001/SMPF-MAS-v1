@@ -38,7 +38,8 @@ class CaseInput:
     load_notes: list = field(default_factory=list)
     fixture_dir: str | None = None
     # engine 0.21.0 (C-1b, simulated checklist fill): the researcher's pre-registered core-need criteria, the same list
-    # for A and B1; [] = none registered (then the field stays out of the input hash, so earlier cases keep theirs)
+    # for A and B1; [] = none registered (then the field stays out of the input hash, so earlier cases keep theirs).
+    # C-1b user-confirmed in RD-R3-CONFIRM-20261201.
     core_need_criteria: list = field(default_factory=list)
 
     def input_payload(self) -> dict:

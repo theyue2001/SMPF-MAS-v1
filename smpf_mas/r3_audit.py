@@ -63,14 +63,15 @@ DEFAULT_PARAMS = {
     "stagnation_requires_no_other_progress": True,  # D04-T02: ... and no other error was resolved meanwhile
     "cycle_detection": True,                      # D04-T03: a revision returns to an earlier content state (A->B->A)
     "dev_round_cap": 6,                           # D04-T07 placeholder: development safety stop, NOT the R-2 limit
-    # engine 0.21.0 (C-2b, RD-R3-SIMSHEET-20261201, SIMULATED fill pending the researcher): an agent's own label
+    # engine 0.21.0 (C-2b, RD-R3-SIMSHEET-20261201; user-confirmed RD-R3-CONFIRM-20261201): an agent's own label
     # lowered after a return on that very issue opens a person-confirmation issue instead of silently lifting the block
     "self_downgrade_needs_person": True,          # R05R08-DOWNGRADE
     # engine 0.22.0 (C-5b, RD-R3-C5-20261201, researcher decision): the same for an assumption-class relabel
     "reclassify_after_return_needs_person": True,  # R05-RECLASSIFY
     # engine 0.23.0 (C-6b, RD-R3-C6-20261201, researcher decision): the same for a mandatory review tag removed
     "untag_after_return_needs_person": True,      # R05R08-UNTAG
-    # engine 0.21.0 (C-1b, same simulated fill): with a researcher registration, core status rests on it alone
+    # engine 0.21.0 (C-1b, same fill; user-confirmed RD-R3-CONFIRM-20261201): with a researcher registration,
+    # core status rests on it alone
     "core_by_registered_criteria": True,          # R06-CORE-REGISTERED
     # engine 0.21.0 (Q1 (a), same simulated fill): price / cost wishes are a project constraint, not a UR or DR; the
     # engine only flags them (info, never blocks: a keyword is not a judgement)
@@ -102,7 +103,7 @@ RULES = {
     "R02-PRICE-SCOPE": ("R02", "只要求免費、便宜或低成本的陳述是專案限制，不是使用者需求：候選記為 out_of_scope 並寫原因，不形成 UR，"
                         "也不衍生 DR；引擎只以 info 標示含價格詞的 UR／DR，不阻擋（Q1 (a)，模擬代填的候選規則）", ("price_terms",)),
     "R06-CORE-REGISTERED": ("R06", "研究者事前登錄核心需求判準時，A 與 B1 都只依這份登錄判定核心：核心須以 registered_criterion "
-                            "指名適用的判準；都不適用為非核心；只有無法判斷判準是否適用時才是判不出（C-1b，模擬代填的候選規則）",
+                            "指名適用的判準；都不適用為非核心；只有無法判斷判準是否適用時才是判不出（C-1b，使用者確認的候選規則）",
                             ("core_by_registered_criteria",)),
     "R06-CORE-UNDETERMINED": ("R06", "無法判明是否核心時暫停釐清；判定前視為核心", ("core_undetermined_blocks",)),
     "R06-BLOCK": ("R06", "核心 UR 為 None／Uncertain 時阻擋，不得以例外繞過", ()),
@@ -123,7 +124,7 @@ RULES = {
                        ("scope_dependency_authorised",)),
     "R05R08-DOWNGRADE": ("R05/R08", "同一議題退回之後，代理降低自己標的重大性（R05）或衝突嚴重度（R08）：另開不可豁免議題；"
                          "B1 只能由點名此議題的人確認（整批 accept 無效），A 記為未解決；涉及安全／隱私／無障礙標籤時拒絕"
-                         "模擬確認（C-2b，模擬代填的候選規則）", ("self_downgrade_needs_person",)),
+                         "模擬確認（C-2b，使用者確認的候選規則）", ("self_downgrade_needs_person",)),
     "D04-T02": ("D04", "同一錯誤連續 N 輪修訂仍未解決且無其他實質改善：停止自動修訂",
                 ("stagnation_rounds", "stagnation_requires_no_other_progress")),
     "D04-T03": ("D04", "修訂回到先前的內容狀態（A→B→A）：停止", ("cycle_detection",)),

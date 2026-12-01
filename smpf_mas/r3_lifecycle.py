@@ -376,7 +376,8 @@ def _tag_cats(env: dict, dr: str, on: set) -> set:
 
 
 def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -> list:
-    """C-2b (engine 0.21.0, RD-R3-SIMSHEET-20261201, SIMULATED fill): after a revision returned for a material R05
+    """C-2b (engine 0.21.0, RD-R3-SIMSHEET-20261201; user-confirmed in RD-R3-CONFIRM-20261201):
+    after a revision returned for a material R05
     assumption or a high R08 conflict, the agent lowered that very label (material true -> false; severity high ->
     medium / low, or the conflict record dropped) while the DRs are still active. The lowered label would lift the block
     by itself, so a non-waivable person-confirmation issue opens instead. The whole revision chain is read, so a further
@@ -457,7 +458,7 @@ def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -
             found[(subj, DOWNGRADE)] = (DOWNGRADE, "escalate", subj,
                            f"{subj}: after the revision returned for {code} (v{content['anchor_version']}), the agent "
                            f"lowered its own label ({what}); the block would lift by relabelling alone. C-2b "
-                           "(simulated checklist fill, candidate rule): B1 needs a person's accept naming this issue "
+                           "(user-confirmed, candidate rule): B1 needs a person's accept naming this issue "
                            "(a bulk accept does not clear it"
                            + (f"; a simulated confirmation is refused, the DRs carry {'/'.join(cats)}" if cats else "")
                            + "); A records it unresolved", False, content, [])
