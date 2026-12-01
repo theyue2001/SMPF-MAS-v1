@@ -14,6 +14,10 @@ ends with `release-run`, so the package's next orchestrating session can own the
     python tools/r3_semantic_person.py simreview --out <evidence> --requirement DR06 --category privacy \\
         --outcome conditional --conditions <json> --rationale "..." --authorization-file <txt>
         (engine 0.23.4; only where the researcher authorized SIMULATED mandatory reviews, RD-R3-SIMREVIEW-20261201)
+    python tools/r3_semantic_person.py simgen   --out <evidence> --step 5 --seed 5701
+        (the registered generator writes its file into the run; nothing is imported)
+    python tools/r3_semantic_person.py webimport --out <evidence> --file <X02 the website exported> [--advance]
+        (website live-run import, 2026-12-01: the website X02 carries the generator's values unchanged)
 """
 from __future__ import annotations
 
@@ -27,6 +31,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 IMPORTED_BY = ("Claude Code（R3 C 套件外操作工作階段）依 RD-R3-SHEET-20261130 A7 與 CLAUDE.md DEVELOPMENT 授權轉錄；"
                "SIMULATED_USER_CONSENSUS 開發測試值，不是使用者共識")
+WEB_IMPORTED_BY = ("Claude Code（R3 套件外操作工作階段）依 CLAUDE.md DEVELOPMENT 授權與 RD-R3-SHEET-20261130 A7 轉錄；"
+                   "數值由登記產生器 SIMULATED_USER_CONSENSUS/uniform_int_seeded_v1 產生（種子見 person_side），原封不動"
+                   "輸入本機網站 smpf-eval-web 089bc51（測試資料庫 smpf_eval_test）後由網站匯出；開發測試值，不是使用者共識")
 PREFIX = "SIMULATED 開發測試決定（不是研究者的決定，不得作正式依據）。"
 
 
@@ -70,7 +77,7 @@ def decision(a, kind: str) -> list:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("accept", "revise", "pause", "consensus", "advance", "simreview"):
+    for name in ("accept", "revise", "pause", "consensus", "advance", "simreview", "simgen", "webimport"):
         s = sub.add_parser(name)
         s.add_argument("--out", required=True)
         s.add_argument("--cond", default="B1", choices=("A", "B1"))
@@ -93,7 +100,10 @@ def main(argv=None) -> int:
         if name == "accept":
             s.add_argument("--issue-ids", nargs="+", help="name R3_SELF_DOWNGRADE / R3_SELF_RECLASSIFY issues "
                                                          "to confirm them (C-2b / C-5b); a bulk accept leaves them open")
-        if name == "consensus":
+        if name == "webimport":
+            s.add_argument("--file", required=True, help="the consensus file the website exported")
+            s.add_argument("--advance", action="store_true", help="advance once after an accepted import")
+        if name in ("consensus", "simgen"):
             s.add_argument("--step", required=True, choices=("5", "10"))
             s.add_argument("--seed", required=True)
     a = ap.parse_args(argv)
@@ -119,6 +129,12 @@ def main(argv=None) -> int:
             res.append(engine("consensus-import", rd, sim["stdout"]["file"], "--imported-by", IMPORTED_BY))
             if res[-1]["exit"] == 0:
                 res.append(engine("advance", rd))
+    elif a.cmd == "simgen":
+        res = [engine("consensus-simulate", "--step", a.step, "--seed", a.seed, rd)]
+    elif a.cmd == "webimport":
+        res = [engine("consensus-import", rd, str(Path(a.file).resolve()), "--imported-by", WEB_IMPORTED_BY)]
+        if a.advance and res[0]["exit"] == 0:
+            res.append(engine("advance", rd))
     else:
         res = [engine("advance", rd)]
     res.append(engine("release-run", rd, "--reason", f"person-side operator finished: {a.cmd} (R3 C)"))
