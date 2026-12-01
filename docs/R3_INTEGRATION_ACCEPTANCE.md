@@ -1,6 +1,6 @@
 # R3 整合交接報告
 
-2026-11-30（2026-12-01 更新：build8 上游變更實跑、勾選表模擬代填與實作、C-5b、build9 實跑、0.22.1、C-6b、build10 實跑、使用者確認與指定審查者）｜DEVELOPMENT｜分支 `dev/r3-integration`（worktree `SMPF-MAS-v1-r3int`，未推送）｜引擎 0.23.1｜`allow_formal_run=false`
+2026-11-30（2026-12-01 更新：build8 上游變更實跑、勾選表模擬代填與實作、C-5b、build9 實跑、0.22.1、C-6b、build10 實跑、使用者確認與指定審查者、Q1／Q2／EVIDENCE 選定、X05 交換 ID 修正）｜DEVELOPMENT｜分支 `dev/r3-integration`（worktree `SMPF-MAS-v1-r3int`，未推送）｜引擎 0.23.3｜`allow_formal_run=false`
 
 這份是 R3 整合（手冊 v0.11 R3、實驗二控制規範 v0.5-R3）的交接摘要。研究者只需要審這一份；細節在各節列出的文件與證據中。
 
@@ -9,7 +9,7 @@
 - **完成範圍**：B0–B8 工作包全部完成；v0.11 手冊與合併後的 CLAUDE.md 已由使用者本人套用；C 驗收已完成。
 - **驗收結果**：T01–T16、RG01–RG10，共 28 項，**PASS 26、PARTIAL 1、FAIL 0**。T16（同時執行）未通過，依研究者決定 T16-3 只依序執行。2026-12-01 的 build8 補跑跨階段上游變更，T12、RG04 由 PARTIAL 改為 PASS；同日 build9（0.22.0，SIMULATED 登錄核心判準）讓 A 走過第一階段、C-2b 實跑成立，T10、RG08a 由 PARTIAL 改為 PASS。build9 中 C-5b 漏抓由強制標籤推定的重大，0.22.1 修正；build10（0.23.0）實跑中修正後的 C-5b 與 R05 的 C-2b 都成立，RG05a 由 PARTIAL 改為 PASS。剩下的 PARTIAL 只有 T14（需具名真人完成強制覆核，不得模擬）。
 - **驗收中修正的缺陷**：真實代理找出 6 個引擎缺陷，都已修正並補上測試。測試 1260 項通過（skipped=5）。公式 `smpf_scoring.py` 雜湊 `c2edfc6a…` 從頭到尾沒變。
-- **還不能進正式實驗**。13 項前置檢核仍待研究者簽核，其中 4 項沒有工程證據可提供（第 6 節）。研究者要決定的事項列在第 7 節。2026-12-01 依使用者指示，C-1～C-4 與 M、Q1、Q2、ENG-RC-EVIDENCE 已以模擬值代填（`RD-R3-SIMSHEET-20261201`），這不是研究者的判斷，正式凍結前要研究者本人確認；build8 的新觀察 C-5 由研究者選定 C-5b（`RD-R3-C5-20261201`）。需要改引擎的 C-2b、C-1b、Q1 (a) 已在 0.21.0、C-5b 在 0.22.0 做成可關閉的候選規則，0.22.1 修正 C-5b 的漏抓（`docs/R3_SIMSHEET_IMPLEMENTATION.md`）。build9 的新觀察 C-6 由研究者選定 C-6b（`RD-R3-C6-20261201`），0.23.0 實作。
+- **還不能進正式實驗**。13 項前置檢核仍待研究者簽核，其中 4 項沒有工程證據可提供（第 6 節）。研究者要決定的事項列在第 7 節。2026-12-01 依使用者指示，C-1～C-4 與 M、Q1、Q2、ENG-RC-EVIDENCE 先以模擬值代填（`RD-R3-SIMSHEET-20261201`），同日已全部由使用者確認或選定（`RD-R3-CONFIRM-20261201`、`RD-R3-Q-20261201`；M 只確認開發用登錄）；build8 的新觀察 C-5 由研究者選定 C-5b（`RD-R3-C5-20261201`）。需要改引擎的 C-2b、C-1b、Q1 (a) 已在 0.21.0、C-5b 在 0.22.0 做成可關閉的候選規則，0.22.1 修正 C-5b 的漏抓（`docs/R3_SIMSHEET_IMPLEMENTATION.md`）。build9 的新觀察 C-6 由研究者選定 C-6b（`RD-R3-C6-20261201`），0.23.0 實作。
 
 ## 1. 基準與最終版本
 
@@ -26,9 +26,11 @@
 | C-6b（研究者決定） | `b042535` | 0.23.0 | 1276 OK |
 | build10 實跑 | 原則 `7c5e508`；證據 `ead992d`；判定 `6873d4f`；矩陣產生於 `6873d4f` | 0.23.0 | — |
 | 使用者確認（RD-R3-CONFIRM-20261201）與標示更新 | `fa46565`；判定文字 `2dae5f6`；矩陣產生於 `2dae5f6`，結果不變 | 0.23.1 | 1276 OK |
-| 本報告 | 見 git log（本報告的 commit） | 0.23.1 | — |
+| Q1／Q2／EVIDENCE 選定（RD-R3-Q-20261201）與標示更新 | `0455746` | 0.23.2 | 1276 OK |
+| X05 交換 ID 修正（隨機出現 B1／B2） | `28c9128`；矩陣產生於 `28c9128`，PASS 26／PARTIAL 1 | 0.23.3 | 1277 OK |
+| 本報告 | 見 git log（本報告的 commit） | 0.23.3 | — |
 
-基準到現在共 75 個 commit。分支沒有推送，也沒有合併回 main；main 上有其他工作階段在跑 DEV2-R9 pilot。
+基準到現在共 78 個 commit。分支沒有推送，也沒有合併回 main；main 上有其他工作階段在跑 DEV2-R9 pilot。
 
 ## 2. 工作包
 
@@ -135,10 +137,10 @@
 **沿用的待決**：
 - **M** 開發用 `claude-sonnet-5-5`、證據採 `modelUsage`：開發用登錄已由使用者確認；正式模型登錄仍待定。
 
-**仍是模擬代填**（勾選表刻意沒有開發端建議，「照建議」不適用，正式凍結前要研究者明確選擇）：
+**2026-12-01 使用者選定**（`RD-R3-Q-20261201`，原為模擬代填）：
 - **Q1** (a) 「免費」類需求依 R02 記為範圍外。
 - **Q2** (a) 只靠 R02 參與者去重。
-- **ENG-RC-EVIDENCE** 依 Q2 保留為 info 層。
+- **ENG-RC-EVIDENCE** (a) 保留為 info 層（該列選項沒有字母，(a) 讀為第一個選項「保留」，與「依 Q2」結果相同）。
 
 **正式凍結前**（不阻擋開發）：
 - SOC 三權重
@@ -182,12 +184,12 @@
 | 路徑 | 內容 |
 |---|---|
 | `docs/R3_C_ACCEPTANCE.md` | 驗收報告：矩陣、PARTIAL 缺什麼、build8、build9、build10、7 個缺陷、C-1～C-6 |
-| `docs/R3_SIMSHEET_IMPLEMENTATION.md` | C-2b、C-1b（已由使用者確認）、Q1 (a)（仍為模擬代填）在 0.21.0、C-5b 在 0.22.0／0.22.1、C-6b 在 0.23.0 的實作、詮釋與未做的部分 |
+| `docs/R3_SIMSHEET_IMPLEMENTATION.md` | C-2b、C-1b（已由使用者確認）、Q1 (a)（使用者選定）在 0.21.0、C-5b 在 0.22.0／0.22.1、C-6b 在 0.23.0 的實作、詮釋與未做的部分 |
 | `docs/R3_NAMED_REVIEW_SHEET_20261201.md` | 給指定審查者的審查單：待審項目、指令，結果欄位留空 |
 | `docs/r3_acceptance/acceptance_matrix.json` | 矩陣原始資料（`tools/r3_acceptance.py` 可重跑） |
 | `docs/R3_B1_CONTROL_PLANE.md` … `docs/R3_B8_DOC_SYNC.md` | 各工作包紀錄 |
 | `docs/R3_BASELINE_20261130.md` | 基準與 R2 事故證據保全 |
-| `docs/R3_RESEARCHER_DECISIONS_PENDING_20261130.md`、`docs/DECISION_REGISTER_SUPPLEMENT.md`（RD-R3-SHEET-20261130、RD-R3-SIMSHEET-20261201、RD-R3-C5／C6／CONFIRM-20261201） | 研究者的決定、模擬代填與待決 |
+| `docs/R3_RESEARCHER_DECISIONS_PENDING_20261130.md`、`docs/DECISION_REGISTER_SUPPLEMENT.md`（RD-R3-SHEET-20261130、RD-R3-SIMSHEET-20261201、RD-R3-C5／C6／CONFIRM／Q-20261201） | 研究者的決定、模擬代填與待決 |
 | `pilot_testing/R3_C_SEMANTIC_LIVE_20261130/` | 語意實跑證據 |
 | `pilot_testing/R3_C_LIVE_REGRESSION_20261130/`、`R3_B2_ISOLATION_LIVE_20261130/`、`R3_T16_PARALLEL_ISOLATION_20261130/`、`R3_PAIR_LOCK_LIVE_20261130/`、`R3_SESSION_LOCK_LIVE_20261130/`、`R3_T04_SOC_ATTEMPTS_RETRY_20261130/` | 機械層真實 CLI 證據 |
 | `docs/VERSION_INDEX.md` | 現行與歷史文件索引 |
