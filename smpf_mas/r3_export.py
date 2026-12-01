@@ -403,9 +403,15 @@ def _versioned(audit: dict, versions: dict) -> dict:
 
 
 def exchange_id_for(data: dict, export_id: str | None) -> str:
-    """Unique per sealing; carries no condition label (the expert projection of the website must not reveal it)."""
-    tag = hashlib.sha256(f"{data['run_id']}|{export_id or ''}".encode()).hexdigest()[:12].upper()
-    return f"X05-{tag}"
+    """Unique per sealing; carries no condition label (the expert projection of the website must not reveal it).
+    Engine 0.23.3: a hex digest carried 'B1' or 'B2' by chance in about one export of 25; such a tag is re-hashed with
+    a counter until it carries neither. The first hash is unchanged, so an id that never had one stays the same."""
+    base = f"{data['run_id']}|{export_id or ''}"
+    for n in range(1000):
+        tag = hashlib.sha256((base if n == 0 else f"{base}|{n}").encode()).hexdigest()[:12].upper()
+        if "B1" not in tag and "B2" not in tag:
+            return f"X05-{tag}"
+    raise RuntimeError("no X05 exchange id without a condition label after 1000 attempts")
 
 
 def sealed_results(data: dict, deliverables: list | None = None, export_id: str | None = None,

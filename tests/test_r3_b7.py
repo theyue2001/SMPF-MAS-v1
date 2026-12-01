@@ -302,3 +302,26 @@ class ProgramRules(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExchangeIdNoConditionLabel(unittest.TestCase):
+    """Engine 0.23.3: the X05 exchange id is a hex digest, so about one export in 25 used to carry 'B1' or 'B2' by
+    chance (CompleteExport failed intermittently on it; a blind reader could take it for a leak). The tag is re-hashed
+    with a counter until it carries neither; an id that never had one is unchanged."""
+
+    def test_no_tag_carries_b1_or_b2_and_clean_ids_are_unchanged(self):
+        hit = 0
+        for i in range(3000):
+            data, eid = {"run_id": f"RUN-T-{i:05d}"}, f"EXP-{i}"
+            got = rx.exchange_id_for(data, eid)
+            self.assertRegex(got, r"^X05-[0-9A-F]{12}$")
+            self.assertNotIn("B1", got)
+            self.assertNotIn("B2", got)
+            old = "X05-" + hashlib.sha256(f"{data['run_id']}|{eid}".encode()).hexdigest()[:12].upper()
+            if "B1" in old or "B2" in old:
+                hit += 1
+                self.assertNotEqual(got, old)
+            else:
+                self.assertEqual(got, old)
+            self.assertEqual(got, rx.exchange_id_for(data, eid))  # deterministic
+        self.assertGreater(hit, 0)  # the old formula did produce such ids in this range
