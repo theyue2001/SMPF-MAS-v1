@@ -401,7 +401,11 @@ class TestOD21FormalFreeze(TmpCase):
                "soc_weights_approval": rec("SOC", case.proposed_weights["soc_weights"]),
                "integration_weights_approval": rec("AB", case.proposed_weights["integration_weights"]),
                # engine 0.11.1 (RD-RANKING-STAGE-20261122): a formal config approves the primary multiplicative M
-               "method_decision": test_decision(case, "multiplicative_step12", preregistered=True)}
+               # engine 0.25.1: a formal config refuses a synthetic_test_reviewer / synthetic_test_only decision, so the
+               # fixture uses the same unit-test role as the weight records above
+               "method_decision": test_decision(case, "multiplicative_step12", preregistered=True,
+                                                approved_by_role="automated_test", approved_by="unit-test",
+                                                synthetic_test_only=False)}
         cfg.update(over)
         return cfg
 
@@ -413,7 +417,12 @@ class TestOD21FormalFreeze(TmpCase):
         variants = [{"frozen": False}, {"synthetic_test_only": True}, {"soc_weights_approval": None},
                     {"integration_weights_approval": None}, {"method_decision": None},
                     {"soc_weights_approval": bad_weights},
-                    {"method_decision": {k: v for k, v in full["method_decision"].items() if k != "design_goal"}}]
+                    {"method_decision": {k: v for k, v in full["method_decision"].items() if k != "design_goal"}},
+                    # engine 0.25.1 (RD-R3-SIMSHEET2-20261201): synthetic or simulated approvals are not research approvals
+                    {"method_decision": test_decision(case, "multiplicative_step12", preregistered=True)},
+                    {"soc_weights_approval": dict(full["soc_weights_approval"], approved_by_role="simulated_researcher")},
+                    {"integration_weights_approval": dict(full["integration_weights_approval"],
+                                                          provenance="synthetic_test_reviewer")}]
         missing_flag = {k: v for k, v in full.items() if k != "synthetic_test_only"}
         for cfg in [dict(full, **over) for over in variants] + [missing_flag]:
             with self.subTest(cfg={k: cfg.get(k) for k in ("frozen", "synthetic_test_only")}):

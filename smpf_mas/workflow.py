@@ -113,6 +113,30 @@ def _bind_ur_limit_policy(cfg: dict, case_id: str) -> dict:
     return cfg
 
 
+FORMAL_APPROVAL_KEYS = ("soc_weights_approval", "integration_weights_approval", "method_decision")
+SYNTHETIC_ROLE = "synthetic_test_reviewer"
+
+
+def _non_human_approval(rec) -> str | None:
+    """engine 0.25.1 (RD-R3-SIMSHEET2-20261201, rehearsal P1): a formal config never carries a simulated or synthetic
+    approval. Before, only the schema was checked, so a SOC-weight approval with approved_by_role simulated_* (provenance
+    preregistered / human_entry) or synthetic_test_reviewer passed; it was hidden only because the R3 candidate rules
+    are not frozen yet. Returns the reason, or None for a record that claims a person's approval."""
+    if not isinstance(rec, dict):
+        return None
+    role = str(rec.get("approved_by_role") or "").strip().lower()
+    raw = rec.get("provenance")
+    flagged = bool(rec.get("simulated_decision") or (isinstance(raw, dict) and raw.get("simulated_decision")))
+    prov = str((raw.get("source") if isinstance(raw, dict) else raw) or "").strip().lower()
+    if flagged or role.startswith(evaluation_mode.SIMULATED_DECISION_ROLE_PREFIX) or prov.startswith(
+            evaluation_mode.SIMULATED_DECISION_ROLE_PREFIX):
+        return (f"is a SIMULATED record (approved_by_role {rec.get('approved_by_role')!r}, provenance "
+                f"{rec.get('provenance')!r}); simulated values are never used for a formal case")
+    if role == SYNTHETIC_ROLE or prov == SYNTHETIC_ROLE or rec.get("synthetic_test_only") is True:
+        return "is a synthetic test approval (synthetic_test_reviewer / synthetic_test_only), not a research approval"
+    return None
+
+
 def _check_formal_config(cfg: dict) -> None:
     """RD-OD21-20261109: a formal evaluation runs only on a frozen, non-synthetic
     config that already carries valid SOC-weight, alpha/beta and method-decision
@@ -122,6 +146,10 @@ def _check_formal_config(cfg: dict) -> None:
         problems.append("frozen must be true")
     if cfg.get("synthetic_test_only") is not False:
         problems.append("synthetic_test_only must be false")
+    for key in FORMAL_APPROVAL_KEYS:  # engine 0.25.1 (RD-R3-SIMSHEET2-20261201 rehearsal P1)
+        why = _non_human_approval(cfg.get(key))
+        if why:
+            problems.append(f"{key} {why}")
     if rules_r3.is_r3(cfg):  # engine 0.15.0: R3 derives alpha/beta and the final method from the registration
         if cfg.get("soc_weights_approval"):
             try:

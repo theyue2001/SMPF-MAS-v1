@@ -89,10 +89,12 @@ class TestConfigValidation(TmpCase):
         base = {"config_id": "T", "frozen": True, "formal_evaluation": True, "synthetic_test_only": False,
                 "soc_weights_approval": rec("S", case.proposed_weights["soc_weights"]),
                 "integration_weights_approval": rec("AB", case.proposed_weights["integration_weights"])}
+        # engine 0.25.1: a formal config refuses a synthetic_test_reviewer / synthetic_test_only decision
+        human = {"approved_by_role": "automated_test", "approved_by": "unit-test", "synthetic_test_only": False}
         with self.assertRaises(ValueError) as cm:
-            validate_config(dict(base, method_decision=test_decision(case, P, preregistered=True)))
+            validate_config(dict(base, method_decision=test_decision(case, P, preregistered=True, **human)))
         self.assertIn("RD-RANKING-STAGE-20261122", str(cm.exception))
-        self.assertTrue(validate_config(dict(base, method_decision=test_decision(case, M, preregistered=True)))
+        self.assertTrue(validate_config(dict(base, method_decision=test_decision(case, M, preregistered=True, **human)))
                         ["formal_evaluation"])
 
     def test_template_stays_unapproved_and_pending(self):
