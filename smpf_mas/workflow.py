@@ -240,6 +240,8 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
     intake.put("input/evidence", evidence, evidence_ids=[e["evidence_id"] for e in evidence])
     intake.put("input/contexts", case.contexts)
     intake.put("input/need_clues", case.need_clues)
+    if case.core_need_criteria:  # 0.21.0 (C-1b): only a case with a registration gets the entry
+        intake.put("input/core_need_criteria", case.core_need_criteria)
     intake.put("input/importance_records", case.importance_records)
     intake.put("input/proposed_weights", case.proposed_weights)
     # engine 0.20.0 (R3 B8): R3 runs store the live package rules, earlier rule sets the pinned v0.10 copy
@@ -604,7 +606,8 @@ class Coordinator(Agent):
     def open_request(self, st: dict, gate: str, report: dict, retries_exhausted: bool) -> dict:
         open_issues = [i for i in report["issues"] if i["resolution"] == "open"]
         allowed = {"pause", "request_revision"}
-        if any(i["waivable"] for i in open_issues):
+        from . import r3_audit  # 0.21.0 (C-2b): a person confirms a downgrade with an accept that names it
+        if any(i["waivable"] or i["code"] in r3_audit.PERSON_CONFIRMABLE for i in open_issues):
             allowed.add("accept")
         if any(i["requires_input"] for i in open_issues):
             allowed.add("provide_input")
@@ -1280,6 +1283,22 @@ class MASRun:
                 g3_exclusion = sorted({s.split("|")[0] for s in subjects})
         if dec["decision"] == "request_revision" and gate == "G4" and not dec.get("target_stage"):
             raise DecisionError("G4 revision needs target_stage (stage1–stage3)")
+        confirmable = []  # engine 0.21.0 (C-2b): an agent's own downgrade is confirmed only by a person naming it
+        if dec["decision"] == "accept" and rules_r3.is_r3(self.ctx.config):
+            from . import r3_audit, r3_lifecycle
+            named_c = [open_ids[i] for i in dec.get("issue_ids") or []
+                       if i in open_ids and open_ids[i]["code"] in r3_audit.PERSON_CONFIRMABLE]
+            if named_c and evaluation_mode.is_simulated_decision(dec):
+                env2 = QualityChecker(self.ctx).mem.get(r3_lifecycle.STAGE_KEYS["stage2"]) or {}
+                tagged = {i["subject"]: r3_lifecycle.downgrade_tags("stage2", env2, i["subject"], self.ctx.config)
+                          for i in named_c}
+                tagged = {k: v for k, v in tagged.items() if v}
+                if tagged:
+                    raise DecisionError(f"C-2b (RD-R3-SIMSHEET-20261201): {tagged} carry a mandatory review tag; a "
+                                        "simulated decision never confirms a downgrade there (CLAUDE.md: the named "
+                                        "person's review of safety / privacy / accessibility is never replaced by a "
+                                        "simulated accept)")
+            confirmable = [i["issue_id"] for i in named_c]
         human_scope = None  # engine 0.20.1 (R3 C, R04): a person's same-stage return is bound to the issues named
         same_stage = STAGE_OF.get(gate)
         if dec["decision"] == "request_revision" and not targeted and rules_r3.is_r3(self.ctx.config) \
@@ -1321,6 +1340,18 @@ class MASRun:
                                     "subject": open_ids[iid]["subject"], "reviewer_id": dec["reviewer_id"],
                                     "reviewer_role": dec["reviewer_role"], "decided_at": dec["decided_at"],
                                     **({"simulated": True} if evaluation_mode.is_simulated_decision(dec) else {})}
+            for iid in confirmable:  # 0.21.0 (C-2b): named by the person; the gate re-check clears it
+                waivers[iid] = {"request_id": req["request_id"], "code": open_ids[iid]["code"],
+                                "subject": open_ids[iid]["subject"], "reviewer_id": dec["reviewer_id"],
+                                "reviewer_role": dec["reviewer_role"], "decided_at": dec["decided_at"],
+                                "explicit_confirmation": True, "rule": "R05R08-DOWNGRADE (C-2b, RD-R3-SIMSHEET-20261201)",
+                                **({"simulated": True} if evaluation_mode.is_simulated_decision(dec) else {})}
+            if confirmable:
+                self.ctx.log.event("r3_downgrade_confirmed", gate_id=gate, agent_id="coordinator", status="confirmed",
+                                   reviewer_role=dec["reviewer_role"],
+                                   details={"request_id": req["request_id"], "issue_ids": confirmable,
+                                            "subjects": [open_ids[i]["subject"] for i in confirmable],
+                                            "simulated": evaluation_mode.is_simulated_decision(dec)})
             coord.mem.put("workflow/waivers", waivers)
         elif dec["decision"] == "explicitly_not_evaluate":
             excl = dict(coord.mem.get("workflow/exclusions") or {})

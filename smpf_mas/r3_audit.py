@@ -33,6 +33,7 @@ UNRESOLVED_CLASSES = ("assumption_to_validate", "no_need_basis_or_material_risk"
 MATERIAL_BASES = ("decides_need_response", "rating_object_undetermined", "safety_privacy_accessibility")
 CORE_BASES = ("research_goal", "evidence_indispensable", "task_or_support_fails")             # R06 (待驗收)
 CORE_NOT, CORE_UNDETERMINED = "not_core", "undetermined"
+CORE_REGISTERED = "registered_criterion"  # engine 0.21.0 (C-1b): the researcher's pre-registered core-need criteria
 RELATION_TYPES = ("conflict", "dependency", "cross_functional")                              # R08
 SEVERITIES = ("low", "medium", "high")
 NEGATIVE_ROOF = ("weak_negative", "strong_negative")
@@ -62,6 +63,15 @@ DEFAULT_PARAMS = {
     "stagnation_requires_no_other_progress": True,  # D04-T02: ... and no other error was resolved meanwhile
     "cycle_detection": True,                      # D04-T03: a revision returns to an earlier content state (A->B->A)
     "dev_round_cap": 6,                           # D04-T07 placeholder: development safety stop, NOT the R-2 limit
+    # engine 0.21.0 (C-2b, RD-R3-SIMSHEET-20261201, SIMULATED fill pending the researcher): an agent's own label
+    # lowered after a return on that very issue opens a person-confirmation issue instead of silently lifting the block
+    "self_downgrade_needs_person": True,          # R05R08-DOWNGRADE
+    # engine 0.21.0 (C-1b, same simulated fill): with a researcher registration, core status rests on it alone
+    "core_by_registered_criteria": True,          # R06-CORE-REGISTERED
+    # engine 0.21.0 (Q1 (a), same simulated fill): price / cost wishes are a project constraint, not a UR or DR; the
+    # engine only flags them (info, never blocks: a keyword is not a judgement)
+    "price_terms": ["免費", "低成本", "便宜", "收費", "付費", "費用", "價格", "價錢", "free of charge", "low cost",
+                    "low-cost", "cheap"],             # R02-PRICE-SCOPE
 }
 PARAM_TYPES = {k: type(v) for k, v in DEFAULT_PARAMS.items()}
 RULES = {
@@ -79,6 +89,11 @@ RULES = {
                           ("sole_primary_response_is_material", "sole_primary_min_strength")),
     "R05-MATERIAL-BLOCK": ("R05", "重大且未解決的假設阻擋", ()),
     "R06-CORE": ("R06", "每個 UR 標示是否核心及依據（研究目標、證據明示、缺失使主要任務或心理支持無法成立）；不得依頻率或 k", ()),
+    "R02-PRICE-SCOPE": ("R02", "只要求免費、便宜或低成本的陳述是專案限制，不是使用者需求：候選記為 out_of_scope 並寫原因，不形成 UR，"
+                        "也不衍生 DR；引擎只以 info 標示含價格詞的 UR／DR，不阻擋（Q1 (a)，模擬代填的候選規則）", ("price_terms",)),
+    "R06-CORE-REGISTERED": ("R06", "研究者事前登錄核心需求判準時，A 與 B1 都只依這份登錄判定核心：核心須以 registered_criterion "
+                            "指名適用的判準；都不適用為非核心；只有無法判斷判準是否適用時才是判不出（C-1b，模擬代填的候選規則）",
+                            ("core_by_registered_criteria",)),
     "R06-CORE-UNDETERMINED": ("R06", "無法判明是否核心時暫停釐清；判定前視為核心", ("core_undetermined_blocks",)),
     "R06-BLOCK": ("R06", "核心 UR 為 None／Uncertain 時阻擋，不得以例外繞過", ()),
     "R06-NONCORE-GAP": ("R06", "非核心 UR 為 None／Uncertain：先由 QFD 代理精修，仍不足時可列為核准例外", ()),
@@ -96,6 +111,9 @@ RULES = {
     "R04-SCOPE": ("R04", "修訂封包綁定原版本／hash、議題與允許項目；範圍外的改動不採用", ()),
     "R04-DEPENDENCY": ("R04", "允許項目的相依項目（DR 連到的 UR 覆蓋、UR 覆蓋相關的 DR）經申請即授權；其他擴大範圍需治理或真人授權",
                        ("scope_dependency_authorised",)),
+    "R05R08-DOWNGRADE": ("R05/R08", "同一議題退回之後，代理降低自己標的重大性（R05）或衝突嚴重度（R08）：另開不可豁免議題；"
+                         "B1 只能由點名此議題的人確認（整批 accept 無效），A 記為未解決；涉及安全／隱私／無障礙標籤時拒絕"
+                         "模擬確認（C-2b，模擬代填的候選規則）", ("self_downgrade_needs_person",)),
     "D04-T02": ("D04", "同一錯誤連續 N 輪修訂仍未解決且無其他實質改善：停止自動修訂",
                 ("stagnation_rounds", "stagnation_requires_no_other_progress")),
     "D04-T03": ("D04", "修訂回到先前的內容狀態（A→B→A）：停止", ("cycle_detection",)),
@@ -106,7 +124,9 @@ NON_WAIVABLE = frozenset({"R3_EVIDENCE_ROLE_MIXED", "R3_SUPPORT_ROLE_MISMATCH", 
                           "R3_CORE_UNDETERMINED", "R3_CONFLICT_HIGH", "R3_CONFLICT_SEVERITY_FLOOR", "ROOF_HIGH_RISK",
                           # engine 0.18.0 (R3 B6): R04 scope, the shared safety review
                           "R3_REVISION_OUT_OF_SCOPE", "R3_REVISION_BASE_MISMATCH", "R3_SCOPE_EXPANSION_REQUEST",
-                          "R3_SAFETY_REVIEW_BLOCK", "R3_SAFETY_REVIEW_PENDING"})
+                          "R3_SAFETY_REVIEW_BLOCK", "R3_SAFETY_REVIEW_PENDING", "R3_SELF_DOWNGRADE"})
+# engine 0.21.0 (C-2b): non-waivable for a bulk accept, cleared only by a person's accept that names the issue
+PERSON_CONFIRMABLE = frozenset({"R3_SELF_DOWNGRADE"})
 RULE_OF_CODE = {
     "R3_EVIDENCE_LINK_INVALID": "R01-ROLE", "R3_EVIDENCE_ROLE_MISSING": "R01-ROLE", "R3_EVIDENCE_ROLE_MIXED": "R01-ROLE",
     "R3_SUPPORT_ROLE_MISMATCH": "R01-ROLE", "R3_COUNTEREVIDENCE_UNHANDLED": "R01-COUNTER",
@@ -124,7 +144,8 @@ RULE_OF_CODE = {
     "R3_CONFLICT_MEDIUM_NO_PLAN": "R08-MEDIUM", "R3_CONFLICT_LOW": "R08-RECORD",
     "R3_NEGATIVE_IMPACT_NEED": "R08-NEGATIVE-UR",
     "R3_REVISION_OUT_OF_SCOPE": "R04-SCOPE", "R3_REVISION_BASE_MISMATCH": "R04-SCOPE",
-    "R3_SCOPE_EXPANSION_REQUEST": "R04-DEPENDENCY",
+    "R3_SCOPE_EXPANSION_REQUEST": "R04-DEPENDENCY", "R3_SELF_DOWNGRADE": "R05R08-DOWNGRADE",
+    "R3_PRICE_TERM": "R02-PRICE-SCOPE",
 }
 
 
@@ -299,7 +320,7 @@ def core_map(env1: dict | None) -> dict:
     return out
 
 
-def g1_findings(env: dict, active: list, offered: dict, config: dict | None) -> list:
+def g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None) -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for R01-R03 and the R06 core status."""
     p = params(config)
     f = []
@@ -358,21 +379,55 @@ def g1_findings(env: dict, active: list, offered: dict, config: dict | None) -> 
     details = {d.get("need_id"): d for d in env.get("ur_details") or [] if isinstance(d, dict)}
     for nid in sorted(act):
         cn = (details.get(nid) or {}).get("core_need")
-        prob = core_problem(cn)
+        prob = core_problem(cn, registered_criteria(core_criteria, config))
         if prob:
             f.append(_finding("R3_CORE_NEED_MISSING", "return", nid, f"{nid}: {prob}", content=cn))
         elif cn["is_core"] is None and p["core_undetermined_blocks"]:
             f.append(_finding("R3_CORE_UNDETERMINED", "escalate", nid, f"{nid}: whether this is a core need cannot be "
                               f"determined ({(cn.get('rationale') or '').strip()[:200]}); it is treated as core until "
                               "clarified (pause and clarify; frequency and k never decide it)", content=cn))
+    f += price_findings([n for n in env.get("needs") or [] if isinstance(n, dict) and n.get("need_id") in act],
+                        "text", "need_id", "UR", config)
     return f
 
 
-def core_problem(cn) -> str | None:
+def registered_criteria(raw, config: dict | None) -> list:
+    """The researcher's registered core-need criteria the R06 check applies ([] = none, or the rule is off)."""
+    if not params(config)["core_by_registered_criteria"] or not isinstance(raw, list):
+        return []
+    return [c for c in raw if isinstance(c, dict) and isinstance(c.get("criterion_id"), str)]
+
+
+def price_findings(items: list, text_key: str, id_key: str, kind: str, config: dict | None) -> list:
+    """Q1 (a) (engine 0.21.0, info only): UR / DR texts that name a price or cost term; a person reads them."""
+    terms = [t for t in params(config)["price_terms"] if isinstance(t, str) and t]
+    out = []
+    for it in items:
+        txt = str((it or {}).get(text_key) or "")
+        hit = sorted({t for t in terms if t.lower() in txt.lower()})
+        if hit:
+            out.append(_finding("R3_PRICE_TERM", "info", it.get(id_key), f"{it.get(id_key)} ({kind}) names {hit}: a "
+                                "wish for something to be free, cheap or low-cost is a project constraint, not a "
+                                f"{kind} (Q1 (a), simulated checklist fill; flagged only, a person reads it)",
+                                content={"terms": hit}))
+    return out
+
+
+def core_problem(cn, criteria: list | None = None) -> str | None:
     if not isinstance(cn, dict):
         return "ur_details has no core_need record {is_core, basis, rationale}"
     core, basis = cn.get("is_core"), cn.get("basis")
-    if core is True and basis not in CORE_BASES:
+    if criteria:  # C-1b: a registration exists, so it is the only basis of a core status
+        ids = {c["criterion_id"] for c in criteria}
+        named = cn.get("criterion_ids")
+        if core is True and basis != CORE_REGISTERED:
+            return (f"core need with basis {basis!r}; the researcher registered core-need criteria, so a core status "
+                    f"rests on them alone: basis {CORE_REGISTERED} with criterion_ids from {sorted(ids)}")
+        if core is True and (not isinstance(named, list) or not named or not set(named) <= ids):
+            return f"criterion_ids {named!r} must name registered criteria ({sorted(ids)})"
+    elif basis == CORE_REGISTERED:
+        return f"basis {CORE_REGISTERED} but no core-need criteria are registered for this case"
+    if core is True and basis not in CORE_BASES + (CORE_REGISTERED,):
         return f"core need with basis {basis!r}; allowed: {'/'.join(CORE_BASES)} (never frequency or k)"
     if core is False and basis != CORE_NOT:
         return f"not core but basis {basis!r} (expected {CORE_NOT})"
@@ -662,6 +717,7 @@ def g2_findings(env: dict, needs: dict, act: set, excluded: set, offered: dict, 
                               f"negative impact of {x.get('requirement_id')} names UR {x.get('need_id')!r}, which is "
                               "not an approved UR (a negative UR-DR effect is listed apart, never a negative r)",
                               content=x))
+    f += price_findings([reqs[r] for r in sorted(reqs)], "requirement_text", "requirement_id", "DR", config)
     return f
 
 

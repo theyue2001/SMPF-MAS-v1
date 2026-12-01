@@ -37,11 +37,16 @@ class CaseInput:
     authorization: dict = field(default_factory=dict)
     load_notes: list = field(default_factory=list)
     fixture_dir: str | None = None
+    # engine 0.21.0 (C-1b, simulated checklist fill): the researcher's pre-registered core-need criteria, the same list
+    # for A and B1; [] = none registered (then the field stays out of the input hash, so earlier cases keep theirs)
+    core_need_criteria: list = field(default_factory=list)
 
     def input_payload(self) -> dict:
         d = asdict(self)
         for k in ("source_path", "fixture_dir", "load_notes"):
             d.pop(k)
+        if not d.get("core_need_criteria"):
+            d.pop("core_need_criteria", None)
         return d
 
     @property
@@ -110,8 +115,9 @@ def load_pilot_case(folder: Path) -> CaseInput:
         e = validate_named("importance_record", rec)
         if e:
             raise CaseLoadError(f"importance {rec['need_id']}: {e}")
+    criteria = core_need_criteria(cfg.get("core_need_criteria"), folder / "run_config.json")  # 0.21.0 (C-1b)
     return CaseInput(case_id=case_id, case_type="synthetic" if synthetic else "real",
-                     title=cfg.get("scenario", case_id), source_format="pilot_folder",
+                     title=cfg.get("scenario", case_id), source_format="pilot_folder", core_need_criteria=criteria,
                      source_path=str(folder), evidence=items, contexts=[], need_clues=[],
                      importance_records=importance, proposed_weights=proposed,
                      authorization=authorization, load_notes=notes, fixture_dir=str(folder))
@@ -161,13 +167,31 @@ def load_bundle(path: Path, descriptor_registry=None) -> CaseInput:
             notes += cnotes
     except cd.DescriptorCorrectionError as exc:
         raise CaseLoadError(f"{path}: descriptor correction refused: {exc}") from exc
+    criteria = core_need_criteria((bundle.get("background_scope") or {}).get("core_need_criteria"), path)
     return CaseInput(case_id=case_id, case_type="synthetic" if synthetic else "real",
-                     title=title,
+                     title=title, core_need_criteria=criteria,
                      source_format="bundle", source_path=str(path), evidence=items,
                      contexts=contexts,
                      need_clues=list(bundle.get("pain_points_need_clues", [])),
                      importance_records=importance, proposed_weights={},
                      authorization=auth, load_notes=notes, fixture_dir=None)
+
+
+def core_need_criteria(raw, path) -> list:
+    """C-1b (engine 0.21.0): `background_scope.core_need_criteria` = [{criterion_id, statement, ...}] registered by the
+    researcher before the run (both conditions get the same list). Absent = none registered."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise CaseLoadError(f"{path}: background_scope.core_need_criteria must be a list")
+    out, seen = [], set()
+    for i, c in enumerate(raw):
+        cid = c.get("criterion_id") if isinstance(c, dict) else None
+        if not isinstance(cid, str) or not cid.strip() or not str(c.get("statement") or "").strip() or cid in seen:
+            raise CaseLoadError(f"{path}: core_need_criteria[{i}] needs a unique criterion_id and a statement")
+        seen.add(cid)
+        out.append(dict(c))
+    return out
 
 
 def load_case(path) -> CaseInput:

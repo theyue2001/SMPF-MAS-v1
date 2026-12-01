@@ -285,12 +285,15 @@ class BaselineRun:
                for e in handoff.validate(key, env) + list(env.get("format_errors") or [])]
         if stage == "stage1":
             active = [n for n in env.get("needs") or [] if n.get("status") != "abstain"]
-            found = r3_audit.g1_findings(env, active, self._offered(), ctx.config)
+            found = r3_audit.g1_findings(env, active, self._offered(), ctx.config,
+                                         core_criteria=v.get("input/core_need_criteria"))  # 0.21.0 (C-1b)
         else:
             needs = {n["need_id"]: n for n in QFDTranslator(ctx, AGENT)._needs()}
             act = {r["requirement_id"] for r in env.get("requirements") or []}
             found = r3_audit.g2_findings(env, needs, act, set(), self._offered(), ctx.config,
                                          r3_audit.core_map(v.get("stage1/needs")))
+            from . import r3_lifecycle  # 0.21.0 (C-2b): nobody confirms a downgrade in A, so it stays an open issue
+            found += r3_lifecycle.downgrade_findings("stage2", env, v.get, ctx.config)
         rec = r3_audit.ruleset_record(ctx.config)
         rows = [{"code": c, "severity": sev, "subject": subj, "rule": r3_audit.RULE_OF_CODE.get(c), "message": m[:300]}
                 for c, sev, subj, m, _w, _c, _e in found]

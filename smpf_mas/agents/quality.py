@@ -373,6 +373,9 @@ class QualityChecker(Agent):
         for i in issues:
             if i["issue_id"] in waivers and i["waivable"]:
                 i["resolution"] = "waived_by_human"
+            elif i["issue_id"] in waivers and i["code"] in r3_audit.PERSON_CONFIRMABLE \
+                    and (waivers[i["issue_id"]] or {}).get("explicit_confirmation"):
+                i["resolution"] = "waived_by_human"  # 0.21.0 (C-2b): a person named this issue; a bulk accept never does
         active = [i for i in issues if i["resolution"] == "open"]
         if rules_v0107.is_v0107(self.ctx.config) and gate in rules_v0107.GATE_ITEMS:
             # 0.6.0 handbook v0.10.7: G1 four / G2 five major items (presentation; the decision below is unchanged)
@@ -415,7 +418,8 @@ class QualityChecker(Agent):
         if not scope:
             return []
         ref = scope["base_ref"]
-        return r3_lifecycle.scope_findings(stage, self.mem.get(ref["key"], ref["version"]), env, scope)
+        return (r3_lifecycle.scope_findings(stage, self.mem.get(ref["key"], ref["version"]), env, scope)
+                + r3_lifecycle.downgrade_findings(stage, env, self.mem.get, self.ctx.config))  # 0.21.0 (C-2b)
 
     def _r3_summary(self, issues: list) -> dict:
         """Engine 0.17.0 (R3 B5, A5): the candidate rule set the check applied and what each rule found."""
@@ -945,7 +949,8 @@ class QualityChecker(Agent):
         if rules_r3.is_r3(self.ctx.config):  # engine 0.17.0 (R3 B5): R01-R03 and the R06 core status (A runs the same)
             usable, _ = self.usable_evidence()
             for code, sev, subj, msg, waiv, content, eids in r3_audit.g1_findings(
-                    env, active, {e["evidence_id"]: e for e in usable}, self.ctx.config) + self._r3_scope("stage1", env):
+                    env, active, {e["evidence_id"]: e for e in usable}, self.ctx.config,
+                    core_criteria=self.mem.get("input/core_need_criteria")) + self._r3_scope("stage1", env):
                 issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
             r3_summary = self._r3_summary(issues)
         summary = {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)}

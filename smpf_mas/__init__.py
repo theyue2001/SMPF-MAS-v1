@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.20.6"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.21.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -274,6 +274,17 @@ ENGINE_VERSION = "0.20.6"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # self-revision gives as previous_output is in the output-contract form (conflict objects,
                           # roof screening without engine fields); the agent copied the stored conflict strings and
                           # its answer failed the output schema, which forced a whole-output return.
+                          # 0.21.0 SIMULATED checklist fill RD-R3-SIMSHEET-20261201 (user 2026-12-01, DEVELOPMENT only,
+                          # not a researcher judgment), C-2b: after a return on a material R05 assumption or a high R08
+                          # conflict, an agent that lowers that label opens R3_SELF_DOWNGRADE (candidate rule
+                          # R05R08-DOWNGRADE, parameter self_downgrade_needs_person): non-waivable for a bulk accept,
+                          # cleared in B1 only by a person's accept naming it (a simulated one is refused on a
+                          # safety / privacy / accessibility tagged DR), open in A; read along the revision chain.
+                          # C-1b: a case may carry the researcher's pre-registered core-need criteria; A and B1 get the
+                          # same list in the stage-1 packet and R06 accepts a core status only on it (basis
+                          # registered_criterion; parameter core_by_registered_criteria); a case without one keeps its
+                          # input hash. Q1 (a): price / cost wishes are a project constraint (agent rule text); the
+                          # engine flags UR / DR texts naming a price term, info only (parameter price_terms).
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

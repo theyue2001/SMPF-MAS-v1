@@ -106,6 +106,7 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
     "context_analyst": {"read": ("input/evidence", "input/contexts", "input/case_meta", "rules/"),
                         "write": ("stage1/context_analysis",), "retrieve": ()},
     "need_structurer": {"read": ("input/evidence", "input/contexts", "input/need_clues", "input/case_meta",
+                                 "input/core_need_criteria",  # 0.21.0 (C-1b)
                                  "stage1/context_analysis", "rules/",
                                  # targeted G1 revision (0.3.2): its own proposal + the decision addressed to it
                                  "stage1/needs", "human/G1/adjudication",

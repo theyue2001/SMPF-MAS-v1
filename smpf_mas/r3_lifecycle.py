@@ -299,6 +299,115 @@ def scope_findings(stage: str, base_env: dict | None, env: dict, scope: dict) ->
     return f
 
 
+# ---------------------------------------------------------------- C-2b: an agent's own label lowered after a return
+DOWNGRADE = "R3_SELF_DOWNGRADE"
+DOWNGRADE_WATCH = {"R3_ASSUMPTION_MATERIAL_UNRESOLVED": "R05", "R3_CONFLICT_HIGH": "R08"}
+
+
+def _roof_sides(subject: str) -> set:
+    if not subject.startswith("roof:"):
+        return set()
+    a, _, b = subject.split(":", 1)[1].partition("~")
+    return {a, b} if a and b else set()
+
+
+def _label(env: dict, kind: str, subject: str):
+    """The agent-set label a block rests on: R05 the DR's r3_assumption, R08 the pair's conflict record (None = gone)."""
+    if kind == "R05":
+        for d in env.get("dr_details") or []:
+            if isinstance(d, dict) and d.get("requirement_id") == subject:
+                a = d.get("r3_assumption")
+                return a if isinstance(a, dict) else None
+        return None
+    sides = _roof_sides(subject)
+    for c in env.get("dr_conflicts") or []:
+        if isinstance(c, dict) and {c.get("requirement_a"), c.get("requirement_b")} == sides \
+                and c.get("relation_type") == "conflict":
+            return c
+    return None
+
+
+def _lowered(kind: str, was, now) -> bool:
+    if kind == "R05":  # materiality: a blocking material assumption to validate whose material flag became false
+        return isinstance(was, dict) and was.get("material") is True \
+            and was.get("assumption_class") == "assumption_to_validate" \
+            and isinstance(now, dict) and now.get("material") is False
+    return isinstance(was, dict) and was.get("severity") == "high" \
+        and (now is None or now.get("severity") in ("medium", "low"))
+
+
+def revision_chain(env: dict | None, get, limit: int = 50) -> list:
+    """[(scope, base_env)] from the newest revision back to the first output not produced under a scope."""
+    out, cur, seen = [], env or {}, set()
+    while len(out) < limit:
+        sc = cur.get("r3_revision_scope")
+        ref = sc.get("base_ref") if isinstance(sc, dict) else None
+        if not isinstance(ref, dict) or (ref.get("key"), ref.get("version")) in seen:
+            break
+        seen.add((ref.get("key"), ref.get("version")))
+        base = get(ref.get("key"), ref.get("version"))
+        if not isinstance(base, dict):
+            break
+        out.append((sc, base))
+        cur = base
+    return out
+
+
+def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -> list:
+    """C-2b (engine 0.21.0, RD-R3-SIMSHEET-20261201, SIMULATED fill): after a revision returned for a material R05
+    assumption or a high R08 conflict, the agent lowered that very label (material true -> false; severity high ->
+    medium / low, or the conflict record dropped) while the DRs are still active. The lowered label would lift the block
+    by itself, so a non-waivable person-confirmation issue opens instead. The whole revision chain is read, so a further
+    round never launders the downgrade. (code, severity, subject, message, waivable, content, eids)"""
+    if stage != "stage2" or not env or not r3_audit.params(config)["self_downgrade_needs_person"]:
+        return []
+    active = {r.get("requirement_id") for r in env.get("requirements") or [] if isinstance(r, dict)}
+    tags: dict = {}
+    for t in env.get("mandatory_review_tags") or []:
+        if isinstance(t, dict):
+            tags.setdefault(t.get("requirement_id"), set()).add(t.get("category"))
+    cats_on = set(r3_audit.params(config)["material_tag_categories"])
+    found: dict = {}
+    for sc, base in revision_chain(env, get):
+        for key in sc.get("issue_keys") or []:
+            st_, code, subj = (key.split(":", 2) + ["", ""])[:3]
+            kind = DOWNGRADE_WATCH.get(code)
+            if st_ != stage or kind is None or subj in found:
+                continue
+            sides = {subj} if kind == "R05" else _roof_sides(subj)
+            if not sides or not sides <= active:
+                continue
+            was, now = _label(base, kind, subj), _label(env, kind, subj)
+            if not _lowered(kind, was, now):
+                continue
+            cats = sorted(set().union(*(tags.get(s, set()) for s in sides)) & cats_on)
+            what = (f"material {was.get('material')} -> {now.get('material')}" if kind == "R05"
+                    else f"severity {was.get('severity')} -> {(now or {}).get('severity') or 'no conflict record'}")
+            # the decision ID stays out of the message: its date digits trip the outbound identifier check of the
+            # packets the message travels in (A's self-check); it is in the log and the confirmation record
+            content = {"rule": "R05R08-DOWNGRADE", "kind": kind, "returned_for": code,
+                       "anchor_version": sc["base_ref"].get("version"), "lowered": what, "mandatory_tags": cats,
+                       "current_record_sha256": sha256_obj(now)[:16] if now is not None else None}
+            found[subj] = (DOWNGRADE, "escalate", subj,
+                           f"{subj}: after the revision returned for {code} (v{content['anchor_version']}), the agent "
+                           f"lowered its own label ({what}); the block would lift by relabelling alone. C-2b "
+                           "(simulated checklist fill, candidate rule): B1 needs a person's accept naming this issue "
+                           "(a bulk accept does not clear it"
+                           + (f"; a simulated confirmation is refused, the DRs carry {'/'.join(cats)}" if cats else "")
+                           + "); A records it unresolved", False, content, [])
+    return [found[k] for k in sorted(found)]
+
+
+def downgrade_tags(stage: str, env: dict | None, subject: str, config: dict | None) -> list:
+    """The mandatory review categories (safety / privacy / accessibility) on the DRs of a downgrade subject."""
+    if stage != "stage2" or not env:
+        return []
+    sides = _roof_sides(subject) or {subject}
+    on = set(r3_audit.params(config)["material_tag_categories"])
+    return sorted({t.get("category") for t in env.get("mandatory_review_tags") or []
+                   if isinstance(t, dict) and t.get("requirement_id") in sides} & on)
+
+
 # ---------------------------------------------------------------- D04 conditional termination
 def d04(history: list, config: dict | None) -> dict:
     """history = [{round, content_sha, open: [issue keys]}] oldest first (round 0 = the initial version's check).
