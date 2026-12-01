@@ -59,6 +59,8 @@ def decision(a, kind: str) -> list:
             "Claude Code (R3 C operator session, outside the package)", "--rationale", PREFIX + a.rationale]
     if kind == "request_revision":
         args += ["--target-stage", a.stage, "--issue-ids", *a.issue_ids]
+    elif kind == "accept" and getattr(a, "issue_ids", None):  # C-2b / C-5b: a named accept (build9)
+        args += ["--issue-ids", *a.issue_ids]
     return [engine(*args)]
 
 
@@ -77,6 +79,9 @@ def main(argv=None) -> int:
         if name == "revise":
             s.add_argument("--stage", required=True, choices=("stage1", "stage2", "stage3"))
             s.add_argument("--issue-ids", nargs="+", required=True)
+        if name == "accept":
+            s.add_argument("--issue-ids", nargs="+", help="name R3_SELF_DOWNGRADE / R3_SELF_RECLASSIFY issues "
+                                                         "to confirm them (C-2b / C-5b); a bulk accept leaves them open")
         if name == "consensus":
             s.add_argument("--step", required=True, choices=("5", "10"))
             s.add_argument("--seed", required=True)
