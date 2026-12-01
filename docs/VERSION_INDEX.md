@@ -26,6 +26,7 @@
 | 16 | `pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/README.md` | 網站驗收補測：引擎實跑的完整／阻擋 X05 與 build8 修訂回合交給網站（本機測試資料庫）；XT-07、XT-11、XT-25 由 PARTIAL／NOT_TESTED 改為 PASS |
 | 17 | `pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/engine_run_B1/README.md` | 網站評分檔匯入實跑中的 B1 run：新套件 ISO-DEV-20261201T055407Z-1024，run 停在 Step 8 等待時匯入網站匯出的 X02（值來自登記產生器種子 5701），Step 8 計算完成；事前登記 6 項全 PASS。補充原則 1 繼續推進到 Step 10，G2 依原則暫停（DR04、DR06、DR10 重大假設未決），未能到達 |
 | 18 | `docs/R3_SIMSHEET2_20261201.md`、`pilot_testing/R3_SIMSHEET2_REHEARSAL_20261201/README.md` | RD-R3-SIMSHEET2-20261201：勾選表第三部分與 M 的模擬代填（維持現況，外部事實不模擬，簽核與凍結只在預演）；正式前置預演 P1（0.25.0 漏洞，0.25.1 修正後 PASS）、P2（替身案例 OVERLAP_FOUND）、P3（模擬簽核不進凍結草稿）；P4 正式 R3 run 的模擬值入口稽核（0.25.1 有 2 個漏洞，0.25.2 修正後全部拒絕；G2 因 RG04 未能到達） |
+| 19 | `docs/R3_PRE_FORMAL_ACCEPTANCE_20261201.md`、`docs/R3_NAMED_REVIEW_SHEET_G2_20261201.md` | 正式前驗收（基準 0.25.2，未改引擎）：E1–E12 待完成清單；build9／build10／網站實跑 G2 真人審查介面（腳本、審查單、本機介面，副本實測）；審查後補測計畫（未執行）；P4b G2 以後的正式入口全部拒絕，G3 被舊版參與者評分規則擋住（F-1 待研究者確認）；`tools/r3_run_records.py` 描述性執行紀錄；13 項缺的證據與決策 |
 
 **第 1–5 列的狀態**：
 - 第 1–5 列是 v0.11 手冊的檔案，要由研究者或開發者用 `tools/apply_v011_manual.py` 套用。

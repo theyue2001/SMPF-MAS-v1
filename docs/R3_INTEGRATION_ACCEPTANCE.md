@@ -212,5 +212,6 @@
 | `docs/R3_DEV_CASE_INVENTORY_20261201.md`、`configs/development_case_registry.v1.json` | D09／第 12 項：開發案例盤點與指紋排除清單（不存原文）、`dev-case-overlap` 用法與限制 |
 | `pilot_testing/R3_WEB_LIVE_EXCHANGE_20261201/` | 網站驗收補測：引擎實跑的 X05、X01 交給網站（XT-07、XT-11、XT-25 PASS）；`engine_run_B1/` 網站評分檔匯入實跑中的 B1 run（PASS） |
 | `docs/R3_SIMSHEET2_20261201.md`、`pilot_testing/R3_SIMSHEET2_REHEARSAL_20261201/` | 勾選表剩餘項目的模擬代填（不是決定或簽核）與正式前置預演 P1–P4；P1 找到正式設定接受模擬／合成核准的漏洞（0.25.1 修正），P4 找到正式 run 的兩個入口漏洞（0.25.2 修正） |
+| `docs/R3_PRE_FORMAL_ACCEPTANCE_20261201.md`、`docs/R3_NAMED_REVIEW_SHEET_G2_20261201.md`、`pilot_testing/R3_PRE_FORMAL_ACCEPTANCE_20261201/` | 正式前驗收：未完成端到端測試與阻擋原因、三個 G2 的真人審查介面、審查後補測計畫、P4b（發現 F-1：正式 R3 run 在 G3 被舊版參與者評分規則擋住，待研究者確認）、執行紀錄工具、13 項缺的證據與決策 |
 | `pilot_testing/R3_C_LIVE_REGRESSION_20261130/`、`R3_B2_ISOLATION_LIVE_20261130/`、`R3_T16_PARALLEL_ISOLATION_20261130/`、`R3_PAIR_LOCK_LIVE_20261130/`、`R3_SESSION_LOCK_LIVE_20261130/`、`R3_T04_SOC_ATTEMPTS_RETRY_20261130/` | 機械層真實 CLI 證據 |
 | `docs/VERSION_INDEX.md` | 現行與歷史文件索引 |
