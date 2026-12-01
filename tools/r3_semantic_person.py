@@ -55,7 +55,7 @@ def decision(a, kind: str) -> list:
     args = ["decide", rd, "--request", a.request, "--decision", kind, "--reviewer-id", "claude-code-r3c-operator",
             "--reviewer-role", "simulated_researcher", "--channel", "claude_code_transcription",
             "--instruction-file", str(out / "person_side" / "AUTHORIZATION_QUOTE.txt"), "--instruction-source",
-            "chat_message", "--instruction-received-at", "2026-11-30T08:10:00Z", "--transcriber",
+            "chat_message", "--instruction-received-at", a.received_at, "--transcriber",
             "Claude Code (R3 C operator session, outside the package)", "--rationale", PREFIX + a.rationale]
     if kind == "request_revision":
         args += ["--target-stage", a.stage, "--issue-ids", *a.issue_ids]
@@ -72,6 +72,8 @@ def main(argv=None) -> int:
         if name in ("accept", "revise", "pause"):
             s.add_argument("--request", required=True)
             s.add_argument("--rationale", required=True)
+            s.add_argument("--received-at", default="2026-11-30T08:10:00Z",
+                           help="when the quoted instruction was received (build8: 2026-12-01)")
         if name == "revise":
             s.add_argument("--stage", required=True, choices=("stage1", "stage2", "stage3"))
             s.add_argument("--issue-ids", nargs="+", required=True)
