@@ -76,6 +76,8 @@ def decision(a, kind: str) -> list:
         args += ["--target-stage", a.stage, "--issue-ids", *a.issue_ids]
     elif kind == "accept" and getattr(a, "issue_ids", None):  # C-2b / C-5b: a named accept (build9)
         args += ["--issue-ids", *a.issue_ids]
+    if getattr(a, "payload", None):  # engine 0.26.0 (r3_ruleset v1): constraints and other v1 decision payloads
+        args += ["--payload", str(Path(a.payload).resolve())]
     return [engine(*args)]
 
 
@@ -125,6 +127,7 @@ def main(argv=None) -> int:
                            help="the researcher's verbatim authorization for SIMULATED reviews of this run")
         if name in ("accept", "revise", "pause"):
             s.add_argument("--request", required=True)
+            s.add_argument("--payload", help="JSON decision payload (r3_ruleset v1: constraints, ...)")
             s.add_argument("--rationale", required=True)
             s.add_argument("--received-at", default="2026-11-30T08:10:00Z",
                            help="when the quoted instruction was received (build8: 2026-12-01)")

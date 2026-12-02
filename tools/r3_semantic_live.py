@@ -54,10 +54,11 @@ def cmd_setup(a) -> int:
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     fixture = Path(a.fixture).resolve() if a.fixture else FIXTURE  # build9: the C-1b variant with a registration
-    rec = iso.build(fixture, out_root=a.pkg_root, config_path=CONFIG, model_id=a.model_id, python=a.python)
+    config = Path(a.config).resolve() if a.config else CONFIG  # engine 0.26.0: build11 uses the v1 config
+    rec = iso.build(fixture, out_root=a.pkg_root, config_path=config, model_id=a.model_id, python=a.python)
     (out / "BUILD_RECORD.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
     st = {"build_id": rec["build_id"], "fixture": str(fixture.relative_to(REPO)), "fixture_sha256": live.sha(fixture),
-          "config": str(CONFIG.relative_to(REPO)), "model_id_registered": a.model_id,
+          "config": str(config.relative_to(REPO)), "model_id_registered": a.model_id,
           "packages": {c: v["project_root"] for c, v in rec["packages"].items()},
           "runs": {}, "sessions": []}
     save_state(out, st)
@@ -65,10 +66,11 @@ def cmd_setup(a) -> int:
     return 0
 
 
-def instruction(cond: str, run_dir: str | None, max_iter: int, fixture_name: str = FIXTURE.name) -> str:
+def instruction(cond: str, run_dir: str | None, max_iter: int, fixture_name: str = FIXTURE.name,
+                config_name: str = CONFIG.name) -> str:
     sub = " or ".join(SUBAGENTS[cond])
     start = ("1) Create the run: python -m smpf_mas run --case cases/" + fixture_name + f" --condition {cond} "
-             f"--backend claude_code --config configs/{CONFIG.name} and read the run_dir it prints.\n") if not run_dir \
+             f"--backend claude_code --config configs/{config_name} and read the run_dir it prints.\n") if not run_dir \
         else f"1) The run is {run_dir} (already created). Do not create another run.\n"
     return (start +
             "2) Drive the run with the dispatch loop, at most " + str(max_iter) + " iterations:\n"
@@ -95,7 +97,8 @@ def cmd_drive(a) -> int:
     run_dir = st["runs"].get(a.cond)
     n = sum(1 for s in st["sessions"] if s["cond"] == a.cond) + 1
     name = f"{a.cond}_session{n:02d}"
-    cmd = [str(pkg / iso.LAUNCHER), "-p", instruction(a.cond, run_dir, a.max_iter, Path(st["fixture"]).name),
+    cmd = [str(pkg / iso.LAUNCHER), "-p", instruction(a.cond, run_dir, a.max_iter, Path(st["fixture"]).name,
+                                                      Path(st["config"]).name),
            "--output-format", "stream-json",
            "--verbose", "--model", a.model, "--no-session-persistence", "--max-turns", str(a.max_turns)]
     sessions = out / "sessions"
@@ -162,6 +165,7 @@ def main(argv=None) -> int:
     s.add_argument("--pkg-root", default=None)
     s.add_argument("--model-id", default="claude-sonnet-5-5")
     s.add_argument("--fixture", default=None, help="case bundle (default: SYN_R3_LAUNDRY.json)")
+    s.add_argument("--config", default=None, help="experiment config (default: configs/synthetic_r3_engineering_test.json)")
     s.add_argument("--python", default=sys.executable)
     d = sub.add_parser("drive")
     d.add_argument("--out", required=True)
