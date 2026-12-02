@@ -497,6 +497,15 @@ class ReplayC8(unittest.TestCase):
         self.assertEqual(b["concern_human"][r3_gov.concern("stage2", "R3_CONFLICT_HIGH", "roof:DR09~DR10")], 2)
 
 
+class RulesetLabels(unittest.TestCase):
+    def test_v1_runs_name_their_own_ruleset(self):  # engine 0.26.1 (build11 finding): labels only
+        for cfg, rid in ((r3cfg(), r3_audit.RULESET_ID), (V1(), r3_gov.RULESET_V1)):
+            rec = lc.release("B1", {"status": "awaiting_human"}, [], cfg, False, None)
+            self.assertIn(f"candidate rules {rid} not frozen", rec["formal_eligibility"]["reasons"])
+            scope = lc.scope_of("stage1", {"needs": []}, 1, [], cfg)
+            self.assertIn(f"({rid}, candidate)", scope["rule"])
+
+
 class ConcernsC8(unittest.TestCase):
     def test_concern_identity_and_change_classes(self):  # T8-01, T8-02
         same = {r3_gov.concern("stage2", c, "DR10") for c in ("R3_ASSUMPTION_MATERIAL_UNRESOLVED", "R3_SELF_RECLASSIFY",

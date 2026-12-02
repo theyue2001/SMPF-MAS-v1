@@ -244,7 +244,7 @@ class NeedStructurer(Agent):
             out["r3"] = {"evidence_roles": list(r3_audit.ROLES), "support_roles": list(r3_audit.SUPPORT_ROLES),
                          "core_bases": list(r3_audit.CORE_BASES) + [r3_audit.CORE_NOT, r3_audit.CORE_UNDETERMINED],
                          "candidate_dispositions": list(r3_audit.CANDIDATE_DISPOSITIONS_R3),
-                         "candidate_ruleset": r3_audit.RULESET_ID}
+                         "candidate_ruleset": r3_audit.ruleset_id(self.ctx.config)}
             crit = r3_audit.registered_criteria(view.get("input/core_need_criteria"), self.ctx.config)
             if crit:  # 0.21.0 (C-1b): core status only by the researcher's registered criteria, A and B1 alike
                 out["r3"]["core_need_criteria"] = crit

@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.26.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.26.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -327,6 +327,9 @@ ENGINE_VERSION = "0.26.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # checks and the B1 named confirmation; C-11 researcher adjudication of R08 high conflicts
                           # (r3_gov.py, r3_gov_flow.py, prompts/rules_r3_gov_v1.md). The human decision store gains
                           # human/constraints and human/adjudications; no agent permission changes.
+                          # 0.26.1 build11 finding (labels only): the release record's formal-eligibility reason, the
+                          # R04 revision scope's rule label, the stage-1 packet's inputs.r3.candidate_ruleset and the
+                          # FORMAL refusal message name the run's own ruleset (v1 runs said v0); v0 output unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

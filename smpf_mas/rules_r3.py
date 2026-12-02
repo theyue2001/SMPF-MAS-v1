@@ -101,7 +101,7 @@ def config_problems(config: dict | None) -> list[str]:
         out.append(f"r3_ruleset must be one of {list(r3_gov.RULESETS)}")
     out += r3_audit.param_problems(cfg.get("r3_candidate_params"), v1=r3_gov.is_v1(cfg))
     if declared_formal(cfg) and r3_audit.RULESET_STATUS != "frozen":
-        out.append(f"the R3 judgement criteria are candidate rules ({r3_audit.RULESET_ID}, {r3_audit.RULESET_STATUS}): "
+        out.append(f"the R3 judgement criteria are candidate rules ({r3_audit.ruleset_id(cfg)}, {r3_audit.RULESET_STATUS}): "
                    "a FORMAL run waits until RG01-RG08 acceptance and the researcher freezes them (A5)")
     if not cfg.get("soc_weights_approval"):
         out.append("soc_weights_approval is missing: D02 has the researcher approve the SOC weights per case before "

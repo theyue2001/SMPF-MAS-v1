@@ -171,7 +171,7 @@ def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config
             "issue_keys": sorted({issue_key(stage, i) for i in issues}),
             "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
             "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
-            "rule": "R04-SCOPE / R04-DEPENDENCY (" + r3_audit.RULESET_ID + ", candidate)"}
+            "rule": "R04-SCOPE / R04-DEPENDENCY (" + r3_audit.ruleset_id(config) + ", candidate)"}
 
 
 OUT_OF_SCOPE = "R3_REVISION_OUT_OF_SCOPE"
@@ -212,7 +212,7 @@ def return_scope(stage: str, env: dict | None, version: int, issues: list, confi
             "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
             "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
             "not_adopted": {"version": version, "items": [] if whole else [x for x in refused if x not in allowed]},
-            "rule": "R04-SCOPE / R04-DEPENDENCY / R04-NOT-ADOPTED (" + r3_audit.RULESET_ID + ", candidate)"}
+            "rule": "R04-SCOPE / R04-DEPENDENCY / R04-NOT-ADOPTED (" + r3_audit.ruleset_id(config) + ", candidate)"}
 
 
 def subject_hash(stage: str, subject: str, env: dict | None) -> str:
@@ -653,7 +653,7 @@ def release(condition: str, state: dict, reviews: list, config: dict | None, sim
         analysis = "in_progress"
         reasons.append(f"run is {status}")
     formal = ["evaluation_mode DEVELOPMENT"] if (config or {}).get("evaluation_mode") != "FORMAL" else []
-    formal.append(f"candidate rules {r3_audit.RULESET_ID} not frozen")
+    formal.append(f"candidate rules {r3_audit.ruleset_id(config)} not frozen")  # 0.26.1: the run's own ruleset
     if simulated:
         formal.append("contains SIMULATED_USER_CONSENSUS values")
     sim_reviews = [r for r in reviews if r.get("simulated")]  # engine 0.23.4 (RD-R3-SIMREVIEW-20261201)
