@@ -50,10 +50,22 @@ def save_state(out: Path, st: dict) -> None:
     state_path(out).write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def preflight(fixture: Path) -> list:
+    """build12 lesson: the outbound guard (agents/backends.transfer_problems) blocks any packet whose inputs match a
+    PII pattern, and the agent then never sees the case. Refuse a fixture that would trip it before building."""
+    from smpf_mas import evidence as ev
+    return ev.pii_flags(json.dumps(json.loads(fixture.read_text(encoding="utf-8")), ensure_ascii=False))
+
+
 def cmd_setup(a) -> int:
     out = Path(a.out).resolve()
-    out.mkdir(parents=True, exist_ok=False)
     fixture = Path(a.fixture).resolve() if a.fixture else FIXTURE  # build9: the C-1b variant with a registration
+    flags = preflight(fixture)
+    if flags:
+        print(json.dumps({"refused": f"{fixture.name} matches the outbound identifier patterns {flags}; the agents' "
+                                     "packets would be blocked. Fix the fixture first."}, ensure_ascii=False))
+        return 2
+    out.mkdir(parents=True, exist_ok=False)
     config = Path(a.config).resolve() if a.config else CONFIG  # engine 0.26.0: build11 uses the v1 config
     rec = iso.build(fixture, out_root=a.pkg_root, config_path=config, model_id=a.model_id, python=a.python)
     (out / "BUILD_RECORD.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
