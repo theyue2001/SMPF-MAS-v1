@@ -137,9 +137,19 @@ NON_WAIVABLE = frozenset({"R3_EVIDENCE_ROLE_MIXED", "R3_SUPPORT_ROLE_MISMATCH", 
                           # engine 0.18.0 (R3 B6): R04 scope, the shared safety review
                           "R3_REVISION_OUT_OF_SCOPE", "R3_REVISION_BASE_MISMATCH", "R3_SCOPE_EXPANSION_REQUEST",
                           "R3_SAFETY_REVIEW_BLOCK", "R3_SAFETY_REVIEW_PENDING", "R3_SELF_DOWNGRADE",
-                          "R3_SELF_RECLASSIFY", "R3_SELF_UNTAG"})
+                          "R3_SELF_RECLASSIFY", "R3_SELF_UNTAG",
+                          # engine 0.26.0 (R3-CANDIDATE-RULES-v1, RD-R3-GOV-SHEET-20261202): C-9 / C-10 / C-11
+                          "R3_ASSUMPTION_RECORD_INVALID", "R3_HARM_TAG_MISSING", "R3_ASSUMPTION_UNMIRRORED",
+                          "R3_CATEGORY_MISMATCH", "R3_TAGGED_ASSUMPTION_CONFIRM", "R3_CONSTRAINT_VIOLATION",
+                          "R3_CONSTRAINT_RULE_CONFLICT", "R3_CONSTRAINT_NEEDS_REMAP", "R3_CONSTRAINT_PREMISE_REVIEW",
+                          "R3_ADJUDICATION_NOT_EFFECTIVE", "R3_ADJUDICATION_STALE",
+                          "R3_ADJUDICATION_IMPLEMENTATION_CONFIRM"})
 # engine 0.21.0 (C-2b): non-waivable for a bulk accept, cleared only by a person's accept that names the issue
-PERSON_CONFIRMABLE = frozenset({"R3_SELF_DOWNGRADE", "R3_SELF_RECLASSIFY", "R3_SELF_UNTAG"})  # 0.22.0 C-5b, 0.23.0 C-6b
+PERSON_CONFIRMABLE = frozenset({"R3_SELF_DOWNGRADE", "R3_SELF_RECLASSIFY", "R3_SELF_UNTAG",  # 0.22.0 C-5b, 0.23.0 C-6b
+                                # engine 0.26.0 (v1): C-10c named confirmation; C-11 implementation confirmation; C-9
+                                # constraint issues (cleared only together with the constraint's amendment, 3.4)
+                                "R3_TAGGED_ASSUMPTION_CONFIRM", "R3_ADJUDICATION_IMPLEMENTATION_CONFIRM",
+                                "R3_CONSTRAINT_VIOLATION", "R3_CONSTRAINT_PREMISE_REVIEW", "R3_CONSTRAINT_NEEDS_REMAP"})
 RULE_OF_CODE = {
     "R3_EVIDENCE_LINK_INVALID": "R01-ROLE", "R3_EVIDENCE_ROLE_MISSING": "R01-ROLE", "R3_EVIDENCE_ROLE_MIXED": "R01-ROLE",
     "R3_SUPPORT_ROLE_MISMATCH": "R01-ROLE", "R3_COUNTEREVIDENCE_UNHANDLED": "R01-COUNTER",
@@ -160,23 +170,69 @@ RULE_OF_CODE = {
     "R3_SCOPE_EXPANSION_REQUEST": "R04-DEPENDENCY", "R3_SELF_DOWNGRADE": "R05R08-DOWNGRADE",
     "R3_PRICE_TERM": "R02-PRICE-SCOPE", "R3_SELF_RECLASSIFY": "R05-RECLASSIFY",
     "R3_SELF_UNTAG": "R05R08-UNTAG",
+    # engine 0.26.0 (R3-CANDIDATE-RULES-v1): C-9 / C-10 / C-11
+    "R3_ASSUMPTION_RECORD_INVALID": "R05-V1-RECORD", "R3_ASSUMPTION_UNMIRRORED": "R05-V1-RECORD",
+    "R3_CATEGORY_MISMATCH": "R05-V1-RECORD", "R3_HARM_TAG_MISSING": "R05-V1-HARM-TAG",
+    "R3_TAGGED_ASSUMPTION_CONFIRM": "R05-V1-C10C", "R3_TAGGED_ASSUMPTION_PENDING_REVIEW": "R05-V1-C10C",
+    "R3_CONSTRAINT_VIOLATION": "C9-CONSTRAINT", "R3_CONSTRAINT_RULE_CONFLICT": "C9-LOCK",
+    "R3_CONSTRAINT_NEEDS_REMAP": "C9-INVALIDATION", "R3_CONSTRAINT_PREMISE_REVIEW": "C9-INVALIDATION",
+    "R3_CONFLICT_ADJUDICATED": "C11-ADJUDICATION", "R3_ADJUDICATION_NOT_EFFECTIVE": "C11-ADJUDICATION",
+    "R3_ADJUDICATION_STALE": "C11-ADJUDICATION", "R3_ADJUDICATION_IMPLEMENTATION_CONFIRM": "C11-ADJUDICATION",
+}
+# engine 0.26.0: the rules R3-CANDIDATE-RULES-v1 adds (spec docs/R3_GOVERNANCE_SPEC_C8_C11_20261202.md)
+RULES_V1 = {
+    "R05-V1-CATEGORY-4": ("R05 (C-10)", "逐假設四類；第 4 類（需求回應不確定、評分對象不明、傷害且 safeguard 未過確定性檢查、研究者"
+                          "指定）阻擋 G2；R05-MATERIAL-TAG 改為「帶標籤的第 3 類需 safeguard 與具名覆核」",
+                          ("residual_max_safety", "residual_max_other")),
+    "R05-V1-RECORD": ("R05 (C-10)", "需求依據（DR）與下游驗證狀態（假設）分欄記錄；證據欄只放授權 Evidence ID", ()),
+    "R05-V1-HARM-TAG": ("R05 (C-10)", "harm_if_wrong 的類別必須是 DR 的強制覆核標籤", ()),
+    "R05-V1-C10C": ("R05 (C-10c)", "帶標籤或有傷害的第 3 類假設：B1 具名人員逐項確認（模擬拒絕）；A 帶入強制覆核", ()),
+    "C9-CONSTRAINT": ("C-9", "研究者決定限制跨輪持續、由引擎檢查；不得被整批 accept 或不一致的決定默默凌駕",
+                      ("simulated_constraints_allowed",)),
+    "C9-LOCK": ("C-9", "阻擋的自動出口全被限制保留給人時，不自動退回，交研究者", ()),
+    "C9-INVALIDATION": ("C-9", "限制只因明確修改、撤回或合法失效（移出評估、需重新對應、前提改變）停止生效", ()),
+    "C11-ADJUDICATION": ("R08 (C-11)", "R08 高衝突的研究者裁決：原衝突保留不降級，回原閘門重新驗證；不能繞過證據、第 4 類、"
+                         "不可接受風險或核心缺口", ("adjudication_impl_rounds", "adjudications_per_pair",
+                                                     "simulated_adjudication_untagged")),
+    "D04-V1-S1": ("D04 (C-8)", "自動修訂回到該主體先前被擋的非緊鄰語意狀態：停止自動修訂", ("semantic_cycle_detection",)),
+    "D04-V1-S2": ("D04 (C-8)", "自動修訂重現人方退回時點名的狀態：停止自動修訂（B1）", ("rejected_state_recurrence",)),
+    "D04-V1-S3": ("D04 (C-8)", "只改標示或措辭而結束的關切不算進展；T02 只看最近一輪", ("label_only_not_progress",
+                                                                                  "qc_change_classification")),
+    "D04-V1-BUDGET": ("D04 (C-8)", "修訂預算：連續自動輪、每關切自動／人方輪、同一狀態進入次數、每閘門與整個 run 的總輪數；"
+                      "人方決定不歸零，延長一次＋2，硬上限", ("budget_window_auto", "budget_concern_auto",
+                                                            "budget_concern_human", "budget_state_entries",
+                                                            "budget_gate", "budget_gate_max", "budget_run",
+                                                            "budget_run_max", "budget_extension_rounds")),
 }
 
 
 # ---------------------------------------------------------------- parameters (A5)
 def params(config: dict | None) -> dict:
+    from . import r3_gov
     p = copy.deepcopy(DEFAULT_PARAMS)
+    if r3_gov.is_v1(config):  # engine 0.26.0: the v1 parameters (spec section 7, decision sheet)
+        p.update(copy.deepcopy(r3_gov.V1_PARAMS))
     p.update(copy.deepcopy((config or {}).get("r3_candidate_params") or {}))
     return p
 
 
-def param_problems(raw) -> list[str]:
+def ruleset_id(config: dict | None) -> str:
+    from . import r3_gov
+    return r3_gov.RULESET_V1 if r3_gov.is_v1(config) else RULESET_ID
+
+
+def param_problems(raw, v1: bool = False) -> list[str]:
+    from . import r3_gov
     if raw is None:
         return []
     if not isinstance(raw, dict):
         return ["r3_candidate_params must be an object"]
-    out = []
+    out = r3_gov.param_problems(raw) if v1 else []
     for k, v in raw.items():
+        if k in r3_gov.V1_PARAMS:
+            if not v1:
+                out.append(f"r3_candidate_params.{k} is a parameter of {r3_gov.RULESET_V1} (r3_ruleset v1)")
+            continue
         if k not in DEFAULT_PARAMS:
             out.append(f"r3_candidate_params.{k} is not a parameter of {RULESET_ID}")
         elif type(v) is not PARAM_TYPES[k]:  # noqa: E721 - bool is not int here on purpose
@@ -192,11 +248,23 @@ def param_problems(raw) -> list[str]:
 
 
 def ruleset_record(config: dict | None) -> dict:
+    from . import r3_gov
     p = params(config)
-    return {"ruleset_id": RULESET_ID, "status": RULESET_STATUS, "decision_id": DECISION_ID, "params": p,
-            "overridden": sorted((config or {}).get("r3_candidate_params") or {}),
+    rules = dict(RULES, **RULES_V1) if r3_gov.is_v1(config) else RULES
+    return {"ruleset_id": ruleset_id(config), "status": RULESET_STATUS,
+            "decision_id": DECISION_ID if not r3_gov.is_v1(config) else [DECISION_ID, *r3_gov.DECISION_IDS],
+            "params": p, "overridden": sorted((config or {}).get("r3_candidate_params") or {}),
             "params_sha256": sha256_obj(p), "rules": {k: {"spec_rule": v[0], "params": list(v[2])}
-                                                      for k, v in RULES.items()}}
+                                                      for k, v in rules.items()}}
+
+
+def _tag_v1(found: list, config: dict | None) -> list:
+    """Engine 0.26.0: a v1 run's findings name the v1 rule set (the v0 tag is set where the finding is built)."""
+    rid = ruleset_id(config)
+    if rid == RULESET_ID:
+        return found
+    return [(c, s, subj, m.replace(f"{RULESET_ID} candidate", f"{rid} candidate"), w, ct, e)
+            for c, s, subj, m, w, ct, e in found]
 
 
 # ---------------------------------------------------------------- small helpers
@@ -336,6 +404,10 @@ def core_map(env1: dict | None) -> dict:
 
 def g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None) -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for R01-R03 and the R06 core status."""
+    return _tag_v1(_g1_findings(env, active, offered, config, core_criteria), config)
+
+
+def _g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None) -> list:
     p = params(config)
     f = []
     act = {n.get("need_id"): n for n in active}
@@ -563,9 +635,17 @@ def deep_review_selection_with_needs(env2: dict, needs: dict, config: dict | Non
 
 
 def g2_findings(env: dict, needs: dict, act: set, excluded: set, offered: dict, config: dict | None,
-                cores: dict) -> list:
+                cores: dict, blocks: dict | None = None, condition: str = "B1") -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for R01 (DRs), R05, R06, R08.
-    `needs` = approved URs by id, `act` = active DR ids, `cores` = core_map of the stage-1 output that was approved."""
+    `needs` = approved URs by id, `act` = active DR ids, `cores` = core_map of the stage-1 output that was approved.
+    Engine 0.26.0: in an `r3_ruleset: v1` run R05 is the C-10 assumption-level classification (r3_gov); `blocks` =
+    {DR: assumption IDs} a researcher constraint forces into category 4 (B1 only), `condition` = A or B1."""
+    return _tag_v1(_g2_findings(env, needs, act, excluded, offered, config, cores, blocks, condition), config)
+
+
+def _g2_findings(env, needs, act, excluded, offered, config, cores, blocks, condition) -> list:
+    from . import r3_gov
+    v1 = r3_gov.is_v1(config)
     p = params(config)
     f = []
     reqs = {r.get("requirement_id"): r for r in env.get("requirements") or [] if r.get("requirement_id") in act}
@@ -586,6 +666,12 @@ def g2_findings(env: dict, needs: dict, act: set, excluded: set, offered: dict, 
                 continue
             a = (details.get(rid) or {}).get("r3_assumption") or {}
             carried = eid in _ids(a.get("counterevidence_ids"))
+            if v1:  # engine 0.26.0: the justification and the assumptions carry counterevidence
+                dv = details.get(rid) or {}
+                carried |= eid in _ids((dv.get("r3_justification") or {}).get("counterevidence_ids"))
+                carried |= any(eid in _ids((x.get("evidence") or {}).get("counterevidence_ids"))
+                               for x in dv.get("r3_assumptions") or [] if isinstance(x, dict)
+                               and isinstance(x.get("evidence"), dict))
             carried |= any(eid in _ids(c.get("counterevidence_ids")) for c in conflicts
                            if rid in (c.get("requirement_a"), c.get("requirement_b")))
             carried |= any(eid in _ids(i.get("evidence_ids")) for i in impacts if i.get("requirement_id") == rid)
@@ -595,7 +681,9 @@ def g2_findings(env: dict, needs: dict, act: set, excluded: set, offered: dict, 
                                   "impacts (counterevidence is turned into a limitation, alternative or mitigation; it is "
                                   "not a penalty and need not remove the DR)", eids=[eid]))
     # R05 design assumptions
-    for rid in sorted(reqs):
+    if v1:  # engine 0.26.0 (C-10): assumption-level categories replace the DR-level class below
+        f += r3_gov.g2_findings(env, set(reqs), tags, set(offered), config, blocks, condition)
+    for rid in sorted(reqs) if not v1 else []:
         a = (details.get(rid) or {}).get("r3_assumption")
         prob = assumption_problem(a)
         if prob:
@@ -786,7 +874,13 @@ def build(env1: dict | None, env2: dict | None, evidence: dict, config: dict | N
             tags.setdefault(t.get("requirement_id"), set()).add(t.get("category"))
     cells = _cells(req_by, set(need_by))
     assumptions = []
+    from . import r3_gov
     for rid, r in sorted(req_by.items()):
+        if r3_gov.is_v1(config):  # engine 0.26.0 (C-10): one X05 row per assumption, same exchange shape
+            base = {"requirement_id": rid, "dr_version": version_of(r.get("requirement_text") or "") or "unknown",
+                    "linked_need_ids": [u for u in _ids(r.get("linked_need_ids")) if u in need_by], "issue_id": None}
+            assumptions += r3_gov.x05_rows(env2, rid, r, config, base)
+            continue
         a = (dr_det.get(rid) or {}).get("r3_assumption")
         if assumption_problem(a):
             continue
@@ -864,7 +958,7 @@ def build(env1: dict | None, env2: dict | None, evidence: dict, config: dict | N
                   "mitigation": x.get("handling_proposal")}
                  for x in env2.get("negative_impacts") or [] if isinstance(x, dict)
                  and x.get("requirement_id") in req_by and x.get("need_id") in need_by]
-    return {"ruleset": {"ruleset_id": RULESET_ID, "status": RULESET_STATUS, "params_sha256": sha256_obj(p)},
+    return {"ruleset": {"ruleset_id": ruleset_id(config), "status": RULESET_STATUS, "params_sha256": sha256_obj(p)},
             "ur_evidence_counts": ur_evidence_counts(needs, links_of(env1), evidence),
             "evidence_links": links, "coverage": coverage, "relation_rationales": relations,
             "candidate_ur_mapping": candidate_mapping(env1), "design_assumptions": assumptions,

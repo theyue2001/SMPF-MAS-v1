@@ -241,6 +241,17 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "They add to the rules above; no formula, anchor, weight or threshold changes, and there is no "
                          "limit on the number of URs or DRs.\n" + extra)
             label = f"{label}+r01010"
+    if gov_packet(rules_version):  # engine 0.26.0: R3-CANDIDATE-RULES-v1 (C-8 .. C-11), both conditions alike
+        extra = _rules_section(task, "rules_r3_gov_v1.md")
+        if stage_task == "self_check":
+            own = re.search(r"^## self_check\n(.*?)(?=^## |\Z)", (PKG / "prompts" / "rules_r3_gov_v1.md").read_text(
+                encoding="utf-8"), flags=re.S | re.M)
+            extra = "\n\n".join(x for x in (extra, own.group(1).strip() if own else "") if x)
+        if extra:
+            parts.append("# R3 candidate rules v1 (R3-CANDIDATE-RULES-v1, RD-R3-GOV-SHEET-20261202). In this run they "
+                         "REPLACE R05 rule 2 and rule 7 of the R3 common analysis rules where they differ, and add to "
+                         "every other rule; no formula, scale, weight, ranking or permission changes.\n" + extra)
+            label = f"{label}+gov1"
     if r3_packet(rules_version):  # engine 0.17.0 (R3 B5): R3-R01..R08 method audit fields, both conditions alike
         extra = _rules_section(task, "rules_r3.md")
         if stage_task == "self_check":
@@ -339,6 +350,14 @@ def _envelope(items_key: str | None, item_schema: dict | None, extra: dict | Non
 SEMANTIC_QC_CODES = ["EVIDENCE_DOES_NOT_SUPPORT", "RESEARCHER_INFERENCE_AS_USER_VOICE", "CLASSIFICATION_DOUBT",
                      "COMPOUND_NEED", "DUPLICATE_MEANING", "UNSUPPORTED_NEED", "SOLUTION_AS_NEED", "VAGUE_REQUIREMENT",
                      "RELATION_DOUBT", "SOC_RATIONALE_WEAK", "SOC_DERIVED_FROM_CATEGORY", "OTHER"]
+# engine 0.26.0 (r3_ruleset v1): C-10 safeguard adequacy, C-9 constraint direction, C-11 adjudication reflection
+SEMANTIC_QC_CODES_V1 = SEMANTIC_QC_CODES + ["SAFEGUARD_INADEQUATE", "SAFEGUARD_UNCLEAR", "CONSTRAINT_NOT_REFLECTED",
+                                            "ADJUDICATION_NOT_REFLECTED"]
+
+
+def gov_packet(rules_version: str | None) -> bool:
+    """Engine 0.26.0: a packet of an r3_ruleset v1 run (R3-CANDIDATE-RULES-v1)."""
+    return bool(rules_version) and "+GOV1" in rules_version
 
 
 V0107_ENGINE_STAMPS = ("pair_id", "screen_rule_version", "screened_at")  # written by the engine, not the agent
@@ -354,6 +373,8 @@ V0108_IMPORTANCE_KEYS = ("unmet_consequences", "frequency_note")
 # other run stay byte-identical); the same keys for the MAS agents and the condition-A single LLM
 R3_UR_DETAIL_KEYS = ("core_need",)
 R3_DR_DETAIL_KEYS = ("r3_assumption",)
+# engine 0.26.0 (r3_ruleset v1, C-10): the assumption-level records replace r3_assumption in v1 packets only
+R3_GOV_DR_DETAIL_KEYS = ("r3_justification", "r3_assumptions")
 R3_COVERAGE_KEYS = ("improvement",)
 R3_NEGATIVE_KEYS = ("need_id",)
 R3_STAGE1_KEYS = ("evidence_links", "scope_expansion_requests")
@@ -384,7 +405,8 @@ def _gate_keys(item: dict, keys: tuple, on: bool) -> None:
         item["required"] = [k for k in item.get("required") or [] if k not in keys]
 
 
-def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = False, r3: bool = False) -> dict:
+def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = False, r3: bool = False,
+                 gov: bool = False) -> dict:
     """v0.10.7 envelope sections for a subagent's output contract, taken from the engine schema. The optional
     CSI-0.1 fields are part of the contract only for a CSI run, the v0.10.8 fields only for a v0.10.8 run, the R3
     fields (engine 0.17.0) only for an R3 run (packets of other runs stay identical)."""
@@ -412,7 +434,8 @@ def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = Fa
             item["properties"] = {k: v for k, v in item["properties"].items() if k not in CSI_DR_DETAIL_KEYS}
             spec["properties"] = {k: v for k, v in spec["properties"].items() if k != "basis"}
         _gate_keys(item, V0108_DR_DETAIL_KEYS, v0108)
-        _gate_keys(item, R3_DR_DETAIL_KEYS, r3)
+        _gate_keys(item, R3_DR_DETAIL_KEYS, r3 and not gov)
+        _gate_keys(item, R3_GOV_DR_DETAIL_KEYS, r3 and gov)
     if out.get("relation_notes"):
         _gate_keys(out["relation_notes"]["items"], V0108_RELATION_NOTE_KEYS, v0108)
     if out.get("ur_details"):
@@ -485,7 +508,8 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
         if v0107:  # 0.6.0 (v0.10.7 G2-02/03/04)
             extra.update(_v0107_props("stage2_output", ("dr_details", "relation_notes", "coverage",
                                                         "negative_impacts", "roof_screening")
-                                      + (R3_STAGE2_KEYS if r3 else ()), csi=csi, v0108=v0108, r3=r3))
+                                      + (R3_STAGE2_KEYS if r3 else ()), csi=csi, v0108=v0108, r3=r3,
+                                      gov=gov_packet(rules_version)))
         sch = _envelope("requirements", get_schema("qfd_requirement"), extra)
         if task == "self_revise_requirements":  # engine 0.18.0 (R3 B6): A's own revision of its stage-2 output
             sch["properties"]["revision_log"] = _SELF_REVISION_LOG
@@ -514,8 +538,9 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             "checklist_results": {"type": "array", "items": verdict}, "status": {"enum": ["completed", "abstain"]}},
             "required": ["stage", "findings", "checklist_results", "status"]}
     elif task == "semantic_qc":
+        gov = gov_packet(rules_version)  # engine 0.26.0: v1 codes and the change classification (D-3)
         finding = {"type": "object", "properties": {
-            "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES},
+            "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES_V1 if gov else SEMANTIC_QC_CODES},
             "message": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}},
             "required": ["subject", "code", "message", "evidence_ids"]}
         verdict = {"type": "object", "properties": {  # Q-2 ledger: one entry per inputs.checklist item
@@ -527,6 +552,12 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             "checklist_results": {"type": "array", "items": verdict},
             "status": {"enum": ["completed", "abstain"]}},
             "required": ["gate_id", "findings", "reviewed_subjects", "checklist_results", "status"]}
+        if gov:
+            sch["properties"]["change_classifications"] = {"type": "array", "items": {
+                "type": "object", "properties": {"subject": {"type": "string"},
+                                                 "verdict": {"enum": ["substantive", "wording"]},
+                                                 "reason": {"type": "string"}},
+                "required": ["subject", "verdict", "reason"]}}
     else:
         raise ValueError(task)
     out = _sanitize(sch)

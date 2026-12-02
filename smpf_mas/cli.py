@@ -1095,14 +1095,17 @@ def build_parser():
     d.add_argument("run_dir")
     d.add_argument("--request", required=True)
     d.add_argument("--decision", required=True,
-                   choices=["accept", "request_revision", "explicitly_not_evaluate", "pause", "provide_input"])
+                   choices=["accept", "request_revision", "explicitly_not_evaluate", "pause", "provide_input",
+                            "adjudicate_conflict"])  # engine 0.26.0 (C-11, r3_ruleset v1, B1 G2)
     d.add_argument("--reviewer-id", required=True)
     d.add_argument("--reviewer-role", required=True)
     d.add_argument("--rationale", required=True)
     d.add_argument("--issue-ids", nargs="*")
     d.add_argument("--subjects", nargs="*")
     d.add_argument("--target-stage", choices=["stage1", "stage2", "stage3", "stage4"])
-    d.add_argument("--payload", help="JSON file: importance_records / importance_review / *_weights_approval / method_decision")
+    d.add_argument("--payload", help="JSON file: importance_records / importance_review / *_weights_approval / method_decision; "
+                                     "r3_ruleset v1: constraints / amend_constraints / withdraw_constraints / "
+                                     "assumption_confirmations / adjudication / budget_extension / new_information")
     d.add_argument("--no-advance", action="store_true")
     d.add_argument("--channel", choices=["cli", "claude_code_transcription"],
                    help="default: cli in a normal terminal; inside Claude Code only claude_code_transcription is accepted")

@@ -24,18 +24,20 @@ STAGE_KEYS = {"stage1": "stage1/needs", "stage2": "stage2/requirements"}
 ENGINE_STAMPS = ("r3_deep_review", "r3_revision_scope", "targeted_revision", "format_errors", "post_run_correction",
                  "roof_screening_stamp")
 R3_STATUSES = ("pending_revision", "revision_pending_verification", "verified_corrected", "approved_exception",
-               "waiting_human", "pending_prototype", "unresolved", "disappeared_unverified")
+               "waiting_human", "pending_prototype", "unresolved", "disappeared_unverified",
+               "adjudicated")  # engine 0.26.0 (C-11, D-12): the ninth label, v1 runs only
 R3_STATUS_ZH = {"pending_revision": "待修訂", "revision_pending_verification": "已修訂待驗證",
                 "verified_corrected": "已修正並驗證", "approved_exception": "核准例外", "waiting_human": "待人工介入",
                 "pending_prototype": "待原型驗證", "unresolved": "未解決",
-                "disappeared_unverified": "不再出現但修正未證實"}
+                "disappeared_unverified": "不再出現但修正未證實", "adjudicated": "已裁決保留"}
 # A2 (RD-R3-SHEET-20261130): the engine's nine lifecycle states -> the R3 labels
 LIFECYCLE_TO_R3 = {"VERIFIED_RESOLVED": "verified_corrected", "REVISION_APPLIED": "revision_pending_verification",
                    "REVALIDATION_PENDING": "revision_pending_verification", "RESOLUTION_PROPOSED": "pending_revision",
                    "NEEDS_EVIDENCE": "pending_revision", "ACCEPTED_LIMITATION": "approved_exception",
                    "ESCALATED": "waiting_human", "OPEN": "unresolved", "SIMULATED_RESOLUTION": "unresolved"}
 STOP_REASONS = ("no_consensus", "resource_limit", "researcher_stop", "d04_stagnation", "d04_cycle", "d04_dev_cap",
-                "safety_review_block")
+                "safety_review_block",
+                "d04_semantic_cycle", "d04_budget")  # engine 0.26.0 (C-8, r3_ruleset v1)
 TERMINAL = ("completed", "failed", "stopped")
 
 
@@ -425,6 +427,22 @@ def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -
                         False, content, [])
             if (subj, DOWNGRADE) in found or (subj, RECLASSIFY) in found:
                 continue
+            from . import r3_gov
+            if kind == "R05" and r3_gov.is_v1(config):  # engine 0.26.0 (C-10): category 4 lowered after its return
+                lowered = _v1_lowered(base, env, subj, config)
+                if lowered and on_recl:
+                    cats = sorted(set(tags.get(subj, set())) & cats_on)
+                    content = {"rule": "R05-RECLASSIFY (v1, C-10)", "kind": kind, "returned_for": code,
+                               "anchor_version": sc["base_ref"].get("version"), "reclassified": lowered,
+                               "mandatory_tags": cats}
+                    found[(subj, RECLASSIFY)] = (
+                        RECLASSIFY, "escalate", subj,
+                        f"{subj}: after the revision returned for {code} (v{content['anchor_version']}), category 4 "
+                        f"assumptions became lower or disappeared ({lowered}); the block would lift without evidence. "
+                        "B1 needs a person's accept naming this issue (a bulk accept does not clear it"
+                        + (f"; a simulated confirmation is refused, the DR carries {'/'.join(cats)}" if cats else "")
+                        + "); A records it unresolved", False, content, [])
+                continue
             was, now = _label(base, kind, subj), _label(env, kind, subj)
             if on_down and _lowered(kind, was, now):
                 code_out = DOWNGRADE
@@ -463,6 +481,23 @@ def downgrade_findings(stage: str, env: dict | None, get, config: dict | None) -
                            + (f"; a simulated confirmation is refused, the DRs carry {'/'.join(cats)}" if cats else "")
                            + "); A records it unresolved", False, content, [])
     return [found[k] for k in sorted(found)]
+
+
+def _v1_lowered(base: dict, env: dict, rid: str, config: dict | None) -> list:
+    """Engine 0.26.0 (C-10): category-4 assumptions of `rid` in `base` that are lower (or gone) in `env`."""
+    from . import r3_gov
+    was = r3_gov.categories_of(base, config).get(rid) or {}
+    now = r3_gov.categories_of(env, config).get(rid) or {}
+    out = []
+    for aid, cat in sorted((was.get("assumptions") or {}).items()):
+        if cat != 4:
+            continue
+        new = (now.get("assumptions") or {}).get(aid)
+        if new is None:
+            out.append(f"{aid}: category 4 -> removed")
+        elif new < 4:
+            out.append(f"{aid}: category 4 -> {new}")
+    return out
 
 
 def downgrade_tags(stage: str, env: dict | None, subject: str, config: dict | None) -> list:
@@ -506,12 +541,15 @@ def d04(history: list, config: dict | None) -> dict:
     return {"decision": "continue", "keys": list(last["open"]), "reason": "open issues; the last revision progressed"}
 
 
-STOP_OF = {"T02": "d04_stagnation", "T03": "d04_cycle", "T07_dev_cap": "d04_dev_cap"}
+STOP_OF = {"T02": "d04_stagnation", "T03": "d04_cycle", "T07_dev_cap": "d04_dev_cap",
+           "S1": "d04_semantic_cycle", "BUDGET": "d04_budget"}  # engine 0.26.0 (C-8, A)
 
 
 # ---------------------------------------------------------------- A2 labels
 def r3_status(item: dict) -> str:
     """The R3 label of one issue-registry item (A2). A disappeared warning is never a verified fix."""
+    if item.get("code") == "R3_CONFLICT_ADJUDICATED":  # engine 0.26.0 (C-11): the conflict stays, adjudicated
+        return "adjudicated"
     if item.get("status") == "closure_unverified":
         return "disappeared_unverified"
     if item.get("status") == "resolved_verified" and item.get("lifecycle_state") == "VERIFIED_RESOLVED":

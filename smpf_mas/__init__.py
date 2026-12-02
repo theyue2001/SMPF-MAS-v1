@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.25.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.26.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -320,6 +320,13 @@ ENGINE_VERSION = "0.25.2"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # FORMAL run refuses synthetic_test_reviewer / synthetic_script decisions whatever the case label
                           # (P4-2); a consensus file's item_hash_method must equal the pending list's, and the FORMAL RG04
                           # freeze check reads the engine's own method, not the file's claim (P4-9).
+                          # 0.26.0 R3-CANDIDATE-RULES-v1 (RD-R3-GOV-20261202, RD-R3-GOV-SHEET-20261202), opt-in per run
+                          # (`r3_ruleset: v1`; v0 runs and packets unchanged): C-8 concern identity, semantic states,
+                          # change classes, revision budgets, S1 / S2 / S3; C-9 researcher decision constraints (B1),
+                          # rule-conflict lock, no silent override; C-10 assumption-level four categories with safeguard
+                          # checks and the B1 named confirmation; C-11 researcher adjudication of R08 high conflicts
+                          # (r3_gov.py, r3_gov_flow.py, prompts/rules_r3_gov_v1.md). The human decision store gains
+                          # human/constraints and human/adjudications; no agent permission changes.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

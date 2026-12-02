@@ -166,7 +166,10 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                                        # engine 0.16.0 (R3 B4, R09): imported user-consensus ratings
                                        "human/consensus",
                                        # engine 0.18.0 (R3 B6, A6): the shared mandatory safety review records
-                                       "human/safety_reviews"),
+                                       "human/safety_reviews",
+                                       # engine 0.26.0 (r3_ruleset v1, B1): the researcher's decision constraints
+                                       # (C-9) and conflict adjudications (C-11); no agent's permission changes
+                                       "human/constraints", "human/adjudications"),
               "retrieve": ()},
     # engine 0.16.0 (R3 B4): exports pending ratings (X01 / X03) and assembles stage3/soc from the confirmed user
     # consensus - the SOC evaluator's R3 import role, deterministic and identical for conditions A and B1

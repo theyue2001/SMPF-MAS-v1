@@ -291,7 +291,7 @@ class BaselineRun:
             needs = {n["need_id"]: n for n in QFDTranslator(ctx, AGENT)._needs()}
             act = {r["requirement_id"] for r in env.get("requirements") or []}
             found = r3_audit.g2_findings(env, needs, act, set(), self._offered(), ctx.config,
-                                         r3_audit.core_map(v.get("stage1/needs")))
+                                         r3_audit.core_map(v.get("stage1/needs")), condition="A")
             from . import r3_lifecycle  # 0.21.0 (C-2b): nobody confirms a downgrade in A, so it stays an open issue
             found += r3_lifecycle.downgrade_findings("stage2", env, v.get, ctx.config)
         rec = r3_audit.ruleset_record(ctx.config)
@@ -308,6 +308,67 @@ class BaselineRun:
             i["issue_key"] = f"{stage}:{i['code']}:{i['subject']}"
             i["source"] = "shared_validation"
         return out
+
+    def _v1_d04(self, stage: str, env: dict, issues: list, sc: dict) -> dict:
+        """Engine 0.26.0 (R3-CANDIDATE-RULES-v1, C-8 shared part): the self-revision rounds of A under the same
+        concern identities, semantic states, S1 / S3 and automatic budgets as B1 (A has no person: no S2, no person
+        budget, no extension)."""
+        from . import r3_gov, r3_lifecycle
+        from .r3_audit import params
+        p = params(self.ctx.config)
+        h = sc["history"][-1]
+        h["origin"] = "initial" if h["round"] == 0 else "self_revision"
+        h["concerns"] = r3_gov.open_concerns(stage, [dict(i, waivable=False) for i in issues])
+        prev = sc["history"][-2] if len(sc["history"]) > 1 else None
+        h["scope_concerns"] = list((prev or {}).get("concerns") or []) if prev else []
+        if stage == "stage2":
+            cats = r3_gov.categories_of(env, self.ctx.config)
+            fps = {}
+            for s in sorted({r.get("requirement_id") for r in env.get("requirements") or []}
+                            | {"roof:" + "~".join(sorted((x["requirement_a"], x["requirement_b"])))
+                               for k in ("dr_conflicts", "roof") for x in env.get(k) or []
+                               if isinstance(x, dict) and x.get("requirement_a") and x.get("requirement_b")}):
+                fp = r3_gov.fingerprints(env, s, cats, {})
+                fps[s] = {k: fp[k] for k in ("state", "label", "design", "evidence", "text")}
+            h["fps"], h["states"] = fps, {s: fp["state"] for s, fp in fps.items()}
+            h["changes"] = {s: r3_gov.change_classes((prev or {}).get("fps", {}).get(s) if prev else None, fp)
+                            for s, fp in fps.items()}
+        else:
+            h.setdefault("states", {})
+        if not h["open"]:
+            return {"decision": "T01", "keys": [], "reason": "every necessary condition passes"}
+        hist = sc["history"]
+        total = sum(len([x for x in s_.get("history") or [] if x.get("round", 0) > 0])
+                    for s_ in (self._st.get("self_check") or {}).values())
+        b = r3_gov.budget(hist, p, None, total)
+        trig = [t for t in r3_gov.triggers(hist, p) if t["trigger"] == "S1"]
+        why = []
+        if trig:
+            return {"decision": "S1", "keys": list(h["open"]), "reason": f"S1 semantic cycle {trig}"}
+        if b["window_auto"] >= b["window_cap"]:
+            why.append(f"{b['window_auto']} self-revision rounds (limit {b['window_cap']})")
+        for c in h["concerns"]:
+            if b["concern_auto"].get(c, 0) >= b["concern_auto_cap"]:
+                why.append(f"{c}: {b['concern_auto'][c]} rounds")
+            if r3_gov.max_state_entries(b, r3_gov.concern_subject(c)) >= b["state_entries_cap"]:
+                why.append(f"{r3_gov.concern_subject(c)} entered one state {b['state_entries_cap']} times")
+        if b["gate_total"] >= b["gate_cap"] or total >= b["run_cap"]:
+            why.append(f"{b['gate_total']} rounds in {stage} (limit {b['gate_cap']}), {total} in the run "
+                       f"(limit {b['run_cap']})")
+        if why:
+            return {"decision": "BUDGET", "keys": list(h["open"]), "reason": "C-8 budget: " + "; ".join(why)}
+        n = p["stagnation_rounds"]
+        if len(hist) >= n + 1 and not r3_gov.progressed(hist, p):
+            stuck = set(hist[-(n + 1)]["concerns"])
+            for x in hist[-n:]:
+                stuck &= set(x["concerns"])
+            if stuck:
+                return {"decision": "T02", "keys": sorted(stuck),
+                        "reason": f"{sorted(stuck)} open over {n} rounds without substantive progress (S3)"}
+        if p["cycle_detection"] and len(hist) >= 3 and hist[-1]["content_sha"] != hist[-2]["content_sha"] and \
+                hist[-1]["content_sha"] in {x["content_sha"] for x in hist[:-2]}:
+            return {"decision": "T03", "keys": list(h["open"]), "reason": "content returns to an earlier version"}
+        return {"decision": "continue", "keys": list(h["open"]), "reason": "open issues; budget left"}
 
     def _self_check_loop(self, stage: str) -> None:
         """A rule steps 2-5 with D04 (engine 0.18.0, R3 B6). The initial version v1 stays stored; each round the same
@@ -343,7 +404,11 @@ class BaselineRun:
                 for i in issues:
                     sc["issues"].setdefault(i["issue_key"], {k: i.get(k) for k in ("code", "subject", "message",
                                                                                    "severity", "evidence_ids", "source")})
-                dec = r3_lifecycle.d04(sc["history"], ctx.config)
+                from . import r3_gov
+                if r3_gov.is_v1(ctx.config):  # engine 0.26.0 (C-8): shared S1 / S3 / budgets, no person in A
+                    dec = self._v1_d04(stage, env, issues, sc)
+                else:
+                    dec = r3_lifecycle.d04(sc["history"], ctx.config)
                 ctx.log.event("d04_round", stage=stage, agent_id="revision_control", status=dec["decision"],
                               details={"round": sc["round"], "version": ver, "open": sc["history"][-1]["open"][:40],
                                        "reason": dec["reason"]})

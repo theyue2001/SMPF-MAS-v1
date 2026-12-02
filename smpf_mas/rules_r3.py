@@ -76,6 +76,8 @@ def config_problems(config: dict | None) -> list[str]:
             return ["ranking_policy_registration belongs to rule_revision R3"]
         if cfg.get("r3_candidate_params") is not None:
             return ["r3_candidate_params belongs to rule_revision R3"]
+        if cfg.get("r3_ruleset") is not None:  # engine 0.26.0
+            return ["r3_ruleset belongs to rule_revision R3"]
         return []
     out = []
     for k, v in BASE_RULES.items():
@@ -94,7 +96,10 @@ def config_problems(config: dict | None) -> list[str]:
                    "checker agent, recorded apart from the hard rules (R3_03 多代理系統操作規則; condition A uses its "
                    "own self-check and ignores the flag, so one config still serves both conditions)")
     from . import r3_audit  # engine 0.17.0 (R3 B5, A5): candidate rules of the method audit fields
-    out += r3_audit.param_problems(cfg.get("r3_candidate_params"))
+    from . import r3_gov  # engine 0.26.0: R3-CANDIDATE-RULES-v1 is opt-in per run (RD-R3-GOV-SHEET-20261202)
+    if cfg.get("r3_ruleset") is not None and cfg.get("r3_ruleset") not in r3_gov.RULESETS:
+        out.append(f"r3_ruleset must be one of {list(r3_gov.RULESETS)}")
+    out += r3_audit.param_problems(cfg.get("r3_candidate_params"), v1=r3_gov.is_v1(cfg))
     if declared_formal(cfg) and r3_audit.RULESET_STATUS != "frozen":
         out.append(f"the R3 judgement criteria are candidate rules ({r3_audit.RULESET_ID}, {r3_audit.RULESET_STATUS}): "
                    "a FORMAL run waits until RG01-RG08 acceptance and the researcher freezes them (A5)")

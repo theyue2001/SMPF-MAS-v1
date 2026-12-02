@@ -25,11 +25,20 @@ class Issue(dict):
 
 
 def make_issue(gate, code, severity, subject, message, *, waivable=False, content=None,
-               requires_input=None, evidence_ids=()):
+               requires_input=None, evidence_ids=(), detail=None):
     subject_hash = sha256_obj(content)[:16] if content is not None else "-"
-    return Issue(issue_id=sha256_obj([gate, code, subject, subject_hash])[:16], code=code, severity=severity,
-                 subject=str(subject), message=message, waivable=waivable, requires_input=requires_input,
-                 evidence_ids=list(evidence_ids), resolution="informational" if severity == "info" else "open")
+    out = Issue(issue_id=sha256_obj([gate, code, subject, subject_hash])[:16], code=code, severity=severity,
+                subject=str(subject), message=message, waivable=waivable, requires_input=requires_input,
+                evidence_ids=list(evidence_ids), resolution="informational" if severity == "info" else "open")
+    if detail is not None:  # engine 0.26.0 (r3_ruleset v1): structured detail; absent elsewhere (reports unchanged)
+        out["detail"] = detail
+    return out
+
+
+V1_DETAIL_CODES = ("R3_TAGGED_ASSUMPTION_CONFIRM", "R3_CONSTRAINT_VIOLATION", "R3_CONSTRAINT_RULE_CONFLICT",
+                   "R3_CONSTRAINT_NEEDS_REMAP", "R3_CONSTRAINT_PREMISE_REVIEW", "R3_ADJUDICATION_NOT_EFFECTIVE",
+                   "R3_ADJUDICATION_STALE", "R3_ADJUDICATION_IMPLEMENTATION_CONFIRM",
+                   "R3_ASSUMPTION_MATERIAL_UNRESOLVED", "R3_SELF_RECLASSIFY")
 
 
 def _norm_text(t: str) -> str:
@@ -172,7 +181,10 @@ class QualityChecker(Agent):
         are reviewed (Q-3, impact scope), and before the gate can pass the current
         output gets its own complete full-scope review, which sees no earlier QC result
         except the findings a person explicitly accepted."""
-        from .backends import SEMANTIC_QC_CODES  # local: avoid import cycle at module load
+        from .backends import SEMANTIC_QC_CODES, SEMANTIC_QC_CODES_V1  # local: avoid import cycle at module load
+        from .. import r3_gov
+        v1 = r3_gov.is_v1(self.ctx.config)
+        codes = SEMANTIC_QC_CODES_V1 if v1 else SEMANTIC_QC_CODES
         key = self.SEMANTIC_KEYS[gate]
         entry = self.mem.get_entry(key)
         if entry is None:
@@ -258,11 +270,13 @@ class QualityChecker(Agent):
                                           if impact["base_ref"].get("soc_review") else {})}
         # n-th review of this version: a retry or the pre-approval review is a new packet
         inputs["review_run"] = sum(1 for r in mine if r["status"] != "retry_requested") + 1
+        if v1 and gate == "G2":  # engine 0.26.0: C-9 / C-10 / C-11 review inputs, C-8 change classification (D-3)
+            inputs["r3_governance_v1"] = self._v1_qc_inputs(payload, entry["version"])
         result = self.invoke("semantic_qc", key, inputs, entry["version"], [])
         findings, invalid = [], 0
         raw = result.payload if isinstance(result.payload, dict) else {}
         for f in raw.get("findings") or []:
-            if isinstance(f, dict) and f.get("code") in SEMANTIC_QC_CODES and isinstance(f.get("subject"), str) \
+            if isinstance(f, dict) and f.get("code") in codes and isinstance(f.get("subject"), str) \
                     and isinstance(f.get("message"), str):
                 findings.append({"subject": f["subject"], "code": f["code"], "message": f["message"],
                                  "evidence_ids": [x for x in f.get("evidence_ids") or [] if isinstance(x, str)]})
@@ -287,6 +301,12 @@ class QualityChecker(Agent):
                "scope": scope, "trigger": trigger, "review_run": inputs["review_run"],
                "checklist_version": qc_scope.CHECKLIST_VERSION, "coverage": cov,
                "change_impact": dict(impact, items=[c["item_id"] for c in checklist]) if impact else None}
+        if v1 and gate == "G2":  # engine 0.26.0 (D-3): kept only for subjects the packet asked about
+            asked = set((inputs.get("r3_governance_v1") or {}).get("change_classification_items") or [])
+            rec["change_classifications"] = [
+                {"subject": x["subject"], "verdict": x["verdict"], "reason": str(x.get("reason") or "")[:500]}
+                for x in raw.get("change_classifications") or [] if isinstance(x, dict)
+                and x.get("subject") in asked and x.get("verdict") in ("substantive", "wording")]
         self.mem.put(f"gate/{gate}/semantic_qc", rec)
         self.record_run(key, "needs_review" if findings or status != "completed" else "pass", sorted(cited),
                         model_version=result.model_version, prompt_version=result.prompt_version,
@@ -420,6 +440,171 @@ class QualityChecker(Agent):
         ref = scope["base_ref"]
         return (r3_lifecycle.scope_findings(stage, self.mem.get(ref["key"], ref["version"]), env, scope)
                 + r3_lifecycle.downgrade_findings(stage, env, self.mem.get, self.ctx.config))  # 0.21.0 (C-2b)
+
+    def _v1_g2(self, env: dict, found: list, cons: list, needs: dict, excluded: set, offered: dict,
+               cores: dict) -> tuple[list, dict]:
+        """Engine 0.26.0 (R3-CANDIDATE-RULES-v1, B1): C-9 constraint checks and the rule-conflict lock, C-11
+        adjudication effectiveness and staleness, on top of the shared findings. Reads only; the workflow stores what
+        must persist (adjudication snapshots)."""
+        from .. import r3_gov
+        entry = self.mem.get_entry("stage2/requirements") or {}
+        cov = {c.get("need_id"): c for c in env.get("coverage") or [] if isinstance(c, dict)}
+        found = list(found) + r3_gov.check(env, cons, self.ctx.config, self.mem.get, "stage2/requirements",
+                                           entry.get("version") or 0, set(needs), set(offered),
+                                           env.get("r3_revision_scope"), cov)
+        violated = {f[2] for f in found if f[0] == "R3_CONSTRAINT_VIOLATION"}
+        out = []
+        for f in found:  # a constraint violation replaces the person-confirmation issue of the same subject (3.8)
+            if f[0] in ("R3_SELF_DOWNGRADE", "R3_SELF_RECLASSIFY", "R3_SELF_UNTAG") and f[2] in violated:
+                continue
+            out.append(f)
+        cat4 = {f[2] for f in out if f[0] == "R3_ASSUMPTION_MATERIAL_UNRESOLVED"}
+        adjs = self.mem.get(r3_gov.ADJ_KEY) or {}
+        snaps = self._adjudication_snapshots(adjs)
+        qc = self._latest_qc_findings("G2")
+        adj_summary, effective, extra = [], {}, []
+        for aid, adj in sorted(adjs.items()):
+            if adj.get("status") in ("revoked", "superseded"):
+                continue
+            pair = adj["pair"]
+            a, _, b = pair.partition("~")
+            viol = [f[2] for f in out if f[0] == "R3_CONSTRAINT_VIOLATION" and f[2] in (f"roof:{pair}", a, b)]
+            why = r3_gov.effectiveness(adj, env, cov, viol, cat4)
+            stale = r3_gov.stale_reasons(adj, snaps.get(aid), env)
+            subj = f"roof:{pair}"
+            if stale:
+                extra.append(("R3_ADJUDICATION_STALE", "escalate", subj, f"{aid} on {pair} no longer holds: {stale}. "
+                              "The high conflict blocks again; the researcher re-adjudicates (C-11)", False,
+                              {"adjudication_id": aid, "reasons": stale}, []))
+                state = "adjudication_stale"
+            elif why:
+                extra.append(("R3_ADJUDICATION_NOT_EFFECTIVE", "return", subj, f"{aid} on {pair} is not yet "
+                              f"implemented in the output: {why}", False, {"adjudication_id": aid, "reasons": why}, []))
+                state = "adjudication_pending"
+            else:
+                state = "adjudicated"
+                effective[subj] = adj
+                if any(x["code"] == r3_gov.QC_ADJ_NOT_REFLECTED and x["subject"] in (subj, pair, a, b) for x in qc):
+                    extra.append(("R3_ADJUDICATION_IMPLEMENTATION_CONFIRM", "escalate", subj, f"{aid}: the semantic "
+                                  "QC doubts that the output reflects the selected alternative; the adjudicator "
+                                  "confirms (accept naming this issue) or returns it", False,
+                                  {"adjudication_id": aid, "dr_hashes": r3_gov.snapshot(env, pair)}, []))
+            adj_summary.append({"adjudication_id": aid, "pair": pair, "state": state, "reasons": stale or why})
+        locked = []
+        final = []
+        for code, sev, subj, msg, waiv, content, eids in out:
+            norm = "roof:" + "~".join(sorted(subj[5:].split("~"))) if subj.startswith("roof:") else subj
+            lk = [] if (code in r3_gov.R08_HIGH and norm in effective) else \
+                r3_gov.lock_of(code, subj, content, cons, env)
+            if lk and sev == "return":
+                sev, msg = "escalate", msg + f" (locked: researcher constraints {lk} reserve every automatic exit to a person)"
+            final.append((code, sev, subj, msg, waiv, content, eids))
+            if lk:
+                locked.append(subj)
+                final.append(("R3_CONSTRAINT_RULE_CONFLICT", "escalate", subj,
+                              f"{subj}: {code} blocks and researcher constraints {lk} reserve every automatic exit to "
+                              "a person, so the output is not returned to the agent again (C-9 lock). Exits: authorised "
+                              "evidence, amend or withdraw the constraint, a named confirmation, C-10c, C-11 "
+                              "adjudication, explicitly_not_evaluate, or the researcher stops the run. The lock never "
+                              "lifts the block", False, {"rule": code, "constraint_ids": lk, "subject": subj}, []))
+        final += extra
+        final = r3_gov.tagged(final)
+        summary = {"ruleset_id": r3_gov.RULESET_V1,
+                   "categories": r3_gov.categories_of(env, self.ctx.config, r3_gov.material_blocks(cons, env)),
+                   "constraints": [{"constraint_id": c["constraint_id"], "kind": c["kind"], "selector": c["selector"],
+                                    "status": "violated" if any(f[0] == "R3_CONSTRAINT_VIOLATION" and
+                                                                (f[5] or {}).get("constraint_id") == c["constraint_id"]
+                                                                for f in final) else "kept"} for c in cons],
+                   "locked_subjects": sorted(set(locked)), "adjudications": adj_summary, "effective": effective}
+        return final, summary
+
+    def _v1_qc_inputs(self, env: dict, version: int) -> dict:
+        """Engine 0.26.0: what the B1 quality checker reviews in a v1 run besides the checklist: the assumptions with a
+        harm if wrong (C-10 layer 2), the researcher constraints of semantic kind (C-9), the adjudications (C-11), and
+        the subjects whose text changed while their structure did not (C-8, D-3: progress credit only)."""
+        from .. import r3_gov
+        det = r3_gov.details_of(env)
+        harm = [{"requirement_id": rid, **{k: a.get(k) for k in ("assumption_id", "statement", "validation_type",
+                                                                  "harm_if_wrong", "safeguard", "residual_risk",
+                                                                  "requirement_effect")}}
+                for rid, d in sorted(det.items()) for a in r3_gov.assumptions_of(d) if a.get("harm_if_wrong")]
+        excl = self._exclusions("G2")
+        cons = [{k: c.get(k) for k in ("constraint_id", "selector", "kind", "text")}
+                for c in r3_gov.active(self.mem.get(r3_gov.KEY) or {}, excl)]
+        adjs = [{k: a.get(k) for k in ("adjudication_id", "pair", "selected_alternative", "rationale",
+                                       "need_fulfillment", "residual_risks")}
+                for a in (self.mem.get(r3_gov.ADJ_KEY) or {}).values()
+                if a.get("status") not in ("revoked", "superseded")]
+        changed = []
+        prev = self.mem.get("stage2/requirements", version - 1) if version and version > 1 else None
+        if isinstance(prev, dict):
+            from ..r3_gov_flow import _subjects
+            for s in _subjects(env):
+                a_, b_ = r3_gov.fingerprints(prev, s), r3_gov.fingerprints(env, s)
+                if a_["text"] != b_["text"] and a_["design"] == b_["design"]:
+                    changed.append(s)
+        return {"harm_assumptions": harm, "researcher_constraints": cons, "adjudications": adjs,
+                "change_classification_items": changed,
+                "note": "constraints and adjudications are researcher decisions, not evidence; report a design that "
+                        "does not reflect one (CONSTRAINT_NOT_REFLECTED / ADJUDICATION_NOT_REFLECTED); judge each harm "
+                        "assumption's safeguard (SAFEGUARD_INADEQUATE / SAFEGUARD_UNCLEAR, subject = the DR id, name "
+                        "the assumption id in the message); classify each change_classification_items subject as "
+                        "substantive or wording in change_classifications"}
+
+    def _adjudication_snapshots(self, adjs: dict) -> dict:
+        """Engine 0.26.0 (C-11): for each adjudication, the stage-2 state of the first G2 report in which it held
+        (re-derived from the stored reports and outputs, nothing persisted by the checker)."""
+        from .. import r3_gov
+        out = {}
+        want = {a for a, x in adjs.items() if x.get("status") not in ("revoked", "superseded")}
+        for v in range(1, (self.mem.latest_version("gate/G2/report") or 0) + 1):
+            if not want - set(out):
+                break
+            rep = self.mem.get("gate/G2/report", v) or {}
+            gov = (rep.get("summary") or {}).get("r3_governance_v1") or {}
+            ref = (rep.get("input_refs") or {}).get("requirements") or {}
+            for a in gov.get("adjudications") or []:
+                aid = a.get("adjudication_id")
+                if aid in want and aid not in out and a.get("state") == "adjudicated" and ref.get("version"):
+                    env_v = self.mem.get(ref.get("key") or "stage2/requirements", ref["version"]) or {}
+                    out[aid] = r3_gov.snapshot(env_v, adjs[aid]["pair"])
+        return out
+
+    def _latest_qc_findings(self, gate: str) -> list:
+        """Findings of the latest semantic QC record of the current output version (advisory)."""
+        entry = self.mem.get_entry(self.SEMANTIC_KEYS.get(gate, "")) if gate in self.SEMANTIC_KEYS else None
+        recs = self._qc_records(gate)
+        if not entry or not recs:
+            return []
+        rec = recs[-1]
+        if (rec.get("subject_ref") or {}).get("version") != entry["version"]:
+            return []
+        return [f for f in rec.get("findings") or [] if isinstance(f, dict)]
+
+    def _v1_adjudicated(self, g: str, issues: list, gov: dict) -> list:
+        """Engine 0.26.0 (C-11): an effective adjudication turns the pair's R08 high issues into one informational
+        R3_CONFLICT_ADJUDICATED; the conflict record itself is untouched and stays visible."""
+        from .. import r3_gov
+        eff = gov.get("effective") or {}
+        if not eff:
+            return issues
+        out, done = [], set()
+        for i in issues:
+            subj = i["subject"]
+            norm = "roof:" + "~".join(sorted(subj[5:].split("~"))) if subj.startswith("roof:") else subj
+            if i["code"] in r3_gov.R08_HIGH and norm in eff:
+                adj = eff[norm]
+                if norm not in done:
+                    done.add(norm)
+                    out.append(make_issue(g, "R3_CONFLICT_ADJUDICATED", "info", norm,
+                                          f"{norm}: high conflict kept and adjudicated by {adj['adjudication_id']} "
+                                          f"({adj['decided_by']['reviewer_role']}): {adj['selected_alternative'][:200]}; "
+                                          f"residual risks {[r.get('severity') for r in adj['residual_risks']]}; reviews "
+                                          f"{adj['mandatory_reviews']}", content={"adjudication_id": adj["adjudication_id"],
+                                                                                  "original_issue": i["code"]}))
+                continue
+            out.append(i)
+        return out
 
     def _r3_summary(self, issues: list) -> dict:
         """Engine 0.17.0 (R3 B5, A5): the candidate rule set the check applied and what each rule found."""
@@ -1121,6 +1306,7 @@ class QualityChecker(Agent):
                                      f["subject"], f["message"], waivable=True, content=f,
                                      evidence_ids=f["evidence_ids"]))
         csi_impact = None
+        gov_summary = None  # engine 0.26.0 (r3_ruleset v1)
         if rules_v0107.is_v0107(self.ctx.config):  # 0.6.0 handbook v0.10.7 G2-02 / G2-03 / G2-04
             csi_cov = set()
             if csi.is_csi(self.ctx.config):  # CSI-0.1 P0-5: one coverage issue per UR a DR change touched
@@ -1138,11 +1324,24 @@ class QualityChecker(Agent):
                 usable, _ = self.usable_evidence()
                 ap1 = current_approval(self.mem, "G1")
                 env1 = self.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {}
-                for code, sev, subj, msg, waiv, content, eids in r3_audit.g2_findings(
-                        env, needs, act, excluded, {e["evidence_id"]: e for e in usable}, self.ctx.config,
-                        r3_audit.core_map(env1)) + self._r3_scope("stage2", env):
+                from .. import r3_gov
+                offered = {e["evidence_id"]: e for e in usable}
+                v1_cons = r3_gov.active(self.mem.get(r3_gov.KEY) or {}, excluded) \
+                    if r3_gov.is_v1(self.ctx.config) else []
+                found = r3_audit.g2_findings(env, needs, act, excluded, offered, self.ctx.config,
+                                             r3_audit.core_map(env1),
+                                             blocks=r3_gov.material_blocks(v1_cons, env) if v1_cons else None,
+                                             condition="B1") + self._r3_scope("stage2", env)
+                if r3_gov.is_v1(self.ctx.config):  # engine 0.26.0: C-9 constraints, lock, C-11 adjudications
+                    found, gov_summary = self._v1_g2(env, found, v1_cons, needs, excluded, offered,
+                                                     r3_audit.core_map(env1))
+                for code, sev, subj, msg, waiv, content, eids in found:
                     issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content,
-                                             evidence_ids=eids))
+                                             evidence_ids=eids,
+                                             detail=content if gov_summary is not None and code in V1_DETAIL_CODES
+                                             and isinstance(content, dict) else None))
+                if gov_summary is not None:
+                    issues = self._v1_adjudicated(g, issues, gov_summary)
             if csi.is_csi(self.ctx.config):
                 new, csi_impact = self._csi_g2(g, env, needs, act, excluded, g1_excluded, calc)
                 issues += new
@@ -1210,6 +1409,8 @@ class QualityChecker(Agent):
         if rules_r3.is_r3(self.ctx.config):
             summ["r3_candidate_rules"] = self._r3_summary(issues)
             summ["r3_deep_review"] = qc_scope.r3_deep_review(env)
+            if gov_summary is not None:  # engine 0.26.0: categories, constraints, adjudications of this check
+                summ["r3_governance_v1"] = {k: v for k, v in gov_summary.items() if k != "effective"}
         if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: descriptive matrix profile and k distribution (no quota)
             summ["matrix_profile"] = rules_v0108.matrix_profile(env, needs, act)
             ks = [r.get("score") for r in (calc or {}).get("importance_used") or []]

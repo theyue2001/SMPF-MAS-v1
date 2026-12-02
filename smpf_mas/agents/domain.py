@@ -467,7 +467,51 @@ class QFDTranslator(Agent):
                 "material_bases": list(r3_audit.MATERIAL_BASES),
                 "aspect_statuses": list(r3_audit.ASPECT_STATUS_R3),
                 "conflict_relation_types": list(r3_audit.RELATION_TYPES), "severities": list(r3_audit.SEVERITIES),
-                "candidate_ruleset": r3_audit.RULESET_ID}
+                "candidate_ruleset": r3_audit.ruleset_id(self.ctx.config), **self._r3_v1_vocab()}
+
+    def _r3_v1_vocab(self) -> dict:
+        """Engine 0.26.0 (R3-CANDIDATE-RULES-v1, C-10): the assumption-level vocabularies, both conditions alike;
+        {} in a v0 run (packets unchanged)."""
+        from .. import r3_audit, r3_gov
+        if not r3_gov.is_v1(self.ctx.config):
+            return {}
+        p = r3_audit.params(self.ctx.config)
+        return {"v1_assumptions": {
+            "justification_bases": list(r3_gov.JUSTIFICATION), "validation_types": list(r3_gov.VALIDATION_TYPES),
+            "downstream_types": list(r3_gov.DOWNSTREAM), "blocking_types": list(r3_gov.BLOCKING_TYPES),
+            "validation_statuses": list(r3_gov.VALIDATION_STATUS), "fail_states": list(r3_gov.FAIL_STATES),
+            "harm_categories": list(r3_gov.HARM_CATS), "need_fulfillment": list(r3_gov.FULFILMENT),
+            "residual_max": {"safety": p["residual_max_safety"], "privacy": p["residual_max_other"],
+                             "accessibility": p["residual_max_other"]},
+            "categories": {str(k): v for k, v in r3_gov.CATEGORY_ZH.items()}}}
+
+    @staticmethod
+    def gov_inputs(ctx) -> dict:
+        """Engine 0.26.0 (C-9, C-11): the researcher constraints and adjudications in force, for B1's translator only
+        (runtime human intervention is B1's, spec 3.7). Decisions, not evidence. Read by the workflow through the
+        coordinator's view and handed to the packet, so no agent's memory permission changes."""
+        from .. import r3_gov
+        if not r3_gov.is_v1(ctx.config) or ctx.condition_id != "B1":
+            return {}
+        view = ctx.memory.view("coordinator")
+        excl = set((view.get("workflow/exclusions") or {}).get("G2") or [])
+        cons = r3_gov.active(view.get(r3_gov.KEY) or {}, excl)
+        adjs = [a for a in (view.get(r3_gov.ADJ_KEY) or {}).values()
+                if a.get("status") not in ("revoked", "superseded")]
+        out = {}
+        if cons:
+            out["researcher_constraints"] = {
+                "note": "researcher decisions (not evidence): keep them in every revision; never cite them as evidence; "
+                        "if one cannot be kept, leave the item as it is and say why in revision_log",
+                "constraints": [{k: c.get(k) for k in ("constraint_id", "selector", "kind", "value", "text")}
+                                for c in cons]}
+        if adjs:
+            out["adjudications"] = [{"adjudication_id": a["adjudication_id"], "pair": a["pair"],
+                                     "selected_alternative": a["selected_alternative"], "rationale": a["rationale"],
+                                     "need_fulfillment": a["need_fulfillment"], "residual_risks": a["residual_risks"],
+                                     "mandatory_reviews": a["mandatory_reviews"],
+                                     "original_severity": a["prefill"]["original_severity"]} for a in adjs]
+        return out
 
     def _finish_v0107(self, env: dict) -> dict:
         if self._v0107():
@@ -478,7 +522,8 @@ class QFDTranslator(Agent):
                 env["r3_deep_review"] = r3_audit.deep_review_selection_with_needs(env, needs, self.ctx.config)
         return env
 
-    def run(self, attempt: int = 1, notes: list | None = None, scope: dict | None = None) -> int:
+    def run(self, attempt: int = 1, notes: list | None = None, scope: dict | None = None,
+            gov_inputs: dict | None = None) -> int:
         started = now_iso()
         needs = self._needs()
         ev_ids = sorted({e for n in needs for e in n["evidence_ids"]})
@@ -510,6 +555,8 @@ class QFDTranslator(Agent):
         r3 = self.r3_inputs() if v0107 else None
         if r3 is not None:
             inputs["r3"] = r3
+        if gov_inputs and self.agent_id != "single_llm":  # engine 0.26.0: B1 v1 constraints / adjudications
+            inputs.update(gov_inputs)
         if scope:  # engine 0.18.0 (R3 B6, R04): a return to this agent is bound to its revision scope
             from .. import r3_lifecycle
             inputs["revision_scope"] = r3_lifecycle.packet_scope(scope)

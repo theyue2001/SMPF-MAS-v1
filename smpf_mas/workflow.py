@@ -641,6 +641,12 @@ class Coordinator(Agent):
             allowed.add("provide_input")
         if gate in ("G1", "G2", "G3"):
             allowed.add("explicitly_not_evaluate")
+        from . import r3_gov, r3_gov_flow
+        gov_info = None
+        if r3_gov_flow.applies(self, gate):  # engine 0.26.0 (C-8, C-11)
+            if gate == "G2" and any(i["code"] in r3_gov.R08_HIGH + ("R3_ADJUDICATION_STALE",) for i in open_issues):
+                allowed.add("adjudicate_conflict")
+            gov_info = r3_gov_flow.request_info(self, st, gate)
         if retries_exhausted:
             for i in open_issues:
                 if i["severity"] == "return":
@@ -652,6 +658,8 @@ class Coordinator(Agent):
                "allowed_decisions": sorted(allowed),
                "required_inputs": sorted({i["requires_input"] for i in open_issues if i["requires_input"]}),
                "status": "open", "created_at": now_iso()}
+        if gov_info is not None:
+            req["governance"] = gov_info
         errs = validate_named("human_request", req)
         if errs:
             raise ValueError(errs)
@@ -879,6 +887,9 @@ class MASRun:
                     cls(self.ctx).run_targeted(attempt, notes, targeted["revision_version"])
                 elif targeted:
                     cls(self.ctx).run_targeted(attempt, notes, targeted["adjudication_version"])
+                elif cls is QFDTranslator and QFDTranslator.gov_inputs(self.ctx):  # engine 0.26.0 (C-9, C-11)
+                    cls(self.ctx).run(attempt, notes, scope=(st.get("r3_scope") or {}).get(stage),
+                                      gov_inputs=QFDTranslator.gov_inputs(self.ctx))
                 elif cls in (NeedStructurer, QFDTranslator) and (st.get("r3_scope") or {}).get(stage):
                     cls(self.ctx).run(attempt, notes, scope=st["r3_scope"][stage])  # engine 0.18.0 (R3 B6, R04)
                 else:
@@ -983,6 +994,9 @@ class MASRun:
             report = qc.check_g4(attempt, pr)
         st["history"].append({"at": now_iso(), "event": f"{gate} check", "attempt": attempt,
                               "decision": report["decision"]})
+        from . import r3_gov_flow
+        if r3_gov_flow.applies(self, gate):  # engine 0.26.0 (C-8): the gate's version history
+            r3_gov_flow.record_check(self, st, gate, report, qc)
         decision = report["decision"]
         self._l1_audit(qc, gate, st, report)
         if decision == "pass":
@@ -1052,12 +1066,43 @@ class MASRun:
     def _r3_return(self, gate: str, st: dict, report: dict, qc) -> bool:
         """R3 (engine 0.18.0): D04 decides whether the gate returns the output to its agent again. True = returned
         (with a revision scope, R04); False = D04 stopped the automatic revision and governance escalates to a person."""
-        from . import r3_lifecycle
+        from . import r3_gov_flow, r3_lifecycle
         stage = STAGE_OF[gate]
         key = r3_lifecycle.STAGE_KEYS[stage]
         entry = qc.mem.get_entry(key)
         env, ver = (entry or {}).get("payload") or {}, (entry or {}).get("version")
         ret = [i for i in report["issues"] if i["severity"] == "return" and i["resolution"] == "open"]
+        if r3_gov_flow.applies(self, gate):  # engine 0.26.0 (C-8): budgets, S1 / S2 / S3, T03 instead of D04 v0
+            ok, info = r3_gov_flow.auto_return(self, st, gate, report, ret)
+            self.ctx.log.event("d04_round", gate_id=gate, agent_id="coordinator",
+                               status="continue" if ok else "stop", details={"version": ver, **info,
+                                                                             "rule": "D04 v1 (C-8)"})
+            if not ok:
+                for i in ret:
+                    i["message"] += f" (C-8 stop: {'; '.join(info['reasons'])[:300]})"
+                st.setdefault("d04_stops", []).append({"gate": gate, "at": now_iso(), "decision": "v1_stop",
+                                                       "reasons": info["reasons"]})
+                return False
+            scope = r3_lifecycle.return_scope(stage, env, ver, ret, self.ctx.config, qc.mem.get)
+            scope = r3_gov_flow.unlock_scope(scope, report, stage, env)
+            st.setdefault("r3_scope", {})[stage] = scope
+            st["domain_retries"][gate] += 1
+            st["revision_notes"][stage] = [f"{i['code']} {i['subject']}: {i['message']}" for i in ret]
+            st["phase"] = stage
+            plan = self._retry_agent_plan(gate, report)
+            retry = st.setdefault("retry_agents", {})
+            if plan:
+                retry[stage] = plan
+            else:
+                retry.pop(stage, None)
+            self._l1_note_return(qc, gate, st, report)
+            self.ctx.log.event("return_to_domain_agent", gate_id=gate, agent_id="coordinator",
+                               status="return_to_domain_agent",
+                               details={"retry": st["domain_retries"][gate], "notes": st["revision_notes"][stage],
+                                        "revision_scope": {k: scope.get(k) for k in ("allowed_items", "dependent_items",
+                                                                                      "issue_keys", "locked_items")},
+                                        "rule": "D04 v1 continue / R04 scope (C-8, C-9 lock)"})
+            return True
         hist = st.setdefault("d04", {}).setdefault(gate, [])
         hist.append({"round": len(hist), "version": ver, "content_sha": r3_lifecycle.content_sha(env),
                      "open": sorted({r3_lifecycle.issue_key(stage, i) for i in ret}),
@@ -1354,6 +1399,16 @@ class MASRun:
                     open_issues=list(open_ids.values()),
                     authorised=tuple(sorted({str(i["subject"]) for i in named
                                              if i["code"] == r3_lifecycle.OUT_OF_SCOPE})))
+        from . import r3_gov_flow
+        gov_plan = None  # engine 0.26.0 (R3-CANDIDATE-RULES-v1, B1): C-8 budget, C-9, C-10c, C-11 - validated first
+        if r3_gov_flow.applies(self, gate) and dec["decision"] != "pause":
+            try:
+                gov_plan = r3_gov_flow.person_plan(self, st, req, dec, open_ids)
+            except r3_gov_flow.GovRefusal as exc:
+                raise DecisionError(str(exc)) from exc
+            confirmable = [i for i in confirmable if i not in set(gov_plan["unconfirm"])]
+        elif dec["decision"] == "adjudicate_conflict":
+            raise DecisionError("adjudicate_conflict exists only in an r3_ruleset v1 run of condition B1 at G2 (C-11)")
         decisions = list(human.get("human/decisions") or [])
         human.put("human/decisions", decisions + [dec])
         self.ctx.log.event("human_decision", gate_id=gate, status=dec["decision"], decision=dec["decision"],
@@ -1363,6 +1418,8 @@ class MASRun:
                                     "rationale": dec["rationale"], "issue_ids": dec.get("issue_ids"), "channel": dec.get("channel"),
                                     "provenance": dec["provenance"],
                                     "subjects": dec.get("subjects"), "target_stage": dec.get("target_stage")})
+        if gov_plan is not None:
+            r3_gov_flow.apply_plan(self, st, req, dec, gov_plan)
         if dec["decision"] == "pause":
             req["status"] = "paused"
             reqs[req["request_id"]] = req
@@ -1448,7 +1505,30 @@ class MASRun:
                                   "request_id": req["request_id"]})
             coord.save(st)
             return st
-        if dec["decision"] == "request_revision":
+        adj = (gov_plan or {}).get("adjudication")
+        if dec["decision"] == "adjudicate_conflict" and adj and adj["implementation"] == "revise":
+            from . import r3_lifecycle  # C-11: the targeted implementation, bound to the pair (R04)
+            qmem = QualityChecker(self.ctx).mem
+            entry = qmem.get_entry("stage2/requirements")
+            named = [i for i in req["issues"] if i["code"] in ("R3_CONFLICT_HIGH", "ROOF_HIGH_RISK",
+                                                                "R3_CONFLICT_SEVERITY_FLOOR", "R3_ADJUDICATION_STALE")
+                     and "~".join(sorted(i["subject"][5:].split("~"))) == adj["pair"]]
+            scope = r3_lifecycle.return_scope("stage2", entry["payload"] or {}, entry["version"], named,
+                                              self.ctx.config, qmem.get, open_issues=list(open_ids.values()))
+            st.setdefault("r3_scope", {})["stage2"] = scope
+            st["revision_notes"]["stage2"] = [f"adjudication {adj['adjudication_id']} of {adj['pair']} by "
+                                              f"{adj['decided_by']['reviewer_role']}: implement the selected "
+                                              f"alternative: {adj['selected_alternative']}. Rationale: "
+                                              f"{adj['rationale']}. Keep the conflict record (severity "
+                                              f"{adj['prefill']['original_severity']}), record the residual risks and "
+                                              "the declared need fulfilment in coverage; never lower the severity"]
+            (st.get("retry_agents") or {}).pop("stage2", None)
+            st["phase"] = "stage2"
+            self.ctx.log.event("r3_revision_scope_bound", gate_id=gate, agent_id="coordinator", status="bound",
+                               details={"by": "C-11 adjudication", "request_id": req["request_id"],
+                                        "adjudication_id": adj["adjudication_id"],
+                                        **{k: scope[k] for k in ("allowed_items", "dependent_items", "issue_keys")}})
+        elif dec["decision"] == "request_revision":
             st.pop("targeted_revision", None)  # a full revision re-runs the whole stage
             target = dec.get("target_stage") or STAGE_OF[gate]
             notes = [f"reviewer: {dec['rationale']}"] + list((dec.get("payload") or {}).get("notes", []))
