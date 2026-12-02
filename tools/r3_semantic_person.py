@@ -18,6 +18,11 @@ ends with `release-run`, so the package's next orchestrating session can own the
         (the registered generator writes its file into the run; nothing is imported)
     python tools/r3_semantic_person.py webimport --out <evidence> --file <X02 the website exported> [--advance]
         (website live-run import, 2026-12-01: the website X02 carries the generator's values unchanged)
+    python tools/r3_semantic_person.py relay    --out <evidence> --request REQ-.. --decision request_revision \\
+        --stage stage2 --issue-ids a b --rationale "..." --instruction-file <verbatim message> --received-at <ISO>
+        (2026-12-02: a researcher's decision relayed by the user in chat. Recorded as a transcription quoting that
+        message, reviewer_role researcher, reviewer_id researcher-relayed-in-chat; not SIMULATED, never a simulated
+        role, and never in a researcher's name: Claude Code cannot verify who the researcher is)
 """
 from __future__ import annotations
 
@@ -74,13 +79,42 @@ def decision(a, kind: str) -> list:
     return [engine(*args)]
 
 
+RELAY_REVIEWER_ID = "researcher-relayed-in-chat"
+
+
+def relay(a) -> list:
+    """A researcher's decision the user relayed in chat (2026-12-02): the decision and its direction are the
+    researcher's, Claude Code only transcribes them. No SIMULATED prefix, no simulated_* role, no name."""
+    out = Path(a.out).resolve()
+    rd = run_dir(out, a.cond)
+    args = ["decide", rd, "--request", a.request, "--decision", a.decision, "--reviewer-id", RELAY_REVIEWER_ID,
+            "--reviewer-role", "researcher", "--channel", "claude_code_transcription",
+            "--instruction-file", str(Path(a.instruction_file).resolve()), "--instruction-source", "chat_message",
+            "--instruction-received-at", a.received_at, "--transcriber",
+            "Claude Code (R3 operator session, outside the package)", "--rationale", a.rationale]
+    if a.decision == "request_revision":
+        args += ["--target-stage", a.stage]
+    if a.issue_ids:
+        args += ["--issue-ids", *a.issue_ids]
+    return [engine(*args)]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("accept", "revise", "pause", "consensus", "advance", "simreview", "simgen", "webimport"):
+    for name in ("accept", "revise", "pause", "consensus", "advance", "simreview", "simgen", "webimport", "relay"):
         s = sub.add_parser(name)
         s.add_argument("--out", required=True)
         s.add_argument("--cond", default="B1", choices=("A", "B1"))
+        if name == "relay":  # a researcher's decision relayed in chat, transcribed verbatim (not simulated)
+            s.add_argument("--request", required=True)
+            s.add_argument("--decision", required=True,
+                           choices=("accept", "request_revision", "explicitly_not_evaluate", "pause"))
+            s.add_argument("--stage", default="stage2", choices=("stage1", "stage2", "stage3"))
+            s.add_argument("--issue-ids", nargs="+")
+            s.add_argument("--rationale", required=True)
+            s.add_argument("--instruction-file", required=True, help="the relayed message, verbatim")
+            s.add_argument("--received-at", required=True, help="when the relayed message was received (ISO)")
         if name == "simreview":  # a SIMULATED mandatory review the researcher explicitly authorized for this run
             s.add_argument("--requirement", required=True)
             s.add_argument("--category", required=True, choices=("safety", "privacy", "accessibility", "regulatory"))
@@ -115,6 +149,8 @@ def main(argv=None) -> int:
         res = decision(a, "request_revision")
     elif a.cmd == "pause":
         res = decision(a, "pause")
+    elif a.cmd == "relay":
+        res = relay(a)
     elif a.cmd == "simreview":
         args = ["safety-review", rd, "--requirement", a.requirement, "--category", a.category, "--outcome", a.outcome,
                 "--reviewer-id", "SIMULATED-claude-code", "--reviewer-role", "simulated_safety_reviewer",
