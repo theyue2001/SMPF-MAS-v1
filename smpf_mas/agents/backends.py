@@ -305,11 +305,16 @@ def _sanitize(schema: dict) -> dict:
     s = {k: copy.deepcopy(v) for k, v in schema.items() if k not in _DROP}
     if isinstance(s.get("type"), list):
         types, enum = s.pop("type"), s.pop("enum", None)
+        # engine 0.26.2 (build12b): an object-or-null field keeps its fields on the object alternative (before, the
+        # object alternative was closed with no fields, so only null or {} could be written)
+        obj = {k: s.pop(k) for k in ("properties", "required") if k in s} if "object" in types else {}
         alts = []
         for t in types:
             alt = {"type": t}
             if enum is not None and t != "null":
                 alt["enum"] = [e for e in enum if e is not None]
+            if t == "object":
+                alt.update(obj)
             alts.append(alt)
         s["anyOf"] = alts
     if "properties" in s:

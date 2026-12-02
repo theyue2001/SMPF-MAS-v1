@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.26.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.26.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -330,6 +330,11 @@ ENGINE_VERSION = "0.26.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.26.1 build11 finding (labels only): the release record's formal-eligibility reason, the
                           # R04 revision scope's rule label, the stage-1 packet's inputs.r3.candidate_ruleset and the
                           # FORMAL refusal message name the run's own ruleset (v1 runs said v0); v0 output unchanged.
+                          # 0.26.2 build12b finding: stage2_output r3_assumptions declared harm_if_wrong, safeguard,
+                          # residual_risk, requirement_effect and validation_plan as bare ["object","null"]; the packet
+                          # contract closes every object, so the agents' schema allowed only null or {} and the C-10
+                          # harm / safeguard record could not be written. The five objects now list their fields (no
+                          # "required": the engine's own checks report what is missing). v0 schemas unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

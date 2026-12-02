@@ -506,6 +506,43 @@ class RulesetLabels(unittest.TestCase):
             self.assertIn(f"({rid}, candidate)", scope["rule"])
 
 
+class PacketSchemaV1(unittest.TestCase):
+    def test_no_unfillable_object_in_any_packet_schema(self):  # engine 0.26.2 (build12b finding)
+        from smpf_mas.agents import backends as b
+
+        def closed_empty(s, p, out):
+            if isinstance(s, dict):
+                if s.get("type") == "object" and s.get("additionalProperties") is False and not s.get("properties"):
+                    out.append(p)
+                for k, v in s.items():
+                    closed_empty(v, f"{p}/{k}", out)
+            elif isinstance(s, list):
+                for i, v in enumerate(s):
+                    closed_empty(v, f"{p}[{i}]", out)
+        for rv in ("v0.10", "v0.10.8", "v0.10.8+R-v0.10.10+R3", "v0.10.8+R-v0.10.10+R3+GOV1"):
+            for task in b.TASKS:
+                try:
+                    sch = b.llm_output_schema(task, rv)
+                except ValueError:
+                    continue
+                out = []
+                closed_empty(sch, "", out)
+                self.assertEqual(out, [], (rv, task))
+
+    def test_assumption_objects_carry_the_fields_the_engine_reads(self):
+        from smpf_mas.agents import backends as b
+        a = b.llm_output_schema("translate_qfd", "v0.10.8+R-v0.10.10+R3+GOV1")["properties"]["dr_details"]["items"][
+            "properties"]["r3_assumptions"]["items"]["properties"]
+        want = {"harm_if_wrong": {"categories", "description", "affected_parties"},
+                "safeguard": {"mechanism", "fail_state", "activation", "depends_on", "undecided_parameters", "basis"},
+                "residual_risk": {"description", "severity"},
+                "requirement_effect": {"evaluable_as_stated", "meaningful_if_fails", "need_fulfillment_with_safeguard"},
+                "validation_plan": {"direction", "responsible_role", "timing"}}
+        for k, keys in want.items():
+            obj = [x for x in a[k]["anyOf"] if x.get("type") == "object"][0]
+            self.assertEqual(set(obj["properties"]), keys, k)
+
+
 class ConcernsC8(unittest.TestCase):
     def test_concern_identity_and_change_classes(self):  # T8-01, T8-02
         same = {r3_gov.concern("stage2", c, "DR10") for c in ("R3_ASSUMPTION_MATERIAL_UNRESOLVED", "R3_SELF_RECLASSIFY",
