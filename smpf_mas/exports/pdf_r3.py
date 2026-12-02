@@ -86,8 +86,12 @@ def r3_pages(p, data: dict) -> None:
     y = p.table(24, y, [50, 110, 90, 60, W - 48 - 650, 150, 150, 40],
                 ["UR", "子面向", "DR", "覆蓋", "理由", "剩餘缺口", "改善方案", "阻擋"],
                 rows or [["—", MISSING, "", "", "", "", "", ""]], title, size=7.5) - 12
+    from ..r3_export import adjudicated_pairs  # engine 0.26.0 (D-12)
+    adj = adjudicated_pairs(data.get("governance_v1"))
     rows = [[x["conflict_id"], f"{x['requirement_a']}～{x['requirement_b']}", x["relation_type"],
-             x.get("roof_correlation") or "—", x.get("severity") or "—", x.get("severity_rationale") or "—",
+             x.get("roof_correlation") or "—",
+             (x.get("severity") or "—") + ("（已裁決）" if "~".join(sorted((x["requirement_a"], x["requirement_b"])))
+                                           in adj else ""), x.get("severity_rationale") or "—",
              x.get("mitigation") or "—", x.get("residual_risk") or "—"] for x in a.get("conflicts") or []]
     p.table(24, y, [80, 90, 80, 90, 50, W - 48 - 690, 170, 130],
             ["衝突", "DR 對", "關係", "屋頂相關", "嚴重度", "分級理由", "緩解／替代", "剩餘風險"],

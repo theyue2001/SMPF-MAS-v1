@@ -197,6 +197,38 @@ def rating_summary(v, s5: list, s10: list) -> dict:
 
 
 # ---------------------------------------------------------------- gather
+def governance_for(v, info: dict) -> dict | None:
+    """Engine 0.26.0 (D-12, r3_ruleset v1, B1): the researcher's decision records for display, kept apart from the
+    evidence: constraints (C-9) and adjudications (C-11) with the state the latest G2 check gave them. None elsewhere."""
+    from . import r3_gov
+    if not r3_gov.is_v1(info.get("config")) or info.get("condition_id") != "B1":
+        return None
+    rep = v.get("gate/G2/report") or {}
+    states = {a["adjudication_id"]: a for a in ((rep.get("summary") or {}).get("r3_governance_v1") or {})
+              .get("adjudications") or []}
+    cons = [{"constraint_id": c["constraint_id"], "kind": c["kind"], "selector": c["selector"],
+             "status": c.get("status"), "text": c["text"], "role": (c.get("authority") or {}).get("reviewer_role"),
+             "simulated": bool((c.get("authority") or {}).get("simulated")), "source": c.get("source")}
+            for c in (v.get(r3_gov.KEY) or {}).values()]
+    adjs = [{"adjudication_id": a["adjudication_id"], "pair": a["pair"],
+             "selected_alternative": a["selected_alternative"], "rationale": a["rationale"],
+             "need_fulfillment": a["need_fulfillment"], "residual_risks": a["residual_risks"],
+             "mandatory_reviews": a["mandatory_reviews"], "status": a.get("status"),
+             "state": (states.get(a["adjudication_id"]) or {}).get("state") or a.get("status"),
+             "role": a["decided_by"]["reviewer_role"], "simulated": bool(a["decided_by"].get("simulated")),
+             "original_severity": a["prefill"]["original_severity"]}
+            for a in (v.get(r3_gov.ADJ_KEY) or {}).values()]
+    return {"ruleset_id": r3_gov.RULESET_V1, "constraints": sorted(cons, key=lambda c: c["constraint_id"]),
+            "adjudications": sorted(adjs, key=lambda a: a["adjudication_id"]),
+            "note": "研究者決定（非實證證據）：限制與裁決是決定紀錄，不是 Evidence；原衝突保留、不降級"}
+
+
+def adjudicated_pairs(gov: dict | None) -> dict:
+    """{'DRa~DRb': adjudication} of the adjudications in force (display)."""
+    return {a["pair"]: a for a in (gov or {}).get("adjudications") or []
+            if a.get("state") == "adjudicated" and a.get("status") not in ("revoked", "superseded")}
+
+
 def gather(run_dir) -> dict:
     """Everything the R3 export layer shows, from one read of the run."""
     from .baseline import is_baseline_run
@@ -256,7 +288,7 @@ def gather(run_dir) -> dict:
                "stage_status": _stage_status(legal, rel, st, stage_env),
                "contains_simulated": ratings["simulated"] or _simulated_decisions(v)
                or bool(rel.get("simulated_mandatory_reviews")),
-               "log_files": _log_files(run_dir)}
+               "log_files": _log_files(run_dir), "governance_v1": governance_for(v, info)}
         return out
     finally:
         run.ctx.memory.close()

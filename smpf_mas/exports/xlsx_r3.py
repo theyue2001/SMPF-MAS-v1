@@ -6,6 +6,8 @@ missing, never invented; ranks appear only when the release is complete (R10, V-
 """
 from __future__ import annotations
 
+import json
+
 from openpyxl.styles import Font
 
 from .. import r3_export as rx
@@ -218,9 +220,15 @@ def record_sheets(wb, data: dict) -> None:
     header(ws, 2, ["衝突", "DR A", "DR B", "情境", "關係類型", "屋頂相關", "嚴重度", "分級理由", "Evidence ID",
                    "反證 Evidence ID", "緩解", "替代方案", "剩餘風險", "覆核", "議題"])
     rows = a.get("conflicts") or []
+    from ..r3_export import adjudicated_pairs  # engine 0.26.0 (D-12): an adjudicated conflict stays, labelled
+    adj = adjudicated_pairs(data.get("governance_v1"))
     for i, x in enumerate(rows, 3):
+        pk = "~".join(sorted((x["requirement_a"], x["requirement_b"])))
+        sev = x.get("severity") or "—"
+        if pk in adj:
+            sev = f"{sev}（已裁決 {adj[pk]['adjudication_id']}）"
         row(ws, i, [x["conflict_id"], x["requirement_a"], x["requirement_b"], x.get("context") or "—",
-                    x["relation_type"], x.get("roof_correlation") or "—", x.get("severity") or "—",
+                    x["relation_type"], x.get("roof_correlation") or "—", sev,
                     x.get("severity_rationale") or "—", _ids(x["evidence_ids"]), _ids(x["counterevidence_ids"]),
                     x.get("mitigation") or "—", x.get("alternatives") or "—", x.get("residual_risk") or "—",
                     x.get("review_ref") or "—", x.get("issue_id") or "—"])
@@ -313,9 +321,45 @@ def record_sheets(wb, data: dict) -> None:
     widths(ws, [8, 8, 10, 8, 8, 8, 10, 12, 14, 12, 12, 12] + [10] * 10)
 
 
+def governance_sheet(wb, data: dict) -> None:
+    """Engine 0.26.0 (D-12, r3_ruleset v1, B1): the researcher's decisions, kept apart from the evidence sheets."""
+    gov = data.get("governance_v1")
+    if not gov:
+        return
+    ws = wb.create_sheet("R3研究者決定（非實證）")
+    ws["A1"] = ("研究者決定（非實證證據）：決定限制（C-9）與高衝突裁決（C-11）是決定紀錄，不是 Evidence。"
+                "被裁決的衝突保留原嚴重度，不刪除、不隱藏。" + gov["ruleset_id"])
+    ws["A1"].font = Font(bold=True)
+    header(ws, 2, ["限制", "類型", "選擇", "狀態", "原文", "決定者角色", "模擬", "來源"])
+    i = 2
+    for c in gov["constraints"]:
+        i += 1
+        row(ws, i, [c["constraint_id"], c["kind"], json.dumps(c["selector"], ensure_ascii=False), c["status"],
+                    c["text"], c["role"] or "—", "SIMULATED" if c["simulated"] else "否",
+                    json.dumps(c["source"], ensure_ascii=False) if c.get("source") else "—"])
+    if not gov["constraints"]:
+        i += 1
+        row(ws, i, ["—", "無限制"])
+    i += 2
+    header(ws, i, ["裁決", "DR 對", "原嚴重度", "選定取捨", "理由", "需求滿足", "殘餘風險", "強制覆核", "狀態",
+                   "決定者角色", "模擬"])
+    for x in gov["adjudications"]:
+        i += 1
+        row(ws, i, [x["adjudication_id"], x["pair"], x["original_severity"], x["selected_alternative"], x["rationale"],
+                    "；".join(f"{n['need_id']} {n['status']}" + (f"（未滿足：{n.get('unmet')}）" if n.get("unmet") else "")
+                             for n in x["need_fulfillment"]),
+                    "；".join(f"{r.get('severity')}：{r.get('description')}" for r in x["residual_risks"]),
+                    _ids(x["mandatory_reviews"]), x["state"], x["role"] or "—",
+                    "SIMULATED" if x["simulated"] else "否"])
+    if not gov["adjudications"]:
+        row(ws, i + 1, ["—", "無裁決"])
+    widths(ws, [18, 22, 26, 14, 50, 16, 10, 30, 12, 12, 10])
+
+
 def r3_sheets(wb, data: dict, front: int = 1) -> None:
     front_sheets(wb, data, front)
     record_sheets(wb, data)
+    governance_sheet(wb, data)
 
 
 # stored legacy statements (written into a run's records before R3) that name the design team's method decision; under

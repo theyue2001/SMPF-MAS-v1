@@ -280,6 +280,20 @@ class B1V1(V1Flows):
                          ["design_direction", "keep_trace", "no_auto_downgrade"])
         self.assertTrue(self.events(run, "r3_adjudication_effective"))
         self.assertFalse([r for r in run.requests() if r["gate_id"] == "G2"])  # the adjudication alone let G2 pass
+        from openpyxl import Workbook
+        from smpf_mas import r3_export
+        from smpf_mas.exports import xlsx_r3
+        run.close()
+        data = r3_export.gather(run.run_dir)  # D-12 display: decisions apart from evidence, conflict kept
+        self.assertEqual([a["state"] for a in data["governance_v1"]["adjudications"]], ["adjudicated"])
+        wb = Workbook()
+        xlsx_r3.r3_sheets(wb, data)
+        self.assertIn("R3研究者決定（非實證）", wb.sheetnames)
+        sev = [c.value for r in wb["R3衝突與負向影響"].iter_rows() for c in r if isinstance(c.value, str)
+               and "已裁決" in c.value]
+        self.assertTrue(sev and sev[0].startswith("high（已裁決 ADJ-"), sev)
+        from smpf_mas.runs import open_run
+        run = open_run(run.run_dir)
         self.assertNotEqual(st["phase"], "G2", st)
         self.assertFalse([e for e in self.events(run, "gate_check") if e.get("gate_id") == "G2"
                           and "R3_CONSTRAINT_RULE_CONFLICT" in (e["details"].get("open_issue_codes") or [])])
