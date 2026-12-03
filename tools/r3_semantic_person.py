@@ -98,6 +98,8 @@ def relay(a) -> list:
         args += ["--target-stage", a.stage]
     if a.issue_ids:
         args += ["--issue-ids", *a.issue_ids]
+    if getattr(a, "payload", None):  # 2026-12-03 (R-7): e.g. notes the transcriber attaches, labelled as such
+        args += ["--payload", str(Path(a.payload).resolve())]
     return [engine(*args)]
 
 
@@ -117,6 +119,7 @@ def main(argv=None) -> int:
             s.add_argument("--rationale", required=True)
             s.add_argument("--instruction-file", required=True, help="the relayed message, verbatim")
             s.add_argument("--received-at", required=True, help="when the relayed message was received (ISO)")
+            s.add_argument("--payload", help="JSON decision payload (notes, assumption_confirmations, ...)")
         if name == "simreview":  # a SIMULATED mandatory review the researcher explicitly authorized for this run
             s.add_argument("--requirement", required=True)
             s.add_argument("--category", required=True, choices=("safety", "privacy", "accessibility", "regulatory"))
