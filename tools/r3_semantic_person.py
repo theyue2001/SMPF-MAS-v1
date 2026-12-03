@@ -146,6 +146,9 @@ def main(argv=None) -> int:
                                                                     "the evidence; must exist)")
         if name == "export":
             s.add_argument("--dest", required=True, help="output directory for the exported files")
+            s.add_argument("--diagnostic", action="store_true",
+                           help="engine export --diagnostic: a run still in progress gets the labelled IN_PROGRESS "
+                                "copy (no X05 seal, not a deliverable); build15, 2026-12-03")
         if name == "simreview":  # a SIMULATED mandatory review the researcher explicitly authorized for this run
             s.add_argument("--requirement", required=True)
             s.add_argument("--category", required=True, choices=("safety", "privacy", "accessibility", "regulatory"))
@@ -194,7 +197,7 @@ def main(argv=None) -> int:
         res = [engine("r3-stop", rd, "--reason", "researcher_stop", "--by",
                       "researcher (relayed in chat; transcribed by Claude Code)", "--note", note)]
     elif a.cmd == "export":
-        res = [engine("export", rd, "--out", str(Path(a.dest).resolve()))]
+        res = [engine("export", rd, "--out", str(Path(a.dest).resolve()), *(["--diagnostic"] if a.diagnostic else []))]
     elif a.cmd == "simreview":
         args = ["safety-review", rd, "--requirement", a.requirement, "--category", a.category, "--outcome", a.outcome,
                 "--reviewer-id", "SIMULATED-claude-code", "--reviewer-role", "simulated_safety_reviewer",
