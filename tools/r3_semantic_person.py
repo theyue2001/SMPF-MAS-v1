@@ -28,6 +28,9 @@ ends with `release-run`, so the package's next orchestrating session can own the
         quotes the decision; no decision is recorded on the open request)
     python tools/r3_semantic_person.py export --out <evidence> --cond B1 --dest <dir>
         (the legal results of a stopped run: _PARTIAL / _BLOCKED files, no ranks, X05 sealed in the run)
+    --engine-root <package root>  (any step; 2026-12-03, build15 terminations: run the engine copy the run was built
+        with, e.g. a 0.27.x package, instead of the repository's newer engine, so the appended records carry the run's
+        own engine version)
 """
 from __future__ import annotations
 
@@ -47,9 +50,20 @@ WEB_IMPORTED_BY = ("Claude Code（R3 套件外操作工作階段）依 CLAUDE.md
 PREFIX = "SIMULATED 開發測試決定（不是研究者的決定，不得作正式依據）。"
 
 
+ENGINE_ROOT = [REPO]  # --engine-root replaces it for one call of this tool
+WORK_DIR = [REPO]
+
+
 def engine(*args) -> dict:
-    p = subprocess.run([sys.executable, "-m", "smpf_mas", *args], cwd=REPO, capture_output=True, text=True,
-                       timeout=600)
+    """The engine of this repository, or with --engine-root the engine copy of that folder. The copy is imported
+    through PYTHONPATH from a working directory outside the package (the evidence folder): the operator acts from
+    outside the package, as for every other person-side step; the engine resolves its own files from its module."""
+    import os
+    env = dict(os.environ)
+    if ENGINE_ROOT[0] != REPO:
+        env["PYTHONPATH"] = str(ENGINE_ROOT[0])
+    p = subprocess.run([sys.executable, "-m", "smpf_mas", *args], cwd=WORK_DIR[0], env=env, capture_output=True,
+                       text=True, timeout=600)
     try:
         out = json.loads(p.stdout) if p.stdout.strip() else None
     except ValueError:
@@ -158,8 +172,12 @@ def main(argv=None) -> int:
         if name in ("consensus", "simgen"):
             s.add_argument("--step", required=True, choices=("5", "10"))
             s.add_argument("--seed", required=True)
+    ap.add_argument("--engine-root", default=None, help="run the engine copy of this folder (e.g. the run's package)")
     a = ap.parse_args(argv)
     out = Path(a.out).resolve()
+    if a.engine_root:
+        ENGINE_ROOT[0] = Path(a.engine_root).resolve()
+        WORK_DIR[0] = out
     rd = run_dir(out, a.cond)
     if a.cmd == "accept":
         res = decision(a, "accept")
