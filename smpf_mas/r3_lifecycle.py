@@ -566,19 +566,25 @@ def r3_status(item: dict) -> str:
 def ledger_records(ledger: dict, final_state: str) -> list[dict]:
     """X05 issue_records from condition A's self-check ledger {stage: {history, issues}}: an issue fixed by a changed
     subject and absent at the next self-check plus hard validation is verified; one that vanished while its subject
-    stayed the same is a disappearance, never a fix (R10)."""
+    stayed the same is a disappearance, never a fix (R10). Engine 0.28.0 (R-A1): an issue A handed over with stays
+    unresolved, non-blocking, with the handover rule as its exception basis (never a person's acceptance)."""
+    from .r3_a_handover import BASIS
     rows = []
     for stage, led in sorted((ledger or {}).items()):
         hist = led.get("history") or []
         meta = led.get("issues") or {}
+        handed = {x["issue_key"]: x for x in ((led.get("handover") or {}).get("limitations") or [])}
         for key in sorted({k for h in hist for k in h["open"]}):
             rounds = [h for h in hist if key in h["open"]]
             first, last_open = rounds[0], rounds[-1]
             later = [h for h in hist if h["round"] > last_open["round"]]
             m = meta.get(key) or {}
+            ho = handed.get(key) if not later else None
             if not later:
                 status = "unresolved" if final_state in TERMINAL else "pending_revision"
                 rv, vref, res = None, None, None
+                if ho:
+                    res = f"handed over as an unresolved limitation (tier {ho['tier']}); not corrected"
             else:
                 nxt = later[0]
                 subj_before = (last_open.get("subjects") or {}).get(key)
@@ -590,13 +596,13 @@ def ledger_records(ledger: dict, final_state: str) -> list[dict]:
                     "no longer reported although the subject is unchanged"
             rows.append({"issue_id": sha256_obj(key)[:16], "status": status,
                          "original_version": f"{STAGE_KEYS[stage]}@v{first['version']}", "revised_version": rv,
-                         "verification_ref": vref, "blocking": m.get("severity") != "info",
+                         "verification_ref": vref, "blocking": m.get("severity") != "info" and not ho,
                          "reason": (m.get("message") or key)[:500], "original_problem": m.get("message"),
                          "evidence_ids": list(m.get("evidence_ids") or []), "affected_ids": [m.get("subject")] if
                          m.get("subject") else [], "severity": m.get("severity"),
                          "responsible_role": "single_llm", "authorized_scope": "self-check revision (R04, A)",
                          "verified_by": "single_llm self-check + shared validation" if status == "verified_corrected"
-                         else None, "verification_result": res, "exception_basis": None})
+                         else None, "verification_result": res, "exception_basis": BASIS if ho else None})
     return rows
 
 
@@ -662,6 +668,7 @@ def release(condition: str, state: dict, reviews: list, config: dict | None, sim
                       "reviewer's review")
     return {"condition": condition, "analysis_status": analysis, "reasons": reasons,
             "simulated_mandatory_reviews": len(sim_reviews),
+            "a_handover_limitations": list(state.get("a_handover") or []),  # engine 0.28.0 (R-A1); [] for B1
             "ranks_publishable": analysis == "complete",
             "legal_stages": list(state.get("legal_stages") or []), "stop": stop or None,
             "product_validation": "not_validated",

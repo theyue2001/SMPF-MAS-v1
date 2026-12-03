@@ -467,6 +467,20 @@ class BaselineRun:
                 if dec["decision"] == "T01":
                     sc["phase"] = "done"
                     break
+                from . import r3_a_handover
+                if dec["decision"] == "BUDGET" and r3_a_handover.enabled(ctx.config):  # engine 0.28.0 (R-A1)
+                    ho = r3_a_handover.decide(issues)
+                    ctx.log.event("r3_a_handover", stage=stage, agent_id="revision_control",
+                                  status="handover" if ho["allowed"] else "stop",
+                                  details={"rule": r3_a_handover.RULE_ID, "round": sc["round"], "version": ver,
+                                           "tiers": ho["tiers"], "blocking": ho["blocking"],
+                                           "budget_reason": dec["reason"]})
+                    if ho["allowed"]:
+                        sc["handover"] = {"rule": r3_a_handover.RULE_ID, "round": sc["round"], "version": ver,
+                                          "budget_reason": dec["reason"],
+                                          "limitations": r3_a_handover.limitations(issues, ho["tiers"])}
+                        sc["phase"] = "done"
+                        break
                 if dec["decision"] in r3_lifecycle.STOP_OF:
                     raise _Stop(stage, r3_lifecycle.STOP_OF[dec["decision"]], dec["reason"], dec["keys"])
                 sc["pending_issues"] = issues

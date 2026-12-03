@@ -76,6 +76,9 @@ def release_for(run, base: bool) -> dict:
     cons = (v.get("human/consensus") or {}).get("imports") or []
     state = {"status": st["status"], "stop": st.get("stop"), "legal_stages": st.get("legal_stages"),
              "error": st.get("error"), "failed_stage": st.get("failed_stage")}
+    if base:  # engine 0.28.0 (R-A1): the limitations A handed over with
+        from .r3_a_handover import run_limitations
+        state["a_handover"] = run_limitations(st.get("self_check"))
     if st["status"] == "completed":
         state["legal_stages"] = list(STAGES)
     return r3_lifecycle.release(run.ctx.condition_id, state, reviews, run.ctx.config,
@@ -516,6 +519,8 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                                                          if data["contains_simulated"] else "")
                  + (f"；{rel['simulated_mandatory_reviews']} 項強制覆核是 SIMULATED_SAFETY_REVIEW 模擬值，不是具名覆核者的覆核"
                     if rel.get("simulated_mandatory_reviews") else "")
+                 + (f"；A 依事前登記的交棒規則 R-A1 帶著 {len(rel['a_handover_limitations'])} 項未解限制交棒（A 自判，"
+                    "未經獨立檢核，未經人接受；見 issue_records）" if rel.get("a_handover_limitations") else "")
                  + f"；候選規則 {data['ruleset']['ruleset_id']} 未凍結") if dev else None,
         "sealed_at": now,
         "release": {"analysis_status": rel["analysis_status"], "product_validation_status": "not_validated",

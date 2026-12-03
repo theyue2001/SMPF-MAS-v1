@@ -2,6 +2,14 @@
 
 2026-12-03｜DEVELOPMENT｜`allow_formal_run=false`｜依據：研究者〈R3 Build14 Review and Consolidated G1 Resolution〉第 1 節（RD-R3-B14-REVIEW-20261203；逐字見 `proposal_c8_c10/BUILD14_REVIEW_G1_RESOLUTION_VERBATIM_20261203.txt`）
 
+> **狀態：已核定（2026-12-03，RD-R3-CC05-20261203）。** 研究者回覆：「R-1～R-6 確認，B-1～B-6 全部採用，R-A1 採用」（逐字見 `proposal_c8_c10/B14_REVIEW_DECISIONS_VERBATIM_20261203.txt`）。
+> - 中文譯文照 2.1 節，用「使用洗衣服務」；
+> - B-1～B-6 由【開發端擬稿】改為研究者採用的條款；
+> - 依 R-6 已建新案例版本 `tests/fixtures/r3_semantic/SYN_R3_LAUNDRY_RCC4.json`：CC01～CC04 與 RCC3 逐字相同，新增 CC05（英文原文、核定譯文、例子、使用說明、B-1～B-6）；
+> - 下一個 build 仍未建，要等 D-17 等其餘決定。
+>
+> 以下為送核定時的原文，保留不改。
+
 **研究者核定之前：** 不建新的案例版本，不改案例檔，也不建新的 build（研究者指示「Do not immediately create another build」）。
 
 **判準的用途：** 只用來分類一個需求是否為核心。判準不是實證證據，也不是重要度分數。

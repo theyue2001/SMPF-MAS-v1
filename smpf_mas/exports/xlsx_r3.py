@@ -11,6 +11,7 @@ import json
 from openpyxl.styles import Font
 
 from .. import r3_export as rx
+from ..r3_a_handover import BASIS_ZH
 from ..r3_lifecycle import R3_STATUS_ZH
 from .xlsx import _header as header
 from .xlsx import _row as row
@@ -63,6 +64,10 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
             ("候選規則", f"{data['ruleset']['ruleset_id']}（{data['ruleset']['status']}；參數 sha256 "
                      f"{data['ruleset']['params_sha256'][:16]}…；研究者於 RG 測試後凍結）"),
             ("case_id／run_id／條件", f"{data['case_id']}／{data['run_id']}／{data['condition']}")]
+    lim = rel.get("a_handover_limitations") or []
+    if lim:  # engine 0.28.0 (R-A1)
+        rows.append(("A 交棒限制（R-A1）", f"{len(lim)} 項；" + BASIS_ZH + "：" + "；".join(
+            f"{x['stage']} {x['code']}（{x['tier']}）{x.get('subject') or ''}" for x in lim)))
     stop = rel.get("stop")
     if stop:
         rows.append(("停止紀錄", f"{stop.get('reason')}｜階段 {stop.get('stage')}｜{stop.get('detail') or ''}"

@@ -42,6 +42,11 @@ def r3_pages(p, data: dict) -> None:
                                for r in rel["mandatory_reviews"]) or "無強制覆核標籤"],
             ["排序政策", rx.POLICY_ZH],
             ["候選規則", f"{data['ruleset']['ruleset_id']}（{data['ruleset']['status']}，研究者於 RG 測試後凍結）"]]
+    lim = rel.get("a_handover_limitations") or []
+    if lim:  # engine 0.28.0 (R-A1)
+        from ..r3_a_handover import BASIS_ZH
+        rows.append(["A 交棒限制（R-A1）", f"{len(lim)} 項；{BASIS_ZH}：" + "；".join(
+            f"{x['stage']} {x['code']}（{x['tier']}）{x.get('subject') or ''}" for x in lim)])
     if rel.get("stop"):
         s = rel["stop"]
         rows.append(["停止紀錄", f"{s.get('reason')}｜階段 {s.get('stage')}｜{s.get('detail') or ''}"

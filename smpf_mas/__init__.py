@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.27.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.28.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -343,6 +343,14 @@ ENGINE_VERSION = "0.27.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # removal, C6 assumption lineage, and the researcher's scope-expansion decline (B1, QC
                           # revalidated, no revision). r3_v2.py, prompts/rules_r3_gov_v2.md; human store gains
                           # human/criterion_clarifications, human/design_inference_authorizations, human/scope_declines.
+                          # 0.27.1 ENG-B13-01: the v2 sub-aspect field r3_text_map passes the G1 sub-aspect check.
+                          # 0.28.0 R-A1 (researcher's choice in the build14 review, RD-R3-CC05 2026-12-03), opt-in per
+                          # run (`r3_a_handover: "R-A1"` with r3_ruleset v1 / v2; configs without it behave as 0.27.1):
+                          # when A's C-8 budget is used up and every open issue is tier T5 (CLASSIFICATION_DOUBT) or T6
+                          # (advisory codes, R3_COVERAGE_GAP), A hands over instead of stopping; the issues stay
+                          # unresolved non-blocking limitations (A's own judgement, not independently checked, not
+                          # accepted by a person) in the release record, X05 issue_records / note and the workbook.
+                          # T1-T4, OTHER (choice pending) and unlisted codes stop as before. B1, D-19, budgets unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
