@@ -2,7 +2,7 @@
 
 2026-12-03｜DEVELOPMENT｜`allow_formal_run=false`｜依據：build13／build13b 的結果（報告 `docs/R3_TERMINATION_V2_BUILD13_REPORT_20261203.md` 第 8.1 節）
 
-**研究者確認之前，不建新的案例版本，不改案例檔，也不建新套件。**
+**狀態：已確認（RD-R3-CC03-20261203）。** 研究者回覆「Q-1 選 A，Q-2 選 甲，Q-3 選 (i)，全文確認」，逐字見 `proposal_c8_c10/CC03_REVISION_CONFIRMATION_VERBATIM_20261203.txt`。進入新案例 `SYN_R3_LAUNDRY_RCC3` 的是：本文 4.1 A、涵蓋 I1～I3、不涵蓋 X1、X2、X3、X6、使用說明 4.4。以下為確認前的原稿，保留原樣。
 
 研究者目前對 CC03 只寫過一句，就是主要任務本身：「接收洗好或烘好的通知」。2026-12-02 選擇保留原文；2026-12-03 確認 CC04 時，選擇 CC01～CC03「原文不變、不加例子」。
 
