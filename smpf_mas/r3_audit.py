@@ -208,17 +208,19 @@ RULES_V1 = {
 
 # ---------------------------------------------------------------- parameters (A5)
 def params(config: dict | None) -> dict:
-    from . import r3_gov
+    from . import r3_gov, r3_v2
     p = copy.deepcopy(DEFAULT_PARAMS)
     if r3_gov.is_v1(config):  # engine 0.26.0: the v1 parameters (spec section 7, decision sheet)
         p.update(copy.deepcopy(r3_gov.V1_PARAMS))
+    if r3_v2.is_v2(config):  # engine 0.27.0: R3-CANDIDATE-RULES-v2
+        p.update(copy.deepcopy(r3_v2.V2_PARAMS))
     p.update(copy.deepcopy((config or {}).get("r3_candidate_params") or {}))
     return p
 
 
 def ruleset_id(config: dict | None) -> str:
     from . import r3_gov
-    return r3_gov.RULESET_V1 if r3_gov.is_v1(config) else RULESET_ID
+    return r3_gov.ruleset_label(config) if r3_gov.is_v1(config) else RULESET_ID
 
 
 def param_problems(raw, v1: bool = False) -> list[str]:
@@ -227,8 +229,12 @@ def param_problems(raw, v1: bool = False) -> list[str]:
         return []
     if not isinstance(raw, dict):
         return ["r3_candidate_params must be an object"]
+    from . import r3_v2
     out = r3_gov.param_problems(raw) if v1 else []
     for k, v in raw.items():
+        if k in r3_v2.V2_PARAMS:  # engine 0.27.0: v2 switches stay fixed for a run (not tunable per config)
+            out.append(f"r3_candidate_params.{k} is a fixed switch of {r3_v2.RULESET_V2}, not a run parameter")
+            continue
         if k in r3_gov.V1_PARAMS:
             if not v1:
                 out.append(f"r3_candidate_params.{k} is a parameter of {r3_gov.RULESET_V1} (r3_ruleset v1)")
@@ -248,11 +254,14 @@ def param_problems(raw, v1: bool = False) -> list[str]:
 
 
 def ruleset_record(config: dict | None) -> dict:
-    from . import r3_gov
+    from . import r3_gov, r3_v2
     p = params(config)
     rules = dict(RULES, **RULES_V1) if r3_gov.is_v1(config) else RULES
+    if r3_v2.is_v2(config):  # engine 0.27.0
+        rules = dict(rules, **r3_v2.RULES_V2)
     return {"ruleset_id": ruleset_id(config), "status": RULESET_STATUS,
-            "decision_id": DECISION_ID if not r3_gov.is_v1(config) else [DECISION_ID, *r3_gov.DECISION_IDS],
+            "decision_id": DECISION_ID if not r3_gov.is_v1(config) else
+            [DECISION_ID, *r3_gov.DECISION_IDS, *(r3_v2.DECISION_IDS if r3_v2.is_v2(config) else ())],
             "params": p, "overridden": sorted((config or {}).get("r3_candidate_params") or {}),
             "params_sha256": sha256_obj(p), "rules": {k: {"spec_rule": v[0], "params": list(v[2])}
                                                       for k, v in rules.items()}}
@@ -402,12 +411,15 @@ def core_map(env1: dict | None) -> dict:
     return out
 
 
-def g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None) -> list:
-    """(code, severity, subject, message, waivable, content, evidence_ids) for R01-R03 and the R06 core status."""
-    return _tag_v1(_g1_findings(env, active, offered, config, core_criteria), config)
+def g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None,
+                clarifications=None) -> list:
+    """(code, severity, subject, message, waivable, content, evidence_ids) for R01-R03 and the R06 core status.
+    Engine 0.27.0 (v2, C4): `clarifications` = the researcher's recorded criterion clarifications (B1 only)."""
+    return _tag_v1(_g1_findings(env, active, offered, config, core_criteria, clarifications), config)
 
 
-def _g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None) -> list:
+def _g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None,
+                 clarifications=None) -> list:
     p = params(config)
     f = []
     act = {n.get("need_id"): n for n in active}
@@ -463,9 +475,13 @@ def _g1_findings(env: dict, active: list, offered: dict, config: dict | None, co
                                   "sub-aspect stays identifiable with its evidence)"))
     # R06: core status per UR (judged where the UR is formed; A checks itself, B1's QC confirms)
     details = {d.get("need_id"): d for d in env.get("ur_details") or [] if isinstance(d, dict)}
+    from . import r3_v2
     for nid in sorted(act):
         cn = (details.get(nid) or {}).get("core_need")
-        prob = core_problem(cn, registered_criteria(core_criteria, config))
+        if r3_v2.is_v2(config) and isinstance(cn, dict) and cn.get("basis") == r3_v2.CORE_CLARIFIED:
+            prob = r3_v2.core_problem_v2(cn, registered_criteria(core_criteria, config), clarifications or [])
+        else:
+            prob = core_problem(cn, registered_criteria(core_criteria, config))
         if prob:
             f.append(_finding("R3_CORE_NEED_MISSING", "return", nid, f"{nid}: {prob}", content=cn))
         elif cn["is_core"] is None and p["core_undetermined_blocks"]:
@@ -845,7 +861,7 @@ def assumption_problem(a) -> str | None:
 # ---------------------------------------------------------------- the audit record (X05 r3_audit, B5 part)
 def build(env1: dict | None, env2: dict | None, evidence: dict, config: dict | None = None,
           approved_need_ids: set | None = None, active_dr_ids: set | None = None, deep_reviewed: set | None = None,
-          mandatory_states: list | None = None) -> dict:
+          mandatory_states: list | None = None, redesign_exits: list | None = None) -> dict:
     """The seven B5 categories of X05 `r3_audit` from the stored outputs (rating_records come from B4 consensus, and
     issue_records from the B6 lifecycle; both are added by the export in B7). Read-only; nothing is filled in: a section
     whose output does not exist yet is an empty list."""
@@ -879,7 +895,7 @@ def build(env1: dict | None, env2: dict | None, evidence: dict, config: dict | N
         if r3_gov.is_v1(config):  # engine 0.26.0 (C-10): one X05 row per assumption, same exchange shape
             base = {"requirement_id": rid, "dr_version": version_of(r.get("requirement_text") or "") or "unknown",
                     "linked_need_ids": [u for u in _ids(r.get("linked_need_ids")) if u in need_by], "issue_id": None}
-            assumptions += r3_gov.x05_rows(env2, rid, r, config, base)
+            assumptions += r3_gov.x05_rows(env2, rid, r, config, base, redesign_exits)
             continue
         a = (dr_det.get(rid) or {}).get("r3_assumption")
         if assumption_problem(a):
@@ -982,3 +998,14 @@ def section_errors(audit: dict) -> list[str]:
 
 def pairs(ids) -> list:
     return list(combinations(sorted(ids), 2))
+
+
+# engine 0.27.0 (R3-CANDIDATE-RULES-v2, r3_v2.py): the v2 codes. They only ever occur in a v2 run, so adding them here
+# changes nothing for v0 / v1 runs. C3: the evidence-fidelity codes are never PERSON_CONFIRMABLE.
+def _v2_codes():
+    from . import r3_v2
+    return r3_v2
+_r3v2 = _v2_codes()
+NON_WAIVABLE = NON_WAIVABLE | _r3v2.NON_WAIVABLE
+RULE_OF_CODE.update(_r3v2.RULE_OF_CODE)
+assert not (PERSON_CONFIRMABLE & _r3v2.NOT_CONFIRMABLE)

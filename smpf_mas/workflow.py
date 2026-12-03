@@ -887,6 +887,9 @@ class MASRun:
                     cls(self.ctx).run_targeted(attempt, notes, targeted["revision_version"])
                 elif targeted:
                     cls(self.ctx).run_targeted(attempt, notes, targeted["adjudication_version"])
+                elif cls is NeedStructurer and NeedStructurer.v2_decision_inputs(self.ctx):  # engine 0.27.0 (C4)
+                    cls(self.ctx).run(attempt, notes, scope=(st.get("r3_scope") or {}).get(stage),
+                                      gov_inputs=NeedStructurer.v2_decision_inputs(self.ctx))
                 elif cls is QFDTranslator and QFDTranslator.gov_inputs(self.ctx):  # engine 0.26.0 (C-9, C-11)
                     cls(self.ctx).run(attempt, notes, scope=(st.get("r3_scope") or {}).get(stage),
                                       gov_inputs=QFDTranslator.gov_inputs(self.ctx))
@@ -968,7 +971,9 @@ class MASRun:
         elif gate == "G3":
             run_stage3_calc(self.ctx)
         if gate in QualityChecker.SEMANTIC_KEYS and self.ctx.config.get("semantic_qc") \
-                and not self._returns_without_qc(qc, gate):
+                and (not self._returns_without_qc(qc, gate) or qc.v2_declines_pending(gate)):
+            # engine 0.27.0 (v2): a researcher's scope decline waits for the independent QC revalidation, so the QC
+            # runs even when the deterministic check would return the output (the budget may forbid that return)
             # an output the deterministic check returns to its domain agent cannot pass this attempt; its
             # semantic review would be spent on a version that is replaced (the corrected version is reviewed)
             try:
@@ -1420,6 +1425,11 @@ class MASRun:
                                     "subjects": dec.get("subjects"), "target_stage": dec.get("target_stage")})
         if gov_plan is not None:
             r3_gov_flow.apply_plan(self, st, req, dec, gov_plan)
+            if gov_plan.get("declines"):  # engine 0.27.0 (v2): the independent QC revalidates the declines (cond. 5)
+                QualityChecker(self.ctx).request_semantic_retry(
+                    gate, "R3-CANDIDATE-RULES-v2: the researcher declined scope expansions "
+                          f"{[d['decline_id'] for d in gov_plan['declines']]}; the independent QC revalidates the "
+                          "decline conditions on the same output version (no revision, no budget round)")
         if dec["decision"] == "pause":
             req["status"] = "paused"
             reqs[req["request_id"]] = req

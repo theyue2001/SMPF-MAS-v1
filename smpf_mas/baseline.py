@@ -283,10 +283,14 @@ class BaselineRun:
         env = v.get(key) or {}
         out = [{"code": "SCHEMA_INVALID", "severity": "return", "subject": key, "message": e, "evidence_ids": []}
                for e in handoff.validate(key, env) + list(env.get("format_errors") or [])]
+        from . import r3_gov, r3_v2
         if stage == "stage1":
             active = [n for n in env.get("needs") or [] if n.get("status") != "abstain"]
             found = r3_audit.g1_findings(env, active, self._offered(), ctx.config,
                                          core_criteria=v.get("input/core_need_criteria"))  # 0.21.0 (C-1b)
+            if r3_v2.is_v2(ctx.config):  # engine 0.27.0 (R-8 / C2 / C4): A has no researcher, so no C4 records
+                found += r3_gov.tagged(r3_v2.map_findings(env, {n.get("need_id") for n in active}, self._offered(),
+                                                          v.get("input/core_need_criteria") or [], [], []), ctx.config)
         else:
             needs = {n["need_id"]: n for n in QFDTranslator(ctx, AGENT)._needs()}
             act = {r["requirement_id"] for r in env.get("requirements") or []}
@@ -294,6 +298,11 @@ class BaselineRun:
                                          r3_audit.core_map(v.get("stage1/needs")), condition="A")
             from . import r3_lifecycle  # 0.21.0 (C-2b): nobody confirms a downgrade in A, so it stays an open issue
             found += r3_lifecycle.downgrade_findings("stage2", env, v.get, ctx.config)
+            sc_ = env.get("r3_revision_scope")
+            if r3_v2.is_v2(ctx.config) and isinstance(sc_, dict):  # engine 0.27.0 (C6): assumption lineage
+                ref = sc_["base_ref"]
+                found += r3_gov.tagged(r3_v2.lineage_findings(v.get(ref["key"], ref["version"]), env, ctx.config),
+                                       ctx.config)
         rec = r3_audit.ruleset_record(ctx.config)
         rows = [{"code": c, "severity": sev, "subject": subj, "rule": r3_audit.RULE_OF_CODE.get(c), "message": m[:300]}
                 for c, sev, subj, m, _w, _c, _e in found]
@@ -302,8 +311,9 @@ class BaselineRun:
                       details={"ruleset_id": rec["ruleset_id"], "ruleset_status": rec["status"],
                                "params_sha256": rec["params_sha256"], "findings": rows[:60],
                                "schema_errors": len(out)})
-        out += [{"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e)}
-                for c, sev, subj, m, _w, _c, e in found if sev != "info"]
+        out += [{"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e),
+                 **({"detail": ct} if isinstance(ct, dict) and c.startswith("R3_UR_CLAIM") else {})}
+                for c, sev, subj, m, _w, ct, e in found if sev != "info"]
         for i in out:
             i["issue_key"] = f"{stage}:{i['code']}:{i['subject']}"
             i["source"] = "shared_validation"
@@ -370,6 +380,44 @@ class BaselineRun:
             return {"decision": "T03", "keys": list(h["open"]), "reason": "content returns to an earlier version"}
         return {"decision": "continue", "keys": list(h["open"]), "reason": "open issues; budget left"}
 
+    def _v2_after_check(self, stage: str, env: dict, ver: int, hard: list, rec: dict, sc: dict) -> tuple:
+        """Engine 0.27.0 (R3-CANDIDATE-RULES-v2): stage 1 - the C1 / R-8 findings from A's own assessments and the
+        carried unsupported claims (C3); stage 2 - the redesign exit (D-22 / C5) judged with A's own assessment: an
+        exit replaces A's open R3_SELF_RECLASSIFY of that DR. The deterministic part equals B1's; A's judgement is not
+        independent (P1), recorded as such."""
+        from . import r3_gov, r3_lifecycle, r3_v2
+        ctx, v = self.ctx, self.v
+        assess = (rec.get("r3_v2") or {}).get("assessments")
+        own = []
+        if stage == "stage1":
+            act = {n.get("need_id") for n in env.get("needs") or [] if n.get("status") != "abstain"}
+            items = r3_v2.g1_items(env, act, v.get("input/core_need_criteria"))
+            found = r3_v2.assessment_findings_g1(env, act, items, assess)
+            prior = list(sc.get("v2_claims") or [])  # C3: every claim A's checks judged unsupported so far
+            found += r3_v2.carried_claims(prior, env, act, [], self._offered(), assess, items)
+            for f in found:
+                if f[0] == r3_v2.CLAIM_UNSUPPORTED and isinstance(f[5], dict) and f[5] not in prior:
+                    sc.setdefault("v2_claims", []).append(f[5])
+            for c, sev, subj, m, _w, ct, e in r3_gov.tagged(found, ctx.config):
+                if sev != "info":
+                    own.append({"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e),
+                                "source": "shared_validation", "issue_key": f"{stage}:{c}:{subj}",
+                                **({"detail": ct} if isinstance(ct, dict) else {})})
+            return hard, own
+        found = r3_lifecycle.downgrade_findings("stage2", env, v.get, ctx.config)
+        rest, exits = r3_v2.apply_exits(found, env, v.get, ctx.config, assess, set(self._offered()), [],
+                                        list(rec.get("findings") or []), list(sc.get("redesign_exits") or []))
+        keep = {f[2] for f in rest if f[0] == "R3_SELF_RECLASSIFY"}
+        hard = [h for h in hard if not (h["code"] == "R3_SELF_RECLASSIFY" and h["subject"] not in keep)]
+        known = {(e.get("requirement_id"), e.get("assumption_id"), e.get("from_version"))
+                 for e in sc.get("redesign_exits") or []}
+        for e in exits:
+            if (e["requirement_id"], e["assumption_id"], e["from_version"]) not in known:
+                sc.setdefault("redesign_exits", []).append(dict(e, version=ver))
+                ctx.log.event("r3_redesign_exit", stage=stage, agent_id="deterministic_check", status="exit",
+                              details=dict(e, version=ver, judged_by="A self-check (not independent)"))
+        return hard, own
+
     def _self_check_loop(self, stage: str) -> None:
         """A rule steps 2-5 with D04 (engine 0.18.0, R3 B6). The initial version v1 stays stored; each round the same
         agent checks the current version (shared validation findings in hand), then revises locally within the R04
@@ -396,6 +444,10 @@ class BaselineRun:
                 own = [{"code": f["code"], "severity": "return", "subject": f["subject"], "message": f["message"],
                         "evidence_ids": list(f.get("evidence_ids") or []), "source": "self_check",
                         "issue_key": f"{stage}:{f['code']}:{f['subject']}"} for f in rec["findings"]]
+                from . import r3_v2
+                if r3_v2.is_v2(ctx.config):  # engine 0.27.0: the v2 assessments of A's own self-check (P1)
+                    hard, own2 = self._v2_after_check(stage, env, ver, hard, rec, sc)
+                    own += own2
                 issues = list({i["issue_key"]: i for i in hard + own}.values())
                 sc["history"].append({"round": sc["round"], "version": ver, "content_sha": r3_lifecycle.content_sha(env),
                                       "open": sorted(i["issue_key"] for i in issues),

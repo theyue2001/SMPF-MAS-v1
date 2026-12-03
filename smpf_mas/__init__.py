@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.26.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.27.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -335,6 +335,14 @@ ENGINE_VERSION = "0.26.2"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # contract closes every object, so the agents' schema allowed only null or {} and the C-10
                           # harm / safeguard record could not be written. The five objects now list their fields (no
                           # "required": the engine's own checks report what is missing). v0 schemas unchanged.
+                          # 0.27.0 R3-CANDIDATE-RULES-v2 (RD-R3-B12C-R7 / -S / -T / -TERM-20261203), opt-in per run
+                          # (`r3_ruleset: v2`; v0 / v1 runs and packets unchanged; v2 keeps every v1 rule): R-8 UR text
+                          # evidence mapping with the checker's support assessment (C1 / C2), non-waivable unsupported
+                          # claims (C3), the researcher's C4 decisions (criterion clarification, design-inference
+                          # authorisation), the D-22 substantive redesign exit (E1-E10, C5) with section 3 capability
+                          # removal, C6 assumption lineage, and the researcher's scope-expansion decline (B1, QC
+                          # revalidated, no revision). r3_v2.py, prompts/rules_r3_gov_v2.md; human store gains
+                          # human/criterion_clarifications, human/design_inference_authorizations, human/scope_declines.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

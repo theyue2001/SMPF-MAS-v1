@@ -17,15 +17,61 @@ def fill_consensus(run, seed: int = 808) -> dict:
     return consensus.import_file(run.ctx, run.run_dir, sim["file"], "test-researcher", now_iso())
 
 
+def v2_assessments(pk) -> dict:
+    """Engine 0.27.0 (R3-CANDIDATE-RULES-v2): the checker's default answers to `inputs.r3_v2.assessment_items` - every
+    segment supported, connectives without a claim, no criterion-only wording, a redesign not judged substantive,
+    a researcher's decline acceptable. Tests change them through `edit`."""
+    out = {"segment_assessments": [], "criterion_wording": [], "redesign_assessments": [],
+           "scope_decline_assessments": []}
+    for it in ((pk.get("inputs") or {}).get("r3_v2") or {}).get("assessment_items") or []:
+        t, iid = it["type"], it["item_id"]
+        if t == "segment":
+            out["segment_assessments"].append({"item_id": iid, "verdict": "supports", "reason": "synthetic"})
+        elif t == "connective":
+            out["segment_assessments"].append({"item_id": iid, "verdict": "no_claim", "reason": "synthetic"})
+        elif t == "criterion_wording":
+            out["criterion_wording"].append({"item_id": iid, "criterion_only_segments": [], "reason": "synthetic"})
+        elif t == "redesign":
+            out["redesign_assessments"].append({
+                "item_id": iid, "verdict": "not_substantive", "addressed_reasons": [], "changed_elements": [],
+                "old_vs_new": [], "need_effect": {"text": "synthetic", "evidence_ids": []},
+                "residual_risk_comparison": "synthetic", "same_assumption": None, "removed_capability_confirmed": []})
+        elif t == "scope_decline":
+            out["scope_decline_assessments"].append({
+                "item_id": iid, "verdict": "decline_acceptable", "reason": "synthetic",
+                "conditions": {"core_requirement_unaffected": True, "gap_recorded_accurately": True,
+                               "no_unacceptable_material_risk": True, "evidence_and_reviews_satisfied": True}})
+    return out
+
+
+def v2_text_maps(pk, out) -> None:
+    """Engine 0.27.0: one supported segment per UR (and sub-aspect) quoting the start of its first cited evidence."""
+    texts = {e["evidence_id"]: e.get("text") or "" for e in (pk.get("inputs") or {}).get("evidence") or []}
+    needs = {n["need_id"]: n for n in out.get("needs") or []}
+
+    def one(text, eids):
+        eid = next((e for e in eids if texts.get(e)), None)
+        return [{"segment": text, "kind": "supported", "evidence_id": eid, "quote": (texts.get(eid) or "")[:6],
+                 "basis": None, "basis_evidence_ids": []}]
+    for d in out.get("ur_details") or []:
+        n = needs.get(d.get("need_id")) or {}
+        d["r3_text_map"] = one(n.get("text") or "", n.get("evidence_ids") or [])
+        for sa in d.get("sub_aspects") or []:
+            sa["r3_text_map"] = one(sa.get("text") or "", sa.get("evidence_ids") or n.get("evidence_ids") or [])
+
+
 def answer(folder, pk, n_urs=None, edit=None):
     """The v0.10.8 synthetic answer plus the R3 method audit fields (engine 0.17.0, R3 B5) when the packet is an R3
     packet: one direct-support link per cited evidence item, non-core URs, reasonable design derivations, no conflict.
     `edit(task, out)` may change the answer before it is returned (negative tests)."""
     from tests.test_v0108 import answer as answer_v0108
     task = pk["task"]
+    v2 = "+GOV2" in (pk.get("handbook_rules") or "")
     if task == "self_check":  # engine 0.18.0 (R3 B6): A's own check; nothing wrong unless `edit` says so
         out = {"stage": pk["inputs"]["stage"], "findings": [], "status": "completed",
                "checklist_results": [{"item_id": i["item_id"], "verdict": "ok"} for i in pk["inputs"]["checklist"]]}
+        if v2:
+            out["r3_v2_assessments"] = v2_assessments(pk)
         if edit is not None:
             edit(task, out)
         return out
@@ -33,6 +79,8 @@ def answer(folder, pk, n_urs=None, edit=None):
         out = {"gate_id": pk["inputs"]["gate_id"], "findings": [], "reviewed_subjects": [], "status": "completed",
                "checklist_results": [{"item_id": c["item_id"], "verdict": "ok"}
                                      for c in pk["inputs"].get("checklist") or []]}
+        if v2:
+            out["r3_v2_assessments"] = v2_assessments(pk)
         if edit is not None:
             edit(task, out)
         return out
@@ -72,6 +120,8 @@ def answer(folder, pk, n_urs=None, edit=None):
                 x.setdefault("need_id", out["coverage"][0]["need_id"])
             out["dr_conflicts"] = []
             out["scope_expansion_requests"] = []
+        if v2 and task == "structure_needs":  # engine 0.27.0: R-8 text maps
+            v2_text_maps(pk, out)
     if edit is not None:
         edit(task, out)
     return out

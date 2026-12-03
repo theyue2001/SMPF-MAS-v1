@@ -26,7 +26,7 @@ from .util import sha256_obj
 
 RULESET_V1 = "R3-CANDIDATE-RULES-v1"
 DECISION_IDS = ("RD-R3-GOV-20261202", "RD-R3-GOV-SHEET-20261202")
-RULESETS = ("v0", "v1")
+RULESETS = ("v0", "v1", "v2")  # engine 0.27.0: v2 = v1 plus R3-CANDIDATE-RULES-v2 (r3_v2.py)
 
 
 _NO_DIGITS = str.maketrans("0123456789", "ghijklmnop")
@@ -38,7 +38,14 @@ def safe_id(prefix: str, obj) -> str:
 
 
 def is_v1(config: dict | None) -> bool:
-    return (config or {}).get("r3_ruleset") == "v1"
+    """True for a v1 run and for a v2 run (engine 0.27.0: v2 keeps every v1 rule and adds r3_v2)."""
+    return (config or {}).get("r3_ruleset") in ("v1", "v2")
+
+
+def ruleset_label(config: dict | None) -> str:
+    """The rule set a v1-family run applies: R3-CANDIDATE-RULES-v1, or -v2 for an `r3_ruleset: v2` run."""
+    from .r3_v2 import RULESET_V2, is_v2
+    return RULESET_V2 if is_v2(config) else RULESET_V1
 
 
 # spec section 7 candidate limits and the decision-sheet choices (D-2, D-3, D-5, D-7, D-11, D-13)
@@ -303,21 +310,23 @@ def _item_hash(env: dict, rid: str) -> str:
     return item_records("stage2", env).get(rid) or "-"
 
 
-def tagged(found: list) -> list:
-    """Prefix each v1 finding with its rule and the rule set, as r3_audit._finding does for v0."""
+def tagged(found: list, config: dict | None = None) -> list:
+    """Prefix each v1 finding with its rule and the rule set, as r3_audit._finding does for v0 (engine 0.27.0: a v2
+    run's findings name R3-CANDIDATE-RULES-v2)."""
     from .r3_audit import RULE_OF_CODE
+    label = ruleset_label(config)
     out = []
     for code, sev, subj, msg, w, ct, e in found:
         rule = RULE_OF_CODE.get(code)
         if rule and not msg.startswith("["):
-            msg = f"[{rule} {RULESET_V1} candidate] {msg}"
+            msg = f"[{rule} {label} candidate] {msg}"
         out.append((code, sev, subj, msg, w, ct, e))
     return out
 
 
 def g2_findings(env: dict, act: set, tags: dict, offered: set, config: dict | None, blocks: dict | None,
                 condition: str) -> list:
-    return tagged(_g2_findings(env, act, tags, offered, config, blocks, condition))
+    return tagged(_g2_findings(env, act, tags, offered, config, blocks, condition), config)
 
 
 def _g2_findings(env: dict, act: set, tags: dict, offered: set, config: dict | None, blocks: dict | None,
@@ -424,9 +433,16 @@ def categories_of(env: dict, config: dict | None, blocks: dict | None = None) ->
     return out
 
 
-def x05_rows(env: dict, rid: str, r: dict, config: dict | None, base_row: dict) -> list:
+def x05_rows(env: dict, rid: str, r: dict, config: dict | None, base_row: dict, exits: list | None = None) -> list:
     """X05 `design_assumptions` rows of a v1 DR, one per assumption, in the exchange draft's existing shape (the
-    category is mapped onto assumption_class / material / blocking; the label says it is a proposed design)."""
+    category is mapped onto assumption_class / material / blocking; the label says it is a proposed design).
+    Engine 0.27.0 (v2): a successor of a redesign exit says 「重新設計後列第 3 類（原第 4 類，第 n 版）」 and an
+    assumption that replaces others names them (C6 lineage); v1 rows are unchanged."""
+    exit_of = {}
+    for e in exits or []:
+        if isinstance(e, dict) and e.get("requirement_id") == rid:
+            for sid in e.get("successors") or []:
+                exit_of[sid] = e
     from .r3_audit import params
     det = details_of(env).get(rid) or {}
     p = params(config)
@@ -441,8 +457,13 @@ def x05_rows(env: dict, rid: str, r: dict, config: dict | None, base_row: dict) 
         ev = a.get("evidence") if isinstance(a.get("evidence"), dict) else {}
         sg = a.get("safeguard") if isinstance(a.get("safeguard"), dict) else {}
         rr = a.get("residual_risk") if isinstance(a.get("residual_risk"), dict) else {}
+        extra = ""
+        if a.get("assumption_id") in exit_of:
+            extra += f"｜{exit_of[a.get('assumption_id')].get('label')}"
+        if _ids(a.get("supersedes")):
+            extra += f"｜取代 {'、'.join(_ids(a.get('supersedes')))}"
         rows.append(dict(base_row, assumption_class=cls, material=c == 4,
-                         rationale=f"[{a.get('assumption_id')}｜第 {c} 類：{CATEGORY_ZH[c]}] {a.get('statement')}",
+                         rationale=f"[{a.get('assumption_id')}｜第 {c} 類：{CATEGORY_ZH[c]}{extra}] {a.get('statement')}",
                          supporting_evidence_ids=sorted(set(_ids(ev.get("supporting_evidence_ids")))),
                          counterevidence_ids=sorted(set(_ids(ev.get("counterevidence_ids")))),
                          limitations=(f"safeguard: {sg.get('mechanism')}" if sg else None),

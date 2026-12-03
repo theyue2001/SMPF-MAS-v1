@@ -106,7 +106,7 @@ def record_check(run, st: dict, gate: str, report: dict, qc) -> None:
                       details={"version": ver, "origin": hist[-1]["origin"], "concerns": concerns[:30],
                                "changes": {s: c for s, c in (hist[-1].get("changes") or {}).items()
                                            if c and c != ["initial"]},
-                               "triggers": trig, "ruleset_id": r3_gov.RULESET_V1})
+                               "triggers": trig, "ruleset_id": r3_gov.ruleset_label(run.ctx.config)})
     if summ:  # C-11: log when an adjudication first holds (the checker re-derives that version from its reports)
         seen = set(st.setdefault("gov_adjudicated", []))
         for a in summ.get("adjudications") or []:
@@ -244,7 +244,11 @@ def person_plan(run, st: dict, req: dict, dec: dict, open_ids: dict) -> dict:
     usable, _ = qc.usable_evidence()
     offered = {e["evidence_id"] for e in usable}
     plan = {"constraints": [], "amend": [], "withdraw": [], "adjudication": None, "extension": None,
-            "unconfirm": [], "window_resets": [], "origin": None, "version": ver2}
+            "unconfirm": [], "window_resets": [], "origin": None, "version": ver2,
+            "clarifications": [], "authorizations": [], "declines": []}
+    from . import r3_v2
+    if r3_v2.is_v2(run.ctx.config):  # engine 0.27.0: C4 decisions on UR content, the scope-expansion decline
+        _v2_plan(run, plan, req, dec, pay, auth, open_ids, qc, needs, offered)
     if auth["rank"] < 1:
         if any(pay.get(k) for k in ("constraints", "amend_constraints", "withdraw_constraints", "adjudication",
                                     "budget_extension")) or dec["decision"] == "adjudicate_conflict":
@@ -455,10 +459,50 @@ def person_plan(run, st: dict, req: dict, dec: dict, open_ids: dict) -> dict:
     return plan
 
 
+def _v2_plan(run, plan: dict, req: dict, dec: dict, pay: dict, auth: dict, open_ids: dict, qc, needs: dict,
+             offered: set) -> None:
+    """Engine 0.27.0 (R3-CANDIDATE-RULES-v2, B1): validate C4 payloads and scope declines before anything is written."""
+    from . import r3_v2
+    from .r3_audit import core_map
+    from .views import current_approval
+    gate = req["gate_id"]
+    entry1 = qc.mem.get_entry("stage1/needs") or {}
+    env1 = entry1.get("payload") or {}
+    if gate == "G1":
+        active = {n.get("need_id"): n for n in env1.get("needs") or [] if isinstance(n, dict)
+                  and n.get("status") != "abstain"}
+    else:
+        active = needs
+    crit = qc.mem.get("input/core_need_criteria") or []
+    clar, auths, probs = r3_v2.validate_ur_content_payload(pay, gate, crit, active, offered, auth)
+    if probs:
+        raise GovRefusal("; ".join(probs[:6]))
+    plan["clarifications"], plan["authorizations"] = clar, auths
+    if pay.get("scope_declines") is not None:
+        if dec["decision"] != "accept":
+            raise GovRefusal("scope_declines go with an accept that names the declined R3_SCOPE_EXPANSION_REQUEST "
+                             "issues; a decline is never a revision")
+        named = set(dec.get("issue_ids") or [])
+        ids = {x.get("issue_id") for x in pay["scope_declines"] if isinstance(x, dict)}
+        if not ids <= named:
+            raise GovRefusal(f"scope_declines {sorted(ids - named)} must also be named in issue_ids")
+        stage_env = env1 if gate == "G1" else (qc.mem.get_entry("stage2/requirements") or {}).get("payload") or {}
+        ap1 = current_approval(qc.mem, "G1")
+        g1env = qc.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else env1
+        recs, dprobs = r3_v2.validate_scope_declines(pay, gate, req, open_ids, stage_env, core_map(g1env),
+                                                     set(active), auth)
+        if dprobs:
+            raise GovRefusal("scope decline refused: " + "; ".join(dprobs[:6]))
+        for r in recs:
+            r["decided_at"] = dec.get("decided_at")
+        plan["declines"] = recs
+
+
 def apply_plan(run, st: dict, req: dict, dec: dict, plan: dict) -> None:
     """Write what person_plan validated (after the decision itself is stored)."""
     human = run.ctx.memory.view("human")
     gate = req["gate_id"]
+    _v2_apply(run, human, req, dec, plan)
     allc = dict(human.get(r3_gov.KEY) or {})
     changed = False
     for cid, reason, new in plan["amend"]:
@@ -512,12 +556,33 @@ def apply_plan(run, st: dict, req: dict, dec: dict, plan: dict) -> None:
         st.setdefault("gov_pending", {})[gate] = plan["origin"]
 
 
+def _v2_apply(run, human, req: dict, dec: dict, plan: dict) -> None:
+    """Engine 0.27.0: store the C4 records and the declines (researcher decisions, not evidence)."""
+    from . import r3_v2
+    gate = req["gate_id"]
+    for key, items, idk in (("human/criterion_clarifications", plan.get("clarifications"), "clarification_id"),
+                            ("human/design_inference_authorizations", plan.get("authorizations"), "authorization_id"),
+                            (r3_v2.DECLINE_KEY, plan.get("declines"), "decline_id")):
+        if not items:
+            continue
+        cur = dict(human.get(key) or {})
+        for x in items:
+            cur[x[idk]] = dict(x, request_id=req["request_id"], decided_by=dict(x.get("decided_by") or {},
+                                                                                 reviewer_id=dec["reviewer_id"],
+                                                                                 reviewer_role=dec["reviewer_role"]))
+        human.put(key, cur)
+        run.ctx.log.event("r3_v2_decision_recorded", gate_id=gate, agent_id="coordinator", status="recorded",
+                          reviewer_role=dec["reviewer_role"],
+                          details={"request_id": req["request_id"], "key": key, "ids": [x[idk] for x in items],
+                                   "ruleset_id": r3_v2.RULESET_V2})
+
+
 def request_info(run, st: dict, gate: str) -> dict:
     """What a v1 B1 request shows besides its issues: the concern history and the budget (spec 2.5)."""
     p = _params(run)
     gov = _gov(st, gate)
     hist = gov["history"]
     b = r3_gov.budget(hist, p, gov.get("extension"), run_total(st))
-    return {"ruleset_id": r3_gov.RULESET_V1, "budget": b,
+    return {"ruleset_id": r3_gov.ruleset_label(run.ctx.config), "budget": b,
             "history": [{k: h.get(k) for k in ("version", "origin", "ref", "named_concerns", "concerns", "changes",
                                                "triggers", "new_information")} for h in hist[-12:]]}

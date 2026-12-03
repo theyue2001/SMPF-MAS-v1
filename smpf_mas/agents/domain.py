@@ -249,6 +249,43 @@ class NeedStructurer(Agent):
             if crit:  # 0.21.0 (C-1b): core status only by the researcher's registered criteria, A and B1 alike
                 out["r3"]["core_need_criteria"] = crit
                 out["r3"]["core_bases"] = [r3_audit.CORE_REGISTERED, r3_audit.CORE_NOT, r3_audit.CORE_UNDETERMINED]
+            from .. import r3_v2
+            if r3_v2.is_v2(self.ctx.config):  # engine 0.27.0 (R-8 / C1-C4): the UR text map, A and B1 alike
+                out["r3"]["v2_text_map"] = {
+                    "segment_kinds": list(r3_v2.SEG_KINDS),
+                    "rule": "every UR and sub-aspect text is cut into segments that, in order, join back to the text "
+                            "(white space and punctuation aside); supported = an Evidence ID the UR cites and a verbatim "
+                            "quote of that evidence; inferred = the reasoning from evidence (the support type is then not "
+                            "direct); connective = joining words with no claim; design_inference = only a segment the "
+                            "researcher authorised. Criterion wording is never evidence."}
+        return out
+
+    @staticmethod
+    def v2_decision_inputs(ctx) -> dict:
+        """Engine 0.27.0 (C4, B1 only): the researcher's criterion clarifications and design-inference authorisations,
+        read by the workflow through the coordinator's view (decisions, not evidence; no agent permission changes).
+        Condition A has no runtime researcher, so it never gets them (the A / B1 difference is recorded)."""
+        from .. import r3_v2
+        if not r3_v2.is_v2(ctx.config) or ctx.condition_id != "B1":
+            return {}
+        view = ctx.memory.view("coordinator")
+        clar = [c for c in (view.get("human/criterion_clarifications") or {}).values() if isinstance(c, dict)]
+        auths = [a for a in (view.get("human/design_inference_authorizations") or {}).values()
+                 if isinstance(a, dict) and a.get("status", "active") == "active"]
+        out = {}
+        if clar:
+            out["criterion_clarifications"] = {
+                "note": "researcher-defined classification criterion clarifications, NOT empirical evidence: use them "
+                        "only to judge the core status (basis registered_criterion_clarified with clarification_ids); "
+                        "never cite them as evidence and never write their wording into a UR",
+                "clarifications": [{k: c.get(k) for k in ("clarification_id", "criterion_id", "text", "applies_to")}
+                                   for c in sorted(clar, key=lambda c: c["clarification_id"])]}
+        if auths:
+            out["design_inference_authorizations"] = {
+                "note": "segments the researcher authorised as labelled design inferences (not evidence): map exactly "
+                        "these segments as kind design_inference; the UR's support type is then not direct",
+                "authorizations": [{k: a.get(k) for k in ("authorization_id", "subject", "segment", "rationale")}
+                                   for a in sorted(auths, key=lambda a: a["authorization_id"])]}
         return out
 
     def replicates(self) -> int:
@@ -289,9 +326,12 @@ class NeedStructurer(Agent):
                         revision_note=f"targeted revision applying human adjudication {adj['request_id']}")
         return version
 
-    def run(self, attempt: int = 1, notes: list | None = None, scope: dict | None = None) -> int:
+    def run(self, attempt: int = 1, notes: list | None = None, scope: dict | None = None,
+            gov_inputs: dict | None = None) -> int:
         started = now_iso()
         inputs = self.build_inputs()
+        if gov_inputs and self.agent_id != "single_llm":  # engine 0.27.0 (C4): B1 v2 researcher decisions
+            inputs.update(gov_inputs)
         if scope:  # engine 0.18.0 (R3 B6, R04): a return to this agent is bound to its revision scope
             from .. import r3_lifecycle
             inputs["revision_scope"] = r3_lifecycle.packet_scope(scope)
@@ -483,7 +523,21 @@ class QFDTranslator(Agent):
             "harm_categories": list(r3_gov.HARM_CATS), "need_fulfillment": list(r3_gov.FULFILMENT),
             "residual_max": {"safety": p["residual_max_safety"], "privacy": p["residual_max_other"],
                              "accessibility": p["residual_max_other"]},
-            "categories": {str(k): v for k, v in r3_gov.CATEGORY_ZH.items()}}}
+            "categories": {str(k): v for k, v in r3_gov.CATEGORY_ZH.items()}},
+            **self._r3_v2_vocab()}
+
+    def _r3_v2_vocab(self) -> dict:
+        """Engine 0.27.0 (R3-CANDIDATE-RULES-v2: D-22, C6, section 3): {} outside v2 (packets unchanged)."""
+        from .. import r3_v2
+        if not r3_v2.is_v2(self.ctx.config):
+            return {}
+        return {"v2_redesign": {
+            "design_elements": list(r3_v2.DESIGN_ELEMENTS),
+            "rule": "after a return, record every replaced assumption in supersedes and the DR's design change in "
+                    "redesign {from_version, changed_elements, reason, removed_capability [{item_quote, "
+                    "harm_categories}], dropped_dependencies [{assumption_id, reason}]}; a removed capability must be a "
+                    "specification item or verification criterion of the earlier version, quoted verbatim, and gone "
+                    "now; never drop an assumption without naming its successor"}}
 
     @staticmethod
     def gov_inputs(ctx) -> dict:
@@ -1004,9 +1058,20 @@ class SelfCheck(Agent):
         cited |= {e for r in env.get("requirements") or [] for e in r.get("evidence_ids") or []}
         return [slim_evidence(e) for e in usable if e["evidence_id"] in cited]
 
+    def v2_items(self, stage: str, env: dict) -> list:
+        """Engine 0.27.0 (R3-CANDIDATE-RULES-v2, P1): the same assessment items B1's QC answers (A has no declines)."""
+        from .. import r3_v2
+        if not r3_v2.is_v2(self.ctx.config):
+            return []
+        if stage == "stage1":
+            act = {n.get("need_id") for n in env.get("needs") or [] if isinstance(n, dict)
+                   and n.get("status") != "abstain"}
+            return r3_v2.g1_items(env, act, self.mem.get("input/core_need_criteria"))
+        return r3_v2.redesign_items(env, r3_v2.lowered_after_return(env, self.mem.get, self.ctx.config))
+
     def check(self, stage: str, env: dict, version: int, engine_findings: list, round_no: int) -> dict:
-        from .. import qc_scope
-        from .backends import SEMANTIC_QC_CODES
+        from .. import qc_scope, r3_v2
+        from .backends import SEMANTIC_QC_CODES, SEMANTIC_QC_CODES_V1
         key = SELF_STAGE_KEY[stage]
         checklist = qc_scope.checklist_items(SELF_CHECK_GATE[stage], env)
         inputs = {"stage": stage, "round": round_no, "output_ref": {"key": key, "version": version},
@@ -1014,21 +1079,39 @@ class SelfCheck(Agent):
                   "engine_findings": engine_findings, "checklist": checklist}
         if stage == "stage2":
             inputs["approved_needs"] = QFDTranslator(self.ctx, self.agent_id)._needs()
+        v2 = r3_v2.is_v2(self.ctx.config)
+        items = self.v2_items(stage, env) if v2 else []
+        if v2:  # engine 0.27.0: the same v2 items and criteria as B1's QC, judged by A itself (not independent, P1)
+            inputs["r3_v2"] = {"assessment_items": items,
+                               "note": "R3-CANDIDATE-RULES-v2: answer every assessment item in r3_v2_assessments; a "
+                                       "correct quote alone is never support (C1); criterion wording is never "
+                                       "evidence"}
+            crit = self.mem.get("input/core_need_criteria") or []
+            if stage == "stage1" and crit:
+                inputs["r3_v2"]["core_need_criteria"] = crit
         result = self.invoke("self_check", key, inputs, round_no + 1, [])
         p = result.payload if isinstance(result.payload, dict) else {}
         findings = [f for f in p.get("findings") or [] if isinstance(f, dict)]
-        bad = [f for f in findings if f.get("code") not in SEMANTIC_QC_CODES or not isinstance(f.get("subject"), str)
+        codes = SEMANTIC_QC_CODES_V1 if v2 else SEMANTIC_QC_CODES  # 0.27.0: E7 parity with B1's QC
+        bad = [f for f in findings if f.get("code") not in codes or not isinstance(f.get("subject"), str)
                or not str(f.get("message") or "").strip()]
         cov = qc_scope.validate_coverage(SELF_CHECK_GATE[stage], env, p.get("checklist_results"), findings)
-        if not isinstance(result.payload, dict) or bad or not cov["complete"]:
+        vv = r3_v2.validate_assessments(items, p.get("r3_v2_assessments")) if v2 else {"complete": True, "missing": []}
+        if not isinstance(result.payload, dict) or bad or not cov["complete"] or not vv["complete"]:
             raise SelfCheckInvalid(f"{stage} self-check round {round_no}: invalid answer (findings invalid "
                                    f"{len(bad)}, checklist missing {cov['missing'][:5]}, unbacked "
-                                   f"{cov['finding_without_finding'][:5]})")
+                                   f"{cov['finding_without_finding'][:5]}, v2 assessments missing "
+                                   f"{vv['missing'][:5]} invalid {vv.get('invalid', [])[:5]})")
         rec = {"stage": stage, "round": round_no, "output_ref": inputs["output_ref"], "findings": findings,
                "checklist_coverage": {k: cov[k] for k in ("required", "covered", "complete", "verdicts",
                                                           "verdict_by_item")},
                "engine_findings": engine_findings, "prompt_version": result.prompt_version,
                "model_version": result.model_version, "provenance": result.provenance}
+        if v2:
+            rec["r3_v2"] = {"ruleset_id": r3_v2.RULESET_V2, "items": [{"item_id": i["item_id"], "type": i["type"]}
+                                                                        for i in items],
+                            "assessments": r3_v2.kept_assessments(items, p.get("r3_v2_assessments")),
+                            "validation": vv, "judged_by": "A self-check (same single LLM, not independent)"}
         self.mem.put(f"selfcheck/{stage}", rec)
         self.ctx.log.event("self_check", stage=stage, agent_id=self.agent_id, status="findings" if findings else "ok",
                            prompt_version=result.prompt_version, model_version=result.model_version,

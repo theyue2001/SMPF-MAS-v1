@@ -38,7 +38,11 @@ def make_issue(gate, code, severity, subject, message, *, waivable=False, conten
 V1_DETAIL_CODES = ("R3_TAGGED_ASSUMPTION_CONFIRM", "R3_CONSTRAINT_VIOLATION", "R3_CONSTRAINT_RULE_CONFLICT",
                    "R3_CONSTRAINT_NEEDS_REMAP", "R3_CONSTRAINT_PREMISE_REVIEW", "R3_ADJUDICATION_NOT_EFFECTIVE",
                    "R3_ADJUDICATION_STALE", "R3_ADJUDICATION_IMPLEMENTATION_CONFIRM",
-                   "R3_ASSUMPTION_MATERIAL_UNRESOLVED", "R3_SELF_RECLASSIFY")
+                   "R3_ASSUMPTION_MATERIAL_UNRESOLVED", "R3_SELF_RECLASSIFY",
+                   # engine 0.27.0 (v2): the records a person or a later check reads back
+                   "R3_UR_CLAIM_UNSUPPORTED", "R3_CRITERION_WORDING_UNSUPPORTED", "R3_REDESIGN_EXIT",
+                   "R3_ASSUMPTION_LINEAGE_MISSING", "R3_ASSUMPTION_LINEAGE_INVALID", "R3_SCOPE_EXPANSION_DECLINED",
+                   "R3_SCOPE_DECLINE_CONTESTED", "R3_SCOPE_DECLINE_PENDING_QC")
 
 
 def _norm_text(t: str) -> str:
@@ -272,6 +276,10 @@ class QualityChecker(Agent):
         inputs["review_run"] = sum(1 for r in mine if r["status"] != "retry_requested") + 1
         if v1 and gate == "G2":  # engine 0.26.0: C-9 / C-10 / C-11 review inputs, C-8 change classification (D-3)
             inputs["r3_governance_v1"] = self._v1_qc_inputs(payload, entry["version"])
+        v2_items = None
+        if self._v2() and gate in ("G1", "G2"):  # engine 0.27.0 (R3-CANDIDATE-RULES-v2): structured assessments
+            v2_items = self._v2_items(gate, payload)
+            inputs["r3_v2"] = self._v2_qc_inputs(gate, v2_items)
         result = self.invoke("semantic_qc", key, inputs, entry["version"], [])
         findings, invalid = [], 0
         raw = result.payload if isinstance(result.payload, dict) else {}
@@ -294,6 +302,17 @@ class QualityChecker(Agent):
                          f"invalid {cov['invalid'][:5]}; finding verdict without a finding {cov['finding_without_finding']}")
         else:
             status = "completed"
+        v2_rec = None
+        if v2_items is not None:  # engine 0.27.0 (C1, T-C1-N2): a missing or malformed assessment = incomplete review
+            from .. import r3_v2
+            vv = r3_v2.validate_assessments(v2_items, raw.get("r3_v2_assessments"))
+            v2_rec = {"ruleset_id": r3_v2.RULESET_V2, "items": [{"item_id": i["item_id"], "type": i["type"]}
+                                                                  for i in v2_items],
+                      "assessments": r3_v2.kept_assessments(v2_items, raw.get("r3_v2_assessments")), "validation": vv}
+            if status == "completed" and not vv["complete"]:
+                status = "incomplete"
+                notes.append(f"R3-CANDIDATE-RULES-v2 assessments incomplete: missing {vv['missing'][:8]}, invalid "
+                             f"{vv['invalid'][:8]}")
         rec = {"gate_id": gate, "subject_ref": ref, "status": status, "findings": findings,
                "invalid_findings": invalid, "model_version": result.model_version,
                "prompt_version": result.prompt_version, "provenance": result.provenance,
@@ -301,6 +320,8 @@ class QualityChecker(Agent):
                "scope": scope, "trigger": trigger, "review_run": inputs["review_run"],
                "checklist_version": qc_scope.CHECKLIST_VERSION, "coverage": cov,
                "change_impact": dict(impact, items=[c["item_id"] for c in checklist]) if impact else None}
+        if v2_rec is not None:
+            rec["r3_v2"] = v2_rec
         if v1 and gate == "G2":  # engine 0.26.0 (D-3): kept only for subjects the packet asked about
             asked = set((inputs.get("r3_governance_v1") or {}).get("change_classification_items") or [])
             rec["change_classifications"] = [
@@ -396,6 +417,8 @@ class QualityChecker(Agent):
             elif i["issue_id"] in waivers and i["code"] in r3_audit.PERSON_CONFIRMABLE \
                     and (waivers[i["issue_id"]] or {}).get("explicit_confirmation"):
                 i["resolution"] = "waived_by_human"  # 0.21.0 (C-2b): a person named this issue; a bulk accept never does
+        if self._v2() and self.ctx.condition_id == "B1" and gate in ("G1", "G2"):  # engine 0.27.0: declines
+            issues = self._v2_declines(gate, issues)
         active = [i for i in issues if i["resolution"] == "open"]
         if rules_v0107.is_v0107(self.ctx.config) and gate in rules_v0107.GATE_ITEMS:
             # 0.6.0 handbook v0.10.7: G1 four / G2 five major items (presentation; the decision below is unchanged)
@@ -508,8 +531,8 @@ class QualityChecker(Agent):
                               "adjudication, explicitly_not_evaluate, or the researcher stops the run. The lock never "
                               "lifts the block", False, {"rule": code, "constraint_ids": lk, "subject": subj}, []))
         final += extra
-        final = r3_gov.tagged(final)
-        summary = {"ruleset_id": r3_gov.RULESET_V1,
+        final = r3_gov.tagged(final, self.ctx.config)
+        summary = {"ruleset_id": r3_gov.ruleset_label(self.ctx.config),
                    "categories": r3_gov.categories_of(env, self.ctx.config, r3_gov.material_blocks(cons, env)),
                    "constraints": [{"constraint_id": c["constraint_id"], "kind": c["kind"], "selector": c["selector"],
                                     "status": "violated" if any(f[0] == "R3_CONSTRAINT_VIOLATION" and
@@ -605,6 +628,156 @@ class QualityChecker(Agent):
                 continue
             out.append(i)
         return out
+
+    # ---------------------------------------------------------------- engine 0.27.0: R3-CANDIDATE-RULES-v2
+    def _v2(self) -> bool:
+        from .. import r3_v2
+        return r3_v2.is_v2(self.ctx.config)
+
+    def _v2_decisions(self, key: str) -> list:
+        """B1's recorded researcher decisions of a v2 run (C4 clarifications / authorisations); [] for A and v0 / v1."""
+        if not self._v2() or self.ctx.condition_id != "B1":
+            return []
+        return [x for x in (self.mem.get(key) or {}).values() if isinstance(x, dict)]
+
+    def _v2_active_needs(self, env: dict) -> set:
+        excl = self._exclusions("G1")
+        return {n.get("need_id") for n in env.get("needs") or [] if isinstance(n, dict)
+                and n.get("status") != "abstain" and n.get("need_id") not in excl}
+
+    def _v2_items(self, gate: str, payload: dict) -> list:
+        from .. import r3_v2
+        if gate == "G1":
+            items = r3_v2.g1_items(payload, self._v2_active_needs(payload), self.mem.get("input/core_need_criteria"))
+        elif gate == "G2":
+            items = r3_v2.redesign_items(payload, r3_v2.lowered_after_return(payload, self.mem.get, self.ctx.config))
+        else:
+            return []
+        if self.ctx.condition_id == "B1":
+            items += r3_v2.decline_items(self.mem.get(r3_v2.DECLINE_KEY) or {}, gate)
+        return items
+
+    def _v2_qc_inputs(self, gate: str, items: list) -> dict:
+        out = {"assessment_items": items,
+               "note": "R3-CANDIDATE-RULES-v2: answer every assessment item in r3_v2_assessments (segment_assessments, "
+                       "criterion_wording, redesign_assessments, scope_decline_assessments by item_id); a missing or "
+                       "malformed answer makes the review incomplete. A correct quote alone is never support (C1); "
+                       "criterion wording, clarifications and decisions are never evidence"}
+        if gate == "G1":
+            crit = self.mem.get("input/core_need_criteria") or []
+            if crit:
+                out["core_need_criteria"] = crit
+            clar = self._v2_decisions("human/criterion_clarifications")
+            if clar:
+                out["criterion_clarifications"] = [{k: c.get(k) for k in ("clarification_id", "criterion_id", "text",
+                                                                        "applies_to", "label")} for c in clar]
+            auths = self._v2_decisions("human/design_inference_authorizations")
+            if auths:
+                out["design_inference_authorizations"] = [{k: a.get(k) for k in ("authorization_id", "subject",
+                                                                              "segment", "rationale")} for a in auths]
+        return out
+
+    def _v2_qc_rec(self, gate: str) -> dict | None:
+        """The latest QC record of the current output version with v2 assessments (complete), or None."""
+        entry = self.mem.get_entry(self.SEMANTIC_KEYS.get(gate, ""))
+        recs = self._qc_records(gate)
+        if not entry or not recs:
+            return None
+        rec = recs[-1]
+        if (rec.get("subject_ref") or {}).get("version") != entry["version"] or rec.get("status") != "completed" \
+                or not rec.get("r3_v2"):
+            return None
+        return rec
+
+    def _v2_g1(self, env: dict, active: list) -> list:
+        """R-8 / C1-C4 findings of a stage-1 output (B1; A runs the same functions in baseline.py)."""
+        from .. import r3_gov, r3_v2
+        usable, _ = self.usable_evidence()
+        offered = {e["evidence_id"]: e for e in usable}
+        act = {n.get("need_id") for n in active}
+        crit = self.mem.get("input/core_need_criteria") or []
+        clar = self._v2_decisions("human/criterion_clarifications")
+        auths = [a for a in self._v2_decisions("human/design_inference_authorizations")
+                 if a.get("status", "active") == "active"]
+        found = r3_v2.map_findings(env, act, offered, crit, clar, auths)
+        rec = self._v2_qc_rec("G1")
+        items = r3_v2.g1_items(env, act, crit)
+        assessments = (rec or {}).get("r3_v2", {}).get("assessments")
+        if rec is not None:
+            found += r3_v2.assessment_findings_g1(env, act, items, assessments)
+        prior = []
+        for v in range(1, (self.mem.latest_version("gate/G1/report") or 0) + 1):
+            for i in (self.mem.get("gate/G1/report", v) or {}).get("issues") or []:
+                if i.get("code") == r3_v2.CLAIM_UNSUPPORTED and isinstance(i.get("detail"), dict):
+                    prior.append(i["detail"])
+        found += r3_v2.carried_claims(prior, env, act, auths, offered, assessments, items)
+        out, seen = [], set()
+        for f in found:  # the same claim found now and carried from before is one issue
+            k = (f[0], f[2], sha256_obj(f[5]))
+            if k not in seen:
+                seen.add(k)
+                out.append(f)
+        return r3_gov.tagged(out, self.ctx.config)
+
+    def _v2_g2(self, env: dict, found: list, cons: list, offered: dict) -> tuple[list, dict]:
+        """D-22 / C5 redesign exits and C6 lineage of a stage-2 output (B1; A runs the same in baseline.py)."""
+        from .. import r3_gov, r3_v2
+        entry = self.mem.get_entry("stage2/requirements") or {}
+        ver = entry.get("version")
+        rec = self._v2_qc_rec("G2")
+        assessments = (rec or {}).get("r3_v2", {}).get("assessments")
+        prior = []
+        for v in range(1, (self.mem.latest_version("gate/G2/report") or 0) + 1):
+            rep = self.mem.get("gate/G2/report", v) or {}
+            if ((rep.get("input_refs") or {}).get("requirements") or {}).get("version") == ver:
+                continue
+            prior += list(((rep.get("summary") or {}).get("r3_governance_v1") or {}).get("redesign_exits") or [])
+        found, exits = r3_v2.apply_exits(list(found), env, self.mem.get, self.ctx.config, assessments, set(offered),
+                                         cons, self._latest_qc_findings("G2") if rec is not None else [], prior)
+        sc = env.get("r3_revision_scope")
+        base, bver = None, None
+        if isinstance(sc, dict) and isinstance(sc.get("base_ref"), dict):
+            base = self.mem.get(sc["base_ref"]["key"], sc["base_ref"]["version"])
+            bver = sc["base_ref"]["version"]
+        found = list(found) + r3_v2.lineage_findings(base, env, self.ctx.config)
+        return found, {"redesign_exits": exits, "lineage": r3_v2.lineage_record(base, env, bver, ver),
+                       "v2_assessed": rec is not None}
+
+    def v2_declines_pending(self, gate: str) -> bool:
+        """Engine 0.27.0: a researcher's decline of this gate that the QC of the current output has not assessed yet."""
+        if not self._v2() or self.ctx.condition_id != "B1" or gate not in ("G1", "G2"):
+            return False
+        from .. import r3_v2
+        mine = [d for d in (self.mem.get(r3_v2.DECLINE_KEY) or {}).values() if d.get("gate_id") == gate]
+        if not mine:
+            return False
+        recs = self._qc_records(gate)
+        entry = self.mem.get_entry(self.SEMANTIC_KEYS[gate])
+        rec = recs[-1] if recs else None
+        if not rec or not entry or (rec.get("subject_ref") or {}).get("version") != entry["version"] \
+                or rec.get("status") == "retry_requested":
+            return True
+        asked = {i["item_id"] for i in (rec.get("r3_v2") or {}).get("items") or []}
+        return any(f"scope_decline:{d['item_id']}" not in asked for d in mine)
+
+    def _v2_declines(self, gate: str, issues: list) -> list:
+        """The researcher's scope-expansion declines of this gate (B1): each clears only its own request, and only
+        after the independent QC of the current version revalidated every condition; nothing else changes."""
+        from .. import r3_gov, r3_v2
+        declines = {k: d for k, d in (self.mem.get(r3_v2.DECLINE_KEY) or {}).items() if d.get("gate_id") == gate}
+        if not declines:
+            return issues
+        rec = self._v2_qc_rec(gate)
+        resolved, extra = r3_v2.decline_effects(declines, gate, issues, (rec or {}).get("r3_v2", {}).get("assessments"),
+                                                rec is not None)
+        for i in issues:
+            if i["issue_id"] in resolved and i["resolution"] == "open":
+                i["resolution"] = "waived_by_human"
+                i["detail"] = dict(i.get("detail") or {}, resolved_by="researcher_scope_decline")
+        for code, sev, subj, msg, waiv, content, eids in r3_gov.tagged(extra, self.ctx.config):
+            issues.append(make_issue(gate, code, sev, subj, msg, waivable=False, content=content, evidence_ids=eids,
+                                     detail=content))
+        return issues
 
     def _r3_summary(self, issues: list) -> dict:
         """Engine 0.17.0 (R3 B5, A5): the candidate rule set the check applied and what each rule found."""
@@ -1135,8 +1308,14 @@ class QualityChecker(Agent):
             usable, _ = self.usable_evidence()
             for code, sev, subj, msg, waiv, content, eids in r3_audit.g1_findings(
                     env, active, {e["evidence_id"]: e for e in usable}, self.ctx.config,
-                    core_criteria=self.mem.get("input/core_need_criteria")) + self._r3_scope("stage1", env):
+                    core_criteria=self.mem.get("input/core_need_criteria"),
+                    clarifications=self._v2_decisions("human/criterion_clarifications")) + self._r3_scope("stage1", env):
                 issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
+            if self._v2():  # engine 0.27.0 (R-8 / C1-C4): the UR text evidence mapping, deterministic and assessed
+                for code, sev, subj, msg, waiv, content, eids in self._v2_g1(env, active):
+                    issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content,
+                                             evidence_ids=eids, detail=content if code in V1_DETAIL_CODES
+                                             and isinstance(content, dict) else None))
             r3_summary = self._r3_summary(issues)
         summary = {"candidate_need_ids": [n.get("need_id") for n in active], "excluded": sorted(excluded)}
         if r3_summary is not None:
@@ -1332,9 +1511,14 @@ class QualityChecker(Agent):
                                              r3_audit.core_map(env1),
                                              blocks=r3_gov.material_blocks(v1_cons, env) if v1_cons else None,
                                              condition="B1") + self._r3_scope("stage2", env)
+                v2_summary = None
+                if self._v2():  # engine 0.27.0 (D-22 / C5 / C6): the redesign exit and the assumption lineage
+                    found, v2_summary = self._v2_g2(env, found, v1_cons, offered)
                 if r3_gov.is_v1(self.ctx.config):  # engine 0.26.0: C-9 constraints, lock, C-11 adjudications
                     found, gov_summary = self._v1_g2(env, found, v1_cons, needs, excluded, offered,
                                                      r3_audit.core_map(env1))
+                    if v2_summary is not None:
+                        gov_summary.update(v2_summary)
                 for code, sev, subj, msg, waiv, content, eids in found:
                     issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content,
                                              evidence_ids=eids,

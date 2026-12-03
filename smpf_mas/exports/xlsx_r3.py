@@ -352,7 +352,42 @@ def governance_sheet(wb, data: dict) -> None:
                     _ids(x["mandatory_reviews"]), x["state"], x["role"] or "—",
                     "SIMULATED" if x["simulated"] else "否"])
     if not gov["adjudications"]:
-        row(ws, i + 1, ["—", "無裁決"])
+        i += 1
+        row(ws, i, ["—", "無裁決"])
+    v2 = gov.get("v2")
+    if v2:  # engine 0.27.0 (R3-CANDIDATE-RULES-v2): C4 records, declines, redesign exits, lineage (decisions, not evidence)
+        i += 2
+        header(ws, i, ["v2 研究者決定", "類型", "對象", "內容", "理由／條件", "狀態"])
+        for c in v2["criterion_clarifications"]:
+            i += 1
+            row(ws, i, [c["clarification_id"], "判準釐清（分類依據，非證據）", c["criterion_id"], c["text"],
+                        c["applies_to"], "recorded"])
+        for a in v2["design_inference_authorizations"]:
+            i += 1
+            row(ws, i, [a["authorization_id"], "授權的設計推論（非證據）", a["subject"], a["segment"], a["rationale"],
+                        a.get("status") or "active"])
+        for d in v2["scope_declines"]:
+            i += 1
+            row(ws, i, [d["decline_id"], "婉拒範圍擴大", d["item_id"],
+                        f"缺口：{(d.get('coverage_gap') or {}).get('gap')}", f"{d.get('rationale')}；風險：{d.get('risk_statement')}",
+                        d.get("status") or "—"])
+        i += 2
+        header(ws, i, ["重新設計出口", "DR", "原假設", "原版本", "後繼假設", "變更元素", "標示"])
+        for e in v2["redesign_exits"]:
+            i += 1
+            row(ws, i, ["R3_REDESIGN_EXIT", e.get("requirement_id"), e.get("assumption_id"), e.get("from_version"),
+                        "、".join(e.get("successors") or []), "、".join(e.get("changed_elements") or []), e.get("label")])
+        if not v2["redesign_exits"]:
+            i += 1
+            row(ws, i, ["—", "無重新設計出口"])
+        i += 2
+        header(ws, i, ["假設沿革", "DR", "假設", "前版", "本版", "方式", "取代／被取代", "改變欄位"])
+        for rid, rows_ in sorted((v2.get("lineage") or {}).items()):
+            for x in rows_:
+                i += 1
+                row(ws, i, ["C6", rid, x.get("assumption_id"), x.get("from_version"), x.get("to_version"), x.get("how"),
+                            "、".join(x.get("supersedes") or x.get("superseded_by") or []),
+                            "、".join(x.get("changed_fields") or [])])
     widths(ws, [18, 22, 26, 14, 50, 16, 10, 30, 12, 12, 10])
 
 

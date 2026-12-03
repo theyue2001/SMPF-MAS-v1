@@ -123,7 +123,15 @@ def audit_for(run, base: bool, legal: list | None = None) -> dict:
         states = mandatory_review.states(v) if env2 is not None else []
     except Exception:  # noqa: BLE001 - no stage-2 output yet
         states = []
-    audit = r3_audit.build(env1, env2, evidence, run.ctx.config, approved, active, reviewed, states)
+    exits = None
+    from . import r3_v2
+    if r3_v2.is_v2(run.ctx.config):  # engine 0.27.0: the redesign exits the checks granted (labels in X05)
+        if base:
+            exits = list(((run._load().get("self_check") or {}).get("stage2") or {}).get("redesign_exits") or [])
+        else:
+            exits = list((((v.get("gate/G2/report") or {}).get("summary") or {}).get("r3_governance_v1") or {})
+                         .get("redesign_exits") or [])
+    audit = r3_audit.build(env1, env2, evidence, run.ctx.config, approved, active, reviewed, states, exits)
     if base:
         st = run._load()
         audit["issue_records"] = r3_lifecycle.ledger_records(st.get("self_check") or {}, st["status"])
@@ -218,9 +226,22 @@ def governance_for(v, info: dict) -> dict | None:
              "role": a["decided_by"]["reviewer_role"], "simulated": bool(a["decided_by"].get("simulated")),
              "original_severity": a["prefill"]["original_severity"]}
             for a in (v.get(r3_gov.ADJ_KEY) or {}).values()]
-    return {"ruleset_id": r3_gov.RULESET_V1, "constraints": sorted(cons, key=lambda c: c["constraint_id"]),
-            "adjudications": sorted(adjs, key=lambda a: a["adjudication_id"]),
-            "note": "研究者決定（非實證證據）：限制與裁決是決定紀錄，不是 Evidence；原衝突保留、不降級"}
+    out = {"ruleset_id": r3_gov.ruleset_label(info.get("config")),
+           "constraints": sorted(cons, key=lambda c: c["constraint_id"]),
+           "adjudications": sorted(adjs, key=lambda a: a["adjudication_id"]),
+           "note": "研究者決定（非實證證據）：限制與裁決是決定紀錄，不是 Evidence；原衝突保留、不降級"}
+    from . import r3_v2
+    if r3_v2.is_v2(info.get("config")):  # engine 0.27.0: C4 records, scope declines, redesign exits (display only)
+        summ = (rep.get("summary") or {}).get("r3_governance_v1") or {}
+        out["v2"] = {"criterion_clarifications": sorted((v.get("human/criterion_clarifications") or {}).values(),
+                                                        key=lambda x: x["clarification_id"]),
+                     "design_inference_authorizations": sorted(
+                         (v.get("human/design_inference_authorizations") or {}).values(),
+                         key=lambda x: x["authorization_id"]),
+                     "scope_declines": sorted((v.get(r3_v2.DECLINE_KEY) or {}).values(), key=lambda x: x["decline_id"]),
+                     "redesign_exits": list(summ.get("redesign_exits") or []),
+                     "lineage": summ.get("lineage") or {}}
+    return out
 
 
 def adjudicated_pairs(gov: dict | None) -> dict:

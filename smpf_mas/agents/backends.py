@@ -252,6 +252,17 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "REPLACE R05 rule 2 and rule 7 of the R3 common analysis rules where they differ, and add to "
                          "every other rule; no formula, scale, weight, ranking or permission changes.\n" + extra)
             label = f"{label}+gov1"
+    if gov2_packet(rules_version):  # engine 0.27.0: R3-CANDIDATE-RULES-v2, both conditions alike
+        extra = _rules_section(task, "rules_r3_gov_v2.md")
+        if stage_task == "self_check":
+            own = re.search(r"^## self_check\n(.*?)(?=^## |\Z)", (PKG / "prompts" / "rules_r3_gov_v2.md").read_text(
+                encoding="utf-8"), flags=re.S | re.M)
+            extra = "\n\n".join(x for x in (extra, own.group(1).strip() if own else "") if x)
+        if extra:
+            parts.append("# R3 candidate rules v2 (R3-CANDIDATE-RULES-v2, RD-R3-B12C-S-20261203, RD-R3-B12C-TERM-20261203). "
+                         "They add to the v1 rules above and take precedence where they differ; no formula, scale, "
+                         "weight, ranking or permission changes.\n" + extra)
+            label = f"{label}+gov2"
     if r3_packet(rules_version):  # engine 0.17.0 (R3 B5): R3-R01..R08 method audit fields, both conditions alike
         extra = _rules_section(task, "rules_r3.md")
         if stage_task == "self_check":
@@ -361,8 +372,52 @@ SEMANTIC_QC_CODES_V1 = SEMANTIC_QC_CODES + ["SAFEGUARD_INADEQUATE", "SAFEGUARD_U
 
 
 def gov_packet(rules_version: str | None) -> bool:
-    """Engine 0.26.0: a packet of an r3_ruleset v1 run (R3-CANDIDATE-RULES-v1)."""
+    """Engine 0.26.0: a packet of an r3_ruleset v1 run (R3-CANDIDATE-RULES-v1); 0.27.0: a v2 packet carries +GOV1+GOV2."""
     return bool(rules_version) and "+GOV1" in rules_version
+
+
+def gov2_packet(rules_version: str | None) -> bool:
+    """Engine 0.27.0: a packet of an r3_ruleset v2 run (R3-CANDIDATE-RULES-v2)."""
+    return bool(rules_version) and "+GOV2" in rules_version
+
+
+_STR = {"type": "string"}
+_STRS = {"type": "array", "items": {"type": "string"}}
+# engine 0.27.0 (R3-CANDIDATE-RULES-v2): the checker's structured assessments (B1's QC and A's self-check alike)
+R3_V2_ASSESSMENTS = {"type": "object", "properties": {
+    "segment_assessments": {"type": "array", "items": {"type": "object", "properties": {
+        "item_id": _STR, "verdict": {"enum": ["supports", "partially_supports", "does_not_support", "no_claim",
+                                              "contains_claim"]}, "reason": _STR},
+        "required": ["item_id", "verdict", "reason"]}},
+    "criterion_wording": {"type": "array", "items": {"type": "object", "properties": {
+        "item_id": _STR, "criterion_only_segments": {"type": "array", "items": {"type": "object", "properties": {
+            "segment": _STR, "criterion_id": _STR, "criterion_text": _STR},
+            "required": ["segment", "criterion_id", "criterion_text"]}}, "reason": _STR},
+        "required": ["item_id", "criterion_only_segments", "reason"]}},
+    "redesign_assessments": {"type": "array", "items": {"type": "object", "properties": {
+        "item_id": _STR, "verdict": {"enum": ["substantive", "not_substantive", "cannot_judge"]},
+        "addressed_reasons": _STRS,
+        "changed_elements": {"type": "array", "items": {"enum": ["system_behavior", "trigger_context",
+                                                                 "specification_items", "verification_criteria"]}},
+        "old_vs_new": {"type": "array", "items": {"type": "object", "properties": {
+            "element": {"enum": ["system_behavior", "trigger_context", "specification_items", "verification_criteria"]},
+            "old": _STR, "new": _STR}, "required": ["element", "old", "new"]}},
+        "need_effect": {"type": "object", "properties": {"text": _STR, "evidence_ids": _STRS},
+                        "required": ["text", "evidence_ids"]},
+        "residual_risk_comparison": _STR, "same_assumption": {"type": ["boolean", "null"]},
+        "removed_capability_confirmed": {"type": "array", "items": {"type": "object", "properties": {
+            "item_quote": _STR, "confirmed": {"type": "boolean"}}, "required": ["item_quote", "confirmed"]}}},
+        "required": ["item_id", "verdict", "addressed_reasons", "changed_elements", "old_vs_new", "need_effect",
+                     "residual_risk_comparison", "same_assumption", "removed_capability_confirmed"]}},
+    "scope_decline_assessments": {"type": "array", "items": {"type": "object", "properties": {
+        "item_id": _STR, "verdict": {"enum": ["decline_acceptable", "decline_not_acceptable"]},
+        "conditions": {"type": "object", "properties": {
+            "core_requirement_unaffected": {"type": "boolean"}, "gap_recorded_accurately": {"type": "boolean"},
+            "no_unacceptable_material_risk": {"type": "boolean"}, "evidence_and_reviews_satisfied": {"type": "boolean"}},
+            "required": ["core_requirement_unaffected", "gap_recorded_accurately", "no_unacceptable_material_risk",
+                         "evidence_and_reviews_satisfied"]},
+        "reason": _STR}, "required": ["item_id", "verdict", "conditions", "reason"]}}},
+    "required": ["segment_assessments", "criterion_wording", "redesign_assessments", "scope_decline_assessments"]}
 
 
 V0107_ENGINE_STAMPS = ("pair_id", "screen_rule_version", "screened_at")  # written by the engine, not the agent
@@ -411,7 +466,7 @@ def _gate_keys(item: dict, keys: tuple, on: bool) -> None:
 
 
 def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = False, r3: bool = False,
-                 gov: bool = False) -> dict:
+                 gov: bool = False, gov2: bool = False) -> dict:
     """v0.10.7 envelope sections for a subagent's output contract, taken from the engine schema. The optional
     CSI-0.1 fields are part of the contract only for a CSI run, the v0.10.8 fields only for a v0.10.8 run, the R3
     fields (engine 0.17.0) only for an R3 run (packets of other runs stay identical)."""
@@ -419,6 +474,16 @@ def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = Fa
     out = {k: copy.deepcopy(props[k]) for k in keys}
     if out.get("ur_details"):
         _gate_keys(out["ur_details"]["items"], R3_UR_DETAIL_KEYS, r3)
+        # engine 0.27.0 (v2, R-8 / C2 / C4): the UR text map, the clarified core basis - only in v2 packets
+        item = out["ur_details"]["items"]
+        _gate_keys(item, ("r3_text_map",), gov2)
+        sub = (item["properties"].get("sub_aspects") or {}).get("items")
+        if sub:
+            _gate_keys(sub, ("r3_text_map",), gov2)
+        cn = item["properties"].get("core_need")
+        if cn and not gov2:
+            _drop_enum(cn["properties"]["basis"], "registered_criterion_clarified")
+            cn["properties"].pop("clarification_ids", None)
     if out.get("candidate_needs") and not r3:
         _drop_enum(out["candidate_needs"]["items"]["properties"]["disposition"], "out_of_scope")
     if out.get("coverage"):
@@ -441,6 +506,12 @@ def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = Fa
         _gate_keys(item, V0108_DR_DETAIL_KEYS, v0108)
         _gate_keys(item, R3_DR_DETAIL_KEYS, r3 and not gov)
         _gate_keys(item, R3_GOV_DR_DETAIL_KEYS, r3 and gov)
+        _gate_keys(item, ("redesign",), gov2)  # engine 0.27.0 (v2): D-22 E3, section 3, C6 - only in v2 packets
+        ra = (item["properties"].get("r3_assumptions") or {}).get("items")
+        if ra and gov2:
+            _gate_keys(ra, ("supersedes",), True)
+        elif ra:  # v1 packets stay byte-identical (no empty "required" list is added)
+            ra["properties"].pop("supersedes", None)
     if out.get("relation_notes"):
         _gate_keys(out["relation_notes"]["items"], V0108_RELATION_NOTE_KEYS, v0108)
     if out.get("ur_details"):
@@ -494,7 +565,8 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
         if v0107:  # 0.6.0 (v0.10.7 G1-01/02/04): candidate -> formal UR trace, support type, limit note
             keys = ("candidate_needs", "ur_details", "limit_note") + (("evidence_audit",) if v0108 else ()) \
                 + (R3_STAGE1_KEYS if r3 else ())
-            for k, v in _v0107_props("stage1_output", keys, v0108=v0108, r3=r3).items():
+            for k, v in _v0107_props("stage1_output", keys, v0108=v0108, r3=r3,
+                                     gov2=gov2_packet(rules_version)).items():
                 sch["properties"][k] = v
                 sch["required"].append(k)
         if task == "self_revise_needs":  # engine 0.18.0 (R3 B6): A's own revision of its stage-1 output
@@ -514,7 +586,7 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             extra.update(_v0107_props("stage2_output", ("dr_details", "relation_notes", "coverage",
                                                         "negative_impacts", "roof_screening")
                                       + (R3_STAGE2_KEYS if r3 else ()), csi=csi, v0108=v0108, r3=r3,
-                                      gov=gov_packet(rules_version)))
+                                      gov=gov_packet(rules_version), gov2=gov2_packet(rules_version)))
         sch = _envelope("requirements", get_schema("qfd_requirement"), extra)
         if task == "self_revise_requirements":  # engine 0.18.0 (R3 B6): A's own revision of its stage-2 output
             sch["properties"]["revision_log"] = _SELF_REVISION_LOG
@@ -531,8 +603,9 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             extra = {k: copy.deepcopy(props[k]) for k in ("dimension_rationales", "abstain_diagnoses")}
         sch = _envelope("assessments", get_schema("soc_assessment"), extra)
     elif task == "self_check":  # engine 0.18.0 (R3 B6): A checks its own stage output (not a QC, not a Gate)
+        v2 = gov2_packet(rules_version)  # engine 0.27.0: A's self-check reports the v1 codes too (E7 parity, P1)
         finding = {"type": "object", "properties": {
-            "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES},
+            "subject": {"type": "string"}, "code": {"enum": SEMANTIC_QC_CODES_V1 if v2 else SEMANTIC_QC_CODES},
             "message": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}},
             "required": ["subject", "code", "message", "evidence_ids"]}
         verdict = {"type": "object", "properties": {
@@ -542,6 +615,9 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             "stage": {"enum": ["stage1", "stage2"]}, "findings": {"type": "array", "items": finding},
             "checklist_results": {"type": "array", "items": verdict}, "status": {"enum": ["completed", "abstain"]}},
             "required": ["stage", "findings", "checklist_results", "status"]}
+        if v2:
+            sch["properties"]["r3_v2_assessments"] = copy.deepcopy(R3_V2_ASSESSMENTS)
+            sch["required"].append("r3_v2_assessments")
     elif task == "semantic_qc":
         gov = gov_packet(rules_version)  # engine 0.26.0: v1 codes and the change classification (D-3)
         finding = {"type": "object", "properties": {
@@ -557,6 +633,9 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             "checklist_results": {"type": "array", "items": verdict},
             "status": {"enum": ["completed", "abstain"]}},
             "required": ["gate_id", "findings", "reviewed_subjects", "checklist_results", "status"]}
+        if gov2_packet(rules_version):  # engine 0.27.0 (v2): the structured assessments of inputs.r3_v2 items
+            sch["properties"]["r3_v2_assessments"] = copy.deepcopy(R3_V2_ASSESSMENTS)
+            sch["required"].append("r3_v2_assessments")
         if gov:
             sch["properties"]["change_classifications"] = {"type": "array", "items": {
                 "type": "object", "properties": {"subject": {"type": "string"},
