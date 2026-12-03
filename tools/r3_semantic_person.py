@@ -23,6 +23,11 @@ ends with `release-run`, so the package's next orchestrating session can own the
         (2026-12-02: a researcher's decision relayed by the user in chat. Recorded as a transcription quoting that
         message, reviewer_role researcher, reviewer_id researcher-relayed-in-chat; not SIMULATED, never a simulated
         role, and never in a researcher's name: Claude Code cannot verify who the researcher is)
+    python tools/r3_semantic_person.py relay-stop --out <evidence> --note-file <txt> --instruction-file <verbatim>
+        (2026-12-03: the researcher's relayed decision to stop the run; r3-stop --reason researcher_stop, the note
+        quotes the decision; no decision is recorded on the open request)
+    python tools/r3_semantic_person.py export --out <evidence> --cond B1 --dest <dir>
+        (the legal results of a stopped run: _PARTIAL / _BLOCKED files, no ranks, X05 sealed in the run)
 """
 from __future__ import annotations
 
@@ -106,7 +111,8 @@ def relay(a) -> list:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("accept", "revise", "pause", "consensus", "advance", "simreview", "simgen", "webimport", "relay"):
+    for name in ("accept", "revise", "pause", "consensus", "advance", "simreview", "simgen", "webimport", "relay",
+                 "relay-stop", "export"):
         s = sub.add_parser(name)
         s.add_argument("--out", required=True)
         s.add_argument("--cond", default="B1", choices=("A", "B1"))
@@ -120,6 +126,12 @@ def main(argv=None) -> int:
             s.add_argument("--instruction-file", required=True, help="the relayed message, verbatim")
             s.add_argument("--received-at", required=True, help="when the relayed message was received (ISO)")
             s.add_argument("--payload", help="JSON decision payload (notes, assumption_confirmations, ...)")
+        if name == "relay-stop":  # the researcher's relayed decision to stop the run (2026-12-03)
+            s.add_argument("--note-file", required=True, help="UTF-8 note quoting the researcher's decision verbatim")
+            s.add_argument("--instruction-file", required=True, help="the relayed message, verbatim (kept with "
+                                                                    "the evidence; must exist)")
+        if name == "export":
+            s.add_argument("--dest", required=True, help="output directory for the exported files")
         if name == "simreview":  # a SIMULATED mandatory review the researcher explicitly authorized for this run
             s.add_argument("--requirement", required=True)
             s.add_argument("--category", required=True, choices=("safety", "privacy", "accessibility", "regulatory"))
@@ -157,6 +169,14 @@ def main(argv=None) -> int:
         res = decision(a, "pause")
     elif a.cmd == "relay":
         res = relay(a)
+    elif a.cmd == "relay-stop":
+        if not Path(a.instruction_file).is_file():
+            raise SystemExit("refused: the verbatim instruction file does not exist")
+        note = Path(a.note_file).read_text(encoding="utf-8").strip()
+        res = [engine("r3-stop", rd, "--reason", "researcher_stop", "--by",
+                      "researcher (relayed in chat; transcribed by Claude Code)", "--note", note)]
+    elif a.cmd == "export":
+        res = [engine("export", rd, "--out", str(Path(a.dest).resolve()))]
     elif a.cmd == "simreview":
         args = ["safety-review", rd, "--requirement", a.requirement, "--category", a.category, "--outcome", a.outcome,
                 "--reviewer-id", "SIMULATED-claude-code", "--reviewer-role", "simulated_safety_reviewer",
