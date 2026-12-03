@@ -195,10 +195,12 @@ def _ids(x) -> list:
     return [i for i in (x or []) if isinstance(i, str)] if isinstance(x, list) else []
 
 
-def subaspect_problems(need_id: str, aspects, ur_evidence_ids, ur_support_type=None) -> list:
+def subaspect_problems(need_id: str, aspects, ur_evidence_ids, ur_support_type=None, extra_fields=()) -> list:
     """Problems of one UR's sub_aspects (engine 0.9.1, RD-SUBASPECT-20261119); [] when they are sound.
     Each part keeps its own evidence (a subset of the UR's) and support type; the UR-level support type must be
-    the strongest of its parts, so a direct UR never stands for a part that is only inferred."""
+    the strongest of its parts, so a direct UR never stands for a part that is only inferred.
+    extra_fields (0.27.1, ENG-B13-01): further fields a part may carry in this run (r3_ruleset v2: r3_text_map);
+    empty for v0 / v1, so their check and messages are unchanged."""
     if not isinstance(aspects, list) or len(aspects) < 2:
         return ["sub_aspects needs at least two parts (leave it out for a single-aspect UR)"]
     out, seen = [], set()
@@ -208,10 +210,12 @@ def subaspect_problems(need_id: str, aspects, ur_evidence_ids, ur_support_type=N
         if not isinstance(a, dict):
             out.append(f"{w} must be an object")
             continue
-        extra = sorted(set(a) - set(SUBASPECT_FIELDS))
+        extra = sorted(set(a) - set(SUBASPECT_FIELDS) - set(extra_fields))
         missing = [x for x in SUBASPECT_FIELDS if x not in a]
         if extra or missing:
-            out.append(f"{w} must have exactly {SUBASPECT_FIELDS} (missing {missing}, unknown {extra})")
+            out.append(f"{w} must have exactly {SUBASPECT_FIELDS}"
+                       + (f" (optional {tuple(extra_fields)})" if extra_fields else "")
+                       + f" (missing {missing}, unknown {extra})")
         aid = a.get("aspect_id")
         if not (isinstance(aid, str) and re.fullmatch(rf"{re.escape(str(need_id))}-[A-Z]", aid)):
             out.append(f"{w}.aspect_id {aid!r} must be '{need_id}-A', '{need_id}-B', ...")
@@ -253,9 +257,11 @@ def candidate_ids_by_need(env: dict) -> dict:
     return out
 
 
-def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None = UR_LIMIT) -> list:
+def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None = UR_LIMIT,
+                subaspect_extra=()) -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for the v0.10.7 G1 rules.
-    ur_limit None (handbook v0.10.8, RD-V0108-20261121): no UR count limit at all."""
+    ur_limit None (handbook v0.10.8, RD-V0108-20261121): no UR count limit at all.
+    subaspect_extra (0.27.1, ENG-B13-01): extra sub-aspect fields of this run (r3_v2.subaspect_extra)."""
     f = []
     n_active = len(active)
     if ur_limit is not None and n_active > ur_limit:
@@ -294,7 +300,8 @@ def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None
             f.append(("UR_SUPPORT_INFERRED", "info", nid, f"{nid} is a reasonable inference, not a direct statement: "
                       + (d.get("support_note") or ""), False, None, []))
         if d.get("sub_aspects") is not None:  # engine 0.9.1: structured parts, checked part by part
-            probs = subaspect_problems(nid, d["sub_aspects"], n.get("evidence_ids"), d.get("support_type"))
+            probs = subaspect_problems(nid, d["sub_aspects"], n.get("evidence_ids"), d.get("support_type"),
+                                       extra_fields=subaspect_extra)
             if probs:
                 f.append(("UR_SUBASPECT_INVALID", "return", nid, f"{nid} sub_aspects (G1-01): " + "; ".join(probs),
                           False, d, []))

@@ -13,7 +13,7 @@ from pathlib import Path
 from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
                limit_policy, limit_review, sandbox, scoring, soc_review)
 from . import evidence as ev
-from . import evaluation_mode, ranking_policy, rules_r3, rules_v01010, rules_v0107, rules_v0108, runguard
+from . import evaluation_mode, r3_v2, ranking_policy, rules_r3, rules_v01010, rules_v0107, rules_v0108, runguard
 from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
                             RunContext, SOCEvaluator)
@@ -1870,7 +1870,8 @@ class MASRun:
         prior = (self.coord.mem.get("workflow/exclusions") or {}).get("G1", [])
         out = adjudication.precheck(payload, base, req, evidence, self.ctx.authorization, earlier=earlier,
                                     prior_excluded=prior, v0107=rules_v0107.is_v0107(self.ctx.config),
-                                    ur_limit=None if rules_v0108.is_v0108(self.ctx.config) else rules_v0107.UR_LIMIT)
+                                    ur_limit=None if rules_v0108.is_v0108(self.ctx.config) else rules_v0107.UR_LIMIT,
+                                    subaspect_extra=r3_v2.subaspect_extra(self.ctx.config))
         pid = limit_policy.policy_id(self.ctx.config)  # 0.7.0: the count rule the re-check will apply
         if pid and out.get("projection"):
             out["ur_limit_policy"] = limit_policy.describe(pid, out["projection"]["after"])

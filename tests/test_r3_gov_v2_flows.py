@@ -219,3 +219,57 @@ class ScopeDeclineFlows(V2Flows):
             self.decide(run, "request_revision", issue_ids=[exp["issue_id"]], role="researcher",
                         target_stage="stage2", payload=self.decline(exp))
         self.assertEqual(run.requests()[0]["request_id"], req["request_id"])  # nothing was decided
+
+
+def with_sub_aspects(task, out):
+    """UR01 kept as one UR with two directly evidenced sub-aspects, each carrying its own v2 text map as the v2
+    output schema requires (ENG-B13-01)."""
+    if task != "structure_needs":
+        return
+    n = next(x for x in out["needs"] if x["need_id"] == "UR01")
+    d = next(x for x in out["ur_details"] if x["need_id"] == "UR01")
+    seg = d["r3_text_map"][0]
+    d["sub_aspects"] = []
+    for k in ("A", "B"):
+        text = f"{n['text']}（{k}）"
+        d["sub_aspects"].append({
+            "aspect_id": f"UR01-{k}", "text": text, "support_type": d["support_type"],
+            "evidence_ids": [seg["evidence_id"]],
+            "r3_text_map": [dict(seg, segment=text)]})
+
+
+class SubAspectTextMapENGB1301(V2Flows):
+    """Engine 0.27.1 (ENG-B13-01, found live in build13 B1 on 0.27.0): the v2 schema requires r3_text_map on every
+    sub-aspect while the v0.10.7 G1-01 check allowed only four fields, so every B1 output with sub-aspects was
+    returned (UR_SUBASPECT_INVALID) and semantic QC never ran (SEMANTIC_QC_NOT_PERFORMED)."""
+
+    def test_unit_extra_field_only_where_given(self):
+        from smpf_mas import rules_v0107
+        part = {"aspect_id": "UR01-A", "text": "x", "support_type": "direct", "evidence_ids": ["E01"],
+                "r3_text_map": []}
+        parts = [part, dict(part, aspect_id="UR01-B")]
+        v1 = rules_v0107.subaspect_problems("UR01", parts, ["E01"], "direct")
+        self.assertTrue(v1 and all("unknown ['r3_text_map']" in p for p in v1), v1)  # v0 / v1 unchanged
+        self.assertEqual(rules_v0107.subaspect_problems("UR01", parts, ["E01"], "direct",
+                                                        extra_fields=r3_v2.subaspect_extra(V2())), [])
+        other = [dict(p, foo=1) for p in parts]  # v2 accepts only r3_text_map, not any field
+        self.assertTrue(rules_v0107.subaspect_problems("UR01", other, ["E01"], "direct",
+                                                       extra_fields=r3_v2.subaspect_extra(V2())))
+        self.assertEqual(r3_v2.subaspect_extra(r3cfg(r3_ruleset="v1")), ())
+        self.assertEqual(r3_v2.subaspect_extra({}), ())
+
+    def test_b1_sub_aspects_with_text_maps_reach_semantic_qc(self):
+        folder = self.folder()
+        run = self.new_b1(folder, V2())
+        self.pump_b1(run, folder, edit=v2edit(with_sub_aspects))
+        rep = self.last_report(run, "G1")
+        codes = {i["code"] for i in rep["issues"]}
+        self.assertNotIn("UR_SUBASPECT_INVALID", codes, rep["issues"])
+        self.assertNotIn("SEMANTIC_QC_NOT_PERFORMED", codes)
+        qc = [pk for pk in self.packets(run, "semantic_qc") if pk["inputs"]["gate_id"] == "G1"]
+        self.assertTrue(qc, "semantic QC must run on a B1 output with sub-aspects")
+        items = {i["item_id"] for i in qc[0]["inputs"]["r3_v2"]["assessment_items"]}
+        self.assertTrue({"ur_segment:UR01-A#1", "ur_segment:UR01-B#1"} <= items
+                        or any(i.startswith("ur_segment:UR01-A#") for i in items), sorted(items))
+        rec = run.ctx.memory.view("human").get("gate/G1/semantic_qc")
+        self.assertTrue(rec["r3_v2"]["validation"]["complete"])

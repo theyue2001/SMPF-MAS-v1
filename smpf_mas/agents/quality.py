@@ -1249,8 +1249,10 @@ class QualityChecker(Agent):
         if rules_v0107.is_v0107(self.ctx.config):  # 0.6.0 handbook v0.10.7 G1-01 / G1-02 / G1-04
             all_ids = {n.get("need_id") for n in env.get("needs", [])}
             v0108 = rules_v0108.is_v0108(self.ctx.config)  # 0.10.0: no UR count limit under handbook v0.10.8
+            from .. import r3_v2
             for code, sev, subj, msg, waiv, content, eids in rules_v0107.g1_findings(
-                    env, active, all_ids, ur_limit=None if v0108 else rules_v0107.UR_LIMIT):
+                    env, active, all_ids, ur_limit=None if v0108 else rules_v0107.UR_LIMIT,
+                    subaspect_extra=r3_v2.subaspect_extra(self.ctx.config)):
                 if code == limit_review.LIMIT_CODE:
                     mode = "sandbox" if self.ctx.sandbox is not None else (
                         "tier" if limit_policy.tier(pid, len(active)) == "review" else None)

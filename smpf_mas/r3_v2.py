@@ -42,6 +42,17 @@ V2_PARAMS = {
 }
 
 
+# 0.27.1 (ENG-B13-01, found live in build13 B1): the v2 output schema requires r3_text_map on each sub-aspect (C1 / C2),
+# so the v0.10.7 G1-01 sub-aspect check must accept it as an extra field in v2 runs (v0 / v1 unchanged). Its content is
+# checked by the v2 mapping rules (map_findings), not by G1-01.
+SUBASPECT_V2_FIELDS = ("r3_text_map",)
+
+
+def subaspect_extra(config: dict | None) -> tuple:
+    """Extra sub-aspect fields the G1-01 check accepts in this run (v2 only)."""
+    return SUBASPECT_V2_FIELDS if is_v2(config) else ()
+
+
 def is_v2(config: dict | None) -> bool:
     return (config or {}).get("r3_ruleset") == "v2"
 

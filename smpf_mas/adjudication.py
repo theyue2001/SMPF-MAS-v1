@@ -748,7 +748,7 @@ def revision_notes(adjudication: dict) -> list[str]:
 # ------------------------------------------------------------------ pre-check (0.6.1, G1 修訂前預檢)
 def precheck(payload: dict, base_env: dict, request: dict, evidence: dict, authorization: dict,
              earlier: dict | None = None, prior_excluded=(), v0107: bool = False,
-             ur_limit=rules_v0107.UR_LIMIT) -> dict:
+             ur_limit=rules_v0107.UR_LIMIT, subaspect_extra=()) -> dict:
     """Read-only preview of a draft g1_adjudication: validation errors, issues no decision answers
     yet, the projected UR list and count, candidate-record changes and the deterministic v0.10.7
     G1 findings the revised set would raise. Writes nothing and calls no model; the agent still
@@ -826,7 +826,8 @@ def precheck(payload: dict, base_env: dict, request: dict, evidence: dict, autho
         out["g1_findings_preview"] = [
             {"code": code, "severity": sev, "subject": subj, "waivable": waiv,
              **({"message": _m} if code in ("UR_SUBASPECT_INVALID", "UR_SUPPORT_INFERRED", "UR_DETAIL_MISSING") else {})}
-            for code, sev, subj, _m, waiv, _c, _e in rules_v0107.g1_findings(env, active, {n["need_id"] for n in projected})]
+            for code, sev, subj, _m, waiv, _c, _e in rules_v0107.g1_findings(
+                env, active, {n["need_id"] for n in projected}, subaspect_extra=subaspect_extra)]
         # engine 0.9.1: the ur_details records the person set, as the revised output must hold them
         out["details_preview"] = [d for d in details if d.get("need_id") in
                                   {x.get("need_id") for x in record["needs"]} | _split_part_ids(record)]
