@@ -2,6 +2,8 @@
 
 2026-12-03｜DEVELOPMENT｜**規劃文件，未實作**｜依據 RD-R3-B12C-R7-20261203、RD-R3-B12C-S-20261203
 
+**2026-12-03 再更新（RD-R3-B12C-T-20261203）：** 研究者：「The updated v2 specification, including Section 10 corrections, is accepted as the implementation basis for the next development version.」「After Build12c completes or legitimately terminates, proceed with v2 implementation and regression testing.」也就是說，本文件（含第 10 節）是下一個開發版本的實作依據；build12c 期間不實作。
+
 **2026-12-03 更新：** 研究者條件核准 V2-1～V2-8，並附六項修正（逐字見 `BUILD12C_S_DECISIONS_VERBATIM_20261203.txt` 第 3 節）。修正後的規則見**第 10 節**。第 10 節與前面各節不一致時，以第 10 節為準。build12c 結束或依規則終止之前，不實作，也不建新的候選規則 build。
 
 研究者的決定（逐字見 `pilot_testing/R3_C_SEMANTIC_LIVE_20261130/researcher_g2_revision_20261202/proposal_c8_c10/BUILD12C_R7_DECISIONS_VERBATIM_20261203.txt`）：
