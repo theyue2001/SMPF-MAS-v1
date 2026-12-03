@@ -41,7 +41,22 @@ def v2_assessments(pk) -> dict:
                 "item_id": iid, "verdict": "decline_acceptable", "reason": "synthetic",
                 "conditions": {"core_requirement_unaffected": True, "gap_recorded_accurately": True,
                                "no_unacceptable_material_risk": True, "evidence_and_reviews_satisfied": True}})
+        elif t in V3_DEFAULT:  # engine 0.29.0 (v3, D-17)
+            key, verdict = V3_DEFAULT[t]
+            out.setdefault(key, []).append({"item_id": iid, "verdict": verdict, "reason": "synthetic",
+                                            **({"current_segment": ""} if t == "prior_claim" else {})})
+    if "+GOV3" in (pk.get("handbook_rules") or ""):  # a v3 packet's contract lists the four v3 answers
+        for key, _ in V3_DEFAULT.values():
+            out.setdefault(key, [])
     return out
+
+
+# engine 0.29.0: v3 defaults - an earlier claim removed, an inference reasonable, the coverage still full, a removed
+# counterevidence justified. Tests change them through `edit`.
+V3_DEFAULT = {"prior_claim": ("prior_claim_assessments", "removed"),
+              "inference": ("inference_assessments", "reasonable"),
+              "coverage_effect": ("coverage_effect_assessments", "full"),
+              "counterevidence_removed": ("counterevidence_removal_assessments", "justified")}
 
 
 def v2_text_maps(pk, out) -> None:

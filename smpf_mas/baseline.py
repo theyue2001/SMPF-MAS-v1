@@ -385,16 +385,22 @@ class BaselineRun:
         carried unsupported claims (C3); stage 2 - the redesign exit (D-22 / C5) judged with A's own assessment: an
         exit replaces A's open R3_SELF_RECLASSIFY of that DR. The deterministic part equals B1's; A's judgement is not
         independent (P1), recorded as such."""
-        from . import r3_gov, r3_lifecycle, r3_v2
+        from . import r3_audit, r3_gov, r3_lifecycle, r3_v2, r3_v3
         ctx, v = self.ctx, self.v
         assess = (rec.get("r3_v2") or {}).get("assessments")
+        v3 = r3_v3.is_v3(ctx.config)  # engine 0.29.0 (D-17): the same v3 items and findings as B1
         own = []
         if stage == "stage1":
             act = {n.get("need_id") for n in env.get("needs") or [] if n.get("status") != "abstain"}
-            items = r3_v2.g1_items(env, act, v.get("input/core_need_criteria"))
-            found = r3_v2.assessment_findings_g1(env, act, items, assess)
             prior = list(sc.get("v2_claims") or [])  # C3: every claim A's checks judged unsupported so far
-            found += r3_v2.carried_claims(prior, env, act, [], self._offered(), assess, items)
+            items = r3_v3.g1_items(env, act, v.get("input/core_need_criteria"), prior, v.get) if v3 else \
+                r3_v2.g1_items(env, act, v.get("input/core_need_criteria"))
+            found = r3_v2.assessment_findings_g1(env, act, items, assess)
+            if v3:
+                found += r3_v3.carried_claims(prior, env, act, [], self._offered(), assess, items)
+                found += r3_v3.g1_extra_findings(items, assess)
+            else:
+                found += r3_v2.carried_claims(prior, env, act, [], self._offered(), assess, items)
             for f in found:
                 if f[0] == r3_v2.CLAIM_UNSUPPORTED and isinstance(f[5], dict) and f[5] not in prior:
                     sc.setdefault("v2_claims", []).append(f[5])
@@ -407,6 +413,12 @@ class BaselineRun:
         found = r3_lifecycle.downgrade_findings("stage2", env, v.get, ctx.config)
         rest, exits = r3_v2.apply_exits(found, env, v.get, ctx.config, assess, set(self._offered()), [],
                                         list(rec.get("findings") or []), list(sc.get("redesign_exits") or []))
+        if v3:  # engine 0.29.0 (P-2, P-4): the same items A's self-check answered
+            items = r3_v3.g2_items(env, v.get, ctx.config, r3_audit.core_map(v.get("stage1/needs")))
+            for c, sev, subj, m, _w, ct, e in r3_gov.tagged(r3_v3.g2_extra_findings(items, assess, env), ctx.config):
+                own.append({"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e),
+                            "source": "shared_validation", "issue_key": f"{stage}:{c}:{subj}",
+                            **({"detail": ct} if isinstance(ct, dict) else {})})
         keep = {f[2] for f in rest if f[0] == "R3_SELF_RECLASSIFY"}
         hard = [h for h in hard if not (h["code"] == "R3_SELF_RECLASSIFY" and h["subject"] not in keep)]
         known = {(e.get("requirement_id"), e.get("assumption_id"), e.get("from_version"))
@@ -438,7 +450,8 @@ class BaselineRun:
                 hard = self._hard_findings(stage)
                 try:
                     rec = agent.check(stage, env, ver, [{k: h[k] for k in ("issue_key", "code", "subject", "message")}
-                                                        for h in hard], sc["round"])
+                                                        for h in hard], sc["round"],
+                                      prior_claims=list(sc.get("v2_claims") or []))  # 0.29.0 (v3, D17-D1)
                 except SelfCheckInvalid as exc:
                     raise _Fail(stage, str(exc)) from exc
                 own = [{"code": f["code"], "severity": "return", "subject": f["subject"], "message": f["message"],
@@ -469,7 +482,7 @@ class BaselineRun:
                     break
                 from . import r3_a_handover
                 if dec["decision"] == "BUDGET" and r3_a_handover.enabled(ctx.config):  # engine 0.28.0 (R-A1)
-                    ho = r3_a_handover.decide(issues)
+                    ho = r3_a_handover.decide(issues, ctx.config)
                     ctx.log.event("r3_a_handover", stage=stage, agent_id="revision_control",
                                   status="handover" if ho["allowed"] else "stop",
                                   details={"rule": r3_a_handover.RULE_ID, "round": sc["round"], "version": ver,

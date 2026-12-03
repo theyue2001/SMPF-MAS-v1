@@ -22,9 +22,10 @@ from tests.test_r3_b6 import cli
 from tests.test_r3_gov_v2_flows import V2, V2Flows, v2edit
 
 
-def V2RA1(**params):
+def V2RA1(ruleset="v2", **params):
     cfg = V2(**params)
     cfg[ra1.CONFIG_KEY] = ra1.RULE_ID
+    cfg["r3_ruleset"] = ruleset  # engine 0.29.0: "v3" = v2 plus D-17 (OTHER (a) in R-A1)
     return cfg
 
 
@@ -64,11 +65,13 @@ class TierTable(unittest.TestCase):
         self.assertEqual(ra1.tier("EVIDENCE_DOES_NOT_SUPPORT"), "T2")
         self.assertEqual(ra1.tier("R3_COUNTEREVIDENCE_UNHANDLED"), "T2")
         self.assertEqual(ra1.tier("SAFEGUARD_UNCLEAR"), "T4")
-        self.assertEqual(ra1.tier("OTHER"), "OTHER_PENDING")  # researcher's (a) / (b) choice pending: blocks
+        self.assertEqual(ra1.tier("OTHER"), "OTHER_UNRESTRICTED")  # (a) needs the v3 agent rule: blocks in v2
+        self.assertEqual(ra1.tier("OTHER", V2RA1(ruleset="v3")), "T6")  # RD-R3-D17-20261203: OTHER (a)
+        self.assertEqual(ra1.tier("R3_COUNTEREVIDENCE_REMOVED"), "T2")  # engine 0.29.0 (P-4)
         for c in ("CONSTRAINT_NOT_REFLECTED", "ADJUDICATION_NOT_REFLECTED", "R3_EVIDENCE_LINK_INVALID", "NEW_CODE"):
             self.assertEqual(ra1.tier(c), "UNLISTED", c)  # not in the approved table: blocks
         self.assertEqual({ra1.tier(c) for c in SEMANTIC_QC_CODES_V1} - {"UNLISTED"},
-                         {"T2", "T4", "T5", "T6", "OTHER_PENDING"})
+                         {"T2", "T4", "T5", "T6", "OTHER_UNRESTRICTED"})
 
     def test_decide_needs_only_handover_tiers(self):
         i = lambda c: {"issue_key": f"stage1:{c}:UR01", "code": c}  # noqa: E731
@@ -135,7 +138,7 @@ class HandoverFlows(V2Flows):
         self.assertIn("A 交棒限制（R-A1）", cells)
         self.assertIn("未經人接受", cells["A 交棒限制（R-A1）"])
 
-    def test_other_still_stops_until_the_researcher_chooses(self):
+    def test_other_still_stops_in_a_v2_run(self):  # (a) needs the v3 agent rule that restricts OTHER
         folder = self.folder()
         run = self.new_a(folder, V2RA1())
         res = self.drive_a(run, folder, edit=self_check_says("CLASSIFICATION_DOUBT", "OTHER"))
@@ -144,6 +147,15 @@ class HandoverFlows(V2Flows):
         ho = self.events(run, "r3_a_handover")
         self.assertEqual([e["status"] for e in ho], ["stop"])
         self.assertEqual([k.split(":")[1] for k in ho[0]["details"]["blocking"]], ["OTHER"])
+
+    def test_other_is_advisory_in_a_v3_run(self):  # RD-R3-D17-20261203: OTHER (a)
+        folder = self.folder()
+        run = self.new_a(folder, V2RA1(ruleset="v3"))
+        res = self.drive_a(run, folder, edit=self_check_says("CLASSIFICATION_DOUBT", "OTHER"))
+        self.assertEqual(res["status"], "completed", res)
+        ho = self.events(run, "r3_a_handover")
+        self.assertEqual([e["status"] for e in ho], ["handover"])
+        self.assertEqual(sorted(ho[0]["details"]["tiers"].values()), ["T5", "T6"])
 
     def test_an_evidence_fidelity_finding_still_stops(self):  # T2
         folder = self.folder()

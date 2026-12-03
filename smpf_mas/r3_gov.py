@@ -26,7 +26,7 @@ from .util import sha256_obj
 
 RULESET_V1 = "R3-CANDIDATE-RULES-v1"
 DECISION_IDS = ("RD-R3-GOV-20261202", "RD-R3-GOV-SHEET-20261202")
-RULESETS = ("v0", "v1", "v2")  # engine 0.27.0: v2 = v1 plus R3-CANDIDATE-RULES-v2 (r3_v2.py)
+RULESETS = ("v0", "v1", "v2", "v3")  # 0.27.0: v2 = v1 + r3_v2.py; 0.29.0: v3 = v2 + r3_v3.py (D-17)
 
 
 _NO_DIGITS = str.maketrans("0123456789", "ghijklmnop")
@@ -38,14 +38,15 @@ def safe_id(prefix: str, obj) -> str:
 
 
 def is_v1(config: dict | None) -> bool:
-    """True for a v1 run and for a v2 run (engine 0.27.0: v2 keeps every v1 rule and adds r3_v2)."""
-    return (config or {}).get("r3_ruleset") in ("v1", "v2")
+    """True for a v1, v2 or v3 run (engine 0.27.0: v2 keeps every v1 rule and adds r3_v2; 0.29.0: v3 adds r3_v3)."""
+    return (config or {}).get("r3_ruleset") in ("v1", "v2", "v3")
 
 
 def ruleset_label(config: dict | None) -> str:
-    """The rule set a v1-family run applies: R3-CANDIDATE-RULES-v1, or -v2 for an `r3_ruleset: v2` run."""
+    """The rule set a v1-family run applies: R3-CANDIDATE-RULES-v1, -v2 (`r3_ruleset: v2`) or -v3 (`v3`)."""
     from .r3_v2 import RULESET_V2, is_v2
-    return RULESET_V2 if is_v2(config) else RULESET_V1
+    from .r3_v3 import RULESET_V3, is_v3
+    return RULESET_V3 if is_v3(config) else RULESET_V2 if is_v2(config) else RULESET_V1
 
 
 # spec section 7 candidate limits and the decision-sheet choices (D-2, D-3, D-5, D-7, D-11, D-13)

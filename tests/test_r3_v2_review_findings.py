@@ -1,6 +1,8 @@
 """RD-R3-B14-REVIEW-20261203 section 3 (D-17 review): existing implementation defects of engine 0.27.1, documented as
-expected failures. Each test states the behaviour the approved rule asks for; it fails today and will report an
-unexpected success once the defect is fixed (then drop the decorator). Nothing here changes the engine.
+expected failures. Each test states the behaviour the approved rule asks for on a v2 (`r3_ruleset` v2) record.
+
+Engine 0.29.0 (RD-R3-D17-20261203, 'D-17 照建議'): the fixes are R3-CANDIDATE-RULES-v3 (r3_v3.py, tests/test_r3_v3.py).
+A v2 run keeps its historical behaviour, so these stay expected failures here: they document what builds 13 - 14 ran.
 
 D17-D1 (C3 / I-5): an unsupported claim is tracked by its normalised text, so rewording it - with or without a
 relabel to `inferred` - counts as removal, and `inferred` segments are never assessed segment by segment.

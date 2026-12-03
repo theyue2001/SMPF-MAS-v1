@@ -1058,18 +1058,25 @@ class SelfCheck(Agent):
         cited |= {e for r in env.get("requirements") or [] for e in r.get("evidence_ids") or []}
         return [slim_evidence(e) for e in usable if e["evidence_id"] in cited]
 
-    def v2_items(self, stage: str, env: dict) -> list:
-        """Engine 0.27.0 (R3-CANDIDATE-RULES-v2, P1): the same assessment items B1's QC answers (A has no declines)."""
-        from .. import r3_v2
+    def v2_items(self, stage: str, env: dict, prior_claims: list | None = None) -> list:
+        """Engine 0.27.0 (R3-CANDIDATE-RULES-v2, P1): the same assessment items B1's QC answers (A has no declines).
+        Engine 0.29.0 (v3, D-17): plus the v3 items; `prior_claims` = the claims A's checks judged unsupported."""
+        from .. import r3_audit, r3_v2, r3_v3
         if not r3_v2.is_v2(self.ctx.config):
             return []
+        v3 = r3_v3.is_v3(self.ctx.config)
         if stage == "stage1":
             act = {n.get("need_id") for n in env.get("needs") or [] if isinstance(n, dict)
                    and n.get("status") != "abstain"}
+            if v3:
+                return r3_v3.g1_items(env, act, self.mem.get("input/core_need_criteria"), prior_claims, self.mem.get)
             return r3_v2.g1_items(env, act, self.mem.get("input/core_need_criteria"))
+        if v3:
+            return r3_v3.g2_items(env, self.mem.get, self.ctx.config, r3_audit.core_map(self.mem.get("stage1/needs")))
         return r3_v2.redesign_items(env, r3_v2.lowered_after_return(env, self.mem.get, self.ctx.config))
 
-    def check(self, stage: str, env: dict, version: int, engine_findings: list, round_no: int) -> dict:
+    def check(self, stage: str, env: dict, version: int, engine_findings: list, round_no: int,
+              prior_claims: list | None = None) -> dict:
         from .. import qc_scope, r3_v2
         from .backends import SEMANTIC_QC_CODES, SEMANTIC_QC_CODES_V1
         key = SELF_STAGE_KEY[stage]
@@ -1080,12 +1087,17 @@ class SelfCheck(Agent):
         if stage == "stage2":
             inputs["approved_needs"] = QFDTranslator(self.ctx, self.agent_id)._needs()
         v2 = r3_v2.is_v2(self.ctx.config)
-        items = self.v2_items(stage, env) if v2 else []
+        items = self.v2_items(stage, env, prior_claims) if v2 else []
         if v2:  # engine 0.27.0: the same v2 items and criteria as B1's QC, judged by A itself (not independent, P1)
             inputs["r3_v2"] = {"assessment_items": items,
                                "note": "R3-CANDIDATE-RULES-v2: answer every assessment item in r3_v2_assessments; a "
                                        "correct quote alone is never support (C1); criterion wording is never "
                                        "evidence"}
+            from .. import r3_v3
+            if r3_v3.is_v3(self.ctx.config):  # engine 0.29.0: the same note as B1's QC packet
+                inputs["r3_v2"]["note"] += ("; R3-CANDIDATE-RULES-v3: also prior_claim_assessments, "
+                                            "inference_assessments, coverage_effect_assessments and "
+                                            "counterevidence_removal_assessments by item_id")
             crit = self.mem.get("input/core_need_criteria") or []
             if stage == "stage1" and crit:
                 inputs["r3_v2"]["core_need_criteria"] = crit
@@ -1108,8 +1120,9 @@ class SelfCheck(Agent):
                "engine_findings": engine_findings, "prompt_version": result.prompt_version,
                "model_version": result.model_version, "provenance": result.provenance}
         if v2:
-            rec["r3_v2"] = {"ruleset_id": r3_v2.RULESET_V2, "items": [{"item_id": i["item_id"], "type": i["type"]}
-                                                                        for i in items],
+            from .. import r3_gov
+            rec["r3_v2"] = {"ruleset_id": r3_gov.ruleset_label(self.ctx.config),
+                            "items": [{"item_id": i["item_id"], "type": i["type"]} for i in items],
                             "assessments": r3_v2.kept_assessments(items, p.get("r3_v2_assessments")),
                             "validation": vv, "judged_by": "A self-check (same single LLM, not independent)"}
         self.mem.put(f"selfcheck/{stage}", rec)

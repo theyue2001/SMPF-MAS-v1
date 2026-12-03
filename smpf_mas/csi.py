@@ -180,9 +180,11 @@ def packet_rules(config: dict | None) -> str:
     from . import rules_r3
     from . import r3_gov
     label = f"{label}+R3" if rules_r3.is_r3(config) else label  # engine 0.17.0 (R3 B5): R3 method audit fields
-    if rules_r3.is_r3(config) and r3_gov.is_v1(config):  # engine 0.26.0; 0.27.0: a v2 run adds +GOV2
+    if rules_r3.is_r3(config) and r3_gov.is_v1(config):  # engine 0.26.0; 0.27.0: +GOV2; 0.29.0: v3 adds +GOV3
         from .r3_v2 import is_v2
-        return f"{label}+GOV1+GOV2" if is_v2(config) else f"{label}+GOV1"
+        from .r3_v3 import is_v3
+        return f"{label}+GOV1+GOV2+GOV3" if is_v3(config) else f"{label}+GOV1+GOV2" if is_v2(config) \
+            else f"{label}+GOV1"
     return label
 
 

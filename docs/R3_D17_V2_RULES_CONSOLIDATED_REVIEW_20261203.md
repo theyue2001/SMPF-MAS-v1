@@ -2,6 +2,13 @@
 
 2026-12-03｜DEVELOPMENT｜`allow_formal_run=false`｜引擎 0.27.1｜依據：RD-R3-B14-REVIEW-20261203 第 3 節
 
+> **狀態：研究者已決定（2026-12-03，RD-R3-D17-20261203）：「OTHER 選 (a)，D-17 照建議」。**
+> - 本稿的全部建議已實作為新的規則集 R3-CANDIDATE-RULES-v3（引擎 0.29.0，`r3_ruleset: "v3"`）；
+> - v2 保持原樣，build13～build14 照原樣可對照；
+> - 實作說明見 `docs/R3_V3_IMPLEMENTATION_20261203.md`。
+>
+> 以下為送審時的原文，保留不改。
+
 **審閱對象：**
 - 代理規則改寫稿 `smpf_mas/prompts/rules_r3_gov_v2.md`：A 與 B1 收到逐字相同的內容；
 - 工程詮釋 I-1～I-13：`docs/R3_V2_IMPLEMENTATION_20261203.md` 第 4 節。

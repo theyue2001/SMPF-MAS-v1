@@ -649,7 +649,7 @@ class RegressionV1(unittest.TestCase):
         self.assertNotIn("D22-V2-EXIT", r3_audit.ruleset_record(V1())["rules"])
         from smpf_mas import rules_r3
         self.assertEqual(rules_r3.config_problems(V2()), [])
-        self.assertTrue(rules_r3.config_problems(r3cfg(r3_ruleset="v3")))
+        self.assertTrue(rules_r3.config_problems(r3cfg(r3_ruleset="v4")))  # engine 0.29.0: v3 exists (D-17)
         self.assertTrue(rules_r3.config_problems(V2(r3_candidate_params={"redesign_exit": False})))
 
 

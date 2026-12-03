@@ -263,6 +263,17 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "They add to the v1 rules above and take precedence where they differ; no formula, scale, "
                          "weight, ranking or permission changes.\n" + extra)
             label = f"{label}+gov2"
+    if gov3_packet(rules_version):  # engine 0.29.0: R3-CANDIDATE-RULES-v3 (D-17), both conditions alike
+        extra = _rules_section(task, "rules_r3_gov_v3.md")
+        if stage_task == "self_check":
+            own = re.search(r"^## self_check\n(.*?)(?=^## |\Z)", (PKG / "prompts" / "rules_r3_gov_v3.md").read_text(
+                encoding="utf-8"), flags=re.S | re.M)
+            extra = "\n\n".join(x for x in (extra, own.group(1).strip() if own else "") if x)
+        if extra:
+            parts.append("# R3 candidate rules v3 (R3-CANDIDATE-RULES-v3, RD-R3-D17-20261203: the D-17 consolidated "
+                         "review). They add to the v1 and v2 rules above and take precedence where they differ; no "
+                         "formula, scale, weight, ranking or permission changes.\n" + extra)
+            label = f"{label}+gov3"
     if r3_packet(rules_version):  # engine 0.17.0 (R3 B5): R3-R01..R08 method audit fields, both conditions alike
         extra = _rules_section(task, "rules_r3.md")
         if stage_task == "self_check":
@@ -377,8 +388,22 @@ def gov_packet(rules_version: str | None) -> bool:
 
 
 def gov2_packet(rules_version: str | None) -> bool:
-    """Engine 0.27.0: a packet of an r3_ruleset v2 run (R3-CANDIDATE-RULES-v2)."""
+    """Engine 0.27.0: a packet of an r3_ruleset v2 run (R3-CANDIDATE-RULES-v2); 0.29.0: also a v3 packet."""
     return bool(rules_version) and "+GOV2" in rules_version
+
+
+def gov3_packet(rules_version: str | None) -> bool:
+    """Engine 0.29.0: a packet of an r3_ruleset v3 run (R3-CANDIDATE-RULES-v3, D-17)."""
+    return bool(rules_version) and "+GOV3" in rules_version
+
+
+def r3_assessments_schema(rules_version: str | None) -> dict:
+    """The r3_v2_assessments contract: v2's four lists; a v3 packet adds the four D-17 lists."""
+    sch = copy.deepcopy(R3_V2_ASSESSMENTS)
+    if gov3_packet(rules_version):
+        sch["properties"].update(copy.deepcopy(R3_V3_ASSESSMENTS))
+        sch["required"] += list(R3_V3_ASSESSMENTS)
+    return sch
 
 
 _STR = {"type": "string"}
@@ -418,6 +443,22 @@ R3_V2_ASSESSMENTS = {"type": "object", "properties": {
                          "evidence_and_reviews_satisfied"]},
         "reason": _STR}, "required": ["item_id", "verdict", "conditions", "reason"]}}},
     "required": ["segment_assessments", "criterion_wording", "redesign_assessments", "scope_decline_assessments"]}
+
+
+# engine 0.29.0 (R3-CANDIDATE-RULES-v3, D-17): the four added assessment lists of a v3 packet
+R3_V3_ASSESSMENTS = {
+    "prior_claim_assessments": {"type": "array", "items": {"type": "object", "properties": {
+        "item_id": _STR, "verdict": {"enum": ["still_asserted", "removed", "now_supported"]},
+        "current_segment": _STR, "reason": _STR}, "required": ["item_id", "verdict", "current_segment", "reason"]}},
+    "inference_assessments": {"type": "array", "items": {"type": "object", "properties": {
+        "item_id": _STR, "verdict": {"enum": ["reasonable", "not_reasonable"]}, "reason": _STR},
+        "required": ["item_id", "verdict", "reason"]}},
+    "coverage_effect_assessments": {"type": "array", "items": {"type": "object", "properties": {
+        "item_id": _STR, "verdict": {"enum": ["full", "partial"]}, "reason": _STR},
+        "required": ["item_id", "verdict", "reason"]}},
+    "counterevidence_removal_assessments": {"type": "array", "items": {"type": "object", "properties": {
+        "item_id": _STR, "verdict": {"enum": ["justified", "not_justified"]}, "reason": _STR},
+        "required": ["item_id", "verdict", "reason"]}}}
 
 
 V0107_ENGINE_STAMPS = ("pair_id", "screen_rule_version", "screened_at")  # written by the engine, not the agent
@@ -616,7 +657,7 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             "checklist_results": {"type": "array", "items": verdict}, "status": {"enum": ["completed", "abstain"]}},
             "required": ["stage", "findings", "checklist_results", "status"]}
         if v2:
-            sch["properties"]["r3_v2_assessments"] = copy.deepcopy(R3_V2_ASSESSMENTS)
+            sch["properties"]["r3_v2_assessments"] = r3_assessments_schema(rules_version)
             sch["required"].append("r3_v2_assessments")
     elif task == "semantic_qc":
         gov = gov_packet(rules_version)  # engine 0.26.0: v1 codes and the change classification (D-3)
@@ -634,7 +675,7 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             "status": {"enum": ["completed", "abstain"]}},
             "required": ["gate_id", "findings", "reviewed_subjects", "checklist_results", "status"]}
         if gov2_packet(rules_version):  # engine 0.27.0 (v2): the structured assessments of inputs.r3_v2 items
-            sch["properties"]["r3_v2_assessments"] = copy.deepcopy(R3_V2_ASSESSMENTS)
+            sch["properties"]["r3_v2_assessments"] = r3_assessments_schema(rules_version)
             sch["required"].append("r3_v2_assessments")
         if gov:
             sch["properties"]["change_classifications"] = {"type": "array", "items": {

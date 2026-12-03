@@ -11,7 +11,10 @@ Opt-in per run: `r3_a_handover: "R-A1"` in an `r3_ruleset` v1 / v2 config. A con
 engine 0.27.1, so the earlier builds stay reproducible. B1, D-19 and every budget are unchanged.
 
 The tier of an issue is fixed by its code (A never chooses it). The table is the consolidated report's section 2.4
-as approved; `OTHER` waits for the researcher's (a) / (b) choice and, until then, blocks as before ((b)).
+as approved. `OTHER`: the researcher chose (a) (RD-R3-D17-20261203): T6 together with the agent rule that OTHER is
+never used for evidence-fidelity, core, safety or privacy problems. That rule is in the v3 agent rules, so OTHER is T6
+in an `r3_ruleset: v3` run and still blocks in a v1 / v2 run, whose agents never saw the rule. Engine 0.29.0 adds
+P-4's R3_COUNTEREVIDENCE_REMOVED to T2 (evidence fidelity).
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ CONFIG_KEY = "r3_a_handover"
 T2_EVIDENCE = frozenset({"R3_UR_CLAIM_UNSUPPORTED", "R3_UR_CLAIM_PARTIALLY_SUPPORTED", "R3_UR_MAPPING_INCOMPLETE",
                          "R3_UR_QUOTE_INVALID", "R3_CRITERION_WORDING_UNSUPPORTED", "R3_DESIGN_INFERENCE_UNAUTHORIZED",
                          "EVIDENCE_DOES_NOT_SUPPORT", "UNSUPPORTED_NEED", "RESEARCHER_INFERENCE_AS_USER_VOICE",
-                         "R3_COUNTEREVIDENCE_UNHANDLED"})
+                         "R3_COUNTEREVIDENCE_UNHANDLED", "R3_COUNTEREVIDENCE_REMOVED"})
 T3_CORE = frozenset({"R3_CORE_UNDETERMINED", "R3_CORE_NEED_MISSING", "R3_COVERAGE_CORE_GAP",
                      "R3_COVERAGE_CORE_PARTIAL"})
 T4_SAFETY = frozenset({"R3_ASSUMPTION_MATERIAL_UNRESOLVED", "R3_HARM_TAG_MISSING", "R3_CONFLICT_HIGH",
@@ -30,7 +33,7 @@ T4_PREFIX = "R3_SAFETY_REVIEW_"
 T5_CLASSIFICATION = frozenset({"CLASSIFICATION_DOUBT"})
 T6_ADVISORY = frozenset({"COMPOUND_NEED", "DUPLICATE_MEANING", "SOLUTION_AS_NEED", "VAGUE_REQUIREMENT",
                          "RELATION_DOUBT", "SOC_RATIONALE_WEAK", "SOC_DERIVED_FROM_CATEGORY", "R3_COVERAGE_GAP"})
-PENDING_CHOICE = frozenset({"OTHER"})  # report section 2.4: (a) T6 or (b) block; not decided yet -> blocks
+OTHER_A = frozenset({"OTHER"})  # report section 2.4 (a): T6 where the agent rule restricts it (v3), else it blocks
 HANDOVER_TIERS = ("T5", "T6")
 
 BASIS = ("pre-registered handover rule R-A1 (tier T5 / T6 after the C-8 budget): A's own self-check judgement, "
@@ -43,9 +46,9 @@ def enabled(config: dict | None) -> bool:
     return (config or {}).get(CONFIG_KEY) == RULE_ID and r3_gov.is_v1(config)
 
 
-def tier(code: str | None) -> str:
-    """T1-T6 of report section 2.4; OTHER_PENDING and UNLISTED block like T1-T4."""
-    from . import r3_audit
+def tier(code: str | None, config: dict | None = None) -> str:
+    """T1-T6 of report section 2.4; OTHER_UNRESTRICTED (OTHER outside a v3 run) and UNLISTED block like T1-T4."""
+    from . import r3_audit, r3_v3
     c = str(code or "")
     if c in T2_EVIDENCE:
         return "T2"
@@ -59,14 +62,14 @@ def tier(code: str | None) -> str:
         return "T5"
     if c in T6_ADVISORY:
         return "T6"
-    if c in PENDING_CHOICE:
-        return "OTHER_PENDING"
+    if c in OTHER_A:
+        return "T6" if r3_v3.is_v3(config) else "OTHER_UNRESTRICTED"
     return "UNLISTED"
 
 
-def decide(issues: list) -> dict:
+def decide(issues: list, config: dict | None = None) -> dict:
     """{allowed, tiers {issue_key: tier}, blocking [issue_key]} for the open issues at a BUDGET decision."""
-    tiers = {i["issue_key"]: tier(i.get("code")) for i in issues}
+    tiers = {i["issue_key"]: tier(i.get("code"), config) for i in issues}
     blocking = sorted(k for k, t in tiers.items() if t not in HANDOVER_TIERS)
     return {"allowed": bool(tiers) and not blocking, "tiers": tiers, "blocking": blocking}
 

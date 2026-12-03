@@ -259,9 +259,13 @@ def ruleset_record(config: dict | None) -> dict:
     rules = dict(RULES, **RULES_V1) if r3_gov.is_v1(config) else RULES
     if r3_v2.is_v2(config):  # engine 0.27.0
         rules = dict(rules, **r3_v2.RULES_V2)
+    from . import r3_v3
+    if r3_v3.is_v3(config):  # engine 0.29.0 (D-17)
+        rules = dict(rules, **r3_v3.RULES_V3)
     return {"ruleset_id": ruleset_id(config), "status": RULESET_STATUS,
             "decision_id": DECISION_ID if not r3_gov.is_v1(config) else
-            [DECISION_ID, *r3_gov.DECISION_IDS, *(r3_v2.DECISION_IDS if r3_v2.is_v2(config) else ())],
+            [DECISION_ID, *r3_gov.DECISION_IDS, *(r3_v2.DECISION_IDS if r3_v2.is_v2(config) else ()),
+             *(r3_v3.DECISION_IDS if r3_v3.is_v3(config) else ())],
             "params": p, "overridden": sorted((config or {}).get("r3_candidate_params") or {}),
             "params_sha256": sha256_obj(p), "rules": {k: {"spec_rule": v[0], "params": list(v[2])}
                                                       for k, v in rules.items()}}
@@ -1009,3 +1013,8 @@ _r3v2 = _v2_codes()
 NON_WAIVABLE = NON_WAIVABLE | _r3v2.NON_WAIVABLE
 RULE_OF_CODE.update(_r3v2.RULE_OF_CODE)
 assert not (PERSON_CONFIRMABLE & _r3v2.NOT_CONFIRMABLE)
+# engine 0.29.0 (R3-CANDIDATE-RULES-v3, r3_v3.py): P-4's R3_COUNTEREVIDENCE_REMOVED only occurs in a v3 run
+from . import r3_v3 as _r3v3  # noqa: E402
+NON_WAIVABLE = NON_WAIVABLE | _r3v3.NON_WAIVABLE
+RULE_OF_CODE.update(_r3v3.RULE_OF_CODE)
+assert not (PERSON_CONFIRMABLE & _r3v3.NOT_CONFIRMABLE)

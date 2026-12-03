@@ -574,7 +574,7 @@ def _v2_apply(run, human, req: dict, dec: dict, plan: dict) -> None:
         run.ctx.log.event("r3_v2_decision_recorded", gate_id=gate, agent_id="coordinator", status="recorded",
                           reviewer_role=dec["reviewer_role"],
                           details={"request_id": req["request_id"], "key": key, "ids": [x[idk] for x in items],
-                                   "ruleset_id": r3_v2.RULESET_V2})
+                                   "ruleset_id": r3_gov.ruleset_label(run.ctx.config)})
 
 
 def request_info(run, st: dict, gate: str) -> dict:

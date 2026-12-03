@@ -54,7 +54,8 @@ def subaspect_extra(config: dict | None) -> tuple:
 
 
 def is_v2(config: dict | None) -> bool:
-    return (config or {}).get("r3_ruleset") == "v2"
+    """True for a v2 run and for a v3 run (engine 0.29.0: v3 keeps every v2 rule and adds r3_v3)."""
+    return (config or {}).get("r3_ruleset") in ("v2", "v3")
 
 
 # ---------------------------------------------------------------- small helpers
@@ -298,7 +299,9 @@ def g1_items(env: dict, active_ids: set, criteria: list | None = None) -> list[d
 def _assessment_by_item(assessments: dict | None) -> dict:
     out = {}
     a = assessments or {}
-    for key in ("segment_assessments", "criterion_wording", "redesign_assessments", "scope_decline_assessments"):
+    from .r3_v3 import ASSESSMENT_KEYS  # engine 0.29.0: the v3 items (absent in a v2 answer)
+    for key in ("segment_assessments", "criterion_wording", "redesign_assessments", "scope_decline_assessments",
+                *ASSESSMENT_KEYS.values()):
         for x in a.get(key) or []:
             if isinstance(x, dict) and isinstance(x.get("item_id"), str):
                 out.setdefault(x["item_id"], x)
@@ -328,6 +331,9 @@ def validate_assessments(items: list, assessments: dict | None) -> dict:
             ok = x.get("verdict") in ("substantive", "not_substantive", "cannot_judge")
         elif t == "scope_decline":
             ok = x.get("verdict") in ("decline_acceptable", "decline_not_acceptable") and _t(x.get("reason"))
+        else:  # engine 0.29.0: the v3 item types
+            from . import r3_v3
+            ok = r3_v3.valid(it, x)
         if not ok:
             invalid.append(it["item_id"])
     return {"complete": not missing and not invalid, "missing": missing, "invalid": invalid,
@@ -336,13 +342,16 @@ def validate_assessments(items: list, assessments: dict | None) -> dict:
 
 def kept_assessments(items: list, assessments: dict | None) -> dict:
     """The assessments of the asked items only, in the stored shape."""
+    from .r3_v3 import ASSESSMENT_KEYS
     by = _assessment_by_item(assessments)
     out: dict = {"segment_assessments": [], "criterion_wording": [], "redesign_assessments": [],
                  "scope_decline_assessments": []}
     key = {"segment": "segment_assessments", "connective": "segment_assessments",
            "criterion_wording": "criterion_wording", "redesign": "redesign_assessments",
-           "scope_decline": "scope_decline_assessments"}
+           "scope_decline": "scope_decline_assessments", **ASSESSMENT_KEYS}
     for it in items:
+        if key[it["type"]] not in out:  # engine 0.29.0: a v3 item type (a v2 record keeps its four keys)
+            out[key[it["type"]]] = []
         if it["item_id"] in by:
             out[key[it["type"]]].append(by[it["item_id"]])
     return out
@@ -560,7 +569,7 @@ def successors(base: dict, env: dict, rid: str, x: str) -> dict:
                                                   if x in _ids(a.get("supersedes")) and aid != x]}
 
 
-def removed_capabilities(base: dict, env: dict, rid: str, confirmed: list | None = None) -> dict:
+def removed_capabilities(base: dict, env: dict, rid: str, confirmed: list | None = None, every_dr: bool = False) -> dict:
     """Section 3: {item_quote: {"harm_categories", "checks": {...}, "ok": bool}} for the DR's
     `redesign.removed_capability` entries. (1) the quote is a structured item of the earlier version (a specification
     item or a verification criterion), absent from the later one; (2) no clause of it stays in the later
@@ -577,6 +586,10 @@ def removed_capabilities(base: dict, env: dict, rid: str, confirmed: list | None
         {norm(x) for x in n.get("verification_criteria") or [] if isinstance(x, str)}
     new_text = norm(next((r.get("requirement_text") for r in env.get("requirements") or []
                           if r.get("requirement_id") == rid), "")) + norm(n.get("system_behavior"))
+    if every_dr:  # engine 0.29.0 (v3, P-3 / I-9): every DR's requirement text and design elements
+        from . import r3_v3
+        new_text = r3_v3.design_text_all(env)
+        new_items = new_items | r3_v3.structured_items_all(env)
     conf = {norm(q) for q in confirmed or []}
     for rc in rd.get("removed_capability") or []:
         if not isinstance(rc, dict) or not _t(rc.get("item_quote")):
@@ -802,7 +815,7 @@ def lowered_after_return(env: dict, get, config: dict | None, stage: str = "stag
 
 def redesign_exit(base: dict, env: dict, rid: str, x: str, reasons: list, base_version, config: dict | None,
                   assessment: dict | None, offered: set, constraints: list | None, contrary: list | None,
-                  prior_exits: list | None) -> dict:
+                  prior_exits: list | None, all_assessments: dict | None = None) -> dict:
     """E1..E10 (with C5, C6, section 3, section 5) for one lowered category-4 assumption. {"exit": bool, "failed":
     [(condition, why)], "record": {...}}. Deterministic conditions are the same for A and B1; the assessment comes from
     B1's independent QC or A's own self-check (P1)."""
@@ -876,7 +889,9 @@ def redesign_exit(base: dict, env: dict, rid: str, x: str, reasons: list, base_v
     # E4: harm categories survive, unless a removed capability is proven (section 3); tags never decrease
     conf = [q.get("item_quote") for q in (a.get("removed_capability_confirmed") or []) if isinstance(q, dict)
             and q.get("confirmed") is True]
-    removed = removed_capabilities(base, env, rid, confirmed=conf)
+    from . import r3_v3
+    v3 = r3_v3.is_v3(config)
+    removed = removed_capabilities(base, env, rid, confirmed=conf, every_dr=v3)
     exempt = set().union(*(set(v["harm_categories"]) for v in removed.values() if v["ok"])) if removed else set()
     carried = set().union(*(_harm_cats(s) for s in all_succ)) if all_succ else set()
     lost = sorted(_harm_cats(_assumptions(base, rid).get(x)) - carried - exempt)
@@ -924,6 +939,8 @@ def redesign_exit(base: dict, env: dict, rid: str, x: str, reasons: list, base_v
             if cov.get("status") == "full" or not _t(cov.get("gap")) or not _t(cov.get("improvement")):
                 failed.append(("E6", f"need fulfilment fell and {cov.get('need_id')} (supported by {rid} alone) is "
                                      "not recorded partial with its gap and improvement"))
+        if v3:  # engine 0.29.0 (D17-D2 / I-8): a UR the DR supports together with others needs the checker's word
+            failed += r3_v3.e6_multi(env, rid, all_assessments)
     # E7: no contrary checker finding on the DR in the same round
     bad = sorted({f"{q.get('code')} {q.get('subject')}" for q in contrary or [] if isinstance(q, dict)
                   and q.get("code") in ("SAFEGUARD_INADEQUATE", "SAFEGUARD_UNCLEAR", "CONSTRAINT_NOT_REFLECTED",
@@ -968,7 +985,7 @@ def apply_exits(found: list, env: dict, get, config: dict | None, assessments: d
         for x, base, bver, reasons in low[subj]:
             r = redesign_exit(base, env, subj, x, reasons, bver, config,
                               by.get(f"redesign_assessment:{subj}/{x}"), offered, constraints, contrary,
-                              prior_exits)
+                              prior_exits, all_assessments=assessments)
             (passed if r["exit"] else fails).append((x, r))
         for x, r in passed:
             exits.append(r["record"])

@@ -192,8 +192,10 @@ class CategoriesC10(unittest.TestCase):
 
     def test_config_and_reclassification_after_return(self):  # T10-09, D-15
         from smpf_mas import rules_r3
-        # engine 0.27.0: v2 became a valid rule set (R3-CANDIDATE-RULES-v2); an unknown one is still refused
-        self.assertIn("r3_ruleset must be one of ['v0', 'v1', 'v2']", rules_r3.config_problems(r3cfg(r3_ruleset="v3")))
+        # engine 0.27.0: v2 became a valid rule set (R3-CANDIDATE-RULES-v2); 0.29.0: v3 too (D-17); an unknown one is
+        # still refused
+        self.assertIn("r3_ruleset must be one of ['v0', 'v1', 'v2', 'v3']",
+                      rules_r3.config_problems(r3cfg(r3_ruleset="v4")))
         self.assertTrue(any("is a parameter of R3-CANDIDATE-RULES-v1" in x for x in
                             rules_r3.config_problems(r3cfg(r3_candidate_params={"budget_gate": 6}))))
         self.assertEqual([x for x in rules_r3.config_problems(V1(r3_candidate_params={"budget_gate": 6}))

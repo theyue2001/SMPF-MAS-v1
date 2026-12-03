@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.28.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.29.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -351,6 +351,14 @@ ENGINE_VERSION = "0.28.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # unresolved non-blocking limitations (A's own judgement, not independently checked, not
                           # accepted by a person) in the release record, X05 issue_records / note and the workbook.
                           # T1-T4, OTHER (choice pending) and unlisted codes stop as before. B1, D-19, budgets unchanged.
+                          # 0.29.0 R3-CANDIDATE-RULES-v3 (RD-R3-D17-20261203: 'OTHER 選 (a)，D-17 照建議'), opt-in per
+                          # run (`r3_ruleset: v3`; v0 / v1 / v2 runs, packets and prompts unchanged; v3 keeps every v2
+                          # rule): D17-D1 prior_claim assessments (a reworded unsupported claim stays open), P-1
+                          # inference assessments (not reasonable = partial support), D17-D2 / P-2 coverage_effect
+                          # assessments (E6 for multi-DR URs; core UR with fewer / weaker DRs -> R3_COVERAGE_CORE_PARTIAL),
+                          # P-3 removed capability across every DR, P-4 counterevidence_removed assessments and the
+                          # non-waivable R3_COUNTEREVIDENCE_REMOVED; r3_v3.py, prompts/rules_r3_gov_v3.md, packets
+                          # +GOV3. R-A1: OTHER is T6 in a v3 run (option (a), with the v3 agent rule), blocks otherwise.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

@@ -17,6 +17,13 @@ from ..util import now_iso, sha256_obj
 from ..views import approved_needs, approved_requirements, current_approval, human_importance, latest_weight_approval
 from .domain import INVALID_OUTPUT_PREFIX, Agent
 
+
+def _ruleset_label(config) -> str:
+    """The candidate rule set of a v1-family run (engine 0.29.0: a v3 run's records say v3)."""
+    from .. import r3_gov
+    return r3_gov.ruleset_label(config)
+
+
 SEV_ORDER = ("blocked", "escalate", "abstain")
 
 
@@ -306,7 +313,7 @@ class QualityChecker(Agent):
         if v2_items is not None:  # engine 0.27.0 (C1, T-C1-N2): a missing or malformed assessment = incomplete review
             from .. import r3_v2
             vv = r3_v2.validate_assessments(v2_items, raw.get("r3_v2_assessments"))
-            v2_rec = {"ruleset_id": r3_v2.RULESET_V2, "items": [{"item_id": i["item_id"], "type": i["type"]}
+            v2_rec = {"ruleset_id": _ruleset_label(self.ctx.config), "items": [{"item_id": i["item_id"], "type": i["type"]}
                                                                   for i in v2_items],
                       "assessments": r3_v2.kept_assessments(v2_items, raw.get("r3_v2_assessments")), "validation": vv}
             if status == "completed" and not vv["complete"]:
@@ -645,12 +652,35 @@ class QualityChecker(Agent):
         return {n.get("need_id") for n in env.get("needs") or [] if isinstance(n, dict)
                 and n.get("status") != "abstain" and n.get("need_id") not in excl}
 
-    def _v2_items(self, gate: str, payload: dict) -> list:
+    def _v3(self) -> bool:
+        from .. import r3_v3
+        return r3_v3.is_v3(self.ctx.config)
+
+    def _v2_prior_claims(self) -> list:
+        """C3: every claim an earlier G1 check of this run judged unsupported."""
         from .. import r3_v2
+        prior = []
+        for v in range(1, (self.mem.latest_version("gate/G1/report") or 0) + 1):
+            for i in (self.mem.get("gate/G1/report", v) or {}).get("issues") or []:
+                if i.get("code") == r3_v2.CLAIM_UNSUPPORTED and isinstance(i.get("detail"), dict):
+                    prior.append(i["detail"])
+        return prior
+
+    def _v3_cores(self) -> dict:
+        from .. import r3_audit
+        ap1 = current_approval(self.mem, "G1")
+        return r3_audit.core_map(self.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {})
+
+    def _v2_items(self, gate: str, payload: dict) -> list:
+        from .. import r3_v2, r3_v3
+        v3 = self._v3()  # engine 0.29.0 (D-17): the v3 items join the v2 ones, the same for A's self-check
         if gate == "G1":
-            items = r3_v2.g1_items(payload, self._v2_active_needs(payload), self.mem.get("input/core_need_criteria"))
+            items = r3_v3.g1_items(payload, self._v2_active_needs(payload), self.mem.get("input/core_need_criteria"),
+                                   self._v2_prior_claims(), self.mem.get) if v3 else \
+                r3_v2.g1_items(payload, self._v2_active_needs(payload), self.mem.get("input/core_need_criteria"))
         elif gate == "G2":
-            items = r3_v2.redesign_items(payload, r3_v2.lowered_after_return(payload, self.mem.get, self.ctx.config))
+            items = r3_v3.g2_items(payload, self.mem.get, self.ctx.config, self._v3_cores()) if v3 else \
+                r3_v2.redesign_items(payload, r3_v2.lowered_after_return(payload, self.mem.get, self.ctx.config))
         else:
             return []
         if self.ctx.condition_id == "B1":
@@ -663,6 +693,9 @@ class QualityChecker(Agent):
                        "criterion_wording, redesign_assessments, scope_decline_assessments by item_id); a missing or "
                        "malformed answer makes the review incomplete. A correct quote alone is never support (C1); "
                        "criterion wording, clarifications and decisions are never evidence"}
+        if self._v3():  # engine 0.29.0
+            out["note"] += ("; R3-CANDIDATE-RULES-v3: also prior_claim_assessments, inference_assessments, "
+                            "coverage_effect_assessments and counterevidence_removal_assessments by item_id")
         if gate == "G1":
             crit = self.mem.get("input/core_need_criteria") or []
             if crit:
@@ -701,16 +734,18 @@ class QualityChecker(Agent):
                  if a.get("status", "active") == "active"]
         found = r3_v2.map_findings(env, act, offered, crit, clar, auths)
         rec = self._v2_qc_rec("G1")
-        items = r3_v2.g1_items(env, act, crit)
+        prior = self._v2_prior_claims()
+        from .. import r3_v3
+        v3 = self._v3()
+        items = r3_v3.g1_items(env, act, crit, prior, self.mem.get) if v3 else r3_v2.g1_items(env, act, crit)
         assessments = (rec or {}).get("r3_v2", {}).get("assessments")
         if rec is not None:
             found += r3_v2.assessment_findings_g1(env, act, items, assessments)
-        prior = []
-        for v in range(1, (self.mem.latest_version("gate/G1/report") or 0) + 1):
-            for i in (self.mem.get("gate/G1/report", v) or {}).get("issues") or []:
-                if i.get("code") == r3_v2.CLAIM_UNSUPPORTED and isinstance(i.get("detail"), dict):
-                    prior.append(i["detail"])
-        found += r3_v2.carried_claims(prior, env, act, auths, offered, assessments, items)
+        if v3:  # engine 0.29.0 (D17-D1, P-1, P-4)
+            found += r3_v3.carried_claims(prior, env, act, auths, offered, assessments, items)
+            found += r3_v3.g1_extra_findings(items, assessments)
+        else:
+            found += r3_v2.carried_claims(prior, env, act, auths, offered, assessments, items)
         out, seen = [], set()
         for f in found:  # the same claim found now and carried from before is one issue
             k = (f[0], f[2], sha256_obj(f[5]))
@@ -734,6 +769,10 @@ class QualityChecker(Agent):
             prior += list(((rep.get("summary") or {}).get("r3_governance_v1") or {}).get("redesign_exits") or [])
         found, exits = r3_v2.apply_exits(list(found), env, self.mem.get, self.ctx.config, assessments, set(offered),
                                          cons, self._latest_qc_findings("G2") if rec is not None else [], prior)
+        if self._v3():  # engine 0.29.0 (P-2, P-4)
+            from .. import r3_gov, r3_v3
+            items = r3_v3.g2_items(env, self.mem.get, self.ctx.config, self._v3_cores())
+            found = list(found) + r3_gov.tagged(r3_v3.g2_extra_findings(items, assessments, env), self.ctx.config)
         sc = env.get("r3_revision_scope")
         base, bver = None, None
         if isinstance(sc, dict) and isinstance(sc.get("base_ref"), dict):
