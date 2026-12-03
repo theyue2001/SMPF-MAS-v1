@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.29.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.29.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -359,6 +359,17 @@ ENGINE_VERSION = "0.29.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # P-3 removed capability across every DR, P-4 counterevidence_removed assessments and the
                           # non-waivable R3_COUNTEREVIDENCE_REMOVED; r3_v3.py, prompts/rules_r3_gov_v3.md, packets
                           # +GOV3. R-A1: OTHER is T6 in a v3 run (option (a), with the v3 agent rule), blocks otherwise.
+                          # 0.29.1 engineering corrections of the build15 defects (RD-R3-B15-ENG-20261203; v3 rule
+                          # content, codes, formulas, scales, weights, budgets, core criteria, agent authority unchanged):
+                          # ENG-B15-01 an in-progress run's release / diagnostic export lists its legal (approved)
+                          # stages and labels the stage at its gate 'in_progress' (進行中（未核准）), never passed;
+                          # ENG-B15-02 P-2 / P-4 compare with the latest QC-reviewed version of the revision chain
+                          # (r3_v3.validation_base; B1 completed QC, A complete self-check), not the R04 scope base, and
+                          # read the revision logs in between; ENG-B15-03 R04 subjects are classified
+                          # (r3_lifecycle.classify_subject): P-4's 'DRa~DRb' is the pair record, only the stage output
+                          # itself is ALL (whole_output_by), an unrecognised subject authorises nothing
+                          # (unresolved_subjects), stageN/uncertainties is bookkeeping, and open scope-expansion requests
+                          # are carried across returns (pending_expansion_requests) and escalated again until decided.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

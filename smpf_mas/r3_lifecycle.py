@@ -105,6 +105,16 @@ def content_sha(env: dict | None) -> str:
                                                                                           "revision_log", "_meta")})
 
 
+def _is_dr(x: str) -> bool:
+    return x.startswith("DR") and x[2:].isdigit()
+
+
+def bare_pair(subject: str) -> str | None:
+    """'DRa~DRb' (two different DRs, either order) -> 'PAIR:DRa~DRb'; anything else None (engine 0.29.1, ENG-B15-03)."""
+    a, sep, b = str(subject or "").partition("~")
+    return pair_id(a, b) if sep and _is_dr(a) and _is_dr(b) and a != b else None
+
+
 def subject_items(stage: str, subject: str, env: dict | None) -> set | None:
     """Items an issue subject names; None = not localisable (the revision may touch the whole output)."""
     s = str(subject or "")
@@ -114,6 +124,9 @@ def subject_items(stage: str, subject: str, env: dict | None) -> set | None:
         return {a, b, pair_id(a, b)}
     if s.startswith(PAIR) and "~" in s:
         return {s}
+    bare = bare_pair(s)
+    if bare is not None:  # engine 0.29.1 (ENG-B15-03): P-4's conflict subject 'DRa~DRb' is that pair's record
+        return {bare}
     if "|" in s:
         return {s.split("|")[0]}
     if s.startswith("DR") and s[2:].isdigit():
@@ -153,25 +166,102 @@ def dependencies(stage: str, items: set, env: dict | None) -> set:
     return out - set(items)
 
 
-def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config: dict | None) -> dict:
-    """The R04 revision scope the engine binds to a revision: base version and hash, issue keys, allowed items and
-    their dependencies. `issues` = [{code, subject, ...}]."""
+BOOKKEEPING_FIELDS = ("uncertainties",)  # top-level fields that are no R04 item (item_records / content_sha)
+
+
+def classify_subject(stage: str, subject, env: dict | None) -> tuple[str, set]:
+    """Engine 0.29.1 (ENG-B15-03): what an issue subject authorises in a revision scope.
+      ('items', {...})      an R04 item: DR, UR / COV:<UR>, PAIR:<a>~<b> (also roof:a~b and P-4's bare 'a~b'), a
+                            stage-1 candidate's URs;
+      ('whole_output', {})  only the stage output itself (stage1/needs, stage2/requirements): ALL, recorded;
+      ('bookkeeping', {})   a top-level field that is no R04 item (stageN/uncertainties): changing it is never out of
+                            scope, so it needs no authorisation;
+      ('unresolved', {})    anything else (an agent, an evidence ID, semantic_qc, an unknown name): it authorises
+                            nothing and is listed in the scope; a change it needs is a scope-expansion request.
+    Before 0.29.1 every subject that was not an item made the whole output the scope (ALL), silently."""
+    s = str(subject or "")
+    its = subject_items(stage, s, env)
+    if its:
+        return "items", set(its)
+    if stage == "stage2" and s.startswith("COV:") and s[4:6] == "UR" and s[6:].isdigit():
+        return "items", {s}
+    if s == STAGE_KEYS.get(stage):
+        return "whole_output", set()
+    if s in {f"{STAGE_KEYS.get(stage, '').split('/')[0]}/{f}" for f in BOOKKEEPING_FIELDS}:
+        return "bookkeeping", set()
+    return "unresolved", set()
+
+
+def _resolve(stage: str, issues: list, env: dict | None) -> tuple[set, list, list]:
+    """(allowed items, issue keys that name the whole output, unresolved [{issue_key, subject}])."""
     allowed: set = set()
-    whole = False
+    whole, unresolved = [], []
     for i in issues:
-        its = subject_items(stage, i.get("subject"), base_env)
-        if its is None:
-            whole = True
-        else:
+        kind, its = classify_subject(stage, i.get("subject"), env)
+        if kind == "items":
             allowed |= its
+        elif kind == "whole_output":
+            whole.append(issue_key(stage, i))
+        elif kind == "unresolved":
+            unresolved.append({"issue_key": issue_key(stage, i), "subject": str(i.get("subject"))})
+    uniq = {u["issue_key"]: u for u in unresolved}
+    return allowed, sorted(set(whole)), [uniq[k] for k in sorted(uniq)]
+
+
+def _annotate(scope: dict, whole: list, unresolved: list, pending: list | None = None) -> dict:
+    if whole:
+        scope["whole_output_by"] = whole
+    if unresolved:
+        scope["unresolved_subjects"] = unresolved
+    if pending:
+        scope["pending_expansion_requests"] = pending
+    return scope
+
+
+EXPANSION = "R3_SCOPE_EXPANSION_REQUEST"
+
+
+def pending_requests(env: dict | None, version, open_issues: list, named: list, prev: dict | None,
+                     inside: set | str) -> list:
+    """Engine 0.29.1 (ENG-B15-03): the agent's scope-expansion requests still open in the Gate report and not decided by
+    the person's return (not named), carried into the next scope until a person authorises (request_revision naming
+    the issue) or declines them. A request the new scope covers (allowed or dependency) is no longer pending."""
+    if inside == "ALL":
+        return []
+    open_items = {str(i.get("subject")) for i in open_issues or [] if i.get("code") == EXPANSION}
+    named_items = {str(i.get("subject")) for i in named or [] if i.get("code") == EXPANSION}
+    out, seen = [], set()
+    cand = [(x, version) for x in expansion_requests(env)]
+    cand += [(p.get("request") or {}, p.get("requested_in_version"))
+             for p in ((prev or {}).get("pending_expansion_requests") or []) if isinstance(p, dict)]
+    for x, ver in cand:
+        it = x.get("item_id")
+        if not isinstance(it, str) or it in seen or it not in open_items or it in named_items or it in inside:
+            continue
+        seen.add(it)
+        out.append({"request": dict(x), "requested_in_version": ver})
+    return out
+
+
+def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config: dict | None,
+             open_issues: list | None = None) -> dict:
+    """The R04 revision scope the engine binds to a revision: base version and hash, issue keys, allowed items and
+    their dependencies. `issues` = [{code, subject, ...}]. Engine 0.29.1 (ENG-B15-03): ALL only when an issue names the
+    stage output itself (`whole_output_by`); an unrecognised subject authorises nothing (`unresolved_subjects`); the
+    open expansion requests of `open_issues` not decided here stay pending (`pending_expansion_requests`)."""
+    allowed, whole, unresolved = _resolve(stage, issues, base_env)
     p = r3_audit.params(config)
     dep = dependencies(stage, allowed, base_env) if p["scope_dependency_authorised"] and not whole else set()
-    return {"stage": stage, "base_ref": {"key": STAGE_KEYS[stage], "version": base_version,
-                                         "content_sha256": content_sha(base_env)},
-            "issue_keys": sorted({issue_key(stage, i) for i in issues}),
-            "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
-            "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
-            "rule": "R04-SCOPE / R04-DEPENDENCY (" + r3_audit.ruleset_id(config) + ", candidate)"}
+    inside = "ALL" if whole else allowed | dep
+    pending = pending_requests(base_env, base_version, open_issues or [], issues,
+                               (base_env or {}).get("r3_revision_scope"), inside)
+    return _annotate({"stage": stage, "base_ref": {"key": STAGE_KEYS[stage], "version": base_version,
+                                                   "content_sha256": content_sha(base_env)},
+                      "issue_keys": sorted({issue_key(stage, i) for i in issues}),
+                      "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
+                      "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
+                      "rule": "R04-SCOPE / R04-DEPENDENCY (" + r3_audit.ruleset_id(config) + ", candidate)"},
+                     whole, unresolved, pending)
 
 
 OUT_OF_SCOPE = "R3_REVISION_OUT_OF_SCOPE"
@@ -192,27 +282,29 @@ def return_scope(stage: str, env: dict | None, version: int, issues: list, confi
     prev = (env or {}).get("r3_revision_scope")
     refused = sorted({str(i.get("subject")) for i in open_issues if i.get("code") == OUT_OF_SCOPE})
     if not isinstance(prev, dict) or not refused or prev.get("allowed_items") == "ALL":
-        return scope_of(stage, env or {}, version, issues, config)
+        return scope_of(stage, env or {}, version, issues, config, open_issues=open_issues)
     ref = prev["base_ref"]
     base = get(ref["key"], ref["version"]) or {}
-    allowed = set(prev.get("allowed_items") or []) | set(authorised)
-    whole = False
-    for i in issues:
-        if i.get("code") == OUT_OF_SCOPE:
-            continue
-        its = subject_items(stage, i.get("subject"), base)
-        if its is None:
-            whole = True
-        else:
-            allowed |= its
+    allowed, whole, unresolved = _resolve(stage, [i for i in issues if i.get("code") != OUT_OF_SCOPE], base)
+    allowed |= set(prev.get("allowed_items") or []) | set(authorised)
+    unresolved = _merge_unresolved(prev.get("unresolved_subjects"), unresolved)
     p = r3_audit.params(config)
     dep = dependencies(stage, allowed, base) if p["scope_dependency_authorised"] and not whole else set()
-    return {"stage": stage, "base_ref": dict(ref),
-            "issue_keys": sorted(set(prev.get("issue_keys") or []) | {issue_key(stage, i) for i in issues}),
-            "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
-            "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
-            "not_adopted": {"version": version, "items": [] if whole else [x for x in refused if x not in allowed]},
-            "rule": "R04-SCOPE / R04-DEPENDENCY / R04-NOT-ADOPTED (" + r3_audit.ruleset_id(config) + ", candidate)"}
+    inside = "ALL" if whole else allowed | dep
+    pending = pending_requests(env, version, open_issues, issues, prev, inside)
+    return _annotate({"stage": stage, "base_ref": dict(ref),
+                      "issue_keys": sorted(set(prev.get("issue_keys") or []) | {issue_key(stage, i) for i in issues}),
+                      "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
+                      "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
+                      "not_adopted": {"version": version,
+                                      "items": [] if whole else [x for x in refused if x not in allowed]},
+                      "rule": "R04-SCOPE / R04-DEPENDENCY / R04-NOT-ADOPTED (" + r3_audit.ruleset_id(config)
+                              + ", candidate)"}, whole, unresolved, pending)
+
+
+def _merge_unresolved(a, b) -> list:
+    uniq = {u["issue_key"]: u for u in list(a or []) + list(b or []) if isinstance(u, dict) and u.get("issue_key")}
+    return [uniq[k] for k in sorted(uniq)]
 
 
 def subject_hash(stage: str, subject: str, env: dict | None) -> str:
@@ -228,6 +320,19 @@ def subject_hash(stage: str, subject: str, env: dict | None) -> str:
     return sha256_obj({i: recs.get(i) for i in sorted(items)})
 
 
+def scope_log(scope: dict) -> dict:
+    """Engine 0.29.1 (ENG-B15-03): what the execution log records beyond the items: why the scope is ALL, which
+    subjects authorised nothing, which expansion requests are still waiting for a person (empty when none)."""
+    out = {}
+    if scope.get("whole_output_by"):
+        out["whole_output_by"] = list(scope["whole_output_by"])
+    if scope.get("unresolved_subjects"):
+        out["unresolved_subjects"] = [u["subject"] for u in scope["unresolved_subjects"]]
+    if scope.get("pending_expansion_requests"):
+        out["pending_expansion_requests"] = [p["request"].get("item_id") for p in scope["pending_expansion_requests"]]
+    return out
+
+
 def packet_scope(scope: dict) -> dict:
     """What the agent sees of its scope: the items and issues, never the bound hash (a hex digest can look like a
     long digit sequence to the transfer guard, and the agent does not need it; the engine keeps it)."""
@@ -236,6 +341,14 @@ def packet_scope(scope: dict) -> dict:
            "dependent_items": scope["dependent_items"], "rule": scope["rule"]}
     if (scope.get("not_adopted") or {}).get("items"):
         out["not_adopted_items"] = list(scope["not_adopted"]["items"])
+    if scope.get("unresolved_subjects"):  # engine 0.29.1 (ENG-B15-03)
+        out["unresolved_subjects"] = [dict(u, note="not an item of this output: no item is authorised for it; a "
+                                                   "change it needs is a scope_expansion_request")
+                                      for u in scope["unresolved_subjects"]]
+    if scope.get("pending_expansion_requests"):
+        out["pending_expansion_requests"] = [dict(p["request"], requested_in_version=p.get("requested_in_version"),
+                                                  status="waiting for a person's decision")
+                                             for p in scope["pending_expansion_requests"]]
     return out
 
 
@@ -290,14 +403,23 @@ def scope_findings(stage: str, base_env: dict | None, env: dict, scope: dict) ->
     if allowed != "ALL":
         inside = set(allowed or []) | ok
         changed = set(changed_items(stage, base_env, env))
-        for x in expansion_requests(env):
+        reqs = [(x, None) for x in expansion_requests(env)]
+        mine = {x["item_id"] for x, _ in reqs}
+        for p in scope.get("pending_expansion_requests") or []:  # engine 0.29.1 (ENG-B15-03): carried, still open
+            x = (p or {}).get("request") or {}
+            if isinstance(x.get("item_id"), str) and x["item_id"] not in mine:
+                mine.add(x["item_id"])
+                reqs.append((x, p.get("requested_in_version")))
+        for x, carried in reqs:
             it = x["item_id"]
             if it in inside:
                 continue
             if it not in changed:
-                f.append(("R3_SCOPE_EXPANSION_REQUEST", "escalate", it, f"the agent asks to extend the revision to "
+                f.append((EXPANSION, "escalate", it, f"the agent asks to extend the revision to "
                           f"{it}: {x.get('reason')} (impact: {x.get('dependency_impact')}). Not a dependency of the "
-                          "allowed items: a person authorises it (request_revision) or not", False, x, []))
+                          "allowed items: a person authorises it (request_revision) or not"
+                          + (f" (requested in version {carried}, still waiting for a person; carried across the "
+                             "returns since, engine 0.29.1)" if carried is not None else ""), False, x, []))
     return f
 
 

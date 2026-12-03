@@ -380,6 +380,16 @@ class BaselineRun:
             return {"decision": "T03", "keys": list(h["open"]), "reason": "content returns to an earlier version"}
         return {"decision": "continue", "keys": list(h["open"]), "reason": "open issues; budget left"}
 
+    def _reviewed(self, stage: str):
+        """Engine 0.29.1 (ENG-B15-02): the versions A's self-check reviewed, from the run's own self-check history (a
+        round is recorded only after a complete, valid self-check of that version; A's memory view writes selfcheck/
+        but does not read it, and no permission changes). A checks every stored version before revising it, so the
+        P-2 / P-4 baseline is the version it revised from, as before."""
+        from . import r3_v3
+        from .agents.domain import SELF_STAGE_KEY
+        hist = (((self._st or {}).get("self_check") or {}).get(stage) or {}).get("history") or []
+        return r3_v3.versions_reviewed(SELF_STAGE_KEY[stage], [h.get("version") for h in hist])
+
     def _v2_after_check(self, stage: str, env: dict, ver: int, hard: list, rec: dict, sc: dict) -> tuple:
         """Engine 0.27.0 (R3-CANDIDATE-RULES-v2): stage 1 - the C1 / R-8 findings from A's own assessments and the
         carried unsupported claims (C3); stage 2 - the redesign exit (D-22 / C5) judged with A's own assessment: an
@@ -393,7 +403,8 @@ class BaselineRun:
         if stage == "stage1":
             act = {n.get("need_id") for n in env.get("needs") or [] if n.get("status") != "abstain"}
             prior = list(sc.get("v2_claims") or [])  # C3: every claim A's checks judged unsupported so far
-            items = r3_v3.g1_items(env, act, v.get("input/core_need_criteria"), prior, v.get) if v3 else \
+            items = r3_v3.g1_items(env, act, v.get("input/core_need_criteria"), prior, v.get,
+                                   self._reviewed(stage)) if v3 else \
                 r3_v2.g1_items(env, act, v.get("input/core_need_criteria"))
             found = r3_v2.assessment_findings_g1(env, act, items, assess)
             if v3:
@@ -414,7 +425,8 @@ class BaselineRun:
         rest, exits = r3_v2.apply_exits(found, env, v.get, ctx.config, assess, set(self._offered()), [],
                                         list(rec.get("findings") or []), list(sc.get("redesign_exits") or []))
         if v3:  # engine 0.29.0 (P-2, P-4): the same items A's self-check answered
-            items = r3_v3.g2_items(env, v.get, ctx.config, r3_audit.core_map(v.get("stage1/needs")))
+            items = r3_v3.g2_items(env, v.get, ctx.config, r3_audit.core_map(v.get("stage1/needs")),
+                                   self._reviewed(stage))
             for c, sev, subj, m, _w, ct, e in r3_gov.tagged(r3_v3.g2_extra_findings(items, assess, env), ctx.config):
                 own.append({"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e),
                             "source": "shared_validation", "issue_key": f"{stage}:{c}:{subj}",
@@ -451,7 +463,8 @@ class BaselineRun:
                 try:
                     rec = agent.check(stage, env, ver, [{k: h[k] for k in ("issue_key", "code", "subject", "message")}
                                                         for h in hard], sc["round"],
-                                      prior_claims=list(sc.get("v2_claims") or []))  # 0.29.0 (v3, D17-D1)
+                                      prior_claims=list(sc.get("v2_claims") or []),  # 0.29.0 (v3, D17-D1)
+                                      reviewed=self._reviewed(stage))  # 0.29.1 (ENG-B15-02)
                 except SelfCheckInvalid as exc:
                     raise _Fail(stage, str(exc)) from exc
                 own = [{"code": f["code"], "severity": "return", "subject": f["subject"], "message": f["message"],

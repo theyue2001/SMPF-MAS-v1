@@ -81,6 +81,10 @@ def release_for(run, base: bool) -> dict:
         state["a_handover"] = run_limitations(st.get("self_check"))
     if st["status"] == "completed":
         state["legal_stages"] = list(STAGES)
+    elif st["status"] not in r3_lifecycle.TERMINAL and state["legal_stages"] is None:
+        # engine 0.29.1 (ENG-B15-01): a run still in progress has the legal results of its approved stages (B1) or
+        # finished calculation steps (A), the same stages the export describes; before, its release said 「無」
+        state["legal_stages"] = legal_of(run, base, st, v)
     return r3_lifecycle.release(run.ctx.condition_id, state, reviews, run.ctx.config,
                                 any(i.get("contains_simulated") for i in cons),
                                 None if ver is None else ver.get("status") == "verified")
@@ -393,7 +397,9 @@ def _stage_status(legal, rel, st, env) -> list[dict]:
         if name in legal and not (a == "blocked" and i == halt):
             status = "passed"
         elif i == halt:
-            status = "partial" if a == "partial" else ("blocked" if a == "blocked" else "not_reached")
+            # engine 0.29.1 (ENG-B15-01): a run in progress is AT this stage (waiting at its gate, not approved);
+            # 'in_progress' says so without calling it passed, and it never reaches X05 (no seal while in progress)
+            status = {"partial": "partial", "blocked": "blocked", "in_progress": "in_progress"}.get(a, "not_reached")
         else:
             status = "not_reached"
         out.append({"stage": i, "status": status,

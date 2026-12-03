@@ -112,6 +112,66 @@ def base_of(env: dict | None, get) -> dict | None:
     return b if isinstance(b, dict) else None
 
 
+def validation_base(env: dict | None, get, reviewed=None) -> dict:
+    """Engine 0.29.1 (ENG-B15-02): the QC-validation baseline P-2 and P-4 compare with, kept apart from the R04 scope
+    base. From the version this output was revised from, walk back the revision chain (r3_revision_scope.base_ref) to
+    the latest version a check reviewed (`reviewed(key, version)`: B1 a completed independent QC of that version, A
+    its complete self-check); with none reviewed, the chain's first version. An intermediate version nobody reviewed
+    (build15 G2 v3: returned by the engine before any QC) is never the baseline, so the obligations it raised stay
+    until a check answers them. `reviewed=None` keeps the scope base (engine 0.29.0, for callers without records).
+    -> {env, version, kind (qc_reviewed / chain_root / scope_base / none), intermediate_versions, intermediate_envs}"""
+    out = {"env": None, "version": None, "kind": "none", "intermediate_versions": [], "intermediate_envs": []}
+    sc = (env or {}).get("r3_revision_scope")
+    ref = sc.get("base_ref") if isinstance(sc, dict) else None
+    if not isinstance(ref, dict) or get is None:
+        return out
+    if reviewed is None:
+        b = get(ref.get("key"), ref.get("version"))
+        return dict(out, env=b, version=ref.get("version"), kind="scope_base") if isinstance(b, dict) else out
+    seen, inter = set(), []
+    last = None
+    while isinstance(ref, dict) and (ref.get("key"), ref.get("version")) not in seen:
+        seen.add((ref.get("key"), ref.get("version")))
+        b = get(ref.get("key"), ref.get("version"))
+        if not isinstance(b, dict):
+            break
+        last = (b, ref.get("version"))
+        if reviewed(ref.get("key"), ref.get("version")):
+            return dict(out, env=b, version=ref.get("version"), kind="qc_reviewed",
+                        intermediate_versions=[v for _, v in inter], intermediate_envs=[e for e, _ in inter])
+        nsc = b.get("r3_revision_scope")
+        nref = nsc.get("base_ref") if isinstance(nsc, dict) else None
+        if not isinstance(nref, dict):
+            break
+        inter.append((b, ref.get("version")))
+        ref = nref
+    if last is None:
+        return out
+    return dict(out, env=last[0], version=last[1], kind="chain_root",
+                intermediate_versions=[v for _, v in inter], intermediate_envs=[e for e, _ in inter])
+
+
+def qc_reviewed(records: list):
+    """B1 (engine 0.29.1): a version counts as reviewed when an independent semantic QC of exactly that version
+    completed (status 'completed': checklist and v2 / v3 assessments complete; full or impact review alike)."""
+    done = {((r.get("subject_ref") or {}).get("key"), (r.get("subject_ref") or {}).get("version"))
+            for r in records or [] if isinstance(r, dict) and r.get("status") == "completed"}
+    return lambda key, version: (key, version) in done
+
+
+def versions_reviewed(key: str, versions):
+    """A predicate for an explicit list of reviewed versions of one output (A: its self-check history)."""
+    done = {v for v in versions or [] if v is not None}
+    return lambda k, version: k == key and version in done
+
+
+def selfcheck_reviewed(records: list):
+    """A (engine 0.29.1): a version counts as reviewed when A's own self-check of it is complete."""
+    done = {((r.get("output_ref") or {}).get("key"), (r.get("output_ref") or {}).get("version"))
+            for r in records or [] if isinstance(r, dict) and (r.get("checklist_coverage") or {}).get("complete")}
+    return lambda key, version: (key, version) in done
+
+
 # ================================================================== stage 1: D17-D1 and P-1
 def prior_items(prior: list, env: dict, active_ids: set) -> list[dict]:
     """D17-D1: one `prior_claim` item per earlier unsupported claim whose (normalised) text is no longer in its unit's
@@ -249,12 +309,15 @@ def _exit_falls(env: dict, get, config: dict | None) -> list:
     return out
 
 
-def coverage_items(env: dict, get, config: dict | None, cores: dict | None) -> list[dict]:
+def coverage_items(env: dict, get, config: dict | None, cores: dict | None, reviewed=None,
+                   vbase: dict | None = None) -> list[dict]:
     """D17-D2 and P-2: one `coverage_effect:<UR>` item per UR recorded `full` whose coverage may have changed:
     (a) a redesign-exit DR with a lower need fulfilment is one of several supporting DRs (D2); (b) for a core UR
-    between the base and this version, a supporting DR left the set or declares a lower need fulfilment (P-2)."""
+    between the QC-validation baseline and this version, a supporting DR left the set or declares a lower need
+    fulfilment (P-2). Engine 0.29.1 (ENG-B15-02): the baseline is validation_base(), no longer the scope base."""
     cov = _coverage(env)
-    base = base_of(env, get)
+    vb = vbase if vbase is not None else validation_base(env, get, reviewed)
+    base = vb["env"]
     bcov = _coverage(base) if base else {}
     why: dict = {}
     for rid, x in _exit_falls(env, get, config):
@@ -280,6 +343,7 @@ def coverage_items(env: dict, get, config: dict | None, cores: dict | None) -> l
         sup = _ids(c.get("supporting_requirement_ids"))
         items.append({"item_id": f"coverage_effect:{nid}", "type": "coverage_effect", "need_id": nid,
                       "core": (cores or {}).get(nid), "triggers": sorted(why[nid]), "recorded_status": c.get("status"),
+                      "baseline_version": vb["version"] if base else None,
                       "supporting_before": _ids(b.get("supporting_requirement_ids")), "supporting_now": sup,
                       "fulfilment_now": {r: dr_fulfilment(env, r) for r in sup},
                       "fulfilment_before": {r: dr_fulfilment(base, r) for r in _ids(b.get(
@@ -404,20 +468,25 @@ def _reason_for(log: list, subject: str, eid: str) -> str | None:
     return None
 
 
-def counter_items(env: dict, base: dict | None, stage: str) -> list[dict]:
+def counter_items(env: dict, base: dict | None, stage: str, extra_logs: list | None = None,
+                  base_version=None) -> list[dict]:
     """P-4: one `counterevidence_removed:<subject>/<E>` item per counterevidence of the base version that the revision
-    no longer carries for a subject it still has."""
+    no longer carries for a subject it still has. Engine 0.29.1 (ENG-B15-02): `base` is the QC-validation baseline and
+    `extra_logs` the revision logs of the unreviewed versions in between (a reason given there is kept)."""
     if not isinstance(base, dict):
         return []
     now = counter_pairs(env, stage)
     keep = _subjects(env, stage)
     log = revision_log(env)
+    for e in extra_logs or []:
+        log += revision_log(e) if isinstance(e, dict) else []
     items = []
     for (subj, e), where in sorted(counter_pairs(base, stage).items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
         if (subj, e) in now or subj not in keep:
             continue
         items.append({"item_id": f"counterevidence_removed:{subj}/{e}", "type": "counterevidence_removed",
                       "subject": subj, "evidence_id": e, "was_in": where, "revision_log_reason": _reason_for(log, subj, e),
+                      "baseline_version": base_version,
                       "ask": "this counterevidence was in the earlier version and is gone now. Is its removal "
                              "justified by the evidence itself (for example it never opposed this subject): justified / "
                              "not_justified, with a reason; a missing reason in the revision log is not_justified"})
@@ -446,16 +515,20 @@ def counter_findings(items: list, assessments: dict | None) -> list:
 
 
 # ================================================================== the item sets (B1's QC and A's self-check alike)
-def g1_items(env: dict, active_ids: set, criteria: list | None, prior: list | None, get) -> list[dict]:
+def g1_items(env: dict, active_ids: set, criteria: list | None, prior: list | None, get, reviewed=None) -> list[dict]:
     from . import r3_v2
+    vb = validation_base(env, get, reviewed)  # engine 0.29.1 (ENG-B15-02)
     return (r3_v2.g1_items(env, active_ids, criteria) + prior_items(prior or [], env, active_ids)
-            + inference_items(env, active_ids) + counter_items(env, base_of(env, get), "stage1"))
+            + inference_items(env, active_ids) + counter_items(env, vb["env"], "stage1", vb["intermediate_envs"],
+                                                               vb["version"]))
 
 
-def g2_items(env: dict, get, config: dict | None, cores: dict | None) -> list[dict]:
+def g2_items(env: dict, get, config: dict | None, cores: dict | None, reviewed=None) -> list[dict]:
     from . import r3_v2
+    vb = validation_base(env, get, reviewed)  # engine 0.29.1 (ENG-B15-02)
     return (r3_v2.redesign_items(env, r3_v2.lowered_after_return(env, get, config))
-            + coverage_items(env, get, config, cores) + counter_items(env, base_of(env, get), "stage2"))
+            + coverage_items(env, get, config, cores, vbase=vb)
+            + counter_items(env, vb["env"], "stage2", vb["intermediate_envs"], vb["version"]))
 
 
 def g1_extra_findings(items: list, assessments: dict | None) -> list:

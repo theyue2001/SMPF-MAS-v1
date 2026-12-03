@@ -25,7 +25,8 @@ ASSUMPTION_ZH = {"direct_need_support": "直接需求支持", "reasonable_design
 COVERAGE_ZH = {"full": "Full", "partial": "Partial", "none": "None", "uncertain": "Uncertain",
                "out_of_scope": "範圍外"}
 OPERATION_ZH = {"keep": "保留", "merge": "合併", "split": "拆分", "exclude": "未納入", "out_of_scope": "範圍外"}
-STAGE_ZH = {"passed": "通過", "partial": "部分", "blocked": "阻擋", "not_reached": "未到達"}
+STAGE_ZH = {"passed": "通過", "partial": "部分", "blocked": "阻擋", "not_reached": "未到達",
+            "in_progress": "進行中（未核准）"}  # engine 0.29.1 (ENG-B15-01): diagnostic exports of a running run only
 REVIEW_ZH = {"pass": "通過", "conditional": "附條件通過", "block": "阻擋", "pending": "待覆核", "stale": "待覆核（DR 已改）"}
 RATING_ZH = {"confirmed": "已確認", "waiting_user_rating": "等待共識", "invalidated": "已失效（文字已實質變更）"}
 MISSING = "未產生"

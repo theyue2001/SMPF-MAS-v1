@@ -671,15 +671,21 @@ class QualityChecker(Agent):
         ap1 = current_approval(self.mem, "G1")
         return r3_audit.core_map(self.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {})
 
+    def _v3_reviewed(self, gate: str):
+        """Engine 0.29.1 (ENG-B15-02): the versions an independent QC of this gate completed (P-2 / P-4 baseline)."""
+        from .. import r3_v3
+        return r3_v3.qc_reviewed(self._qc_records(gate))
+
     def _v2_items(self, gate: str, payload: dict) -> list:
         from .. import r3_v2, r3_v3
         v3 = self._v3()  # engine 0.29.0 (D-17): the v3 items join the v2 ones, the same for A's self-check
         if gate == "G1":
             items = r3_v3.g1_items(payload, self._v2_active_needs(payload), self.mem.get("input/core_need_criteria"),
-                                   self._v2_prior_claims(), self.mem.get) if v3 else \
+                                   self._v2_prior_claims(), self.mem.get, self._v3_reviewed("G1")) if v3 else \
                 r3_v2.g1_items(payload, self._v2_active_needs(payload), self.mem.get("input/core_need_criteria"))
         elif gate == "G2":
-            items = r3_v3.g2_items(payload, self.mem.get, self.ctx.config, self._v3_cores()) if v3 else \
+            items = r3_v3.g2_items(payload, self.mem.get, self.ctx.config, self._v3_cores(),
+                                   self._v3_reviewed("G2")) if v3 else \
                 r3_v2.redesign_items(payload, r3_v2.lowered_after_return(payload, self.mem.get, self.ctx.config))
         else:
             return []
@@ -737,7 +743,8 @@ class QualityChecker(Agent):
         prior = self._v2_prior_claims()
         from .. import r3_v3
         v3 = self._v3()
-        items = r3_v3.g1_items(env, act, crit, prior, self.mem.get) if v3 else r3_v2.g1_items(env, act, crit)
+        items = r3_v3.g1_items(env, act, crit, prior, self.mem.get, self._v3_reviewed("G1")) if v3 else \
+            r3_v2.g1_items(env, act, crit)
         assessments = (rec or {}).get("r3_v2", {}).get("assessments")
         if rec is not None:
             found += r3_v2.assessment_findings_g1(env, act, items, assessments)
@@ -771,7 +778,7 @@ class QualityChecker(Agent):
                                          cons, self._latest_qc_findings("G2") if rec is not None else [], prior)
         if self._v3():  # engine 0.29.0 (P-2, P-4)
             from .. import r3_gov, r3_v3
-            items = r3_v3.g2_items(env, self.mem.get, self.ctx.config, self._v3_cores())
+            items = r3_v3.g2_items(env, self.mem.get, self.ctx.config, self._v3_cores(), self._v3_reviewed("G2"))
             found = list(found) + r3_gov.tagged(r3_v3.g2_extra_findings(items, assessments, env), self.ctx.config)
         sc = env.get("r3_revision_scope")
         base, bver = None, None

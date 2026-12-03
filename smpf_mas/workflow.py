@@ -1088,7 +1088,8 @@ class MASRun:
                 st.setdefault("d04_stops", []).append({"gate": gate, "at": now_iso(), "decision": "v1_stop",
                                                        "reasons": info["reasons"]})
                 return False
-            scope = r3_lifecycle.return_scope(stage, env, ver, ret, self.ctx.config, qc.mem.get)
+            scope = r3_lifecycle.return_scope(stage, env, ver, ret, self.ctx.config, qc.mem.get,
+                                              open_issues=[i for i in report["issues"] if i["resolution"] == "open"])
             scope = r3_gov_flow.unlock_scope(scope, report, stage, env)
             st.setdefault("r3_scope", {})[stage] = scope
             st["domain_retries"][gate] += 1
@@ -1106,6 +1107,7 @@ class MASRun:
                                details={"retry": st["domain_retries"][gate], "notes": st["revision_notes"][stage],
                                         "revision_scope": {k: scope.get(k) for k in ("allowed_items", "dependent_items",
                                                                                       "issue_keys", "locked_items")},
+                                        **r3_lifecycle.scope_log(scope),
                                         "rule": "D04 v1 continue / R04 scope (C-8, C-9 lock)"})
             return True
         hist = st.setdefault("d04", {}).setdefault(gate, [])
@@ -1124,7 +1126,8 @@ class MASRun:
             st.setdefault("d04_stops", []).append({"gate": gate, "at": now_iso(), **dec})
             return False
         # engine 0.20.5 (R3 C): after an out-of-scope finding the next round stays bound to the adopted base
-        scope = r3_lifecycle.return_scope(stage, env, ver, ret, self.ctx.config, qc.mem.get)
+        scope = r3_lifecycle.return_scope(stage, env, ver, ret, self.ctx.config, qc.mem.get,
+                                          open_issues=[i for i in report["issues"] if i["resolution"] == "open"])
         st.setdefault("r3_scope", {})[stage] = scope
         st["domain_retries"][gate] += 1
         st["revision_notes"][stage] = [f"{i['code']} {i['subject']}: {i['message']}" for i in ret]
@@ -1141,6 +1144,7 @@ class MASRun:
                            details={"retry": st["domain_retries"][gate], "notes": st["revision_notes"][stage],
                                     "revision_scope": {k: scope[k] for k in ("allowed_items", "dependent_items",
                                                                               "issue_keys")},
+                                    **r3_lifecycle.scope_log(scope),
                                     "rule": "D04 continue / R04 scope", **({"rerun_agents": plan} if plan else {})})
         return True
 
@@ -1555,7 +1559,8 @@ class MASRun:
                 self.ctx.log.event("r3_revision_scope_bound", gate_id=gate, agent_id="coordinator", status="bound",
                                    details={"by": "person's request_revision", "request_id": req["request_id"],
                                             **{k: human_scope[k] for k in ("allowed_items", "dependent_items",
-                                                                            "issue_keys")}})
+                                                                            "issue_keys")},
+                                            **r3_lifecycle.scope_log(human_scope)})
         else:
             st["phase"] = gate  # revalidate at the same gate
         if not st["open_requests"]:
