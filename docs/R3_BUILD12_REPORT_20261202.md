@@ -193,3 +193,24 @@
   - `D20_CORE_CRITERIA_ANSWERS_VERBATIM_20261202.txt`
 - 決定登記：`docs/DECISION_REGISTER_SUPPLEMENT.md`（RD-R3-GOV-D19-21-20261202、RD-R3-CORECRIT-20261202）
 - 隔離套件（本機）：`/Users/adat/SMPF_R3_ISOLATION_DEV/ISO-DEV-20261202T080804Z-fa8c/`、`…T081127Z-dcba/`、`…T083110Z-4d75/`
+
+---
+
+## 追記（2026-12-03）：開發案例限制——CC04 的語意歧義（研究者 S-4 (a)，RD-R3-B12C-S-20261203）
+
+研究者指示：「Record the semantic ambiguity of CC04 as a development-case limitation. Do not modify the current sealed case input.」
+
+- **限制內容：**
+  - 登錄判準時，Q-C2 問的是「**得知**自己的衣物被他人移動」這類需求是否屬 CC04，研究者答「在範圍內」；
+  - 登錄的 CC04 文字採用示意文字「……包括衣物被他人移動後**找到它**」；
+  - 代理只看得到登錄文字。
+- **在本案的影響：**
+  - UR04 依 E03 改正為「……能得知此事」之後，代理依文字判不出它是否為核心；
+  - 修正前判為核心，依據的是混入 UR 文字的「找到」。
+- **本 run 的處理：**
+  - 研究者以 S-1 釐清：「being informed that one's laundry has been removed or relocated by another person falls within the scope of CC04 as a core informational requirement associated with the laundry retrieval task」，並指定這是研究者定義的分類判準，不是實證證據；
+  - 這段釐清以退回理由的形式只交給 B1；A 已停止，沒有收到，記為 A／B1 差異。
+- **不改：**
+  - 密封的案例輸入 `tests/fixtures/r3_semantic/SYN_R3_LAUNDRY_RCC.json`（輸入雜湊 3e033d98…）；
+  - build12c 的兩個套件。
+- **之後：** 下一個案例版本由研究者重寫 CC04，把 S-1 的釐清併入登錄判準（見 `docs/R3_CANDIDATE_RULES_V2_PLAN_20261203.md` V2-8、10.1）。build12 系列的結果解讀時要附上這項限制。

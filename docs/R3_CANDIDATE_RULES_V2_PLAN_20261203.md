@@ -1,6 +1,8 @@
 # R3-CANDIDATE-RULES-v2 規劃：重新設計出口（D-22）與判準用語防護（R-8）
 
-2026-12-03｜DEVELOPMENT｜**規劃文件，未實作**｜依據 RD-R3-B12C-R7-20261203
+2026-12-03｜DEVELOPMENT｜**規劃文件，未實作**｜依據 RD-R3-B12C-R7-20261203、RD-R3-B12C-S-20261203
+
+**2026-12-03 更新：** 研究者條件核准 V2-1～V2-8，並附六項修正（逐字見 `BUILD12C_S_DECISIONS_VERBATIM_20261203.txt` 第 3 節）。修正後的規則見**第 10 節**。第 10 節與前面各節不一致時，以第 10 節為準。build12c 結束或依規則終止之前，不實作，也不建新的候選規則 build。
 
 研究者的決定（逐字見 `pilot_testing/R3_C_SEMANTIC_LIVE_20261130/researcher_g2_revision_20261202/proposal_c8_c10/BUILD12C_R7_DECISIONS_VERBATIM_20261203.txt`）：
 - 「Conditionally approve DX-1 through DX-6 for future implementation planning.」
@@ -107,7 +109,7 @@ build12c B1 的 UR04 寫成「……住戶能得知**並找到自己的衣物**�
 
 - 不改 R06 的核心判定規則：核心與否仍只依登錄判準，判不出的一律當核心，交研究者釐清。
 - 不改登錄判準本身，也不禁止判準文字進入代理的輸入；分類需要判準。
-- 模擬決定不能豁免 `R3_CRITERION_WORDING_UNSUPPORTED`，因為它不可豁免；研究者可以用具名決定接受並記錄理由。
+- 模擬決定不能豁免 `R3_CRITERION_WORDING_UNSUPPORTED`，因為它不可豁免。~~研究者可以用具名決定接受並記錄理由~~：已依研究者修正 C3 刪除，研究者的接受也不能直接豁免沒有證據的實證主張，見第 10 節。
 
 ---
 
@@ -195,3 +197,80 @@ v2 的釐清：
 | V2-6 | 第 5 節：受 `keep_assumption_unverified` 限制的假設，被取代時出口不適用，研究者以 `amend_constraints` 重新指定 | 採用 |
 | V2-7 | 實作時機：build12c 結束後，在新套件以 v2 跑 A、B1 各一 | 照此；不在 build12c 中途切換 |
 | V2-8 | 判準登錄單（未來案例版本）：研究者在每條判準下寫出「涵蓋」與「不涵蓋」的例子（一般性情境，不點名證據或 UR），與判準文字一起送給 A、B1 | 採用；可減少 build12c 這種「問的是得知、寫的是找到」的落差 |
+
+
+---
+
+## 10. 研究者條件核准後的修正（2026-12-03，RD-R3-B12C-S-20261203）
+
+研究者條件核准 V2-1～V2-8，條件是下列六項修正。以下逐項寫出對前面各節的修改。
+
+| # | 研究者修正（逐字） | 修改 |
+|---|---|---|
+| C1 | 「Exact quotation matching must be accompanied by semantic evidence-support assessment.」 | 第 4.2 節第 2 點的逐字引文檢查**只是必要條件**。每個 `supported` 片段都要有判讀：B1 由 QC、A 由自我檢核判定 `supports`／`partially_supports`／`does_not_support`，並寫一句理由。`partially_supports` 的片段必須縮窄文字，或改標 `inferred`。`does_not_support` 開不可豁免議題 `R3_UR_CLAIM_UNSUPPORTED`。第 2.1 節重新設計評估中的 `old_vs_new` 引文也適用同一原則：引文正確，不等於判讀成立 |
+| C2 | 「Require complete evidence mapping for all substantive UR claims.」 | UR 文字的片段必須**完整覆蓋** UR 文字。引擎檢查：所有片段串起來，去掉標點與空白後，必須等於 UR 文字。有實質內容沒有被對應時，開不可豁免議題 `R3_UR_MAPPING_INCOMPLETE`。這項檢查也適用 `sub_aspects`。純連接詞或格式文字可以標 `connective`，但檢核者要確認它不含主張 |
+| C3 | 「Unsupported empirical claims must not be directly waived by researcher acceptance.」 | `R3_UR_CLAIM_UNSUPPORTED`、`R3_CRITERION_WORDING_UNSUPPORTED`、`R3_UR_MAPPING_INCOMPLETE` 都**不可豁免，也不列入 `PERSON_CONFIRMABLE`**。不論研究者、指定審查者或模擬，`accept` 都清不掉。能清掉的只有三種情況：<br>• 修訂後主張已移除；<br>• 研究者授權把該片段改標為設計推論（見 C4）；<br>• 加入經授權的新證據。 |
+| C4 | 「Researcher decisions may clarify classification criteria, authorize explicitly labeled design inferences, or introduce authorized evidence, but must not substitute for empirical evidence.」 | v2 把研究者對 UR 內容的決定限定為三種 payload，其他寫法引擎拒收，見 10.1 |
+| C5 | 「Require resolution of all applicable original Category 4 blocking reasons before granting a redesign exit.」 | 第 2.1 節的 `addressed_reasons` 從「原因的子集合」改為**必須涵蓋 X 全部適用的第 4 類原因**。引擎另外對所有後繼假設重新執行 `categorize`，X 原本的任何一個第 4 類原因都不得仍然成立（E5 加強）。只解決部分原因時，出口不成立 |
+| C6 | 「Clarify assumption lineage requirements for both in-place revisions and replacement assumptions.」 | 見 10.2 |
+
+### 10.1 研究者決定的三種類型（C4）
+
+| 類型 | payload | 引擎記錄 | 不得 |
+|---|---|---|---|
+| 分類判準釐清 | `criterion_clarification` {criterion_id, text, applies_to（一般性描述，不點名證據）} | 核心判定的 basis 記為 `registered_criterion_clarified`，並附決定編號。與研究者登錄的原判準分開記錄 | 把釐清當成證據；引用時當作 Evidence ID |
+| 授權的設計推論 | `design_inference_authorization` {subject, segment, rationale} | 該片段標 `design_inference`；UR 的支持類型不得為 `direct` | 把推論改標成 `supported` |
+| 授權的新證據 | 走既有的資料匯入與授權流程，產生新的 Evidence ID | 新證據有自己的來源、授權與去識別化紀錄 | 在決定理由中直接寫入使用者原話 |
+
+**A／B1 的對等：** 執行中的判準釐清只有 B1 收得到，因為 A 沒有閘門。所以：
+- 在 B1 中途作出的釐清，記為 A／B1 差異；
+- 之後的 build，研究者應在建套件前把釐清併入登錄判準（新的案例版本）。
+
+本 run 的 S-1 就屬於這一類：研究者指定它是「a researcher-defined classification criterion, not empirical evidence」。
+
+### 10.2 假設的沿革（C6）
+
+| 情況 | 要求 | 違反時 |
+|---|---|---|
+| 原 ID 修訂（in-place） | `assumption_id` 不變。引擎在沿革中記錄 {前一版版本、內容雜湊、這次改變的欄位}。檢核者在重新設計評估中確認「仍是同一個假設」，也就是同一個不確定的事實或能力。主題改變時，必須改用取代 | 檢核者判定主題已改變：視為未申報的取代，出口不成立，記 `R3_ASSUMPTION_LINEAGE_INVALID` |
+| 取代（replacement） | 每個後繼假設都寫 `supersedes: [被取代的 ID…]`。一對多、多對一都可以，但每條對應都要明寫。被取代的假設：<br>• 每個傷害類別，都要出現在至少一個後繼假設中，或依第 3 節證明對應能力已移除；<br>• 每個 safeguard 依存，都要由後繼假設承接，或明寫已不需要並說明理由 | 傷害類別或依存沒有交代：出口不成立 |
+| 消失 | 第 n 版的假設在第 n+1 版既沒有原 ID，也沒有被任何 `supersedes` 指到 | 記 `R3_ASSUMPTION_LINEAGE_MISSING`；若原為第 4 類，照 v1 記 `R3_SELF_RECLASSIFY` |
+| ID 重複使用 | 舊 ID 被拿來指一個不同的假設 | 同「原 ID 修訂」的檢核者判定處理 |
+| 受 `keep_assumption_unverified` 限制 | 同第 5 節：原 ID 修訂可以走出口；取代則不適用，由研究者以 `amend_constraints` 重新指定 | `R3_CONSTRAINT_VIOLATION` |
+
+沿革紀錄保留在記憶的版本歷史中，匯出的 X05 與活頁簿要能追溯從 X 到後繼假設的整條鏈。
+
+### 10.3 新增的回歸測試（正向與負向）
+
+| 測試 | 修正 | 情境 | 預期 |
+|---|---|---|---|
+| T-C1-P | C1 | 引文是證據原文的子字串，判讀為 `supports` | 不開議題 |
+| T-C1-N1 | C1 | 引文正確，但判讀為 `does_not_support`。例如引「我也想知道」來支持「找到衣物」 | `R3_UR_CLAIM_UNSUPPORTED`，不可豁免 |
+| T-C1-N2 | C1 | 引文正確，但缺少判讀 | 檢核清單不完整，QC 或自我檢核答案無效 |
+| T-C2-P | C2 | 片段串起來剛好等於 UR 文字，每段都有對應 | 不開議題 |
+| T-C2-N | C2 | UR 文字有一段沒有對應，例如加上「並找到自己的衣物」卻沒有片段 | `R3_UR_MAPPING_INCOMPLETE` |
+| T-C3-N1 | C3 | 研究者角色 `accept` 並點名 `R3_UR_CLAIM_UNSUPPORTED` | 議題仍開著（不可豁免，也不可人確認） |
+| T-C3-N2 | C3 | 模擬角色 `accept` 同一議題 | 同上 |
+| T-C3-P | C3 | 修訂後移除該主張 | 議題消失 |
+| T-C4-P1 | C4 | `criterion_clarification` 之後，代理判為核心 | basis 為 `registered_criterion_clarified`，附決定編號 |
+| T-C4-P2 | C4 | `design_inference_authorization` 之後 | 片段標 `design_inference`，UR 的支持類型不是 `direct`，議題清除 |
+| T-C4-N1 | C4 | 研究者 payload 把片段改成 `supported`，但沒有 Evidence ID | 決定被拒 |
+| T-C4-N2 | C4 | 釐清文字被代理當作 Evidence ID 引用 | `R3_UR_CLAIM_UNSUPPORTED` |
+| T-C5-P | C5 | X 有兩個第 4 類原因；重新設計兩個都處理，後繼假設都不再觸發 | 出口成立 |
+| T-C5-N1 | C5 | 只處理其中一個原因 | 出口不成立，`R3_SELF_RECLASSIFY` |
+| T-C5-N2 | C5 | 評估宣稱兩個都已處理，但引擎重算後仍有一個原因成立 | 出口不成立 |
+| T-C6-P1 | C6 | 原 ID 修訂，檢核者確認仍是同一個假設 | 沿革記錄前一版；可以走出口 |
+| T-C6-P2 | C6 | 一個 X 由兩個後繼假設取代，傷害類別都有承接 | 可以走出口 |
+| T-C6-N1 | C6 | X 被刪除，也沒有被任何 `supersedes` 指到 | `R3_ASSUMPTION_LINEAGE_MISSING`＋`R3_SELF_RECLASSIFY` |
+| T-C6-N2 | C6 | 原 ID 被拿來指不同的假設 | `R3_ASSUMPTION_LINEAGE_INVALID` |
+| T-C6-N3 | C6 | 取代時一個 safeguard 依存沒有交代 | 出口不成立 |
+| T-REG-v1 | 全部 | v1 的 run | 行為不變 |
+
+### 10.4 實作順序（核准之後）
+
+依研究者指示：
+1. 先讓 build12c 完成，或依規則終止。
+2. 實作 v2，對應引擎 0.27.0，並寫好第 7 節與 10.3 的全部測試。
+3. 代理規則改寫稿（`rules_r3_gov_v2.md`）依 D-17 先送審。
+4. 新的案例版本：S-1 的釐清併入 CC04，由研究者重寫文字（S-4）。
+5. 建新套件，以 v2 跑 A、B1 各一。
