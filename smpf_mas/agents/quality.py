@@ -39,6 +39,8 @@ def make_issue(gate, code, severity, subject, message, *, waivable=False, conten
                 evidence_ids=list(evidence_ids), resolution="informational" if severity == "info" else "open")
     if detail is not None:  # engine 0.26.0 (r3_ruleset v1): structured detail; absent elsewhere (reports unchanged)
         out["detail"] = detail
+    if content is not None:  # S5 M-4 (RD-R3-M2-IMPL-20261204): the hash already folded into issue_id, written out
+        out["content_hash"] = subject_hash
     return out
 
 
