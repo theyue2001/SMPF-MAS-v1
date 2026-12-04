@@ -90,6 +90,33 @@ class Agent:
         self.role = SINGLE_LLM if self.agent_id == "single_llm" else ROLES[self.agent_id]
         self.mem = ctx.memory.view(self.agent_id)
 
+    # ---------------------------------------------------------------- ENG-S2-01 (engine version set at integration): governed revision_log
+    def _rlog1(self) -> bool:
+        """B1's regeneration only (A has its own self-revision channel); opt-in per run (r3_revlog.enabled)."""
+        from .. import r3_revlog
+        return self.agent_id != "single_llm" and r3_revlog.enabled(self.ctx.config)
+
+    def _rlog1_inputs(self, inputs: dict, stage: str) -> None:
+        if not self._rlog1():
+            return
+        from .. import r3_revlog
+        # a new revision logs only itself; the earlier log stays in the earlier (append-only) version
+        if isinstance(inputs.get("previous_output"), dict):
+            inputs["previous_output"].pop("revision_log", None)
+        ex = r3_revlog.excluded_inputs(self.ctx, stage)
+        if ex:
+            inputs["excluded_targets"] = ex
+
+    def _rlog1_attach(self, env: dict, result, stage: str, scope: dict | None) -> None:
+        if self._rlog1():
+            from .. import r3_revlog
+            r3_revlog.attach(env, result.payload, stage, scope, r3_revlog.excluded_targets(self.ctx, stage))
+
+    def _rlog1_record(self, env: dict, stage: str, version: int) -> None:
+        if self._rlog1():
+            from .. import r3_revlog
+            r3_revlog.record(self.ctx, stage, self.KEY, version, env, self.agent_id)
+
     # ---------------------------------------------------------------- records
     def record_run(self, stage_key: str, status: str, evidence_ids, *, model_version="n/a",
                    prompt_version="n/a", uncertainties=(), conflicts=(), output_ref=None, attempt=1,
@@ -339,6 +366,7 @@ class NeedStructurer(Agent):
             # is (the live need structurer declined a scoped revision it had no base for)
             ref = scope["base_ref"]
             inputs["previous_output"] = contract_form(self.mem.get(ref["key"], ref["version"]) or {})
+            self._rlog1_inputs(inputs, "stage1")
         results, pending = [], []
         for r in range(1, self.replicates() + 1):
             try:
@@ -354,8 +382,10 @@ class NeedStructurer(Agent):
                 [env] + [normalize_needs_payload(r, self.ctx.case_id) for r in results[1:]])
         if scope:
             env["r3_revision_scope"] = scope  # engine stamp: G1 checks the change against it (R04)
+        self._rlog1_attach(env, result, "stage1", scope)
         ids = sorted({e for n in env["needs"] for e in n.get("evidence_ids", [])})
         version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self._rlog1_record(env, "stage1", version)
         self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,
                         prompt_version=result.prompt_version, uncertainties=env["uncertainties"],
                         conflicts=env["conflicts"], output_ref=f"{self.KEY}@v{version}", attempt=attempt,
@@ -618,6 +648,7 @@ class QFDTranslator(Agent):
             # is (the live need structurer declined a scoped revision it had no base for)
             ref = scope["base_ref"]
             inputs["previous_output"] = contract_form(self.mem.get(ref["key"], ref["version"]) or {})
+            self._rlog1_inputs(inputs, "stage2")
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]
@@ -628,8 +659,10 @@ class QFDTranslator(Agent):
         self._finish_v0107(env)
         if scope:
             env["r3_revision_scope"] = scope  # engine stamp: G2 checks the change against it (R04)
+        self._rlog1_attach(env, result, "stage2", scope)
         ids = sorted({e for r in env["requirements"] for e in r.get("evidence_ids", [])})
         version = self.mem.put(self.KEY, env, evidence_ids=ids)
+        self._rlog1_record(env, "stage2", version)
         if not v0107:
             self._store_importance(result, version, unrated)
         self.record_run(self.KEY, env["status"], ids, model_version=result.model_version,

@@ -971,7 +971,8 @@ class MASRun:
         elif gate == "G3":
             run_stage3_calc(self.ctx)
         if gate in QualityChecker.SEMANTIC_KEYS and self.ctx.config.get("semantic_qc") \
-                and (not self._returns_without_qc(qc, gate) or qc.v2_declines_pending(gate)):
+                and (not self._returns_without_qc(qc, gate) or qc.v2_declines_pending(gate)
+                     or qc.p4_judgement_pending(gate)):  # ENG-S2-01: only with r3_revision_log RLOG1
             # engine 0.27.0 (v2): a researcher's scope decline waits for the independent QC revalidation, so the QC
             # runs even when the deterministic check would return the output (the budget may forbid that return)
             # an output the deterministic check returns to its domain agent cannot pass this attempt; its

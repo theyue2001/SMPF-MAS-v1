@@ -183,8 +183,10 @@ def packet_rules(config: dict | None) -> str:
     if rules_r3.is_r3(config) and r3_gov.is_v1(config):  # engine 0.26.0; 0.27.0: +GOV2; 0.29.0: v3 adds +GOV3
         from .r3_v2 import is_v2
         from .r3_v3 import is_v3
-        return f"{label}+GOV1+GOV2+GOV3" if is_v3(config) else f"{label}+GOV1+GOV2" if is_v2(config) \
-            else f"{label}+GOV1"
+        if is_v3(config):  # ENG-S2-01 (engine version set at integration): the opt-in governed revision_log channel adds +RLOG1
+            from .r3_revlog import enabled as rlog1
+            return f"{label}+GOV1+GOV2+GOV3+RLOG1" if rlog1(config) else f"{label}+GOV1+GOV2+GOV3"
+        return f"{label}+GOV1+GOV2" if is_v2(config) else f"{label}+GOV1"
     return label
 
 

@@ -1,0 +1,10 @@
+## common
+RLOG1 (the governed revision log of a regeneration). When `inputs.revision_scope` is present you are regenerating an output you wrote before (`inputs.previous_output`): change only the items of the scope and copy everything else exactly. You may add the optional field `revision_log`: one entry per change you make, `{subject, field, change_type, reason}` with `subject` an item of this output (`URxx`, `DRxx`, or a pair `DRaa~DRbb`), `field` the part you changed (for example `evidence_links`, `r3_justification`, `specification_items`), `change_type` one of `added`, `removed`, `changed`, `restored`, `kept`, `other`, and `reason` a sentence saying why. The engine accepts an entry only if its subject lies inside `inputs.revision_scope` and its reason is not empty; any other entry stays in the record marked rejected and never counts. A removed counterevidence is explained in its entry by naming the subject and the Evidence ID (for example "DR03: E001 removed from the counterevidence because ..."): the independent checker judges that reason, and a reason for an item outside your scope is not accepted, so the counterevidence must stay. Never write the engine's fields (`engine_status`, `engine_reason`).
+
+If `inputs.excluded_targets` is present, a person excluded those targets ("explicitly not evaluated"). They are in no calculation, but their records are history: copy every record of them exactly as in `previous_output` (every evidence link, counterevidence included, and every assumption, justification and detail), and do not add, remove or reword anything of them. Removing a counterevidence of an excluded target is still a removal of counterevidence (P-4): it is not accepted and has to be restored.
+
+## structure_needs
+Applies when `inputs.revision_scope` is present (a first output has no `revision_log`). The subjects of this stage are URs.
+
+## translate_qfd
+Applies when `inputs.revision_scope` is present (a first output has no `revision_log`). The subjects of this stage are DRs and DR pairs.
