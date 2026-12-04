@@ -788,7 +788,19 @@ def release(condition: str, state: dict, reviews: list, config: dict | None, sim
     if sim_reviews:
         formal.append(f"{len(sim_reviews)} mandatory safety review(s) are SIMULATED_SAFETY_REVIEW values, not a named "
                       "reviewer's review")
+    # engine 0.30.0 (O-P3-02): counted over EVERY record of the chains, so a test or simulated record that was later
+    # superseded still labels the release
+    kinds = [h.get("record_kind") for r in reviews for h in r.get("history") or []]
+    test_n, sim_n = kinds.count("TEST_FIXTURE"), kinds.count("SIMULATED")
+    test_reviews = ["x"] * test_n
+    if test_n:
+        formal.append(f"{test_n} mandatory review record(s) are ENGINEERING TEST ONLY, not a review by any person")
+    summary = {"cleared_blocks": sum(1 for r in reviews if r.get("basis") in ("cleared_by_re_review",
+                                                                               "cleared_by_text_change")),
+               "confirmed_blocks": sum(1 for r in reviews if r.get("block_confirmed")),
+               "test_fixture_records": test_n, "simulated_records": sim_n, "records_total": len(kinds)}
     return {"condition": condition, "analysis_status": analysis, "reasons": reasons,
+            "mandatory_review_summary": summary, "contains_review_test_fixture": bool(test_reviews),
             "simulated_mandatory_reviews": len(sim_reviews),
             "a_handover_limitations": list(state.get("a_handover") or []),  # engine 0.28.0 (R-A1); [] for B1
             "ranks_publishable": analysis == "complete",

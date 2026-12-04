@@ -522,12 +522,16 @@ class P3(P3Plumbing):
             self.assertTrue(any(i["code"] == "R3_SAFETY_REVIEW_BLOCK" and i["resolution"] == "open"
                                 for i in b1.requests()[0]["issues"]), "an acceptance cleared a mandatory block")
         self.assertEqual(cli("r3-release", b1.run_dir)[1]["analysis_status"], "in_progress")
-        # a later passing TEST record (a new review after the block) lets B1 finish? record what the engine does
-        cli("safety-review", b1.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
-            "--reviewer-id", "TEST-NOT-A-PERSON", "--reviewer-role", "safety_reviewer",
-            "--rationale", "SYNTHETIC TEST RECORD: pass after block")
+        # engine 0.30.0 (O-P3-02, RD-R3-REREVIEW-20261204): a later ORDINARY pass after the block is refused (RR-03):
+        # the block is lifted only by a re_review that supersedes it (tests/test_r3_safety_rereview.py)
+        with self.assertRaises(SystemExit) as refused_pass:
+            cli("safety-review", b1.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
+                "--reviewer-id", "TEST-NOT-A-PERSON", "--reviewer-role", "safety_reviewer",
+                "--rationale", "SYNTHETIC TEST RECORD: pass after block")
+        self.assertIn("RR-03", str(refused_pass.exception))
         b1 = self.reopen(b1)
         st3 = self.pump_b1(b1, folder, edit=edit)
+        self.assertEqual(st3["status"], "awaiting_human")  # the block request stays open
         # the pass path on a fresh A and B1 pair (the clean wait -> record -> complete path)
         fa = self.fresh('p3_v07_pass_a')
         a4 = self.new_a3(fa)

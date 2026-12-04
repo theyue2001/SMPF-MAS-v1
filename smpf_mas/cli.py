@@ -795,6 +795,10 @@ def refuse_in_package_session(what: str) -> None:
                          "runs inside an execution package's Claude Code session")
 
 
+def _split_list(text):
+    return [x.strip() for x in (text or "").split(",") if x.strip()]
+
+
 def cmd_safety_review(args):
     """Engine 0.18.0 (R3 B6, A6): a named reviewer's outcome of one mandatory safety / privacy / accessibility /
     regulatory review, shared by conditions A and B1. Person only."""
@@ -811,11 +815,22 @@ def cmd_safety_review(args):
         run = open_run(args.run_dir)
         try:
             try:
+                st = run.state() if hasattr(run, "state") else run.coord.load()  # A: state file; B1: workflow state
                 rec = safety_review.submit(run.ctx, run.ctx.condition_id, args.requirement, args.category,
                                            args.outcome, args.reviewer_id, args.reviewer_role, args.rationale, conds,
-                                           now_iso(), simulated_authorization=auth)
+                                           now_iso(), simulated_authorization=auth,
+                                           record_type=args.record_type, supersedes_id=args.supersedes,
+                                           change_basis=_split_list(args.change_basis),
+                                           new_evidence_refs=list(args.new_evidence_ref or []),
+                                           design_change_ref=args.design_change_ref,
+                                           addresses_block_reason=args.addresses_block_reason,
+                                           record_kind=args.record_kind, designation_ref=args.designation_ref,
+                                           countersign_ref=args.countersign_ref,
+                                           original_blocker_notified=args.original_blocker_notified,
+                                           run_status=(st or {}).get("status"))
             except safety_review.SafetyReviewError as exc:
-                raise SystemExit(f"refused: {exc}") from exc
+                codes = f" [{', '.join(exc.codes)}]" if exc.codes else ""
+                raise SystemExit(f"refused{codes}: {exc}") from exc
         finally:
             run.ctx.memory.close()
     _print({"recorded": rec, "next": f"python -m smpf_mas advance {args.run_dir}"})
@@ -1282,6 +1297,24 @@ def build_parser():
                     help="0.23.4: with a simulated_* reviewer role only (DEVELOPMENT): the researcher's verbatim "
                          "authorization for a SIMULATED review (RD-R3-SIMREVIEW-20261201)")
     sr.add_argument("--simulated-authorization-file", help="UTF-8 file with that verbatim authorization")
+    sr.add_argument("--record-type", choices=["review", "re_review"], default="review",
+                    help="0.30.0 (O-P3-02): `re_review` lifts a block (or confirms it) and supersedes it")
+    sr.add_argument("--supersedes", help="0.30.0: the review_id of the record this one supersedes (re_review; a "
+                                         "block after a pass)")
+    sr.add_argument("--change-basis", help="0.30.0: comma list of dr_text_changed, new_evidence_refs, "
+                                           "design_change_ref, reviewer_reconsideration (the engine fixes "
+                                           "dr_text_changed itself)")
+    sr.add_argument("--new-evidence-ref", action="append", help="0.30.0: an evidence id the re-review rests on "
+                                                                 "(repeatable)")
+    sr.add_argument("--design-change-ref", help="0.30.0: the design change the re-review rests on")
+    sr.add_argument("--addresses-block-reason", help="0.30.0: the point-by-point answer to the block's reason")
+    sr.add_argument("--record-kind", choices=["PERSON", "SIMULATED", "TEST_FIXTURE"],
+                    help="0.30.0: stated kind (inferred from the role and id when omitted; a reserved test id is "
+                         "never a PERSON)")
+    sr.add_argument("--designation-ref", help="0.30.0: the researcher's designation of this reviewer (FORMAL)")
+    sr.add_argument("--countersign-ref", help="0.30.0: the researcher's countersign of a clearing re-review (FORMAL)")
+    sr.add_argument("--original-blocker-notified", action="store_true",
+                    help="0.30.0 (D-1): a different reviewer states the original blocker has been notified")
     sr.set_defaults(fn=cmd_safety_review)
     rs = sub.add_parser("r3-stop", help="0.18.0 (R3 B6): the researcher stops a run that cannot be completed; the "
                                         "legal results stay, the release is partial or blocked (person only)")
