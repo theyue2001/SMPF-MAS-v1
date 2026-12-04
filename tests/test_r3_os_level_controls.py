@@ -199,6 +199,32 @@ class FilesystemPermissions(unittest.TestCase):
             self.assertEqual(sha(f1), hashlib.sha256(b"SYN-CANARY-TEXT-1\n").hexdigest())
 
 
+class GitIndexFlags(unittest.TestCase):
+    def test_skip_worktree_hides_unreadable_tracked_paths_and_reverts(self):
+        import git_index_flags as gif
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "r"
+            (repo / "data" / "intake" / "SYN").mkdir(parents=True)
+            (repo / "data/intake/SYN/a.bundle.json").write_text("SYN-CANARY\n")
+            (repo / "notes.md").write_text("n\n")
+            g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True)  # noqa: E731
+            g("init", "-q")
+            g("add", "-A")
+            g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "c")
+            self.assertEqual(gif.main(["--repo", str(repo), "--apply"]), 0)
+            self.assertEqual(len(gif.flagged(str(repo))), 1)
+            # simulate the sandbox hiding the evidence directory: git must stay quiet and must not stage a deletion
+            hidden = Path(td) / "hidden"
+            (repo / "data" / "intake").rename(hidden)
+            self.assertEqual(g("status", "--short").stdout, "")
+            g("add", "-A")
+            self.assertEqual(g("diff", "--cached", "--name-only").stdout, "")
+            hidden.rename(repo / "data" / "intake")
+            self.assertEqual(gif.main(["--repo", str(repo), "--revert"]), 0)
+            self.assertEqual(len(gif.flagged(str(repo))), 0)
+            self.assertEqual(g("status", "--short").stdout, "")
+
+
 class OutputGateAutoProtected(unittest.TestCase):
     def _make(self, td: Path) -> Path:
         d = td / "data" / "intake" / "SYN"
