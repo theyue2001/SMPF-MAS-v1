@@ -6,6 +6,7 @@ release (R10, V-12); a missing value is printed as missing.
 """
 from __future__ import annotations
 
+from .. import consensus
 from .. import r3_export as rx
 from ..r3_lifecycle import R3_STATUS_ZH
 from .xlsx_r3 import (ASSUMPTION_ZH, COVERAGE_ZH, MISSING, RATING_ZH, REVIEW_ZH, ROLE_ZH, STAGE_ZH,  # noqa: F401
@@ -30,6 +31,7 @@ def r3_pages(p, data: dict) -> None:
             ["正式評估資格", "不符合：" + "；".join(rel["formal_eligibility"]["reasons"])
              if not rel["formal_eligibility"]["eligible"] else "符合"],
             ["含模擬值", ("是（SIMULATED_USER_CONSENSUS 等開發模擬值，不是使用者評分"
+                      + ("；" + consensus.SIMULATION_NOTICE_ZH if data["ratings"]["simulated"] else "")
                       + ("；SIMULATED_SAFETY_REVIEW 模擬強制覆核，不是具名覆核者的覆核"
                          if rel.get("simulated_mandatory_reviews") else "") + "）")
              if data["contains_simulated"] else "否"],
@@ -107,7 +109,8 @@ def r3_pages(p, data: dict) -> None:
     p.frame(title)
     rt = data["ratings"]
     rows = [["來源", "Step 5 k 與 Step 10 SOC 只來自使用者共識，由研究者錄入並確認；沒有 AI 候選"
-             + ("。本 run 含 SIMULATED_USER_CONSENSUS（開發產生器，不是使用者評分）" if rt["simulated"] else "")],
+             + ("。本 run 含 SIMULATED_USER_CONSENSUS（開發產生器，不是使用者評分）。" + consensus.SIMULATION_NOTICE_ZH
+                if rt["simulated"] else "")],
             ["Step 5", "完整" if rt["step5"]["complete"] else "等待：" + _ids(rt["step5"]["missing"])],
             ["Step 10", "完整" if rt["step10"]["complete"] else "等待：" + _ids(rt["step10"]["missing"])],
             ["匿名版本", rt["anonymous_version_id"] or MISSING],

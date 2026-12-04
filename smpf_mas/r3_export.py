@@ -208,7 +208,13 @@ def rating_summary(v, s5: list, s10: list) -> dict:
                         for i in imps],
             "simulated": any(i.get("contains_simulated") for i in imps),
             "anonymous_version_id": consensus._exports(v).get("anonymous_version_id"),
-            "generator": consensus.GENERATOR_ID, "neutral_template": consensus.NEUTRAL_TEMPLATE_ID}
+            "generator": consensus.GENERATOR_ID, "neutral_template": consensus.NEUTRAL_TEMPLATE_ID,
+            # RD-R3-M2-IMPL-20261204 (additive): what every reader of a simulated run must be told
+            "simulation": ({"generators": sorted({(i.get("simulation") or {}).get("generator_id") for i in imps
+                                                  if i.get("contains_simulated")} - {None}),
+                            "purpose": consensus.SIMULATION_PURPOSE, "comparative_use_prohibited": True,
+                            "notice": consensus.SIMULATION_NOTICE_ZH}
+                           if any(i.get("contains_simulated") for i in imps) else None)}
 
 
 # ---------------------------------------------------------------- gather
@@ -479,6 +485,7 @@ def exchange_id_for(data: dict, export_id: str | None) -> str:
 
 def sealed_results(data: dict, deliverables: list | None = None, export_id: str | None = None,
                    now: str | None = None) -> dict:
+    from . import consensus
     rel = data["release"]
     if rel["analysis_status"] not in ("complete", "partial", "blocked"):
         raise SealRefused(f"the run is {data['run_status']}: X05 seals a finished analysis only "
@@ -523,6 +530,7 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
         "created_at": now,
         "note": ("DEVELOPMENT：開發結果，非正式評估成果" + ("；含 SIMULATED_USER_CONSENSUS 模擬共識值，不是使用者評分"
                                                          if data["contains_simulated"] else "")
+                 + (f"；{consensus.SIMULATION_NOTICE_ZH}" if data["ratings"]["simulated"] else "")
                  + (f"；{rel['simulated_mandatory_reviews']} 項強制覆核是 SIMULATED_SAFETY_REVIEW 模擬值，不是具名覆核者的覆核"
                     if rel.get("simulated_mandatory_reviews") else "")
                  + (f"；A 依事前登記的交棒規則 R-A1 帶著 {len(rel['a_handover_limitations'])} 項未解限制交棒（A 自判，"

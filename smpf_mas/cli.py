@@ -771,13 +771,16 @@ def cmd_consensus_simulate(args):
         run = open_run(args.run_dir)
         try:
             try:
-                res = consensus.simulate_file(run.ctx, run.run_dir, args.step, args.seed, now_iso())
+                res = consensus.simulate_file(run.ctx, run.run_dir, args.step, args.seed, now_iso(),
+                                              generator=args.generator)
             except consensus.ConsensusError as exc:
                 raise SystemExit(str(exc)) from exc
         finally:
             run.ctx.memory.close()
     res["next"] = f"python -m smpf_mas consensus-import {args.run_dir} {res['file']} --imported-by <your id>"
     res["label"] = "SIMULATED_USER_CONSENSUS: development test values, not a user consensus (RD-R3-SHEET-20261130 A7)"
+    if args.generator == consensus.GENERATOR_M2_ID:
+        res["label"] += "; " + consensus.SIMULATION_NOTICE_EN
     _print(res)
     return 0
 
@@ -1302,6 +1305,12 @@ def build_parser():
     cm.add_argument("run_dir")
     cm.add_argument("--step", type=int, choices=(5, 10), required=True)
     cm.add_argument("--seed", type=int, required=True, help="explicit seed (no default)")
+    cm.add_argument("--generator", choices=("SIMULATED_USER_CONSENSUS/uniform_int_seeded_v1",
+                                            "SIMULATED_USER_CONSENSUS/evidence_keyed_mean_v1"),
+                    default="SIMULATED_USER_CONSENSUS/uniform_int_seeded_v1",
+                    help="registered generator; the default is the original uniform_int_seeded_v1 (unchanged); "
+                         "evidence_keyed_mean_v1 = M-2 (a value depends only on seed, step, dimension and the "
+                         "item's own Evidence IDs); simulated scores are for workflow testing only")
     cm.set_defaults(fn=cmd_consensus_simulate)
     cp = sub.add_parser("claim-packet", help="0.13.0: claim one task packet (pending -> claimed, atomic, once) "
                                              "before dispatching it; a refusal means: do not dispatch")
