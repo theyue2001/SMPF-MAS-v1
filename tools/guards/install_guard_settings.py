@@ -26,7 +26,10 @@ DENY = [
     "Read(//private/tmp/claude-501/**/guard_canary/**)",
     "Read(//private/var/folders/**/guard_canary/**)",
 ]
-MATCHER = "Read|Grep|Glob|Bash|mcp__.*"
+# G-4 (2026-12-04): NotebookEdit, WebFetch (file://), Skill and Agent are routed through the guard as well; the
+# generic string-value check in evidence_read_guard.decide() covers them (tests/test_r3_guard_other_tools.py).
+MATCHER = "Read|Grep|Glob|Bash|NotebookEdit|WebFetch|Skill|Agent|mcp__.*"
+LEGACY_MATCHERS = ("Read|Grep|Glob|Bash|mcp__.*",)   # earlier installs: migrated in place, never duplicated
 
 
 def merge(settings: dict, guard: str) -> dict:
@@ -39,6 +42,8 @@ def merge(settings: dict, guard: str) -> dict:
     pre = out.setdefault("hooks", {}).setdefault("PreToolUse", [])
     cmd = f"/usr/bin/python3 {guard}"
     for block in pre:
+        if block.get("matcher") in LEGACY_MATCHERS:
+            block["matcher"] = MATCHER
         if block.get("matcher") == MATCHER:
             hooks = block.setdefault("hooks", [])
             if not any(h.get("command") == cmd for h in hooks):

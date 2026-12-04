@@ -13,7 +13,7 @@
 | G-1 執行時組路徑 | **已被沙盒擋**（獨立工作階段、真實工作階段、子代理實測：`Operation not permitted`） | 沙盒 denyRead 在作業系統層 | 只涵蓋已列入 denyRead 的路徑樣式；新資料放在別處不受保護 | 任何新資料位置先加入 denyRead 與保護清單再放入（§3） | 是（改設定） |
 | G-2 指令替換組路徑 | 已被沙盒擋 | 同上 | 同上 | 同上 | 同上 |
 | G-3 base64 管線進 bash | 已被沙盒擋（子代理實測） | 同上 | 同上 | 同上 | 同上 |
-| G-4 hook 未涵蓋的工具 | 未處理：`NotebookEdit`、`WebFetch` 的 `file://`、`Skill`、`Agent` 傳遞的路徑 | hook matcher 只列 Read／Grep／Glob／Bash／MCP | 這些工具若能讀本機檔，可能繞過 hook；權限 deny 規則涵蓋 Read／Edit／Write | 擴大 matcher 並以合成金絲雀測試 | 否（工程，合成測試）；改 settings 需 |
+| G-4 hook 未涵蓋的工具 | 未處理：`NotebookEdit`、`WebFetch` 的 `file://`、`Skill`、`Agent` 傳遞的路徑 | hook matcher 只列 Read／Grep／Glob／Bash／MCP | 這些工具若能讀本機檔，可能繞過 hook；權限 deny 規則涵蓋 Read／Edit／Write | 擴大 matcher 並以合成金絲雀測試。**2026-12-04 進度：** 決策函式 `decide()` 的通用字串值檢查已用合成金絲雀測試涵蓋這四個工具（`tests/test_r3_guard_other_tools.py`，5 項通過）；已知限制：沒有「/」的單純檔名不會被攔，靠沙盒 denyRead。**尚未做：** `.claude/settings.local.json` 的 matcher 仍是 `Read\|Grep\|Glob\|Bash\|mcp__.*`，harness 是否把這四個工具送進 hook 未實測 | 否（工程，合成測試，已完成）；改 matcher 需 |
 | G-5 子代理與 MCP 繼承 | **子代理已實測：7 個子代理（general-purpose、5 個 `smpf-*`、coordinator）皆被擋**；MCP 檔案類工具未測 | 子代理繼承 deny、hook、沙盒 | 外部 MCP 若提供檔案讀取，不受沙盒（本機 MCP 不在沙盒內） | 只啟用必要 MCP；對 MCP 檔案工具做合成金絲雀測試；hook matcher 已含 `mcp__.*` | 啟用／停用 MCP 需 |
 | G-6 其他工作目錄或未載入設定的工作階段 | 未處理：設定檔只對該專案目錄生效 | 專案層設定 | 在別的目錄開 `claude`，或 `disableAllHooks`，控制失效 | 使用者層級或 managed settings（§4(d)） | 是 |
 | G-7 hook 看不到被允許指令的輸出 | 部分處理：輸出閘門 R-P2（`--auto-protected`） | 守門在輸入端 | 允許的測試失敗訊息可能帶出證據文字 | 含證據的腳本一律用閘門包裝；回歸分組（§4(c)） | 否（已實作）；分組需 |
