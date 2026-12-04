@@ -972,7 +972,8 @@ def cmd_isolation(args):
     from .isolation.guard import verify_log
     if args.iso_cmd == "build":
         _print(iso.build(args.case, out_root=args.out, config_path=args.config, model_id=args.model_id,
-                         build_id=args.build_id, audit_base=args.audit_base, formal=args.formal))
+                         build_id=args.build_id, audit_base=args.audit_base, formal=args.formal,
+                         approval_id=getattr(args, "approval_id", None)))
         return 0
     if args.iso_cmd == "verify":
         res = iso.verify_package(args.package)
@@ -1385,6 +1386,10 @@ def build_parser():
     ib.add_argument("--build-id", default=None)
     ib.add_argument("--audit-base", default=None, help="default ~/.smpf_mas/audit/packages")
     ib.add_argument("--formal", action="store_true", help="always refused (researcher sign-off required)")
+    ib.add_argument("--approval-id", default=None,
+                    help="a REAL case only: the researcher's approval in configs/isolation/"
+                         "restricted_real_case_approvals.v1.json (the file ships empty; without a valid approval a "
+                         "real case is refused)")
     iv = isub.add_parser("verify", help="manifest, extra files, guard (read-only)")
     iv.add_argument("package")
     ip_ = isub.add_parser("verify-pair", help="T15: consistency of an A / B1 pair; never freezes anything")
