@@ -55,7 +55,16 @@ class Web:
         self.out = out
         self.records = []
         subprocess.run(["docker", "exec", WEB, "mkdir", "-p", "/tmp/b13"], check=True)
-        subprocess.run(["docker", "cp", str(WEB_HELPER), f"{WEB}:/tmp/b13/b13_web.php"], check=True)
+        helper = WEB_HELPER
+        db = os.environ.get("SMPF_R3_WEB_DB")
+        if db:  # run against a newly created isolated test database instead of the smpf_eval_test fixture database
+            if not db.endswith("_test") or db == "smpf_eval_test":
+                raise RuntimeError("SMPF_R3_WEB_DB must be a new database whose name ends with _test (not smpf_eval_test)")
+            import tempfile
+            tmp = Path(tempfile.mkdtemp()) / "b13_web.php"
+            tmp.write_text(WEB_HELPER.read_text(encoding="utf-8").replace("smpf_eval_test", db), encoding="utf-8")
+            helper = tmp
+        subprocess.run(["docker", "cp", str(helper), f"{WEB}:/tmp/b13/b13_web.php"], check=True)
 
     def _php(self, *args) -> dict:
         p = subprocess.run(["docker", "exec", WEB, "php", "/tmp/b13/b13_web.php", *args], capture_output=True,
