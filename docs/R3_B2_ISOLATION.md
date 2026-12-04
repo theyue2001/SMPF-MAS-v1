@@ -227,3 +227,7 @@ exec 之後 pid 不變，所以由 Claude Code 持有這些鎖到工作階段結
     - 仍可同時執行的情況：本人以程式直接取鎖，作為兩個工作階段共同的上層行程。T16 驗收工具就是這樣做的。這是本人的操作，代理做不到。
     - 另外：建置資料夾與稽核目錄已改為只有本人可讀（700），因為這台 Mac 還有其他帳號，而 `/Users/adat` 預設允許 staff 群組列出內容。
 12. **開發套件的存放位置**：開發套件建在 `~/SMPF_R3_ISOLATION_DEV/`，稽核目錄在 `~/.smpf_mas/audit/packages/`。兩者都在 repo 外，不會被 git 追蹤。
+
+## 13. 受限真實案例放行（分支 `dev/r3-restricted-real-case`，2026-12-04；不合併、不推送）
+
+`build` 對非合成案例不再一律拒絕：只有已登記的開發真實案例、且有研究者本人（`approver_role: "researcher"`）簽署並提交進 git 的核准紀錄（綁案例檔雜湊、逐字授權原話、來源鏈、DEVELOPMENT 限定）才放行，條件 RC-1～RC-10。核准檔 `configs/isolation/restricted_real_case_approvals.v1.json` **出廠為空清單**，所以預設行為與以前相同。真實案例套件另帶核准紀錄副本、授權事件、較嚴的 `verify_package`／`preflight`／`verify_pair`（無 web／MCP 通道、0700、核准仍有效）與如實的 CLAUDE.md 說明。合成案例的套件逐位元不變。詳見 `docs/R3_RESTRICTED_REAL_CASE_IMPLEMENTATION_20261204.md`。
