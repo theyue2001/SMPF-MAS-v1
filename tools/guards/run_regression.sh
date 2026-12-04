@@ -6,7 +6,7 @@
 # string (no wildcard), so any other argument or any extra command in the same Bash call stays sandboxed:
 #
 #   /opt/miniconda3/bin/python3 -B /Users/adat/SMPF-MAS-v1-r3int/tools/guards/output_gate.py --mode length \
-#       --max-line 400 --auto-protected -- bash /Users/adat/SMPF-MAS-v1-r3int/tools/guards/run_regression.sh
+#       --max-line 600 --auto-protected -- bash /Users/adat/SMPF-MAS-v1-r3int/tools/guards/run_regression.sh
 #
 # The R-P2 output gate is the outer process (the read guard hook also requires scripts that touch protected
 # files to be run through it); it loads the evidence-bearing files in memory only (--auto-protected) and prints

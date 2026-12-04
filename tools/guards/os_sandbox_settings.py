@@ -30,7 +30,7 @@ WRAPPER = "/Users/adat/SMPF-MAS-v1-r3int/tools/guards/run_regression.sh"
 # The exact command line that is excluded from the sandbox: the R-P2 output gate (outer process, loads the evidence
 # files in memory only) around the no-argument wrapper. Any other argument or extra command stays sandboxed.
 REGRESSION_CMD = ("/opt/miniconda3/bin/python3 -B /Users/adat/SMPF-MAS-v1-r3int/tools/guards/output_gate.py --mode length "
-                  "--max-line 400 --auto-protected -- bash " + WRAPPER)
+                  "--max-line 600 --auto-protected -- bash " + WRAPPER)
 # Directories the sandboxed shell needs to write (the working directory and the per-user temp dir are default).
 DEFAULT_ALLOW_WRITE = [
     "/Users/adat/SMPF-MAS-v1-r3int",

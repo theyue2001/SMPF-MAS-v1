@@ -45,8 +45,10 @@
 約 7 個測試檔會讀 `data/intake` 的真實檔案，在沙盒內會失敗。解法：把回歸改由一條**精確命令列**在沙盒外執行：
 
 ```
-/opt/miniconda3/bin/python3 -B /Users/adat/SMPF-MAS-v1-r3int/tools/guards/output_gate.py --mode length --max-line 400 --auto-protected -- bash /Users/adat/SMPF-MAS-v1-r3int/tools/guards/run_regression.sh
+/opt/miniconda3/bin/python3 -B /Users/adat/SMPF-MAS-v1-r3int/tools/guards/output_gate.py --mode length --max-line 600 --auto-protected -- bash /Users/adat/SMPF-MAS-v1-r3int/tools/guards/run_regression.sh
 ```
+
+（`--max-line` 設 600：完整回歸輸出有兩行 ResourceWarning／測試標題超過 400 字、最長 487 字，內容無證據；證據片段由雜湊比對攔截，長度只是安全網。閘門第一次因此中止、第二次因 metadata 字串造成誤報，兩次都已修正並記錄於下方 §5.1。）
 
 - 這整行是 `excludedCommands` 的一個**精確條目**（無萬用字元）：多一個參數、串接其他指令、改任何旗標，都維持在沙盒內（已用獨立的 Claude Code 工作階段實測，見 §5）。
 - 輸出閘門是外層行程，先把證據檔載入記憶體（只存雜湊），輸出有任何一行過長或含證據片段就整批中止、不輸出（結束碼 3）。
