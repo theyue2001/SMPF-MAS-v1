@@ -214,8 +214,27 @@ class OutputGateAutoProtected(unittest.TestCase):
             td = Path(td)
             self._make(td)
             out = og.auto_protected_files(td)
-            self.assertEqual(sorted(Path(p).name for p in out), ["SYN.bundle.json", "SYN.research_intake.json"])
+            # bundles only: the intake summary file has no interview text, only project metadata
+            self.assertEqual(sorted(Path(p).name for p in out), ["SYN.bundle.json"])
             self.assertEqual(og.auto_protected_files(td / "nowhere"), [])
+
+    def test_only_original_evidence_text_fields_become_protected_fragments(self):
+        import output_gate as og
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            f = td / "SYN.bundle.json"
+            f.write_text(json.dumps({
+                "background_scope": {"topic": "metadata words like usable user evidence for a test"},
+                "contexts_behaviors": [{"environment": "classroom setting with approved weights"}],
+                "original_evidence": [{"evidence_id": "E-1", "evidence_type": "quote", "consent_status": "approved_for_processing",
+                                       "text": "the participant said something wholly fictional here"}],
+            }))
+            frags = og.load_fragments([str(f)], 8)
+            hit = lambda s: any(og.hashlib.sha256(w.encode("utf-8")).digest()[:12] in frags  # noqa: E731
+                                for w in og.windows(og.norm(s), 8))
+            self.assertTrue(hit("x the participant said something wholly fictional here x"))
+            self.assertFalse(hit("test_clues_cite_only_usable_user_evidence approved weights classroom setting"))
+            self.assertFalse(hit("consent status approved_for_processing quote"))
 
     def test_gate_with_auto_protected_aborts_on_a_protected_fragment(self):
         with tempfile.TemporaryDirectory() as td:

@@ -66,13 +66,18 @@ def strings_of(obj, out: list):
         out.append(obj)
 
 
+MIN_FREE_TEXT = 20  # fallback (non-bundle JSON): only strings at least this long count as participant text
+
+
 def auto_protected_files(root: Path) -> list:
     """Decision #16: evidence-bearing files found under `root` by pattern (nothing is read here, only listed), so the
     command line and wrapper scripts do not have to name any protected path."""
     out = []
     base = root / "data" / "intake"
     if base.is_dir() and not base.is_symlink():
-        for pat in ("*bundle*.json", "*research_intake*.json"):
+        # bundles only: the research_intake file has no interview text (attachments are referenced by file name);
+        # its strings are project metadata, and loading them makes ordinary words in test output look like evidence.
+        for pat in ("*bundle*.json",):
             out += [str(p) for p in sorted(base.rglob(pat)) if p.is_file() and not p.is_symlink()]
     return out
 
@@ -83,7 +88,15 @@ def load_fragments(paths, w: int) -> set:
         raw = Path(p).read_text(encoding="utf-8", errors="replace")
         texts: list = []
         try:
-            strings_of(json.loads(raw), texts)
+            obj = json.loads(raw)
+            # Decision #16: a standardized research bundle carries participant text only in original_evidence[].text.
+            # Every other string (field values such as evidence types, context names, schema words) is metadata and
+            # would turn ordinary test names into false positives, so only the text fields are loaded.
+            if isinstance(obj, dict) and isinstance(obj.get("original_evidence"), list):
+                texts = [e["text"] for e in obj["original_evidence"] if isinstance(e, dict) and isinstance(e.get("text"), str)]
+            else:
+                strings_of(obj, texts)
+                texts = [t for t in texts if len(t.strip()) >= MIN_FREE_TEXT]  # fallback: long free text only
         except Exception:
             texts = raw.splitlines()
         for t in texts:
