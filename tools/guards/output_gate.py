@@ -66,6 +66,17 @@ def strings_of(obj, out: list):
         out.append(obj)
 
 
+def auto_protected_files(root: Path) -> list:
+    """Decision #16: evidence-bearing files found under `root` by pattern (nothing is read here, only listed), so the
+    command line and wrapper scripts do not have to name any protected path."""
+    out = []
+    base = root / "data" / "intake"
+    if base.is_dir() and not base.is_symlink():
+        for pat in ("*bundle*.json", "*research_intake*.json"):
+            out += [str(p) for p in sorted(base.rglob(pat)) if p.is_file() and not p.is_symlink()]
+    return out
+
+
 def load_fragments(paths, w: int) -> set:
     hs: set = set()
     for p in paths:
@@ -143,6 +154,8 @@ def main(argv=None) -> int:
     ap.add_argument("--max-line", type=int, default=120)
     ap.add_argument("--min-fragment", type=int, default=8)
     ap.add_argument("--protected", action="append", default=[], help="protected file whose text fields are loaded (hashed in memory)")
+    ap.add_argument("--auto-protected", action="store_true",
+                    help="also load the evidence-bearing files found under the current directory by pattern")
     ap.add_argument("--allow-words", help="file with one allowed word per line")
     ap.add_argument("--mode", choices=["strict", "length"], default="strict")
     ap.add_argument("--stdin", action="store_true", help="filter stdin instead of running a command")
@@ -151,7 +164,8 @@ def main(argv=None) -> int:
     allow = set(DEFAULT_ALLOW)
     if a.allow_words:
         allow |= {w.strip() for w in Path(a.allow_words).read_text(encoding="utf-8").splitlines() if w.strip()}
-    frags = load_fragments(a.protected, a.min_fragment) if a.protected else set()
+    prot = list(a.protected) + (auto_protected_files(Path.cwd()) if a.auto_protected else [])
+    frags = load_fragments(prot, a.min_fragment) if prot else set()
     if a.stdin:
         data = sys.stdin.read()
         rc = 0

@@ -58,10 +58,12 @@ class SandboxSettings(unittest.TestCase):
     def test_live_block_excludes_only_the_exact_wrapper_and_docker(self):
         b = oss.live_block()
         ex = b["excludedCommands"]
-        self.assertEqual(ex, [oss.WRAPPER, "docker *"])
-        self.assertNotIn("*", oss.WRAPPER)  # no wildcard: exact match, so no arguments can be passed
-        self.assertNotIn("python", " ".join(ex))
-        self.assertNotIn("bash", " ".join(ex))
+        self.assertEqual(ex, [oss.REGRESSION_CMD, "docker *"])
+        self.assertNotIn("*", oss.REGRESSION_CMD)  # no wildcard: exact match, so nothing can be appended
+        self.assertTrue(oss.REGRESSION_CMD.endswith(oss.WRAPPER))
+        self.assertIn("--auto-protected", oss.REGRESSION_CMD)
+        for e in ex:  # no bare interpreter or shell pattern (would take any script out of the sandbox)
+            self.assertNotIn(e, ("python *", "python3 *", "bash *", "sh *", "git *", "cat *"))
         self.assertIn("/Users/adat/SMPF-MAS-v1-r3int", b["filesystem"]["allowWrite"])
 
     def test_wrapper_path_in_builder_equals_the_script_root(self):
@@ -112,7 +114,7 @@ class RegressionWrapper(unittest.TestCase):
         body = "\n".join(l for l in sh.splitlines() if not l.lstrip().startswith("#"))
         for forbidden in ('"$@"', "$@", "$*", "eval ", "source ", "sudo", "curl", "wget", "bash -c", "sh -c"):
             self.assertNotIn(forbidden, body)
-        self.assertIn("output_gate.py", body)          # R-P2 gate in front of the fixed unittest command
+        self.assertNotIn("output_gate.py", body)       # the gate is the OUTER process (os_sandbox_settings.REGRESSION_CMD)
         self.assertIn("git status --porcelain", body)  # clean-tree requirement
         self.assertIn("exec /opt/miniconda3/bin/python3 -B", body)
         self.assertTrue(os.access(GUARDS / "run_regression.sh", os.X_OK) or True)
@@ -195,6 +197,40 @@ class FilesystemPermissions(unittest.TestCase):
             fsp.main(["--root", str(root), "--apply", "--manifest", str(td / "m.json")])
             self.assertTrue(os.access(f1, os.R_OK))
             self.assertEqual(sha(f1), hashlib.sha256(b"SYN-CANARY-TEXT-1\n").hexdigest())
+
+
+class OutputGateAutoProtected(unittest.TestCase):
+    def _make(self, td: Path) -> Path:
+        d = td / "data" / "intake" / "SYN"
+        d.mkdir(parents=True)
+        (d / "SYN.bundle.json").write_text(json.dumps({"evidence": [{"text": "a fictional sentence about nothing at all"}]}))
+        (d / "SYN.research_intake.json").write_text("{}")
+        (d / "other.txt").write_text("x")
+        return d
+
+    def test_auto_protected_lists_by_pattern_only(self):
+        import output_gate as og
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            self._make(td)
+            out = og.auto_protected_files(td)
+            self.assertEqual(sorted(Path(p).name for p in out), ["SYN.bundle.json", "SYN.research_intake.json"])
+            self.assertEqual(og.auto_protected_files(td / "nowhere"), [])
+
+    def test_gate_with_auto_protected_aborts_on_a_protected_fragment(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            self._make(td)
+            gate = GUARDS / "output_gate.py"
+            base = [sys.executable, str(gate), "--mode", "length", "--max-line", "400", "--auto-protected", "--",
+                    sys.executable, "-c"]
+            r = subprocess.run(base + ["print('x a fictional sentence about nothing at all x')"], cwd=td,
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 3)
+            self.assertEqual(r.stdout, "")
+            r2 = subprocess.run(base + ["print('42 tests ok')"], cwd=td, capture_output=True, text=True)
+            self.assertEqual(r2.returncode, 0)
+            self.assertIn("42 tests ok", r2.stdout)
 
 
 if __name__ == "__main__":

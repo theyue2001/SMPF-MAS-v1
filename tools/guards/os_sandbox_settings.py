@@ -27,6 +27,10 @@ HOME = str(Path.home())
 REPO_ROOTS = ["/Users/adat/SMPF-MAS-v1", "/Users/adat/SMPF-MAS-v1-r3int"]
 ISOLATION_DEV_ROOTS = ["/Users/adat/SMPF_R3_ISOLATION_DEV"]
 WRAPPER = "/Users/adat/SMPF-MAS-v1-r3int/tools/guards/run_regression.sh"
+# The exact command line that is excluded from the sandbox: the R-P2 output gate (outer process, loads the evidence
+# files in memory only) around the no-argument wrapper. Any other argument or extra command stays sandboxed.
+REGRESSION_CMD = ("/opt/miniconda3/bin/python3 -B /Users/adat/SMPF-MAS-v1-r3int/tools/guards/output_gate.py --mode length "
+                  "--max-line 400 --auto-protected -- bash " + WRAPPER)
 # Directories the sandboxed shell needs to write (the working directory and the per-user temp dir are default).
 DEFAULT_ALLOW_WRITE = [
     "/Users/adat/SMPF-MAS-v1-r3int",
@@ -38,7 +42,7 @@ DEFAULT_ALLOW_WRITE = [
 # Commands that run OUTSIDE the sandbox. An entry without a wildcard is an exact match: the regression wrapper
 # is matched only when called with no arguments. `docker *` is needed for the local website test harness
 # (the Docker daemon is outside the sandbox anyway: documented residual gap G-9).
-DEFAULT_EXCLUDED = [WRAPPER, "docker *"]
+DEFAULT_EXCLUDED = [REGRESSION_CMD, "docker *"]
 
 
 def deny_read_paths(roots, isolation_dev_roots):
