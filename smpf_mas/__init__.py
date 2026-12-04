@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.29.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.30.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -378,6 +378,16 @@ ENGINE_VERSION = "0.29.2"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # links as history (never reported, never in a calculation; their other fields are still
                           # checked); a link to a target that is neither active nor excluded stays invalid. The exports
                           # list them in the exclusion table as 'historical links of an excluded DR'.
+                          # 0.30.0 integration of the approved engineering branches (RD-R3-IMPL-INTEGRATION-20261204;
+                          # v3 rule content and codes, formulas, scales, weights, budgets, core criteria and agent
+                          # authority unchanged; allow_formal_run=false): additive exchange format R3-ext-0.3-draft
+                          # (X05 integrity digest, development-only SOC weight status, review-history fields; ext-0.2
+                          # still accepted), O-P3-02 governed mandatory re-review (re_review records, STALE state,
+                          # N=2), O-P3-03 dual-track ranking validation (x05-verify-log), ENG-S2-01 governed
+                          # revision_log channel (opt-in r3_revision_log RLOG1) with the P-4 clarification, the M-2
+                          # simulated-score generator evidence_keyed_mean_v1 (workflow testing only), issue
+                          # content_hash, governance burden tools, restricted real-case isolation RC-1..RC-10 (approvals
+                          # registry empty), S1 and ENG-P3-01 regression tests
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
