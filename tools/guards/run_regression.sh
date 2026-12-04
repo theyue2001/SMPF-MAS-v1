@@ -35,4 +35,4 @@ if [ "$DIRTY" != "0" ]; then
   exit 67
 fi
 echo "HEAD $(git rev-parse --short HEAD)"
-exec /opt/miniconda3/bin/python3 -B -m unittest discover -s tests -t .
+exec /opt/miniconda3/bin/python3 -B -m unittest discover -s tests -t . -v   # -v: one short line per test (the dot stream is one very long line)
