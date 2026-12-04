@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "smpf-r3-exchange/R3-ext-0.2-draft/sealed_results",
+  "$id": "smpf-r3-exchange/R3-ext-0.3-draft/sealed_results",
   "title": "X05 封存正式成果（引擎→網站）",
   "description": "封存後唯讀。analysis_status≠complete 時名次必須為 null（程式檢查 V-12）。log_index_restricted 只限研究者，不得出現在專家可讀資料。r3_audit 前五類沿用 R3_audit_extension.schema.json v0.1 欄位名稱。",
   "type": "object",
@@ -10,7 +10,10 @@
       "const": "smpf-r3-exchange"
     },
     "schema_version": {
-      "const": "R3-ext-0.2-draft"
+      "enum": [
+        "R3-ext-0.2-draft",
+        "R3-ext-0.3-draft"
+      ]
     },
     "exchange_type": {
       "const": "sealed_results"
@@ -671,6 +674,7 @@
         "soc_weights_status": {
           "enum": [
             "approved",
+            "approved_development_only",
             "development_test",
             "missing"
           ]
@@ -2044,6 +2048,24 @@
         "conflicts",
         "negative_ur_dr_impacts",
         "rating_records"
+      ]
+    },
+    "integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "R3-ext-0.3-draft: SMPF-RECOMPUTE-DIGEST-1 over the published score numbers (consistency check, not a signature). Required for R3-ext-0.3-draft files (program rule V-11b); absent in R3-ext-0.2-draft files.",
+      "properties": {
+        "recompute_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "digest_method": {
+          "const": "SMPF-RECOMPUTE-DIGEST-1"
+        }
+      },
+      "required": [
+        "recompute_digest",
+        "digest_method"
       ]
     }
   },

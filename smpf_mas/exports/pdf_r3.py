@@ -41,6 +41,7 @@ def r3_pages(p, data: dict) -> None:
                                + ("［SIMULATED，非真人覆核］" if r.get("simulated") else "")
                                for r in rel["mandatory_reviews"]) or "無強制覆核標籤"],
             ["排序政策", rx.POLICY_ZH],
+            ["SOC 權重核准性質", rx.soc_weights_status_zh(data["weights"])],
             ["候選規則", f"{data['ruleset']['ruleset_id']}（{data['ruleset']['status']}，研究者於 RG 測試後凍結）"]]
     lim = rel.get("a_handover_limitations") or []
     if lim:  # engine 0.28.0 (R-A1)

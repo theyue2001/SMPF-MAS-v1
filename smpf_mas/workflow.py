@@ -150,6 +150,10 @@ def _check_formal_config(cfg: dict) -> None:
         why = _non_human_approval(cfg.get(key))
         if why:
             problems.append(f"{key} {why}")
+        rec = cfg.get(key)  # engine 0.30.0: development-only weights are never a formal approval
+        if isinstance(rec, dict) and rec.get("parameter_status") == "development_only":
+            problems.append(f"{key} is marked parameter_status development_only: the researcher's approval for "
+                            "DEVELOPMENT runs, not a formal approval of the weights")
     if rules_r3.is_r3(cfg):  # engine 0.15.0: R3 derives alpha/beta and the final method from the registration
         if cfg.get("soc_weights_approval"):
             try:
