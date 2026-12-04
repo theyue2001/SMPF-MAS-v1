@@ -260,6 +260,8 @@ class WebSchemaAccepts(P3Plumbing):
     def test_website_schema_accepts_a_new_ext03_x05_with_integrity_and_dev_only_status(self):
         web = json.loads(WEB_SCHEMA.read_text(encoding="utf-8"))
         for cfg in (None, dev_only_weights()):
+            self.tearDown()  # a fresh scratch folder per variant (the fixture folder name is fixed)
+            self.setUp()
             a, doc = self.sealed(cfg=cfg)
             self.assertEqual(validate(doc, web), [], cfg is None)
         self.assertEqual(doc["weights"]["soc_weights_status"], "approved_development_only")
@@ -273,8 +275,9 @@ class WebSchemaAccepts(P3Plumbing):
                "dr_item_hash": "a" * 64, "change_basis": ["dr_text_changed"], "recorded_at": "2026-12-04T10:00:00+08:00"}
         mr = {"review_id": "MR-DR02-safety", "tag": "safety", "target_ids": ["DR02"], "status": "passed",
               "reviewer_role": "safety_reviewer", "reviewed_at": "2026-12-04T10:00:00+08:00", "conditions": None,
-              "responsible_role": None, "timing": None, "history": [rec], "cleared_blocks": ["MR-DR02-safety#0"],
-              "confirmed_blocks": [], "record_kind_counts": {"PERSON": 2, "SIMULATED": 0, "TEST_FIXTURE": 0}}
+              "responsible_role": None, "timing": None, "history": [rec], "record_type": "re_review",
+              "record_kind": "PERSON", "basis": "cleared_by_re_review", "block_confirmed": False,
+              "cleared_block_review_id": "MR-DR02-safety#0", "rereview_count": 1}
         doc["release"]["mandatory_reviews"] = [mr]
         self.assertEqual(validate(doc, web), [])
         bad = json.loads(json.dumps(doc))
@@ -282,7 +285,7 @@ class WebSchemaAccepts(P3Plumbing):
         self.assertTrue(validate(bad, web))
         # and the old shape (no new fields) still validates
         old = json.loads(json.dumps(doc))
-        for k in ("history", "cleared_blocks", "confirmed_blocks", "record_kind_counts"):
+        for k in ("history", "record_type", "record_kind", "basis", "block_confirmed", "cleared_block_review_id", "rereview_count"):
             del old["release"]["mandatory_reviews"][0][k]
         self.assertEqual(validate(old, web), [])
 
