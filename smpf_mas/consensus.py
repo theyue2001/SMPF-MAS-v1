@@ -34,6 +34,15 @@ NEUTRAL_TEMPLATE_ID = "R09-NEUTRAL-v1"
 NEUTRAL_TEMPLATE_TEXT = "請確認此項目及目前共識分數是否符合討論結果。"
 NEUTRAL_TEMPLATE_SHA256 = hashlib.sha256(NEUTRAL_TEMPLATE_TEXT.encode("utf-8")).hexdigest()
 GENERATOR_ID = "SIMULATED_USER_CONSENSUS/uniform_int_seeded_v1"
+# Registered DEVELOPMENT generators (RD-R3-M2-IMPL-20261204). GENERATOR_ID stays the default and is unchanged.
+GENERATOR_M2_ID = "SIMULATED_USER_CONSENSUS/evidence_keyed_mean_v1"
+GENERATORS = (GENERATOR_ID, GENERATOR_M2_ID)
+SIMULATION_PURPOSE = "workflow_testing_only"
+SIMULATION_NOTICE_EN = ("purpose=workflow_testing_only; comparative_use_prohibited=true: simulated scores are for "
+                        "workflow testing only and simulated rankings must not be used to infer comparative method "
+                        "effectiveness")
+SIMULATION_NOTICE_ZH = ("模擬共識值僅限流程測試（purpose=workflow_testing_only，comparative_use_prohibited=true）："
+                        "模擬排名不得用於推論方法比較效力")
 SIMULATED_CONFIRMER = "SIMULATED_USER_CONSENSUS (development generator; not a person, not a rating)"
 WAITING = "WAITING_USER_RATING"
 STEPS = {
@@ -206,12 +215,57 @@ def confirmed_cells(step: int, resp: dict) -> dict:
             if r["rating_status"] == "confirmed"}
 
 
+# ------------------------------------------------------------------ M-2 helpers (evidence-keyed mean)
+def half_up_mean(values: list) -> int:
+    """The mean of integers rounded half up, by integer arithmetic only: (2*sum + n) // (2*n)."""
+    n = len(values)
+    if n == 0:
+        raise ConsensusError("an evidence-keyed value needs at least one base value")
+    return (2 * sum(values) + n) // (2 * n)
+
+
+def evidence_base_value(seed: int, step: int, dimension, evidence_id: str) -> int:
+    """The base value of ONE evidence item: lo + SHA-256(seed|step|dimension|evidence id) mod (hi-lo+1). The dimension
+    is the SOC dimension name at Step 10 and '-' at Step 5. It depends on nothing else: not on the item, its position
+    or the list length."""
+    spec = STEPS[step]
+    digest = hashlib.sha256(f"{seed}|{step}|{dimension or '-'}|{evidence_id}".encode("utf-8")).digest()
+    return spec["low"] + int.from_bytes(digest, "big") % (spec["high"] - spec["low"] + 1)
+
+
+def evidence_keyed_value(seed: int, step: int, dimension, evidence_ids) -> int:
+    """M-2: the half-up mean of the base values of the item's OWN distinct evidence IDs."""
+    ids = sorted(set(evidence_ids))
+    return half_up_mean([evidence_base_value(seed, step, dimension, e) for e in ids])
+
+
+def generator_of(doc: dict):
+    """The registered generator a simulated response names in its note, or None."""
+    note = doc.get("note") or ""
+    for gid in GENERATORS:
+        if f"({gid}, seed " in note:
+            return gid
+    return None
+
+
+def simulation_label(doc: dict):
+    """The labels every reader of a simulated response must see; None when the response is not simulated."""
+    if not doc.get("contains_simulated"):
+        return None
+    return {"generator_id": generator_of(doc), "purpose": SIMULATION_PURPOSE, "comparative_use_prohibited": True}
+
+
 # ------------------------------------------------------------------ DEVELOPMENT generator (A7)
 def simulate_response(step: int, pending: dict, pending_sha: str, *, seed: int, exchange_id: str, created_at: str,
-                      confirmed: dict, source_versions: dict) -> dict:
+                      confirmed: dict, source_versions: dict, generator: str = GENERATOR_ID) -> dict:
     """A response file in the exchange format with SIMULATED values (RD-R3-SHEET-20261130 A7): uniform integers from
     random.Random(seed), in pending-list order; a format-only rebind carries the original confirmed score. DEVELOPMENT
-    only; labelled in every place a reader looks (contains_simulated, note, confirmed_by, rater_group_id)."""
+    only; labelled in every place a reader looks (contains_simulated, note, confirmed_by, rater_group_id).
+    `generator` (RD-R3-M2-IMPL-20261204) picks a registered generator; the default is the original one, unchanged.
+    GENERATOR_M2_ID: the value of an item depends only on (seed, step, dimension, the item's OWN Evidence IDs): the
+    half-up mean of the evidence items' base values; an item without Evidence IDs is refused, never invented."""
+    if generator not in GENERATORS:
+        raise ConsensusError(f"{generator!r} is not a registered simulated-consensus generator ({', '.join(GENERATORS)})")
     if pending["evaluation_mode"] != "DEVELOPMENT":
         raise ConsensusError("simulated consensus is for DEVELOPMENT runs only (FORMAL refuses simulated ratings, R09)")
     if isinstance(seed, bool) or not isinstance(seed, int):
@@ -220,9 +274,18 @@ def simulate_response(step: int, pending: dict, pending_sha: str, *, seed: int, 
     rng = random.Random(seed)
     recs = []
     for it in pending["items"]:
+        evids = sorted({e["evidence_id"] for e in (it.get("evidence") or []) if e.get("evidence_id")})
+        if generator == GENERATOR_M2_ID and not evids and it["rating_request"] != "format_only_rebind":
+            raise ConsensusError(f"{it[spec['id']]}: no Evidence ID on the pending item; the evidence-keyed generator "
+                                 "refuses to invent a value")
         for dim in ([None] if step == 5 else DIMENSIONS):
             rebind = it["rating_request"] == "format_only_rebind"
-            score = confirmed.get((it["supersedes_item_hash"], dim)) if rebind else rng.randint(spec["low"], spec["high"])
+            if rebind:
+                score = confirmed.get((it["supersedes_item_hash"], dim))
+            elif generator == GENERATOR_M2_ID:
+                score = evidence_keyed_value(seed, step, dim, evids)
+            else:
+                score = rng.randint(spec["low"], spec["high"])
             r = {spec["id"]: it[spec["id"]], "item_version": it["item_version"], "item_hash": it["item_hash"]}
             if dim:
                 r["dimension"] = dim
@@ -235,8 +298,9 @@ def simulate_response(step: int, pending: dict, pending_sha: str, *, seed: int, 
            "condition": pending["condition"], "anonymous_version_id": pending["anonymous_version_id"],
            "evaluation_mode": "DEVELOPMENT", "contains_simulated": True, "source_versions": source_versions,
            "hash_conventions": dict(pending["hash_conventions"]), "created_at": created_at,
-           "note": (f"SIMULATED_USER_CONSENSUS ({GENERATOR_ID}, seed {seed}): development test values, not a user "
-                    "consensus, not anyone's rating or decision; never for formal cases or external conclusions"),
+           "note": (f"SIMULATED_USER_CONSENSUS ({generator}, seed {seed}): development test values, not a user "
+                    "consensus, not anyone's rating or decision; never for formal cases or external conclusions"
+                    + (f"; {SIMULATION_NOTICE_EN}" if generator == GENERATOR_M2_ID else "")),
            "step": step, "responds_to": {"exchange_id": pending["exchange_id"], "exchange_type": pending["exchange_type"],
                                          "file_sha256": pending_sha},
            "rater_group_id": "SIMULATED", "presentation": None, "records": recs}
@@ -470,6 +534,9 @@ def import_file(ctx, run_dir, path, imported_by: str, now: str) -> dict:
            "evaluation_mode": resp["evaluation_mode"], "contains_simulated": resp["contains_simulated"],
            "rater_group_id": resp["rater_group_id"], "presentation": resp.get("presentation"),
            "records": resp["records"]}
+    lab = simulation_label(resp)
+    if lab:  # RD-R3-M2-IMPL-20261204: additive, derived from the response; absent for a person's file
+        rec["simulation"] = lab
     hv.put(HUMAN_KEY, {"imports": imports + [rec]})
     confirmed = sum(1 for r in resp["records"] if r["rating_status"] == "confirmed")
     ctx.log.event("user_rating_imported", stage=f"step{step}", agent_id=None, status="recorded",
@@ -478,12 +545,13 @@ def import_file(ctx, run_dir, path, imported_by: str, now: str) -> dict:
                            "neutral_confirmations": sum(1 for r in resp["records"] if r.get("neutral_confirmation")),
                            "contains_simulated": resp["contains_simulated"], "rater_group_id": resp["rater_group_id"],
                            "imported_by": imported_by,
+                           **({"simulation": lab} if lab else {}),
                            "note": "user consensus entered and confirmed by the researcher (R09); not a MAS human review"})
     return {"status": "imported", "exchange_id": rec["exchange_id"], "step": step, "confirmed": confirmed,
             "waiting": len(resp["records"]) - confirmed, "contains_simulated": resp["contains_simulated"]}
 
 
-def simulate_file(ctx, run_dir, step: int, seed: int, now: str) -> dict:
+def simulate_file(ctx, run_dir, step: int, seed: int, now: str, generator: str = GENERATOR_ID) -> dict:
     """DEVELOPMENT (A7): write a SIMULATED_USER_CONSENSUS response to this run's latest unanswered pending list."""
     from pathlib import Path
 
@@ -503,16 +571,17 @@ def simulate_file(ctx, run_dir, step: int, seed: int, now: str) -> dict:
     xid = f"XSIM-0{2 if step == 5 else 4}-{target['exchange_id']}"
     doc = simulate_response(step, pending, target["file_sha256"], seed=seed, exchange_id=xid, created_at=now,
                             confirmed=conf, source_versions={"system": "smpf_mas_engine",
-                                                             "system_version": ENGINE_VERSION})
+                                                             "system_version": ENGINE_VERSION}, generator=generator)
     d = Path(run_dir) / EXCHANGE_DIR / "simulated"
     d.mkdir(parents=True, exist_ok=True)
     out = d / f"{xid}.json"
     out.write_bytes(dump(doc))
     ctx.log.event("simulated_user_consensus_written", stage=f"step{step}", agent_id=None, status="written",
-                  details={"generator": GENERATOR_ID, "seed": seed, "file": str(out.relative_to(run_dir)),
+                  details={"generator": generator, "seed": seed, "file": str(out.relative_to(run_dir)),
                            "responds_to": target["exchange_id"],
-                           "note": "SIMULATED_USER_CONSENSUS: development test values, not a user consensus"})
-    return {"file": str(out), "exchange_id": xid, "responds_to": target["exchange_id"], "generator": GENERATOR_ID}
+                           "note": "SIMULATED_USER_CONSENSUS: development test values, not a user consensus"
+                                   + (f"; {SIMULATION_NOTICE_EN}" if generator == GENERATOR_M2_ID else "")})
+    return {"file": str(out), "exchange_id": xid, "responds_to": target["exchange_id"], "generator": generator}
 
 
 def k_records(view, needs: list) -> list:

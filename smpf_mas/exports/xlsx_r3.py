@@ -10,6 +10,7 @@ import json
 
 from openpyxl.styles import Font
 
+from .. import consensus
 from .. import r3_export as rx
 from ..r3_a_handover import BASIS_ZH
 from ..r3_lifecycle import R3_STATUS_ZH
@@ -57,6 +58,7 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
              if not rel["formal_eligibility"]["eligible"] else "符合"),
             ("評估模式", data["evaluation_mode"]),
             ("含模擬值", "是：SIMULATED_USER_CONSENSUS 等開發模擬值，不是使用者評分或任何人的決定"
+             + ("；" + consensus.SIMULATION_NOTICE_ZH if data["ratings"]["simulated"] else "")
              if data["contains_simulated"] else "否"),
             ("阻擋／未完成原因", "；".join(rel["reasons"]) or "無"),
             ("合法成果階段", "、".join(rel["legal_stages"]) or "無"),
@@ -256,7 +258,8 @@ def record_sheets(wb, data: dict) -> None:
     rt = data["ratings"]
     ws = wb.create_sheet("R3評分來源")
     ws["A1"] = ("Step 5 重要度 k 與 Step 10 SOC 只來自使用者共識（R09），由研究者錄入並確認；沒有 AI 候選、代填或跨組值。"
-                + ("本 run 含 SIMULATED_USER_CONSENSUS（開發產生器，不是使用者評分）。" if rt["simulated"] else ""))
+                + ("本 run 含 SIMULATED_USER_CONSENSUS（開發產生器，不是使用者評分）。" + consensus.SIMULATION_NOTICE_ZH + "。"
+                   if rt["simulated"] else ""))
     ws["A1"].font = RED if rt["simulated"] else Font(bold=True)
     summary = [("Step 5 完整", "是" if rt["step5"]["complete"] else "否：等待 " + _ids(rt["step5"]["missing"])),
                ("Step 10 完整", "是" if rt["step10"]["complete"] else "否：等待 " + _ids(rt["step10"]["missing"])),
