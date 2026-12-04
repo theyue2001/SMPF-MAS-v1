@@ -79,13 +79,24 @@
 
 ## 4. 控制腳本的完整性（`chflags uchg`）
 
-`tools/guards/` 內的守門與沙盒相關腳本（`evidence_read_guard.py`、`protected_paths.json`、`output_gate.py`、`os_sandbox_settings.py`、`run_regression.sh`、`fs_permissions.py`）套用 `chflags uchg`（不可變旗標），防止被誤改或被替換成會繞過控制的版本。復原：`chflags nouchg <檔案>`（需要修改這些檔時先做，改完再套回）。`uchg` 不阻止讀取、不影響 git 的追蹤；會使 `git checkout`／`merge` 在需要改寫這些檔時失敗（`Operation not permitted`），那是預期行為。
+**建議但未套用。** 對 `tools/guards/` 內的守門與沙盒相關腳本套用 `chflags uchg`（不可變旗標），可防止被誤改或被替換成會繞過控制的版本；合成實測：可讀、不可寫、git status 乾淨、內容相同的 `git checkout --` 成功。未套用的原因：套用後這些檔在你需要提交變更或合併時會失敗（`Operation not permitted`），而沙盒啟用後提交本來就需要你介入（見 §5.1），不要再疊一層。需要時：`chflags uchg <檔案>`；復原：`chflags nouchg <檔案>`。（證據檔也可以用同一方式保全，同樣未套用。）
 
 ## 5. 驗證（合成金絲雀；獨立無頭 Claude Code 工作階段，cwd＝拋棄式專案）
 
 做法：`scratchpad/os16/harness.py` 建立拋棄式專案（含合成的 `data/intake`、`runs/TEST_G_INTERVIEW15`、`guard_canary`、`pilot_testing` 等，內容是 `SYN-CANARY-TEXT-*`），把 `os_sandbox_settings.build_sandbox_block()` 產生的區塊寫入該專案的 `.claude/settings.local.json`，先在沙盒外跑一次探測腳本作基線（證明探測有效：這些指令在沒有沙盒時都會洩漏），再用另一個 `claude -p` 工作階段在沙盒內跑同一支探測腳本，從探測寫出的檔案讀結果。不影響目前工作階段的設定。
 
 結果見報告 `O1_作業系統層防護.md` §繞過矩陣。重點：G-1（執行時組路徑）、G-2（指令替換）、G-3（base64 管道）、`python -c open()`、`find -exec`、`cp`、符號連結別名、背景行程、`python subprocess`、`grep -r`、`ls` 目錄列舉，**全部被作業系統層擋住**（`Operation not permitted`）。仍可讀的是 **G-8：git 物件庫**（證據已追蹤在 repo 的 `.git/objects` 裡，`git show`／`cat-file` 可讀；sandbox 不能禁讀 `.git`，否則 git 全壞；只有 R-P3 才能根除）與 **G-9：Docker 守護行程**。
+
+### 5.1 啟用後在真實工作階段的驗證與發現（2026-12-04，沙盒已啟用）
+
+- **真實工作階段的金絲雀（合成，放在主 repo 目錄內）：** `cat`、`python open()`、G-1（執行時組出資料夾名）、G-2（指令替換）、G-3（base64 管道）、`find -exec`、`cp`、符號連結別名、背景行程、`ls`，**全部被擋**。
+- **排除條目語意（獨立無頭工作階段）：** 精確回歸命令列在沙盒外執行；多一個參數、以 `&&` 串接其他指令、改一個旗標，全部維持在沙盒內；被擋後以 `dangerouslyDisableSandbox` 重試被忽略（嚴格模式生效）。唯一的例外觀察：開頭的 `cd <目前工作目錄> &&` 被視為空操作，不影響比對（對這個無參數入口無害）。
+- **輸出閘門三次中止，原因與修正（詳報告）：** ①非 `-v` 輸出的進度點串是單一超長行（>400 字）；②閘門把 bundle 的所有字串當成證據片段，metadata 字串（證據類型、情境名稱等）使一般測試名稱誤報（359 行）；只載入 `original_evidence[].text` 後降為 0；③ `research_intake` 檔沒有訪談文字（只有專案 metadata），自動清單改為只含 bundle。入口改用 `unittest -v`、`--max-line 600`。
+- **重大副作用（需要使用者決定）：沙盒啟用時，在 r3int（git 的連結工作樹）內的 `git add`／`git commit` 會失敗：** `Unable to create '/Users/adat/SMPF-MAS-v1/.git/worktrees/SMPF-MAS-v1-r3int/index.lock': Operation not permitted`。沙盒把 `.git/worktrees` 設為唯讀，`allowWrite` 加入該路徑無效（實測）。變通方式都屬於放寬沙盒，沒有擅自採用：(a) 你在自己的終端機提交；(b) 核准把 `git -C /Users/adat/SMPF-MAS-v1-r3int *` 加入 `excludedCommands`（只有逐字寫成這種形式的 git 呼叫會在沙盒外執行；含命令替換、重新導向、`cd` 的呼叫維持在沙盒內；git 在沙盒外能讀工作樹證據，但路徑必須逐字寫出，會被守門 hook 的字串層擋下，殘餘風險 G-15）；(c) 關閉沙盒。**本文件的這一節與桌面報告是在沙盒啟用後寫的，尚未提交（工作樹內只有這個文件有未提交變更）。**
+- **git 噪音：** 在沙盒內 `git status` 會對被隱藏的追蹤證據路徑印出 `Operation not permitted` 警告；已用 `tools/guards/git_index_flags.py` 對追蹤的證據檔設定 `skip-worktree`（兩個 repo 各 506 個檔案），讓 git 不再把它們視為被刪除，`git add -A`／`commit -a` 也不會暫存「刪除」；仍會有目錄開啟警告（只在 stderr，用 `git status --untracked-files=no` 可避開）。`pilot_testing/ARCHIVE-V0113P2-INCIDENT-EVIDENCE-*` 底下追蹤的檔案尚未設旗標（需再提交一次小變更：把該路徑樣式加進 `git_index_flags.py` 的 `TREES`）。
+- **副作用修復：** 先前建立精簡工作樹時，`git sparse-checkout` 在共用的 `.git/config` 留下 `core.sparseCheckout=true`（工作樹已全部移除），會使 `skip-worktree` 旗標被稀疏規則覆蓋；已用 `git config --unset core.sparseCheckout` 移除。`extensions.worktreeConfig=true` 仍在（無害）。
+- **檔案權限：** 證據樹套用 0600／0700（兩個 repo 共 1864 個路徑，manifest 在 `~/Desktop/SMPF_FINAL_ACCEPT_20261204/backup_settings/fs_permissions_manifest.json`）；git status 乾淨、完整回歸 0 失敗。
+- **殘留物：** 驗證時在 `/Users/adat/SMPF-MAS-v1/` 建立了一個只含編造文字的金絲雀資料夾，沙盒內無法刪除（連刪除也被擋，符合設計）。請你在終端機執行 `rm -r /Users/adat/SMPF-MAS-v1/guard_canary`（資料夾名稱含受保護 token，所以我不能用 Bash 指令字串寫出它的完整名稱以外的任何操作）。它是主 repo 的未追蹤目錄，不影響任何東西。
 
 ## 6. 殘餘缺口（誠實）
 
@@ -97,6 +108,7 @@
 | G-11 | 修改設定本身 | Edit／Write 工具可修改 `.claude/settings.local.json` 把沙盒關掉；由權限提示與自動審核把關，沙盒不能保護自己 |
 | G-12 | 工具層：Grep／Glob | 本工作階段沒有這兩個工具；權限 deny 規則設計上涵蓋它們，但沒有實測 |
 | G-13 | 子代理繼承 | 通用子代理已驗證（上一輪）；`smpf-*` 專用子代理與沙盒啟用後的重測由主工作階段做（`O1_subagent_verification_steps.md`） |
+| G-15 | （僅在採用 §5.1 的 (b) 時）`git -C <r3int> *` 排除於沙盒外 | 沙盒外的 git 能讀工作樹證據；路徑須逐字寫出，字串層由守門 hook 擋；含命令替換、重新導向、`cd` 的呼叫維持在沙盒內；**目前未採用** |
 | G-14 | 同一使用者的其他程序 | 不由 Claude Code 啟動的程序（你自己的終端機、其他工作階段）不在沙盒內；本措施是對 Claude Code 工作階段的控制 |
 
 ## 7. 復原
