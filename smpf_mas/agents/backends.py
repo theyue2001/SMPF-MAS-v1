@@ -274,6 +274,12 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "review). They add to the v1 and v2 rules above and take precedence where they differ; no "
                          "formula, scale, weight, ranking or permission changes.\n" + extra)
             label = f"{label}+gov3"
+    if rlog1_packet(rules_version):  # ENG-S2-01 (engine version set at integration): the governed revision_log channel, both conditions alike
+        extra = _rules_section(task, "rules_r3_rlog1.md")
+        if extra:
+            parts.append("# Revision log of a regeneration (RD-R3-ENG-S2-01-20261204). It adds to the v3 rules above; no "
+                         "rule code, formula, scale, weight, ranking or permission changes.\n" + extra)
+            label = f"{label}+rlog1"
     if r3_packet(rules_version):  # engine 0.17.0 (R3 B5): R3-R01..R08 method audit fields, both conditions alike
         extra = _rules_section(task, "rules_r3.md")
         if stage_task == "self_check":
@@ -395,6 +401,19 @@ def gov2_packet(rules_version: str | None) -> bool:
 def gov3_packet(rules_version: str | None) -> bool:
     """Engine 0.29.0: a packet of an r3_ruleset v3 run (R3-CANDIDATE-RULES-v3, D-17)."""
     return bool(rules_version) and "+GOV3" in rules_version
+
+
+def rlog1_packet(rules_version: str | None) -> bool:
+    """ENG-S2-01 (engine version set at integration): a packet of a v3 run configured with `r3_revision_log: "RLOG1"` (the governed revision_log
+    channel of B1's regeneration, r3_revlog.py); every other packet is byte for byte the same as in 0.29.2."""
+    return bool(rules_version) and "+RLOG1" in rules_version
+
+
+_REVISION_LOG_RLOG1 = {"type": "array", "items": {"type": "object", "properties": {
+    "subject": {"type": "string"}, "field": {"type": "string"},
+    "change_type": {"enum": ["added", "removed", "changed", "restored", "kept", "other"]},
+    "reason": {"type": "string"}},
+    "required": ["subject", "field", "change_type", "reason"]}}
 
 
 def r3_assessments_schema(rules_version: str | None) -> dict:
@@ -685,6 +704,8 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
                 "required": ["subject", "verdict", "reason"]}}
     else:
         raise ValueError(task)
+    if rlog1_packet(rules_version) and task in ("structure_needs", "translate_qfd"):
+        sch["properties"]["revision_log"] = copy.deepcopy(_REVISION_LOG_RLOG1)  # optional: a first output has none
     out = _sanitize(sch)
     # optional provenance note; the engine strips it before validating the payload
     out["properties"]["_meta"] = {"type": "object", "additionalProperties": False,

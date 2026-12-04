@@ -806,6 +806,27 @@ class QualityChecker(Agent):
         asked = {i["item_id"] for i in (rec.get("r3_v2") or {}).get("items") or []}
         return any(f"scope_decline:{d['item_id']}" not in asked for d in mine)
 
+    def p4_judgement_pending(self, gate: str) -> bool:
+        """ENG-S2-01 (engine version set at integration), only in a run with the governed revision_log channel (`r3_revision_log: "RLOG1"`): the
+        current output removed a counterevidence AND carries an ACCEPTED reason for it in the revision log, but the
+        independent QC has not judged the current version yet. P-4's rule is 'reason given, checker judges it justified'; the
+        deterministic check returns the output while the judgement is missing, and a returned output is never reviewed
+        (`_returns_without_qc`), so without this the checker could never be asked. The QC now runs for exactly this
+        case (as for a pending scope decline); its verdict then decides as before (not_justified still returns it).
+        False in every other run, so earlier configs behave as in 0.29.2."""
+        from .. import r3_revlog
+        if self.ctx.condition_id != "B1" or gate not in ("G1", "G2") or not r3_revlog.enabled(self.ctx.config):
+            return False
+        entry = self.mem.get_entry(self.SEMANTIC_KEYS[gate])
+        if entry is None:
+            return False
+        ref, payload, _ = self._review_subject(gate, entry)
+        if not any(i.get("type") == "counterevidence_removed" and i.get("revision_log_reason")
+                   for i in self._v2_items(gate, payload)):
+            return False
+        rec = self.mem.get(f"gate/{gate}/semantic_qc")
+        return not rec or rec.get("subject_ref") != ref or rec.get("status") != "completed"
+
     def _v2_declines(self, gate: str, issues: list) -> list:
         """The researcher's scope-expansion declines of this gate (B1): each clears only its own request, and only
         after the independent QC of the current version revalidated every condition; nothing else changes."""

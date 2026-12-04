@@ -154,8 +154,14 @@ def validation_base(env: dict | None, get, reviewed=None) -> dict:
 def qc_reviewed(records: list):
     """B1 (engine 0.29.1): a version counts as reviewed when an independent semantic QC of exactly that version
     completed (status 'completed': checklist and v2 / v3 assessments complete; full or impact review alike)."""
+    # ENG-S2-01 (engine version set at integration): a version whose removed counterevidence the checker judged NOT justified is not a
+    # validated baseline: its removal stays an open P-4 obligation for the next revision (before the governed revision_log
+    # channel such a version was never reviewed - P-4 returned it first - so no earlier record is affected)
+    def rejected(r):
+        asm = ((r.get("r3_v2") or {}).get("assessments") or {}).get("counterevidence_removal_assessments")
+        return any(isinstance(a, dict) and a.get("verdict") == "not_justified" for a in asm or [])
     done = {((r.get("subject_ref") or {}).get("key"), (r.get("subject_ref") or {}).get("version"))
-            for r in records or [] if isinstance(r, dict) and r.get("status") == "completed"}
+            for r in records or [] if isinstance(r, dict) and r.get("status") == "completed" and not rejected(r)}
     return lambda key, version: (key, version) in done
 
 
@@ -452,7 +458,9 @@ def _subjects(env: dict, stage: str) -> set:
 
 def revision_log(env: dict) -> list:
     """The revision log of a revised output: A's self-revision (`revision_log`) or B1's targeted revision."""
-    out = [r for r in env.get("revision_log") or [] if isinstance(r, dict)]
+    # ENG-S2-01 (engine version set at integration): an entry the engine REJECTED (r3_revlog: outside the revision scope, no reason, ...) is kept
+    # in the output for the record but never counts as a reason; A's own entries and every older log have no status
+    out = [r for r in env.get("revision_log") or [] if isinstance(r, dict) and r.get("engine_status") != "rejected"]
     tr = env.get("targeted_revision")
     if isinstance(tr, dict):
         out += [r for r in tr.get("revision_log") or [] if isinstance(r, dict)]
@@ -464,7 +472,7 @@ def _reason_for(log: list, subject: str, eid: str) -> str | None:
     for r in log:
         text = " ".join(str(v) for v in r.values() if isinstance(v, str))
         if re.search(rf"(?<![A-Za-z0-9]){re.escape(eid)}(?![0-9])", text) and any(n and n in text for n in names):
-            return str(r.get("note") or text)[:500]
+            return str(r.get("note") or r.get("reason") or text)[:500]
     return None
 
 
