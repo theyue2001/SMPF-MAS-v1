@@ -52,6 +52,7 @@ def r3_pages(p, data: dict) -> None:
             *([["ENGINEERING TEST ONLY", {"v": "強制覆核含工程測試紀錄（TEST_FIXTURE），不是任何人的覆核", "mark": "red"}]]
               if rel.get("contains_review_test_fixture") else []),
             ["排序政策", rx.POLICY_ZH],
+            ["SOC 權重核准性質", rx.soc_weights_status_zh(data["weights"])],
             ["候選規則", f"{data['ruleset']['ruleset_id']}（{data['ruleset']['status']}，研究者於 RG 測試後凍結）"]]
     lim = rel.get("a_handover_limitations") or []
     if lim:  # engine 0.28.0 (R-A1)

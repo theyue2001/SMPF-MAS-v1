@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 
 from . import ENGINE_VERSION, itemhash, r3_audit, r3_lifecycle, rules_r3, scoring
+from . import x05_integrity as x05i
 from .util import ROOT, now_iso, read_json
 
 DIMS = ("comprehensibility", "manageability", "meaningfulness")
@@ -544,7 +545,7 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
     k = data["ratings"]["step5"]["values"]
     socv = data["ratings"]["step10"]["values"]
     doc = {
-        "schema_id": "smpf-r3-exchange", "schema_version": "R3-ext-0.2-draft", "exchange_type": "sealed_results",
+        "schema_id": "smpf-r3-exchange", "schema_version": x05i.EXT03, "exchange_type": "sealed_results",
         "exchange_id": exchange_id_for(data, export_id), "case_id": data["case_id"], "run_id": data["run_id"],
         "condition": data["condition"],
         "anonymous_version_id": data["ratings"]["anonymous_version_id"] or "AV-UNASSIGNED",
@@ -601,14 +602,36 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                   "correlation": r.get("correlation")} for r in data["roof"]],
         "weights": {"soc_weights": {d: sw[d] for d in DIMS} if sw else None,
                     "soc_weights_decision_id": w.get("decision_id"),
-                    "soc_weights_status": "missing" if not sw else
-                    ("approved" if w.get("approved_by_role") == "researcher" else "development_test")},
+                    "soc_weights_status": soc_weights_status(w, sw)},
         "ranking_policy": dict(POLICY_X05),
         "scores": data["scores"],
+        "integrity": x05i.integrity_block(data["scores"]),
         "deliverables": list(deliverables or []),
         "log_index_restricted": data["log_files"],
         "r3_audit": audit}
     return doc
+
+
+def soc_weights_status(w: dict, sw) -> str:
+    """X05 `weights.soc_weights_status`. Engine 0.30.0 (RD-R3-RANKING-20261204, direction 3): a researcher's approval
+    that the record itself marks `parameter_status: development_only` is `approved_development_only`, never
+    `approved`: it is the researcher's approval of equal weights for DEVELOPMENT runs, not a formal approval of the
+    weights, and a FORMAL file refuses it (V-10). Everything else is as before."""
+    if not sw:
+        return "missing"
+    if w.get("parameter_status") == x05i.WEIGHT_PARAMETER_DEV_ONLY:
+        return x05i.SOC_STATUS_DEV_ONLY if w.get("approved_by_role") == "researcher" else "development_test"
+    return "approved" if w.get("approved_by_role") == "researcher" else "development_test"
+
+
+STATUS_ZH = {"approved": "已核准（研究者，正式用途）",
+             x05i.SOC_STATUS_DEV_ONLY: "僅開發用核准（研究者核准開發模式使用；不是正式核准，不代表三構面同等重要的實證主張）",
+             "development_test": "開發／合成測試登錄（非研究者核准）", "missing": "尚無權重核准"}
+
+
+def soc_weights_status_zh(w: dict) -> str:
+    """The status line of the workbook and the PDF; the same rule as the X05 field."""
+    return STATUS_ZH[soc_weights_status(w, (w or {}).get("weights"))]
 
 
 def _conditions_text(conds) -> str | None:
@@ -626,6 +649,7 @@ def x05_problems(doc: dict) -> list[str]:
     """Schema errors and the program-level rules the engine can check on its own output (R3-ext-0.2-draft §8)."""
     from .schema import get_schema, validate
     errs = [f"schema: {e}" for e in validate(doc, get_schema("r3x05_sealed_results"))]
+    errs += x05i.digest_problems(doc)  # V-11b (R3-ext-0.3-draft; an ext-0.2 file has none)
     rel = doc.get("release") or {}
     # V-06
     if doc.get("evaluation_mode") == "FORMAL" and (doc.get("contains_simulated") or
@@ -667,7 +691,8 @@ def x05_problems(doc: dict) -> list[str]:
         errs.append("V-10: SOC weights must be non-negative and sum to 1")
     if doc.get("evaluation_mode") == "FORMAL" and ((doc.get("weights") or {}).get("soc_weights_status") != "approved"
                                                    or not (doc.get("weights") or {}).get("soc_weights_decision_id")):
-        errs.append("V-10: FORMAL needs approved SOC weights with a decision_id")
+        errs.append("V-10: FORMAL needs approved SOC weights with a decision_id (development-only weights are "
+                    "not a formal approval)")
     # V-12
     if rel.get("analysis_status") != "complete":
         for x in doc.get("scores") or []:
@@ -689,9 +714,13 @@ def x05_problems(doc: dict) -> list[str]:
 
 
 def recompute_problems(doc: dict) -> list[str]:
-    """V-11 on the engine side: the scores and ranks of a complete X05 recomputed with the pinned module."""
+    """V-11 on the engine side: the scores and ranks of a complete X05 recomputed with the pinned module. A complete
+    file whose numbers cannot be recomputed is an error (engine 0.30.0, S4 Q-3), not a silently skipped check."""
     if (doc.get("release") or {}).get("analysis_status") != "complete":
         return []
+    skipped = x05i.skipped_recompute_problems(doc)
+    if skipped:
+        return skipped
     rows = {x["requirement_id"]: x for x in doc["scores"]}
     h = {k: x["h_raw"] for k, x in rows.items()}
     s = {k: x["s_weighted"] for k, x in rows.items()}
@@ -732,5 +761,5 @@ def seal(ctx, run_dir, doc: dict) -> dict:
                            "analysis_status": doc["release"]["analysis_status"],
                            "contains_simulated": doc["contains_simulated"],
                            "deliverables": [x["file_name"] for x in doc["deliverables"]],
-                           "schema": "R3-ext-0.2-draft (DEC-01; not frozen)"})
+                           "schema": f"{doc['schema_version']} (DEC-01; not frozen)"})
     return {"path": str(path), "sha256": sha, "exchange_id": doc["exchange_id"]}

@@ -106,6 +106,9 @@ def config_problems(config: dict | None) -> list[str]:
     if not cfg.get("soc_weights_approval"):
         out.append("soc_weights_approval is missing: D02 has the researcher approve the SOC weights per case before "
                    "the run, identical for A and B1")
+    elif (cfg.get("soc_weights_approval") or {}).get("parameter_status") == "development_only" and declared_formal(cfg):
+        out.append("soc_weights_approval is marked parameter_status development_only: the researcher's approval for "
+                   "DEVELOPMENT runs only, a FORMAL run needs the weights approved for formal use")
     reg = cfg.get("ranking_policy_registration")
     if not isinstance(reg, dict):
         out.append("ranking_policy_registration is missing (the researcher's pre-registered ranking policy record)")

@@ -917,6 +917,16 @@ def release_of(run_dir) -> dict:
         run.ctx.memory.close()
 
 
+def cmd_x05_verify_log(args):
+    """Engine 0.30.0 (O-P3-03, S4 Q-5): read-only offline check of a sealed X05 against the run's execution log. A
+    formal evaluation takes only X05 files that pass this (its sha256 equals the log's r3_x05_sealed output_hash and the
+    log's hash chain is intact). Writes nothing."""
+    from . import x05_integrity
+    rep = x05_integrity.verify_log(args.run_dir, args.file)
+    _print(rep)
+    return 0 if rep["status"] == "verified" else 1
+
+
 def cmd_r3_release(args):
     _r3_run_or_exit(args.run_dir, "the R3 release record belongs to rule revision R3 runs")
     _print(release_of(args.run_dir))
@@ -1323,6 +1333,12 @@ def build_parser():
     rs.add_argument("--by", required=True)
     rs.add_argument("--note", required=True)
     rs.set_defaults(fn=cmd_r3_stop)
+    xv = sub.add_parser("x05-verify-log", help="0.30.0 (O-P3-03): read-only - the sha256 of a sealed X05 file against the "
+                                               "run's execution log (hash chain, r3_x05_sealed event); exit 1 on any "
+                                               "difference")
+    xv.add_argument("run_dir")
+    xv.add_argument("file")
+    xv.set_defaults(fn=cmd_x05_verify_log)
     rr = sub.add_parser("r3-release", help="0.18.0 (R3 B6, R10): complete / partial / blocked, product validation and "
                                            "formal eligibility of an R3 run (read-only)")
     rr.add_argument("run_dir")

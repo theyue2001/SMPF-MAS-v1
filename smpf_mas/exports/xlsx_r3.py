@@ -147,6 +147,7 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
             ("登錄者角色", reg.get("registered_by_role") or MISSING), ("登錄時間", reg.get("registered_at") or MISSING),
             ("SOC 權重", ", ".join(f"{k} {v}" for k, v in (w.get("weights") or {}).items()) or MISSING),
             ("SOC 權重核准", f"{w.get('decision_id') or MISSING}（{w.get('approved_by_role') or '—'}）"),
+            ("SOC 權重核准性質", rx.soc_weights_status_zh(w)),
             ("公式", "未更動：QFD Min–Max、SOC (x−1)/6、Step 12 乘法、Step 13 加權加法；計算模組 sha256 見「說明」")]
     if reg.get("registered_by_role") == "synthetic_test_reviewer":
         rows.append(("性質", "合成工程測試登錄（synthetic_test_reviewer），不是研究核准"))
