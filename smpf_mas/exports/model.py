@@ -302,7 +302,7 @@ def collect(ctx, run_dir, draft: bool = False, include_excerpts: bool = False, r
         "dr_ids": dr_ids,
         # 0.5.2 (round-1 review): evidence-traceability facts and the people's exclusions, for the
         # traceability sheet / page. Read-only: recomputed from the approved snapshots, nothing stored.
-        "trace": _trace(v, needs, reqs, rel, aux, soc_items, evidence),
+        "trace": _trace(v, needs, reqs, rel, aux, soc_items, evidence, env2_used),
         "sensitivity": None,  # filled by export_run only when an explicit α list is passed (OD-21)
     }
     # engine 0.8.0 (CSI-0.1, RD-CSI-20261118): reporting facts for the decision-oriented PDF pages and the extra
@@ -473,7 +473,21 @@ def _g1_adjudication_removals(v) -> list[dict]:
     return list(by_subject.values())
 
 
-def _trace(v, needs, reqs, rel, aux, soc_items, evidence) -> dict:
+EXCLUDED_IMPACT_ZH = "不在 h_j Min–Max 參考集合、SOC 與三種排序中；未評估不等於 0"
+HISTORICAL_LINKS_ZH = "已排除 DR 的歷史連結"
+
+
+def _historical_links(env2, subjects) -> list:
+    """Engine 0.29.2 (ENG-P3-01): the evidence links of the approved stage-2 output that point at a DR a person
+    excluded. They stay in the record (the stored output is never edited) and are listed here as history; they are
+    not in X05's active evidence links and never enter any calculation."""
+    want = set(subjects)
+    return [{"target_id": x.get("target_id"), "evidence_id": x.get("evidence_id"), "role": x.get("role")}
+            for x in (env2 or {}).get("evidence_links") or []
+            if isinstance(x, dict) and x.get("target_id") in want]
+
+
+def _trace(v, needs, reqs, rel, aux, soc_items, evidence, env2=None) -> dict:
     excl_ids = set()
     for ids in (v.get("workflow/exclusions") or {}).values():
         excl_ids |= set(ids)
@@ -486,6 +500,12 @@ def _trace(v, needs, reqs, rel, aux, soc_items, evidence) -> dict:
                    "request_id": h.get("request_id")}
                   for h in (v.get("human/decisions") or []) if h.get("decision") == "explicitly_not_evaluate"]
     exclusions += _g1_adjudication_removals(v)
+    for e in exclusions:  # engine 0.29.2 (ENG-P3-01): history of an excluded DR's evidence links, shown as such
+        hist = _historical_links(env2, e.get("subjects") or [])
+        if hist and e.get("kind") is None:
+            e["historical_links"] = hist
+            e["impact"] = (e.get("impact") or EXCLUDED_IMPACT_ZH) + f"｜{HISTORICAL_LINKS_ZH}（保留為紀錄，不進入任何計算）：" \
+                + "；".join(f"{x['target_id']}←{x['evidence_id']}（{x['role']}）" for x in hist)
     findings =trace_checks.requirement_findings(needs, reqs, rel, aux.get("roof", []), excl_ids) + \
         trace_checks.soc_findings(needs, reqs, soc_items)
 

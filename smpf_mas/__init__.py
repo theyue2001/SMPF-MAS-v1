@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.29.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.29.2"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -370,6 +370,14 @@ ENGINE_VERSION = "0.29.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # itself is ALL (whole_output_by), an unrecognised subject authorises nothing
                           # (unresolved_subjects), stageN/uncertainties is bookkeeping, and open scope-expansion requests
                           # are carried across returns (pending_expansion_requests) and escalated again until decided.
+                          # 0.29.2 engineering correction of ENG-P3-01 (RD-R3-ENG-P3-01-20261204; v3 rule content, codes,
+                          # formulas, scales, weights, budgets, core criteria, agent authority unchanged): an accepted
+                          # 'explicitly not evaluated' DR (G2 / G3) or UR (G1) left an R3 B1 run stuck, because the stage
+                          # output's evidence_links to it were reported as R3_EVIDENCE_LINK_INVALID ('not an active ...',
+                          # non-waivable, no authorised revision item). r3_audit.link_findings(historical=...) keeps such
+                          # links as history (never reported, never in a calculation; their other fields are still
+                          # checked); a link to a target that is neither active nor excluded stays invalid. The exports
+                          # list them in the exclusion table as 'historical links of an excluded DR'.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

@@ -320,14 +320,18 @@ def role_map(links: list) -> dict:
 
 
 # ---------------------------------------------------------------- R01: evidence roles
-def link_findings(env: dict, targets: dict, offered: set, kind: str) -> list:
+def link_findings(env: dict, targets: dict, offered: set, kind: str, historical: frozenset | set = frozenset()) -> list:
     """`targets` = {UR or DR id: its evidence_ids}. Every link names a known target, an offered evidence item, a valid
-    role and a reason; every cited evidence item has exactly one support role for that target."""
+    role and a reason; every cited evidence item has exactly one support role for that target.
+    Engine 0.29.2 (ENG-P3-01): `historical` = ids a person explicitly excluded ('explicitly not evaluated'). A link
+    whose target is one of them is kept as history: it is never reported as 'not an active' target (an excluded DR is
+    not in `targets`, and the revision scope authorises no item that could remove it), it is never counted in any
+    calculation, and its other fields are still checked. A target that is neither active nor excluded stays invalid."""
     f = []
     bad = []
     for i, x in enumerate(links_of(env)):
         why = []
-        if x.get("target_id") not in targets:
+        if x.get("target_id") not in targets and x.get("target_id") not in historical:
             why.append(f"target {x.get('target_id')!r} is not an active {kind}")
         if x.get("evidence_id") not in offered:
             why.append(f"evidence {x.get('evidence_id')!r} is not an authorised item of this run")
@@ -416,18 +420,20 @@ def core_map(env1: dict | None) -> dict:
 
 
 def g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None,
-                clarifications=None) -> list:
+                clarifications=None, excluded=frozenset()) -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for R01-R03 and the R06 core status.
-    Engine 0.27.0 (v2, C4): `clarifications` = the researcher's recorded criterion clarifications (B1 only)."""
-    return _tag_v1(_g1_findings(env, active, offered, config, core_criteria, clarifications), config)
+    Engine 0.27.0 (v2, C4): `clarifications` = the researcher's recorded criterion clarifications (B1 only).
+    Engine 0.29.2 (ENG-P3-01): `excluded` = URs a person explicitly excluded; their evidence links stay as history."""
+    return _tag_v1(_g1_findings(env, active, offered, config, core_criteria, clarifications, excluded), config)
 
 
 def _g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None,
-                 clarifications=None) -> list:
+                 clarifications=None, excluded=frozenset()) -> list:
     p = params(config)
     f = []
     act = {n.get("need_id"): n for n in active}
-    f += link_findings(env, {nid: n.get("evidence_ids") for nid, n in act.items()}, set(offered), "UR")
+    f += link_findings(env, {nid: n.get("evidence_ids") for nid, n in act.items()}, set(offered), "UR",
+                       historical=set(excluded or ()))
     # R01: an item cited as counterevidence of a UR is not also audited as supporting it (v0.10.8 evidence_audit)
     roles = role_map(links_of(env))
     for a in env.get("evidence_audit") or []:
@@ -669,7 +675,8 @@ def _g2_findings(env, needs, act, excluded, offered, config, cores, blocks, cond
     p = params(config)
     f = []
     reqs = {r.get("requirement_id"): r for r in env.get("requirements") or [] if r.get("requirement_id") in act}
-    f += link_findings(env, {rid: r.get("evidence_ids") for rid, r in reqs.items()}, set(offered), "DR")
+    f += link_findings(env, {rid: r.get("evidence_ids") for rid, r in reqs.items()}, set(offered), "DR",
+                       historical=set(excluded or ()))
     cells = _cells(reqs, set(needs))
     tags: dict = {}
     for t in env.get("mandatory_review_tags") or []:

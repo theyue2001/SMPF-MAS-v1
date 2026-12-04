@@ -1357,7 +1357,8 @@ class QualityChecker(Agent):
             for code, sev, subj, msg, waiv, content, eids in r3_audit.g1_findings(
                     env, active, {e["evidence_id"]: e for e in usable}, self.ctx.config,
                     core_criteria=self.mem.get("input/core_need_criteria"),
-                    clarifications=self._v2_decisions("human/criterion_clarifications")) + self._r3_scope("stage1", env):
+                    clarifications=self._v2_decisions("human/criterion_clarifications"),
+                    excluded=set(excluded)) + self._r3_scope("stage1", env):
                 issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
             if self._v2():  # engine 0.27.0 (R-8 / C1-C4): the UR text evidence mapping, deterministic and assessed
                 for code, sev, subj, msg, waiv, content, eids in self._v2_g1(env, active):
