@@ -1961,16 +1961,26 @@ class QualityChecker(Agent):
             for r in safety_review.states(self.mem, "B1"):
                 subj = f"{r['requirement_id']}:{r['category']}"
                 if r["status"] == "block":
+                    # engine 0.30.0 (O-P3-02): the chain decides, not the last record; a block is lifted only by a
+                    # re-review that supersedes it, and a re-review that confirms it keeps the block
                     issues.append(make_issue(g, "R3_SAFETY_REVIEW_BLOCK", "escalate", subj,
                                              f"the named reviewer {r['reviewer_id']} blocked {subj} (review "
-                                             f"{r['review_id']}); the release cannot be complete; a low rank never "
-                                             "removes it", content=r))
+                                             f"{r['review_id']})"
+                                             + ("; confirmed by a re-review" if r.get("block_confirmed") else "")
+                                             + "; the release cannot be complete; a low rank never removes it; only "
+                                             "a re-review that supersedes the block lifts it", content=r))
                 elif r["status"] in ("pending", "stale"):
                     issues.append(make_issue(g, "R3_SAFETY_REVIEW_PENDING", "blocked", subj,
-                                             f"{subj} has no current mandatory safety review", content=r))
+                                             f"{subj} has no current mandatory safety review"
+                                             + (f" (the earlier DR text was blocked by review "
+                                                f"{r['prior_block_uncleared']['review_id']}: the new review answers that "
+                                                "block's reason)" if r.get("prior_block_uncleared") else ""),
+                                             content=r))
                 else:
                     issues.append(make_issue(g, "R3_SAFETY_REVIEW_RECORDED", "info", subj,
                                              f"{subj}: {r['status']} by {r['reviewer_id']} (review {r['review_id']})"
+                                             + (f"; block {r['cleared_block']['review_id']} lifted ({r['basis']})"
+                                                if r.get("cleared_block") else "")
                                              + (f"; conditions {r['conditions']}" if r.get("conditions") else ""),
                                              content=r))
         else:

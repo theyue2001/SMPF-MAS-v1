@@ -477,6 +477,33 @@ def exchange_id_for(data: dict, export_id: str | None) -> str:
     raise RuntimeError("no X05 exchange id without a condition label after 1000 attempts")
 
 
+def _review_chain_fields(r: dict) -> dict:
+    """Engine 0.30.0 (O-P3-02, spec 3.8): the additive, optional chain fields of one mandatory review. The existing
+    fields stay as they were (the `current` view); `history` carries EVERY record of the (DR, category) in order -
+    superseded and ineffective ones included - so a block that was lifted, confirmed or ignored stays visible."""
+    if "history" not in r:  # a row from a source that does not carry the chain (not produced by states())
+        return {}
+    out = {"record_type": r.get("record_type"), "record_kind": r.get("record_kind"), "basis": r.get("basis"),
+           "block_confirmed": bool(r.get("block_confirmed")),
+           "cleared_block_review_id": (r.get("cleared_block") or {}).get("review_id"),
+           "rereview_count": r.get("rereview_count") or 0,
+           "history": [{"review_id": h["review_id"], "record_type": h["record_type"], "record_kind": h["record_kind"],
+                        "outcome": h["outcome"], "supersedes_id": h.get("supersedes_id"),
+                        "reviewer_id": h["reviewer_id"], "reviewer_role": h["reviewer_role"],
+                        "dr_item_hash": h["dr_item_hash"], "change_basis": list(h.get("change_basis") or []),
+                        "recorded_at": h["recorded_at"]} for h in r["history"]]}
+    if r.get("prior_block_uncleared"):
+        out["prior_block_review_id"] = r["prior_block_uncleared"]["review_id"]
+    return out
+
+
+def _release_review_fields(rel: dict) -> dict:
+    if "mandatory_review_summary" not in rel:
+        return {}
+    return {"mandatory_review_summary": dict(rel["mandatory_review_summary"]),
+            "contains_review_test_fixture": bool(rel.get("contains_review_test_fixture"))}
+
+
 def sealed_results(data: dict, deliverables: list | None = None, export_id: str | None = None,
                    now: str | None = None) -> dict:
     rel = data["release"]
@@ -496,7 +523,8 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                         "reviewer_role": r.get("reviewer_role"), "reviewed_at": r.get("reviewed_at"),
                         "conditions": _conditions_text(r.get("conditions")),
                         "responsible_role": _cond_field(r.get("conditions"), "responsible_role"),
-                        "timing": _cond_field(r.get("conditions"), "due")})
+                        "timing": _cond_field(r.get("conditions"), "due")}
+                       | _review_chain_fields(r))
     ev_ids = set()
     for n in data["needs"]:
         ev_ids |= set(n.get("evidence_ids") or [])
@@ -525,6 +553,8 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                                                          if data["contains_simulated"] else "")
                  + (f"；{rel['simulated_mandatory_reviews']} 項強制覆核是 SIMULATED_SAFETY_REVIEW 模擬值，不是具名覆核者的覆核"
                     if rel.get("simulated_mandatory_reviews") else "")
+                 + ("；ENGINEERING TEST ONLY：強制覆核含工程測試紀錄（TEST_FIXTURE），不是任何人的覆核"
+                    if rel.get("contains_review_test_fixture") else "")
                  + (f"；A 依事前登記的交棒規則 R-A1 帶著 {len(rel['a_handover_limitations'])} 項未解限制交棒（A 自判，"
                     "未經獨立檢核，未經人接受；見 issue_records）" if rel.get("a_handover_limitations") else "")
                  + f"；候選規則 {data['ruleset']['ruleset_id']} 未凍結") if dev else None,
@@ -533,7 +563,8 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                     "formal_eligibility": "development_only" if dev else
                     ("eligible" if rel["formal_eligibility"]["eligible"] else "not_eligible"),
                     "formal_eligibility_reason": "；".join(rel["formal_eligibility"]["reasons"]) or None,
-                    "blocking_reasons": list(rel["reasons"]), "mandatory_reviews": reviews},
+                    "blocking_reasons": list(rel["reasons"]), "mandatory_reviews": reviews}
+                   | _release_review_fields(rel),
         "stage_status": data["stage_status"],
         "evidence": [{"evidence_id": e, "participant_id": ev[e].get("participant_id"),
                       "source_locator": ev[e].get("source_locator"), "text": ev[e]["text"],

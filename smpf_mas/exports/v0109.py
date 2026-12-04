@@ -86,13 +86,37 @@ def collect(v, info: dict, model: dict) -> dict:
     pending = [r for r in (v.get("human/requests") or {}).values() if r.get("status") in ("open", "paused")]
     return {"eligibility": el, "mode": mode, "label": el["label"], "soc_cells": prov["cells"],
             "soc_source_counts": source_counts, "audit": audit, "applied": applied,
-            "conflicts": conflicts.states(v), "mandatory_reviews": mandatory_review.states(v),
+            "conflicts": conflicts.states(v), "mandatory_reviews": _r3_review_overlay(mandatory_review.states(v), model),
             "governance_counts": reg.get("governance_counts") or {}, "governance_zh": reg.get("governance_zh") or {},
             "robustness_extra": extra, "method_decision_simulated": _method_decision_simulated(v),
             "decision_states": decision_states, "pending_requests": len(pending),
             "r3": bool(model.get("r3")),  # engine 0.19.0 (R3 B7): pre-registered ranking policy, no method decision
             "simulated_records": len(evaluation_mode.simulated_decisions(v)),  # Round 6B (D): gate decisions + simulated corrections / re-validations
             "matrix_blocks": [model["dr_ids"][i:i + MATRIX_BLOCK] for i in range(0, len(model["dr_ids"]), MATRIX_BLOCK)]}
+
+
+def _r3_review_overlay(rows: list, model: dict) -> list:
+    """Engine 0.30.0 (O-S3-03): in an R3 run the legacy design-risk list (v0.10.9 flow) knows nothing of the shared
+    mandatory safety review (R3 B6), so its sheet said 'pending' next to an X05 that said 'passed'. Only the PRESENTED
+    state, outcome and reviewer of a row are taken from the R3 release record (the same source as X05); the legacy
+    `state` and every other field are untouched."""
+    r3 = model.get("r3")
+    if not r3:
+        return rows
+    from .xlsx_r3 import REVIEW_ZH, review_suffix
+    by_dr: dict = {}
+    for r in r3["release"]["mandatory_reviews"]:
+        by_dr.setdefault(r["requirement_id"], []).append(r)
+    for m in rows:
+        cand = by_dr.get(m["requirement_id"])
+        if not cand:
+            continue
+        r = next((x for x in cand if x["category"] == m.get("category")), cand[0])
+        m["state_zh"] = f"R3 強制覆核：{REVIEW_ZH.get(r['status'], r['status'])}{review_suffix(r)}"
+        m["outcome"] = r["status"]
+        m["reviewer_id"], m["reviewer_role"] = r.get("reviewer_id"), r.get("reviewer_role")
+        m["r3_review_id"] = r.get("review_id")
+    return rows
 
 
 def status_label(x: dict, an_label: str) -> str:

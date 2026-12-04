@@ -9,7 +9,7 @@ from __future__ import annotations
 from .. import r3_export as rx
 from ..r3_lifecycle import R3_STATUS_ZH
 from .xlsx_r3 import (ASSUMPTION_ZH, COVERAGE_ZH, MISSING, RATING_ZH, REVIEW_ZH, ROLE_ZH, STAGE_ZH,  # noqa: F401
-                      _ids, _v)
+                      _ids, _v, review_suffix)
 
 RED = (0.75, 0.1, 0.1)
 
@@ -39,7 +39,16 @@ def r3_pages(p, data: dict) -> None:
             ["強制覆核", "；".join(f"{r['requirement_id']} {r['category']} {REVIEW_ZH.get(r['status'], r['status'])}"
                                + (f"（{r.get('reviewer_role')}）" if r.get("reviewer_role") else "")
                                + ("［SIMULATED，非真人覆核］" if r.get("simulated") else "")
+                               + review_suffix({k: v for k, v in r.items() if k != "simulated"})
                                for r in rel["mandatory_reviews"]) or "無強制覆核標籤"],
+            *([["強制覆核歷程（只增不刪）", "；".join(
+                f"{r['requirement_id']} {r['category']}：" + " → ".join(
+                    f"{h['review_id']} {h['record_type']} {REVIEW_ZH.get(h['outcome'], h['outcome'])}"
+                    + (f"（取代 {h['supersedes_id']}）" if h.get("supersedes_id") else "")
+                    for h in r["history"]) for r in rel["mandatory_reviews"] if len(r.get("history") or []) > 1)]]
+              if any(len(r.get("history") or []) > 1 for r in rel["mandatory_reviews"]) else []),
+            *([["ENGINEERING TEST ONLY", {"v": "強制覆核含工程測試紀錄（TEST_FIXTURE），不是任何人的覆核", "mark": "red"}]]
+              if rel.get("contains_review_test_fixture") else []),
             ["排序政策", rx.POLICY_ZH],
             ["候選規則", f"{data['ruleset']['ruleset_id']}（{data['ruleset']['status']}，研究者於 RG 測試後凍結）"]]
     lim = rel.get("a_handover_limitations") or []

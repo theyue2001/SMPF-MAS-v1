@@ -28,6 +28,23 @@ OPERATION_ZH = {"keep": "保留", "merge": "合併", "split": "拆分", "exclude
 STAGE_ZH = {"passed": "通過", "partial": "部分", "blocked": "阻擋", "not_reached": "未到達",
             "in_progress": "進行中（未核准）"}  # engine 0.29.1 (ENG-B15-01): diagnostic exports of a running run only
 REVIEW_ZH = {"pass": "通過", "conditional": "附條件通過", "block": "阻擋", "pending": "待覆核", "stale": "待覆核（DR 已改）"}
+BASIS_REVIEW_ZH = {"cleared_by_re_review": "經重審解除阻擋", "block_confirmed": "重審後仍阻擋",
+                   "cleared_by_text_change": "DR 文字修訂後重新審查，已回應先前阻擋"}  # engine 0.30.0 (O-P3-02)
+KIND_ZH = {"PERSON": "具名真人", "SIMULATED": "SIMULATED（非真人）", "TEST_FIXTURE": "ENGINEERING TEST ONLY（非任何人的覆核）",
+           "unknown_legacy": "舊紀錄（種類未記）"}
+TYPE_ZH = {"review": "審查", "re_review": "重審"}
+
+
+def review_suffix(r: dict) -> str:
+    """Engine 0.30.0: how one mandatory-review row is qualified (simulated, engineering test, re-review basis)."""
+    out = ""
+    if r.get("simulated"):
+        out += "（SIMULATED，非真人覆核）"
+    if r.get("record_kind") == "TEST_FIXTURE":
+        out += "（ENGINEERING TEST ONLY，非任何人的覆核）"
+    if r.get("basis") in BASIS_REVIEW_ZH:
+        out += "（" + BASIS_REVIEW_ZH[r["basis"]] + "）"
+    return out
 RATING_ZH = {"confirmed": "已確認", "waiting_user_rating": "等待共識", "invalidated": "已失效（文字已實質變更）"}
 MISSING = "未產生"
 
@@ -91,10 +108,27 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
         i += 1
         conds = "；".join(f"{c.get('condition')}（{c.get('responsible_role')}，{c.get('due')}）"
                          for c in r.get("conditions") or [] if isinstance(c, dict)) or "—"
-        row(ws, i, [r["requirement_id"], r["category"], REVIEW_ZH.get(r["status"], r["status"])
-                    + ("（SIMULATED，非真人覆核）" if r.get("simulated") else ""),
+        row(ws, i, [r["requirement_id"], r["category"], REVIEW_ZH.get(r["status"], r["status"]) + review_suffix(r),
                     r.get("reviewer_id") or "—", r.get("reviewer_role") or "—", r.get("reviewed_at") or "—", conds])
-    widths(ws, [22, 70, 30, 18, 20, 26, 50])
+    if rel.get("contains_review_test_fixture"):
+        i += 1
+        ws.cell(row=i, column=1, value="ENGINEERING TEST ONLY：本表含工程測試覆核紀錄（TEST_FIXTURE），不是任何人的覆核")
+        ws.cell(row=i, column=1).font = RED
+    hist = [(r, h) for r in rel["mandatory_reviews"] for h in r.get("history") or []]
+    if hist:  # engine 0.30.0 (O-P3-02): every record, superseded and ineffective ones included (append-only)
+        i += 2
+        ws.cell(row=i, column=1, value="強制覆核歷程（只增不刪；被取代的阻擋仍列在此）")
+        ws.cell(row=i, column=1).font = Font(bold=True)
+        i += 1
+        header(ws, i, ["DR／類別", "紀錄ID", "類型／種類", "結果", "取代的紀錄", "覆核者／角色", "時間", "依據"])
+        for r, h in hist:
+            i += 1
+            row(ws, i, [f"{r['requirement_id']} {r['category']}", h["review_id"],
+                        f"{TYPE_ZH.get(h['record_type'], h['record_type'])}／{KIND_ZH.get(h['record_kind'], h['record_kind'])}",
+                        REVIEW_ZH.get(h["outcome"], h["outcome"]), h.get("supersedes_id") or "—",
+                        f"{h['reviewer_id']}／{h['reviewer_role']}", h["recorded_at"],
+                        "、".join(h.get("change_basis") or []) or "—"])
+    widths(ws, [22, 70, 30, 18, 20, 26, 50, 30])
 
     ws = wb.create_sheet("排序政策", index + 1)
     ws["A1"] = "排序政策（研究者預登錄；D01、D02）"

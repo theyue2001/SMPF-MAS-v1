@@ -704,6 +704,44 @@ class MASRun:
     def state(self) -> dict:
         return self.coord.load()
 
+    def _supersede_g4_safety_requests(self, st: dict) -> None:
+        """Engine 0.30.0 (O-P3-02, spec 3.5): an open G4 request whose R3_SAFETY_REVIEW_BLOCK issue no longer stands
+        (a valid re_review lifted the block) is withdrawn as `superseded_by_re_review` - it is neither accepted nor
+        waived - and G4 is checked again at once, without any revision, budget or decision. A block that a re-review
+        confirms keeps its request."""
+        if not rules_r3.is_r3(self.ctx.config) or st.get("phase") != "G4" or st.get("status") != "awaiting_human":
+            return
+        coord = self.coord
+        reqs = dict(coord.mem.get("human/requests") or {})
+        opened = [r for r in reqs.values() if r["status"] in ("open", "paused") and r["gate_id"] == "G4"]
+        if not opened:
+            return
+        from . import safety_review
+        rows = {f"{r['requirement_id']}:{r['category']}": r
+                for r in safety_review.states(self.ctx.memory.view("human"), "B1")}
+        for req in opened:
+            lifted = [(i["subject"], rows[i["subject"]]) for i in req["issues"]
+                      if i["code"] == "R3_SAFETY_REVIEW_BLOCK" and i["resolution"] == "open"
+                      and rows.get(i["subject"]) and rows[i["subject"]]["status"] != "block"]
+            if not lifted:
+                continue
+            ids = sorted({r["review_id"] for _, r in lifted if r.get("review_id")})
+            req["status"] = "withdrawn"
+            req["withdrawn"] = {"at": now_iso(), "by": "engine", "reason": "superseded_by_re_review",
+                                "engine_version": ENGINE_VERSION, "kind": "safety_re_review",
+                                "superseded_by_review_ids": ids}
+            reqs[req["request_id"]] = req
+            coord.mem.put("human/requests", reqs)
+            st["open_requests"] = [r for r in st.get("open_requests", []) if r != req["request_id"]]
+            self.ctx.log.event("safety_re_review_revalidation", gate_id="G4", agent_id="coordinator",
+                               status="running", details={"request_id": req["request_id"],
+                                                          "reason": "safety_re_review", "review_ids": ids,
+                                                          "subjects": [s for s, _ in lifted]})
+            st["history"].append({"at": now_iso(), "event": "G4 request superseded by a mandatory re-review",
+                                  "request_id": req["request_id"], "review_ids": ids})
+        if not st["open_requests"]:
+            st["status"] = "running"
+
     def reconcile_approvals(self, st: dict) -> list[str]:
         """An approval for the current gate or a later one cannot be current while
         the run is back at an earlier stage. Idempotent; repairs pre-0.3.0 runs."""
@@ -756,6 +794,7 @@ class MASRun:
         st.setdefault("pending_tasks", [])
         self.reconcile_approvals(st)
         self.invalidate_stale_approvals(st)
+        self._supersede_g4_safety_requests(st)  # engine 0.30.0 (O-P3-02): a re-review re-checks G4
         if st["status"] in ("waiting_user_rating", "waiting_safety_review"):  # re-check after an import / a review
             st["status"] = "running"
         if st["status"] == "execution_failed":  # 0.9.2: one new try per advance(); a failure stops it again
