@@ -83,6 +83,14 @@ def run_dir(out: Path, cond: str) -> str:
     return json.loads((out / "STATE.json").read_text(encoding="utf-8"))["runs"][cond]
 
 
+def package_root_of(run_path: str):
+    """The isolation package (folder with smpf_package.json and its own smpf_mas) that holds this run, else None."""
+    for parent in Path(run_path).resolve().parents:
+        if (parent / "smpf_package.json").is_file() and (parent / "smpf_mas").is_dir():
+            return parent
+    return None
+
+
 def decision(a, kind: str) -> list:
     out = Path(a.out).resolve()
     rd = run_dir(out, a.cond)
@@ -182,6 +190,13 @@ def main(argv=None) -> int:
         ENGINE_ROOT[0] = Path(a.engine_root).resolve()
         WORK_DIR[0] = out
     rd = run_dir(out, a.cond)
+    if not a.engine_root:
+        # 2026-12-08 model-record fix: a run inside an isolation package is always driven with that package's own
+        # engine copy. Without it the repository engine wrote packets whose declared_model read `inherit`.
+        pkg = package_root_of(rd)
+        if pkg is not None and pkg != REPO:
+            ENGINE_ROOT[0] = pkg
+            WORK_DIR[0] = out
     if a.cmd == "accept":
         res = decision(a, "accept")
     elif a.cmd == "revise":

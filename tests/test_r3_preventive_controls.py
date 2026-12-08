@@ -502,8 +502,36 @@ class AuthorizationCheck(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out, "AUTHORIZATION_VERIFIED")
 
-    def test_repo_has_no_filled_record(self):
-        self.assertFalse((REPO / "configs" / "real_case_authorization_record.json").exists())
+    def test_repo_record_is_never_synthetic_or_a_verified_authorization_without_all_items(self):
+        # 2026-12-08: the old assertion (no record file in the repository) is obsolete since the researcher committed
+        # the signed A1-A5 record; what must stay true is that the committed record is a real-case record, not a
+        # synthetic one, and that the checker does not report AUTHORIZATION_VERIFIED while any item is unsigned.
+        rec = REPO / "configs" / "real_case_authorization_record.json"
+        if not rec.exists():
+            return
+        data = json.loads(rec.read_text(encoding="utf-8"))
+        self.assertFalse(data.get("synthetic_test_record"))
+        code, out = self.run_check(rec)
+        if any(not (v or {}).get("signed_by") and not ((v or {}).get("signature") or {}).get("signed_by")
+               for v in (data.get("items") or {}).values()):
+            self.assertNotIn("AUTHORIZATION_VERIFIED", out)
+
+
+class PersonToolEngineRoot(unittest.TestCase):
+    """2026-12-08: a run inside an isolation package is driven with the package's own engine copy (model record)."""
+
+    def test_package_root_is_found_from_a_run_path(self):
+        spec = importlib.util.spec_from_file_location("r3_semantic_person", REPO / "tools" / "r3_semantic_person.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "B_SMPF_MAS"
+            run = pkg / "runs" / "C" / "B1" / "RUN-1"
+            run.mkdir(parents=True)
+            (pkg / "smpf_mas").mkdir()
+            self.assertIsNone(mod.package_root_of(str(run)))
+            (pkg / "smpf_package.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(mod.package_root_of(str(run)), pkg.resolve())
 
 
 if __name__ == "__main__":
