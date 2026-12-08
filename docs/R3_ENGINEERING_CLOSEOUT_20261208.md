@@ -119,3 +119,32 @@
 5. 真實案例 V2 的倫理回覆（A3）與專業審查（CC03）仍暫停。
 
 在以上完成之前，版本未凍結，`frozen=false`、`formal_start_authorized=false`，模式為 DEVELOPMENT，`allow_formal_run=false`。
+
+## 10. 版本凍結決定（2026-12-08，以本節為準，取代 §9 中與之不符的敘述）
+
+研究者決定今天凍結系統版本，並授權開發端處理項目 12 的接受與資源上限。以下是實際做的事與其範圍。
+
+**凍結的內容**
+- 標籤 `version-freeze-20261208` → 提交 `25ce224`（引擎 0.30.0）。範圍：引擎程式、manifest、兩個套件 ZIP 的 hash。本機標籤，未推送。
+- 套件：`ISO-DEV-SYN-DESIGNSTRESS-R4`、`ISO-DEV-SYN-SMARTAC-R4`；凍結草稿與 ZIP 雜湊在桌面 `freeze_drafts_R4/<情境>/`（`FREEZE_DRAFT.json`、`SHA256SUMS.txt`、兩個 ZIP）。
+- 完整回歸：1671 項 OK（跳過 8、預期失敗 3）。
+
+**本次定下的事**
+- **項目 12：** 研究者接受「開發試行用了標示過的模擬值」這項偏離。
+- **共同資源上限（D06／T07）：** 寫入 A、B1 兩個範本，兩組相同：每 run 每條件最多 25 個協調 session、每 session 150 turns 與 4 小時、自動技術重試 2 次；token 上限未設（引擎不計量）。數值取自開發活跑已在使用的操作上限，不是量測得來的預算。引擎只檢查兩組一致，不強制執行；達到上限時由操作端保存並停止。verify-pair 的 `resource_safety_limits` 為 pass。
+- 兩處斷言隨之更新（原本斷言上限仍待核准）。
+
+**研究者欄位（13 項，由開發端依研究者的明確指示轉錄）**
+- PASS 8：項目 1、3、4、5、7、8、9、12。
+- NEEDS_APPROVAL 4：項目 2（R3 候選規則未凍結）、10（評估規則）、11（正式案例倫理範圍）、13。
+- NOT_TESTED 1：項目 6（真實使用者共識評分，只用過模擬值）。
+- 沒有任何一項為了凍結而填成 PASS。
+
+**這個凍結不是什麼**
+- 不是正式執行的授權：`formal_start_authorized=false`、`frozen=false`（引擎欄位，未動）、DEVELOPMENT 模式、`allow_formal_run=false` 都維持。正式執行需要單獨授權。
+- 項目 2、6、10、11 作為待決事項帶入正式啟動授權（研究者決定，見草稿的 `researcher_freeze_decision`）。這四項屬研究設計內容（規則、SOC 權重與錨點、評估指標、招募與倫理）或需真實人員，開發端沒有代訂。
+- verify-pair 仍為 UNCONFIRMED：實際執行模型（依規範記為 unknown）、平行隔離（只依序執行）、正式狀態。
+- 項目 1、4 的實際模型 unknown、B1 完整活跑只有 R2 建置一例（5 個封包宣告 inherit）等限制，沿用 §5 與 §9。
+
+**正式案例啟動前仍須**
+R3 候選規則凍結（RG）、評估規則核准、真實使用者 Step 5／Step 10 共識評分、正式案例倫理範圍、具名真人強制審查，以及一份單獨的正式啟動授權。
