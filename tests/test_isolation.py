@@ -172,8 +172,14 @@ class BuildAndSettings(unittest.TestCase):
         self.assertEqual(reg["verified_model_id"], "unknown")
         self.assertEqual(set(reg["subagents_declared"].values()), {"inherit"})
         ident = read_json(self.A / iso.PACKAGE_FILE)
-        self.assertIsNone(ident["resource_safety_limits"])
-        self.assertEqual(ident["resource_safety_limits_status"], "PENDING_RESEARCHER_APPROVAL")
+        # 2026-12-08: the common resource safety limits were set in the templates on the researcher's delegation
+        # (D06 / T07); before that this asserted PENDING_RESEARCHER_APPROVAL
+        self.assertEqual(ident["resource_safety_limits_status"], "SET")
+        lim = ident["resource_safety_limits"]
+        self.assertEqual((lim["max_orchestrating_sessions_per_condition_per_run"], lim["max_turns_per_orchestrating_session"],
+                          lim["max_wall_clock_hours_per_orchestrating_session"], lim["max_automatic_technical_retries"]),
+                         (25, 150, 4, 2))
+        self.assertIsNone(lim["token_ceiling"])
 
     def test_verify_package_finds_a_changed_an_extra_and_a_symlinked_file(self):
         self.assertTrue(iso.verify_package(self.A)["ok"])
@@ -449,7 +455,7 @@ class PairCheckT15(unittest.TestCase):
                   "permission_requirements:A_Single_LLM", "permission_requirements:B_SMPF_MAS"):
             self.assertEqual(self.result(res, c), "pass", c)
         self.assertEqual(self.result(res, "model_identity"), "unconfirmed")
-        self.assertEqual(self.result(res, "resource_safety_limits"), "unconfirmed")
+        self.assertEqual(self.result(res, "resource_safety_limits"), "pass")  # set 2026-12-08 (was unconfirmed)
         self.assertEqual(self.result(res, "parallel_isolation"), "unconfirmed")
         self.assertNotIn("READY", res["status"])
         # formal criteria: an unregistered model is refused
