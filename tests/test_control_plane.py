@@ -362,6 +362,30 @@ class TestOwnershipAndLocks(ControlCase):
         self.assertEqual(packet(rd, pk["task_id"])["state"], "consumed")
         self.assertEqual(control.verify_run(rd)["status"], "ok")
 
+    def test_t09b_after_a_takeover_next_actions_offers_the_reclaim_of_an_unanswered_packet(self):
+        """2026-12-08 (live two-scenario run): a session claimed the packet and ended without an answer or a release;
+        after the person's takeover, next-actions must offer the claim command that claim-packet accepts."""
+        from smpf_mas.runs import next_actions
+        rd, pk = self.new_run(A)
+        with as_session(A):
+            cli.main(["claim-packet", str(rd), pk["task_id"]])
+        act = [a for a in next_actions(rd)["actions"] if a.get("task_id") == pk["task_id"]][0]
+        self.assertIsNone(act["claim_command"])  # live claim of the current owner: never offered twice
+        with as_person():
+            cli.main(["takeover-run", str(rd), "--reason", "session A ended", "--old-owner-stopped"])
+        act = [a for a in next_actions(rd)["actions"] if a.get("task_id") == pk["task_id"]][0]
+        self.assertEqual((act["packet_state"], act["claim_command"] is not None), ("claimed", True))
+        with as_session(B):
+            cli.main(["claim-packet", str(rd), pk["task_id"]])
+            self.assertEqual(packet(rd, pk["task_id"])["claim_generation"], 2)
+            self.assertTrue(events(rd, "packet_reclaimed", pk["task_id"]))
+            act = [a for a in next_actions(rd)["actions"] if a.get("task_id") == pk["task_id"]][0]
+            self.assertIsNone(act["claim_command"])  # now B's live claim
+            Path(pk["output_path"]).write_text(answer(pk), encoding="utf-8")
+            self.assertEqual(cli.main(["advance", str(rd)]), 0)
+        self.assertEqual(packet(rd, pk["task_id"])["state"], "consumed")
+        self.assertEqual(control.verify_run(rd)["status"], "ok")
+
     def test_raw_copy_is_read_only_and_a_moved_run_is_recorded(self):
         rd, _ = self.consume_first()
         cp = self.tmp / "raw_copy"

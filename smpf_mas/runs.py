@@ -89,6 +89,19 @@ def summarize(run_dir) -> dict:
         run.ctx.memory.close()
 
 
+def claimable(p: dict, ctl: dict, output_exists: bool) -> bool:
+    """Whether `claim-packet` would accept this packet now - the same rule as control.RunControl.claim: a pending
+    packet, or one claimed under a generation that has ended (no current lease, or an older generation than the
+    current one) with no output written (2026-12-08: after a person's takeover-run the packet was re-claimable but
+    next-actions offered no claim command, so the orchestrator stopped and the documented recovery could not go on)."""
+    if p.get("state") == "pending":
+        return True
+    if p.get("state") != "claimed" or output_exists:
+        return False
+    lease = ctl.get("lease")
+    return lease is None or (p.get("claim_generation") or 0) < lease["generation"]
+
+
 def next_actions(run_dir) -> dict:
     """What Claude Code (or a person) has to do next for this run."""
     from . import control
@@ -110,7 +123,10 @@ def next_actions(run_dir) -> dict:
             p = (ctl.get("packets") or {}).get(t.get("task_id")) or {}
             a.update(task_id=t.get("task_id"), packet_state=p.get("state"), claimed_by=p.get("claimed_by"),
                      claim_command=f"python -m smpf_mas claim-packet {run_dir} {t.get('task_id')}"
-                     if p.get("state") == "pending" else None)
+                     if claimable(p, ctl, done) else None)
+            if p.get("state") == "claimed" and a["claim_command"]:
+                a["note"] = ("claimed under an ended generation with no output: claim-packet re-claims it for the "
+                             "current session (packet_reclaimed)")
         actions.append(a)
     if s.get("status") == "awaiting_human":
         for r in s.get("open_requests", []):
