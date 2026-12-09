@@ -2,11 +2,11 @@
 
 模式：DEVELOPMENT、`allow_formal_run=false`（旗標未動）。這是**準備文件，不是授權、簽核或放行紀錄**。未改引擎、規則、核准項、案例或設定；未建立任何 run。
 
-## 0. 前提：目前被引擎端缺陷擋住
+## 0. 前提：R3 重建與簽核（schema 缺陷已修）
 
-- 另一個 session 發現 `smpf_mas/schemas/experiment_config.schema.json` 缺 `technical_freeze`，簽好的 FORMAL 設定在 A 第一次 `run` 時被拒。引擎端正在修。
-- 修好後 R2 套件必須由研究者重建為 R3；R3 的 manifest 與 ZIP 雜湊都會不同，R2 的簽核須再套用一次（研究者確認「接受 R3 取代 R2」）。
-- 在 R3 簽核套用完成前，A 不得啟動。R1、R2 皆不得啟動。
+- `technical_freeze` schema 缺陷已由引擎端修正並提交（3f6c6a1，RD-R3-CONFIG-SCHEMA-FIX-20261209）。
+- R1、R2 套件不得啟動。R2 須由研究者重建為 R3；R3 的 manifest 與 ZIP 雜湊都會不同，R2 的簽核須再套用一次（研究者確認「接受 R3 取代 R2」）。
+- 在 R3 重建並套用簽核前，A 不得啟動。
 
 ## 1. 順序（不可更動）
 
