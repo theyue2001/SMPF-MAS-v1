@@ -162,6 +162,34 @@ class FormalPackagedEngine(FormalBase):
             # running the packaged engine left nothing behind: the manifest still verifies
             self.assertTrue(iso.verify_package(root)["ok"])
 
+    def test_p3_the_signed_formal_config_is_accepted_by_the_run_schema(self):
+        """The second live launch failed at `run`: the experiment-config schema (additionalProperties false) did not list
+        technical_freeze, which every FORMAL config must carry. Packaging and `verify` never validated the config
+        against the run schema."""
+        from smpf_mas import workflow
+        cfg = read_json(self.formal_cfg())
+        self.assertTrue(cfg["technical_freeze"]["decision_id"])
+        workflow.validate_config(cfg)          # raised 'unexpected property technical_freeze' before the fix
+        signed = ROOT / "docs" / "formal_prep_20261209" / "signed" / "experiment_config_FORMAL_INPATIENT_SUPPORT_01_SIGNED_20261209.json"
+        if signed.is_file():
+            workflow.validate_config(read_json(signed))
+
+    def test_p4_a_run_can_be_created_inside_a_formal_package(self):
+        """`run` with the packaged engine, from inside the package, with the package's own case and signed config."""
+        import os
+        import subprocess
+        import sys
+        _, rec = self.build_formal()
+        root = Path(rec["packages"]["A"]["project_root"])
+        ident = read_json(root / iso.PACKAGE_FILE)
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        case = next((root / "cases").glob("*.json"))
+        cp = subprocess.run([sys.executable, "-B", "-m", "smpf_mas", "run", "--case", str(case.relative_to(root)),
+                             "--condition", "A", "--config", ident["engine_config"], "--backend", "claude_code"],
+                            cwd=str(root), env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(cp.returncode, 0, (cp.stderr or cp.stdout)[-1200:])
+
 
 class FormalRefusals(FormalBase):
     def refuse_formal(self, code, case_file=None, entries=None, **over):
