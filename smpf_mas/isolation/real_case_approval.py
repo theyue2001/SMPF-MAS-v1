@@ -25,6 +25,13 @@ A real case is released only if ALL of these hold; the first one that fails rais
   RC-9  the approval file is tracked, unmodified and the git tree is clean (the approval is committed history).
   RC-10 a bundle labelled `synthetic` that is registered as real, or derived from a real bundle, is a mislabel.
 
+FORMAL variant (RD-R3-FORMAL-PACKAGING-20261209, `authorize(formal=True)`): the same gate with a signed FORMAL config
+(RC-3), a case that is NOT a development case and has no fingerprint overlap (RC-4), a FORMAL approval entry with the
+researcher's never-used-in-development statement and the sealed baseline's SHA-256 (RC-5) and, for a locally converted
+bundle, the approval's own source-file provenance (RC-6). RC-7 .. RC-10 are unchanged. A DEVELOPMENT build never accepts a
+FORMAL entry and a FORMAL build never accepts a DEVELOPMENT entry. Nothing here releases anything: the entry is the
+researcher's, and the approval file still ships empty.
+
 The gate can read evidence only to hash it; every message, log line and return value holds codes, ids and hashes,
 never evidence text.
 """
@@ -110,8 +117,13 @@ def load_approvals(path=None) -> list[dict]:
     return list(data["approvals"])
 
 
-def entry_problems(a: dict, *, conditions=("A", "B1"), base: Path | None = None, now: datetime | None = None) -> list[str]:
-    """Why one approval entry is not valid by itself (RC-5 without the case comparison). Empty = valid."""
+def entry_problems(a: dict, *, conditions=("A", "B1"), base: Path | None = None, now: datetime | None = None,
+                   formal: bool = False) -> list[str]:
+    """Why one approval entry is not valid by itself (RC-5 without the case comparison). Empty = valid.
+
+    `formal` (RD-R3-FORMAL-PACKAGING-20261209): the entry must be a FORMAL release, not a development one: scope
+    evaluation_mode FORMAL, not_formal false, the researcher's statement that the case was never used in development,
+    and the SHA-256 of the sealed common-needs baseline (the file itself is never read here)."""
     now = now or _now()
     p = []
     for k in ("approval_id", "decision_id", "case_id", "bundle_sha256", "input_hash_expected", "approved_by",
@@ -137,10 +149,20 @@ def entry_problems(a: dict, *, conditions=("A", "B1"), base: Path | None = None,
     if not isinstance(sc, dict):
         p.append("scope missing")
     else:
-        if sc.get("evaluation_mode") != "DEVELOPMENT":
-            p.append("scope.evaluation_mode must be DEVELOPMENT")
-        if sc.get("not_formal") is not True:
-            p.append("scope.not_formal must be true")
+        if formal:
+            if sc.get("evaluation_mode") != "FORMAL":
+                p.append("scope.evaluation_mode must be FORMAL")
+            if sc.get("not_formal") is not False:
+                p.append("scope.not_formal must be false")
+            if sc.get("never_used_in_development") is not True:
+                p.append("scope.never_used_in_development must be true (the researcher's confirmation, D09)")
+            if not isinstance(a.get("baseline_seal_sha256"), str) or not _SHA.match(a["baseline_seal_sha256"]):
+                p.append("baseline_seal_sha256 missing or not a SHA-256 (the sealed common-needs baseline)")
+        else:
+            if sc.get("evaluation_mode") != "DEVELOPMENT":
+                p.append("scope.evaluation_mode must be DEVELOPMENT")
+            if sc.get("not_formal") is not True:
+                p.append("scope.not_formal must be true")
         conds = sc.get("conditions")
         if not isinstance(conds, list) or not conds or not set(conds) <= ALLOWED_CONDITIONS:
             p.append("scope.conditions must list A and / or B1")
@@ -341,21 +363,76 @@ def _need_config(config_path) -> None:
                               "the engine config is not a DEVELOPMENT config (evaluation_mode / formal_evaluation)")
 
 
+def _need_formal_config(config_path) -> None:
+    """RC-3 for a FORMAL release (RD-R3-FORMAL-PACKAGING-20261209): the engine config the packages carry must itself be
+    a complete FORMAL config - the same checks the engine makes when a FORMAL run is created, plus the researcher's
+    technical-freeze record - so that no package can hold a config the engine would refuse for a formal run."""
+    if not config_path:
+        raise RealCaseRefused("RC_NOT_FORMAL_CONFIG", "config", "a FORMAL release needs the signed FORMAL engine config (none given)")
+    try:
+        cfg = read_json(Path(config_path))
+    except (OSError, ValueError):
+        raise RealCaseRefused("RC_NOT_FORMAL_CONFIG", "config", "the engine config is unreadable")
+    from .. import rules_r3, workflow
+    from ..evaluation_mode import technical_freeze
+    why = []
+    if cfg.get("evaluation_mode") != "FORMAL":
+        why.append("evaluation_mode is not FORMAL")
+    if cfg.get("formal_evaluation") is not True:
+        why.append("formal_evaluation is not true")
+    if not technical_freeze(cfg)["frozen"]:
+        why.append("technical_freeze is not recorded (decision_id and approved_by)")
+    why += [f"config: {x}" for x in rules_r3.config_problems(cfg)]
+    try:  # the engine's own check at FORMAL run creation: frozen, not synthetic, human SOC-weight approval
+        workflow._check_formal_config(cfg)
+    except ValueError as exc:
+        why.append(str(exc)[:400])
+    if why:
+        raise RealCaseRefused("RC_NOT_FORMAL_CONFIG", "config", "; ".join(why)[:900])
+
+
 def overlay_in_package(lay: dict) -> bool:
     rel = Path(OVERLAY_REL)
     return any(Path(x) == rel or Path(x) in rel.parents for x in lay.get("common_engine") or [])
 
 
 def authorize(case, case_dir, *, config_path, conditions=("A", "B1"), layout: dict, approval_id=None,
-              approvals_path=None, registry_path=None, intake_root=None) -> dict:
+              approvals_path=None, registry_path=None, intake_root=None, formal: bool = False) -> dict:
     """Run RC-3 .. RC-9 for a non-synthetic case. Returns the release (what is recorded in the build record and the
-    packages) or raises RealCaseRefused."""
+    packages) or raises RealCaseRefused.
+
+    `formal=True` (RD-R3-FORMAL-PACKAGING-20261209) is the FORMAL variant, with the same gate and four differences:
+      RC-3  the config is a complete signed FORMAL config (`_need_formal_config`);
+      RC-4  the case must NOT be in the development-case registry and the fingerprint overlap check must find nothing
+            (D09: a formal case is never a development case);
+      RC-5  the approval entry is a FORMAL one (`entry_problems(formal=True)`);
+      RC-6  a bundle made without the intake tool (an organised interview summary converted locally) is accepted
+            only with the approval's own provenance block `kind == "researcher_confirmed_conversion"` and the SHA-256
+            of the source file; an intake-built or derived bundle goes through the same chain checks as before.
+    Everything else (RC-7 flags and verified_by, RC-8 input hash, RC-9 committed approval and a clean git tree) is
+    unchanged. A DEVELOPMENT build never accepts a FORMAL entry and vice versa."""
     approvals_path = Path(approvals_path) if approvals_path else APPROVALS_PATH
-    _need_config(config_path)                                                                       # RC-3
-    ent = registry_entry(case.case_id, registry_path)                                              # RC-4
-    if ent is None or ent.get("kind") not in REAL_KINDS:
-        raise RealCaseRefused("RC_NOT_REGISTERED_DEV_CASE", "registry",
-                              f"{case.case_id} is not a registered development case with a real kind")
+    if formal:
+        _need_formal_config(config_path)                                                            # RC-3 (formal)
+        ent = registry_entry(case.case_id, registry_path)                                          # RC-4 (formal)
+        if ent is not None:
+            raise RealCaseRefused("RC_FORMAL_CASE_IN_DEV_REGISTRY", "registry",
+                                  f"{case.case_id} is in the development-case registry; a formal case is never a "
+                                  "development case (D09)")
+        from .. import dev_cases
+        _src = getattr(case, "source_path", None)
+        ov = dev_cases.overlap(_src, **({"registry": read_json(Path(registry_path))} if registry_path else {})) \
+            if _src else {"status": "NO_SOURCE"}
+        if ov.get("status") != "NO_OVERLAP_FOUND":
+            raise RealCaseRefused("RC_FORMAL_OVERLAP", "overlap",
+                                  f"the development-case overlap check says {ov.get('status')} "
+                                  f"({len(ov.get('matches') or [])} matches)")
+    else:
+        _need_config(config_path)                                                                   # RC-3
+        ent = registry_entry(case.case_id, registry_path)                                          # RC-4
+        if ent is None or ent.get("kind") not in REAL_KINDS:
+            raise RealCaseRefused("RC_NOT_REGISTERED_DEV_CASE", "registry",
+                                  f"{case.case_id} is not a registered development case with a real kind")
     entries = load_approvals(approvals_path)                                                       # RC-5
     mine = [a for a in entries if isinstance(a, dict) and a.get("case_id") == case.case_id]
     if approval_id:
@@ -376,7 +453,7 @@ def authorize(case, case_dir, *, config_path, conditions=("A", "B1"), layout: di
     pkg_case = load_bundle(src, descriptor_registry=pkg_registry)
     valid, reasons = [], []
     for a in mine:
-        why = entry_problems(a, conditions=conditions, base=base)
+        why = entry_problems(a, conditions=conditions, base=base, formal=formal)
         if a.get("bundle_sha256") != bundle_sha:
             why.append("bundle_sha256 does not match the case file")
         if a.get("evidence_count") != len(case.evidence):
@@ -419,6 +496,15 @@ def authorize(case, case_dir, *, config_path, conditions=("A", "B1"), layout: di
         if not actual or any(not v or prov.get(k) != v for k, v in actual.items()):
             raise RealCaseRefused("RC_PROVENANCE_CHAIN", "provenance",
                                   "the approval's provenance hashes do not match the confirmed intake files")
+    elif formal:
+        # a locally converted interview summary: no intake-tool chain exists, so the researcher's own signed approval
+        # carries the provenance (the SHA-256 of the source file) and is itself bound to the case file's SHA-256
+        if prov.get("kind") != "researcher_confirmed_conversion" or \
+                not isinstance(prov.get("source_file_sha256"), str) or not _SHA.match(prov["source_file_sha256"]):
+            raise RealCaseRefused("RC_PROVENANCE_CHAIN", "provenance",
+                                  "the bundle carries neither intake_provenance nor derived_from; a FORMAL release "
+                                  "then needs the approval's provenance {kind: researcher_confirmed_conversion, "
+                                  "source_file_sha256}")
     else:
         raise RealCaseRefused("RC_PROVENANCE_CHAIN", "provenance",
                               "the bundle carries neither intake_provenance nor derived_from")
@@ -439,6 +525,7 @@ def authorize(case, case_dir, *, config_path, conditions=("A", "B1"), layout: di
             "approval_record_sha256": sha256_bytes(record_bytes(approval)),
             "approvals_source": str(approvals_path.resolve()),
             "approvals_file_sha256": sha256_file(approvals_path), "git_commit": git["commit"],
+            "formal": bool(formal), "baseline_seal_sha256": approval.get("baseline_seal_sha256") if formal else None,
             "_record_bytes": record_bytes(approval)}
 
 

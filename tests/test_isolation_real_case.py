@@ -351,8 +351,10 @@ class Refusals(RealFixture):
         shutil.rmtree(self.audit)
         self.refused("RC_NOT_DEVELOPMENT", self.orig_case, apr, config_path=None)
         shutil.rmtree(self.audit)
-        with self.assertRaisesRegex(iso.PackageError, "formal packaging"):
-            iso.build(self.orig_case, **self.kw(apr, formal=True))
+        shutil.rmtree(self.audit, ignore_errors=True)
+        # RD-R3-FORMAL-PACKAGING-20261209: --formal is no longer refused outright for a real case; with a DEVELOPMENT
+        # config and a DEVELOPMENT approval it is refused by the formal gate (see tests/test_formal_packaging.py)
+        self.refused("RC_NOT_FORMAL_CONFIG", self.orig_case, apr, formal=True)
 
     def test_n9_only_registered_development_cases_of_a_real_kind(self):
         apr = self.approvals_file([self.approval(self.orig_case)])

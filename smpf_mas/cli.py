@@ -1385,7 +1385,10 @@ def build_parser():
                                                      "default: none, recorded as unknown / inherit")
     ib.add_argument("--build-id", default=None)
     ib.add_argument("--audit-base", default=None, help="default ~/.smpf_mas/audit/packages")
-    ib.add_argument("--formal", action="store_true", help="always refused (researcher sign-off required)")
+    ib.add_argument("--formal", action="store_true",
+                    help="refused for every synthetic case and for every real case without a valid FORMAL release: a "
+                         "signed FORMAL --config plus a committed FORMAL approval entry (--approval-id); the "
+                         "researcher's sign-off of the manifest is still required afterwards")
     ib.add_argument("--approval-id", default=None,
                     help="a REAL case only: the researcher's approval in configs/isolation/"
                          "restricted_real_case_approvals.v1.json (the file ships empty; without a valid approval a "
