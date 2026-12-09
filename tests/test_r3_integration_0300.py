@@ -222,8 +222,12 @@ class Integrated(P3Plumbing):
         from tests.helpers import SYN
         p = ROOT / "configs" / "isolation" / "restricted_real_case_approvals.v1.json"
         data = read_json(p)
-        self.assertEqual((data["schema"], data["approvals"]), (rca.SCHEMA, []))
-        self.assertEqual(rca.load_approvals(), [])
+        # It shipped empty; since 2026-12-09 it holds the researcher's own FORMAL entry for the formal case
+        # (RD-R3-FORMAL-PACKAGING-20261209): no entry for a development real case, researcher entries only.
+        self.assertEqual(data["schema"], rca.SCHEMA)
+        self.assertEqual(rca.load_approvals(), data["approvals"])
+        self.assertEqual([a for a in data["approvals"] if a.get("approver_role") != "researcher"], [])
+        self.assertEqual([a for a in data["approvals"] if a.get("case_id") == "REAL_CASE"], [])
         raw = p.read_text(encoding="utf-8")
         for needle in ("TEST_G_INTERVIEW15", "DEV2_AC_INTERVIEW8"):
             self.assertNotIn(needle, raw)
