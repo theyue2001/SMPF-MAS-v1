@@ -1,16 +1,20 @@
-"""SMPF-ITEMHASH-1 (draft): item text hashes and substantive-change classification (engine 0.15.x, R3 B4).
+"""SMPF-ITEMHASH-1: item text hashes and substantive-change classification (engine 0.15.x, R3 B4).
 
 Engine copy of the reference algorithm of exchange format R3-ext-0.2-draft (`item_hash/smpf_itemhash_ref.py`, kept
 byte-compatible in behaviour and checked against the same 22 test vectors in tests/test_r3_itemhash.py).
-DEC-04 / Phase A 7-A4, applied to the engine by RD-R3-SHEET-20261130 (A1/A4). NOT FROZEN: the format-only classes
-are frozen after RG04; a FORMAL exchange refuses a `*-draft` method (V-06).
+DEC-04 / Phase A 7-A4, applied to the engine by RD-R3-SHEET-20261130 (A1/A4). METHOD VERSION FROZEN 2026-12-09
+(RD-R3-ITEMHASH-FREEZE-20261209): normalisation, SHA-256 and the explicit whitespace/punctuation classes are unchanged
+from the draft, so every item hash value is identical; only the method identifier lost its `-draft` suffix. V-06 is
+untouched: a FORMAL exchange still refuses any `*-draft` method, in the engine or in a file; the old identifier
+`SMPF-ITEMHASH-1-draft` stays recognised only as LEGACY_DRAFT_METHOD_ID (old runs and ZIPs keep their hashes).
 
-SMPF-ITEMHASH-1 (draft) — reference algorithm for item text hashes and substantive-change classification.
+SMPF-ITEMHASH-1 — reference algorithm for item text hashes and substantive-change classification.
 
-Specification annex of exchange format R3-ext-0.2-draft. NOT FROZEN.
+Specification annex of exchange format R3-ext-0.2-draft (the exchange format itself keeps its draft name). Method
+version frozen 2026-12-09; the algorithm is identical to the former `-draft` method.
 Basis: DEC-04, approved by the researcher on 2026-11-30 (= engine Phase A §7-A4): a change is substantive when the
 normalised text hash differs, unless verbatim diff evidence shows that only whitespace or punctuation changed.
-The format-only classes are a parameter, frozen after RG04. Pure standard library; no engine dependency.
+The format-only classes are the DEC-04 defaults, frozen with the method version. Pure standard library; no engine dependency.
 
   normalize(t)   NFC -> CRLF/CR to LF -> trim leading/trailing whitespace (definition below)
   item_hash(t)   SHA-256 hex of UTF-8 bytes of normalize(t)
@@ -30,7 +34,8 @@ import difflib
 import hashlib
 import unicodedata
 
-METHOD_ID = "SMPF-ITEMHASH-1-draft"
+METHOD_ID = "SMPF-ITEMHASH-1"
+LEGACY_DRAFT_METHOD_ID = "SMPF-ITEMHASH-1-draft"  # identifier of runs, exchanges and ZIPs made before the freeze
 CLASSES = ("whitespace", "punctuation")
 DEFAULT_FORMAT_ONLY_CLASSES = ("whitespace", "punctuation")  # DEC-04 as approved; narrow only by researcher decision
 

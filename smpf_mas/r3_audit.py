@@ -295,7 +295,7 @@ def _strength(rel) -> int | None:
 
 
 def version_of(text: str) -> str | None:
-    """Item version used in the audit records: the SMPF-ITEMHASH-1-draft hash of the item text (DEC-04)."""
+    """Item version used in the audit records: the SMPF-ITEMHASH-1 hash of the item text (DEC-04)."""
     try:
         return itemhash.item_hash(text)
     except Exception:  # noqa: BLE001 - empty text has no version

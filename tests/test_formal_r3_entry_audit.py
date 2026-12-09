@@ -100,7 +100,14 @@ class _FormalHelpers:
 
 
 class FormalR3EntryAudit(_FormalHelpers, TmpCase):
+    """The P4 audit of the entry points while the engine's item-hash method is a DRAFT. Since the 2026-12-09 method
+    freeze (RD-R3-ITEMHASH-FREEZE-20261209) the shipped METHOD_ID is frozen, so this class puts the legacy draft id
+    back inside the test process only; it keeps proving V-06 (a draft method is refused in FORMAL)."""
+
     def test_every_simulated_entry_point_is_refused_on_a_formal_r3_run(self):
+        patcher = mock.patch.object(itemhash, "METHOD_ID", itemhash.LEGACY_DRAFT_METHOD_ID)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         folder = self.folder()
 
         def tag_one_dr(task, out):  # fixtures (as in tests/test_r3_c.py and test_r3_b6.py): UR01 flagged for review

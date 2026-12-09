@@ -25,7 +25,7 @@ class ItemHashVectors(unittest.TestCase):
                 self.assertEqual(ev["previous_item_hash"], v["expected_previous_item_hash"])
                 self.assertEqual(ev["item_hash"], v["expected_item_hash"])
                 self.assertEqual(ev["classification"], v["expected_classification"])
-                self.assertEqual(ev["method_id"], "SMPF-ITEMHASH-1-draft")
+                self.assertEqual(ev["method_id"], "SMPF-ITEMHASH-1")
 
     def test_error_vector_and_unknown_class(self):
         for v in VECTORS["error_vectors"]:

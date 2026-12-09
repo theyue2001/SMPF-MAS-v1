@@ -3,7 +3,7 @@
 Both conditions use ONE review record per tagged DR and category: outcome pass / conditional / block, a named reviewer,
 the reason, and for `conditional` the conditions with their responsible role and due point. It answers the safety
 question only; it carries no analysis instruction and never changes an answer. The review is bound to the DR's text
-(SMPF-ITEMHASH-1-draft): a changed DR text makes it stale.
+(SMPF-ITEMHASH-1): a changed DR text makes it stale.
 
 Where the runs wait (WAITING_SAFETY_REVIEW, not a human analysis review and not a revision):
   B1  at G4, before the G4 check

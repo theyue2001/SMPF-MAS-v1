@@ -3,7 +3,7 @@
 Engine 0.16.0, development (RD-R3-SHEET-20261130: B4 approved; A7 simulated consensus; A3 Step-5 timing). Rules:
 common analysis rules R09 and Step 5 / Step 10 (v0.5-R3), D03, A rule "Step5 UR / Step10 SOC pause for user
 consensus", exchange format R3-ext-0.2-draft (DEC-01) X01-X04 and its program-level rules V-01..V-07, V-13, V-18,
-V-19, V-23, item hash SMPF-ITEMHASH-1-draft (DEC-04).
+V-19, V-23, item hash SMPF-ITEMHASH-1 (DEC-04; frozen 2026-12-09, old runs: -draft).
 
 * The same group of target users discusses each anonymous, version-locked item and reaches ONE consensus integer; the
   researcher only enters and confirms it. No AI candidate, no average of individual scores, no simulated formal
