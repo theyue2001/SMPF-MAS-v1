@@ -173,3 +173,5 @@ v0.10 資料包是不可修改的鐵則（研究者 2026-11-09 指示：「這�
 | 2026-12-09 | R3-DELEGATED-REMAINING-20261209 | 研究者委派剩餘決定：候選規則 v3 不改隨版本凍結；D03 錨點原樣採用；SOC 權重暫定 1/3 各（正式前可改，A／B1 相同）；RG01–RG10 已於驗收文件記為全部 PASS（先前「未測」為舊文字，已更正）；項目 6、10、11 需真人／倫理單位，未完成。DEVELOPMENT，allow_formal_run=false。 |
 
 | 2026-12-09 | R3-DELEGATED-EVAL-TECH-20261209 | 研究者全權授權：評估協定的技術性規則（IQR 線性內插、小數位 2／1、分母為有效評分、無法判定另列、配對差異方向 B1−A、至少 10 位完整配對）已決定並記於結案報告第 12 節；題文與錨點、專家資格與招募、倫理、共同需求基準、網站實測未決。DEVELOPMENT，allow_formal_run=false。 |
+
+| 2026-12-09 | R3-FORMAL-START-INTENT-20261209 | 研究者聲明「引擎標記可以開了，不管了」：同意日後開始正式實驗。工程紀錄：引擎沒有全域標記可開（freeze.py 將 frozen／formal_start_authorized 固定為 false，設計上只由人簽核）；切換點是每個正式 run 的設定（evaluation_mode FORMAL、formal_evaluation true、technical_freeze 紀錄、簽名的 SOC 權重），建立 run 時由引擎檢查。尚未建立正式設定：正式案例未選（D09）、第 6／10／11 項待補。此聲明不改任何引擎或設定。 |
