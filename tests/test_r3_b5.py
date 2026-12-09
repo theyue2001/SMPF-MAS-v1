@@ -333,12 +333,16 @@ class AuditRecordAndParameters(unittest.TestCase):
         self.assertTrue(r3_audit.param_problems({"deep_review_strengths": [4]}))
         self.assertTrue(any("r3_candidate_params" in p for p in rules_r3.config_problems(
             r3cfg(r3_candidate_params={"unknown": True}))))
-        formal = rules_r3.config_problems(r3cfg(evaluation_mode="FORMAL"))
+        from unittest import mock  # RD-R3-RULESET-FREEZE-20261209: shipped status is frozen; the refusal is unchanged
+        self.assertEqual(r3_audit.RULESET_STATUS, "frozen")
+        with mock.patch.object(r3_audit, "RULESET_STATUS", "candidate_pending_RG"):
+            formal = rules_r3.config_problems(r3cfg(evaluation_mode="FORMAL"))
         self.assertTrue(any("candidate rules" in p and "FORMAL" in p for p in formal))
+        self.assertFalse(any("candidate rules" in p for p in rules_r3.config_problems(r3cfg(evaluation_mode="FORMAL"))))
         self.assertEqual(rules_r3.config_problems({"r3_candidate_params": {}}),
                          ["r3_candidate_params belongs to rule_revision R3"])
         rec = r3_audit.ruleset_record(r3cfg(r3_candidate_params={"deep_review_strengths": [9]}))
-        self.assertEqual((rec["status"], rec["overridden"]), ("candidate_pending_RG", ["deep_review_strengths"]))
+        self.assertEqual((rec["status"], rec["overridden"]), (r3_audit.RULESET_STATUS, ["deep_review_strengths"]))
 
 
 class ContractAndPrompt(unittest.TestCase):
@@ -456,7 +460,7 @@ class Flows(TmpCase):
         self.assertEqual((st["status"], st["phase"]), ("waiting_user_rating", "G2"))
         g1 = run.ctx.memory.get("human", case.case_id, "gate/G1/report")
         rules = g1["summary"]["r3_candidate_rules"]
-        self.assertEqual((rules["ruleset_id"], rules["status"]), (r3_audit.RULESET_ID, "candidate_pending_RG"))
+        self.assertEqual((rules["ruleset_id"], rules["status"]), (r3_audit.RULESET_ID, r3_audit.RULESET_STATUS))
         self.assertEqual(self.b1_codes(g1), [])
         self.assertTrue(any(e["event_type"] == "r3_candidate_rules" for e in self.events(run)))
         packets = [read_json(p / "task.json") for p in (run.run_dir / "agent_tasks").iterdir()]
