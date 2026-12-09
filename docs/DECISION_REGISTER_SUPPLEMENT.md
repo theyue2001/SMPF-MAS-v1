@@ -170,4 +170,4 @@ v0.10 資料包是不可修改的鐵則（研究者 2026-11-09 指示：「這�
 - R3 規則：`smpf_mas/r3_audit.py`（R01–R03、R05–R08）、`r3_lifecycle.py`（R04、R10、D04）、`consensus.py`（R09）、`safety_review.py`（R08 共用覆核）。
 - 判準是候選規則 `R3-CANDIDATE-RULES-v0`，待 RG 補測後由研究者凍結。
 
-| 2026-12-09 | R3-DELEGATED-REMAINING-20261209 | 研究者委派剩餘決定：候選規則 v3 不改隨版本凍結；D03 錨點原樣採用；SOC 權重暫定 1/3 各（正式前可改，A／B1 相同）；RG01–RG10 未測；項目 6、10、11 需真人／倫理單位，未完成。DEVELOPMENT，allow_formal_run=false。 |
+| 2026-12-09 | R3-DELEGATED-REMAINING-20261209 | 研究者委派剩餘決定：候選規則 v3 不改隨版本凍結；D03 錨點原樣採用；SOC 權重暫定 1/3 各（正式前可改，A／B1 相同）；RG01–RG10 已於驗收文件記為全部 PASS（先前「未測」為舊文字，已更正）；項目 6、10、11 需真人／倫理單位，未完成。DEVELOPMENT，allow_formal_run=false。 |
