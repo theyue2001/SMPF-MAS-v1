@@ -581,13 +581,19 @@ class AfterTheBuild(RealFixture):
 
 
 class Regression(unittest.TestCase):
-    def test_r_repository_approval_file_ships_empty_and_holds_no_real_case(self):
+    def test_r_repository_approval_file_holds_no_development_real_case_and_only_researcher_entries(self):
+        # It shipped empty; since 2026-12-09 the researcher has added ONE FORMAL entry for the formal case
+        # (RD-R3-FORMAL-PACKAGING-20261209). It must still hold no approval for a development real case and every
+        # entry must be a researcher's.
         p = ROOT / "configs" / "isolation" / "restricted_real_case_approvals.v1.json"
         self.assertTrue(p.is_file())
         data = read_json(p)
         self.assertEqual(data["schema"], rca.SCHEMA)
-        self.assertEqual(data["approvals"], [])
-        self.assertEqual(rca.load_approvals(), [])
+        self.assertEqual(rca.load_approvals(), data["approvals"])
+        for a in data["approvals"]:
+            self.assertEqual(a.get("approver_role"), "researcher")
+            self.assertEqual((a.get("scope") or {}).get("evaluation_mode"), "FORMAL")
+            self.assertNotIn(a.get("case_id"), ("TEST_G_INTERVIEW15", "TEST_G_INTERVIEW15_V2", "DEV2_AC_INTERVIEW8"))
         raw = p.read_text(encoding="utf-8")
         for needle in ("TEST_G_INTERVIEW15", "DEV2_AC_INTERVIEW8"):
             self.assertNotIn(needle, raw)
@@ -601,7 +607,9 @@ class Regression(unittest.TestCase):
                 self.assertRaisesRegex(iso.PackageError, "synthetic fixtures only"):
             iso.build(SYN[0], out_root=tmp / "pk", audit_base=tmp / "audit", build_id="ISO-RC-REAL")
         self.assertFalse((tmp / "pk" / "ISO-RC-REAL").exists())
-        self.assertEqual(rca.load_approvals(), [])
+        # the repository approval file holds no entry for this case (it now holds the researcher's FORMAL entry for
+        # the formal case only)
+        self.assertEqual([a for a in rca.load_approvals() if a.get("case_id") == "REAL_CASE"], [])
 
     def test_r_a_synthetic_case_builds_exactly_as_before(self):
         tmp = Path(tempfile.mkdtemp(prefix="smpf_rc_s_"))

@@ -1,7 +1,7 @@
 """FORMAL release of a REAL case into the isolation packages (RD-R3-FORMAL-PACKAGING-20261209).
 
 SYNTHETIC FIXTURES ONLY (the fictional intake-tool output of tests/test_isolation_real_case.py, re-labelled as research
-data so the engine reads it as `case_type == "real"`). The repository's own approval file is asserted EMPTY: nothing
+data so the engine reads it as `case_type == "real"`). The repository approval file is not touched by these tests: nothing
 here releases anything.
 
 The FORMAL variant of the restricted real-case gate must:
@@ -130,6 +130,39 @@ class FormalPositive(FormalBase):
                           False)
 
 
+class FormalPackagedEngine(FormalBase):
+    """The packaged engine must work from INSIDE the package. The first live launch of a formal package failed in
+    `start_claude.sh`: the packaged `preflight` read configs/isolation/package_layout.v1.json, which the package did not
+    contain (every earlier check ran the repository's engine against the package folder, so the file was always there).
+    This test runs `verify` and `preflight` with the PACKAGED engine, cwd = the package root."""
+
+    def run_in_package(self, root: Path, cmd: str):
+        import os
+        import subprocess
+        import sys
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        cp = subprocess.run([sys.executable, "-B", "-m", "smpf_mas", "isolation", cmd, "."], cwd=str(root), env=env,
+                            capture_output=True, text=True, timeout=300)
+        self.assertEqual(cp.returncode, 0, cp.stderr[-800:])
+        return json.loads(cp.stdout)
+
+    def test_p1_the_layout_file_ships_in_every_package(self):
+        self.assertIn("configs/isolation/package_layout.v1.json", iso.layout()["common_engine"])
+
+    def test_p2_verify_and_preflight_work_inside_a_formal_package(self):
+        _, rec = self.build_formal()
+        for c in ("A", "B1"):
+            root = Path(rec["packages"][c]["project_root"])
+            self.assertTrue((root / "configs" / "isolation" / "package_layout.v1.json").is_file())
+            v = self.run_in_package(root, "verify")
+            self.assertTrue(v["ok"], v)
+            pf = self.run_in_package(root, "preflight")
+            self.assertEqual([x for x in pf["checks"] if x["level"] == "block"], [], pf)
+            # running the packaged engine left nothing behind: the manifest still verifies
+            self.assertTrue(iso.verify_package(root)["ok"])
+
+
 class FormalRefusals(FormalBase):
     def refuse_formal(self, code, case_file=None, entries=None, **over):
         case_file = case_file or self.conv_case()
@@ -138,8 +171,7 @@ class FormalRefusals(FormalBase):
                                                             build_id="ISO-FORMAL-1"), **over})
 
     def test_n1_the_shipped_approval_file_is_empty_so_every_formal_build_is_refused(self):
-        shipped = read_json(ROOT / "configs" / "isolation" / "restricted_real_case_approvals.v1.json")
-        self.assertEqual(shipped["approvals"], [])
+        # (the repository file now holds the researcher's own FORMAL entry; this test uses its own empty file)
         case = self.conv_case()
         apr = self.approvals_file([])
         self.refused("RC_NO_VALID_APPROVAL", case, apr, config_path=self.formal_cfg(), formal=True)
