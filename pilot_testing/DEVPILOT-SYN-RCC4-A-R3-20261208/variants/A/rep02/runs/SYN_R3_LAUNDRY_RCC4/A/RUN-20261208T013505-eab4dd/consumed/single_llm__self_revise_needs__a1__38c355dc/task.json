@@ -1,0 +1,2742 @@
+{
+  "task_id": "single_llm__self_revise_needs__a1__38c355dc",
+  "subagent": "smpf-single-llm",
+  "agent_id": "single_llm",
+  "task": "self_revise_needs",
+  "case_id": "SYN_R3_LAUNDRY_RCC4",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-12-08T01:55:24.843+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "single_llm/self_revise_needs@v3+r0107+r0108+r01010+gov2+gov3+r3+260d44ddf4",
+  "instructions": "# SMPF–MAS common constraints (prompt v3.1: rule 10 added, ENG-R3-QUOTE)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n9. Language: write every free-text field (need and requirement text, notes, rationales, uncertainties, conflict descriptions) in the language of the evidence texts you were given (Traditional Chinese for Traditional-Chinese evidence), even when revision notes, reviewer comments or these instructions are in another language. Evidence IDs, enum values and JSON keys stay exactly as the schema defines them.\n10. Quotation marks (ENG-R3-QUOTE): put words inside quotation marks (「」, \"\", “”) ONLY when they are copied character-for-character from one evidence text in the input, and then cite that evidence's `evidence_id`. A paraphrase, summary, or reworded sentence must be written WITHOUT quotation marks, even when it closely follows the evidence. If you cannot copy the exact words, do not quote. This applies to every free-text field, including rationales, revision notes, conflicts and uncertainties.\n\n\n# Task: self_revise_needs\nCondition A only (engine 0.18.0, R3 B6). Revise your own stage-1 output after your self-check (A rule step 4). `inputs.previous_output` is the current version; `inputs.issues` lists every problem to fix (engine findings and your own self-check findings, each with an `issue_key`); `inputs.revision_scope` names the items you may change (`allowed_items`, `ALL` = the whole output) and their `dependent_items`. Return the COMPLETE stage-1 output (every key of the output contract) with only these problems fixed: copy every other UR, record and field exactly as in `previous_output`. If fixing a problem needs a change to an item outside the scope, list it in `scope_expansion_requests` [{`item_id`, `reason`, `dependency_impact`}] and then you may change it; an unlisted change outside the scope is refused by the program and the round counts as no progress. Fix only from the supplied evidence: never invent evidence, quotations or participants, never drop a need to make a problem disappear, never merge or split to change the number of URs. If a problem cannot be fixed from the evidence, leave the item as it is (or mark it `needs_review` / abstain) and say why. `revision_log`: one entry per issue `{issue_key, applied, note}`.\n\n# Stage task being revised: structure_needs\nForm atomic user-need (UR) candidates from the evidence and context summary. A UR states a USER NEED (the WHAT): the outcome, control, understanding or feeling the evidence shows the user needs, written from the user's side and at the level the evidence supports (SOP example: evidence \"do not want frequent reminders at night\" -> UR \"can control bedtime reminder frequency\"). Do not write a UR as a design requirement (the HOW): no specific UI element, mechanism, parameter value or implementation (for example a button, a fixed cap, a preview screen). Design requirements are produced only in Stage 2 through QFD (SOP 02: URs are WHATs, DRs are HOWs). When a participant proposes a concrete solution, state the need it expresses as the UR and keep the proposed solution in `ambiguity_note` as \"solution idea for Stage 2: ...\"; do not broaden it into a deeper need the evidence does not state. Context-dependent preferences: when evidence from different contexts points in different directions, do not merge the opposite preferences into one UR and do not drop either side; keep the context in each UR's text and evidence and report the tension in `conflicts`. Each UR: `need_id` (UR01, UR02, ...), short `text`, one primary `experience_level` (visceral / behavioral / reflective) and one primary `design_category` (form / function / use / emotion), optional secondary tags (never repeating the primary), `evidence_ids` (at least one), `importance: null` (importance is supplied by researchers, never by you), `ambiguity_note`, `status`. Do not assume visceral=form, behavioral=function/use or reflective=emotion. Review duplicates, compound and conflicting needs and record every merge or split in `dedup_review` (`performed: true`). Classification stability: if the evidence leaves another PRIMARY `experience_level` or `design_category` plausible for a UR, list that UR in `classification_review` with each alternative and the reason; the engine then routes the UR to human review (`needs_review`). Do not hide a plausible alternative only in `ambiguity_note`. If no UR has a plausible alternative primary classification, return `classification_review: []`.\nRound-1 rules (prompt v6, engine 0.5.2 candidate; shared by every condition). (a) Psychological-support content: when an excerpt states a psychological or affective state (stress, worry, low mood, self-doubt, loss of motivation, feeling alone, wanting reassurance), do not cite it only as support for a functional UR; express the need it states at the level the excerpt supports (its own UR, or explicitly in the text of the UR that cites it). Never infer a state the excerpt does not state. (b) Opposite preferences of different participants (one wants X, another the opposite, e.g. pressure versus no pressure) go into `conflicts` with both evidence IDs, also within one context. (c) Atomic URs: if one UR text joins two requests supported by different excerpts that could be met separately, split it and record the split in `dedup_review`, or report why not in `uncertainties`. Never merge or split only to change the number of URs. (d) Classification: decide each primary level and category from the SOP definitions applied to the cited evidence, not from the usual pairing; a UR that describes the user's own behaviour or wellbeing outcome (rather than something the product does or how it is used) must be checked against the SOP definition of `function` and listed in `classification_review` when another primary category is plausible.\n\n# Method SOP (02_SMPF_Method_Rules)\n# 01｜雙層使用者需求分類 SOP（G1）\n\n## 第一層：使用者經驗層次\n- 本能層（visceral）：直接感官刺激、初步感受與立即性的感知需求，如燈光刺眼、聲音擾人。\n- 行為層（behavioral）：操作流程、行動、效率、控制與執行任務的需求，如睡前容易操作、可停止提醒。\n- 反思層（reflective）：認知評價、自我認同、價值、心理安定與意義相關需求，如希望理解 AI 建議對自身目標的意義。\n\n## 第二層：設計關注面向\n- 造形（form）：外觀、視覺呈現、色彩、材質、形體、感官形式及直接感知的設計表現。\n- 功能（function）：系統或產品需提供的功能／處理能力；關注產品「能做什麼」。\n- 使用（use）：介面流程、操作方式、可近性、控制、例外處理與互動情境；關注「如何使用」。\n- 情感（emotion）：安心感、陪伴互動、個人價值、動機、支持體驗；關注「怎樣的心理感受」。\n\n## 判斷順序\n1. 對每份可使用的 Evidence 建立 ID、來源與情境；未授權或可識別的原始資料先阻擋。\n2. 摘錄原始使用者表述；允許有充分證據的隱性需求推論，另記理由，不把推論當使用者原話。\n3. 提出一筆原子化的 UR 候選（可被單獨評估，不在同一筆混合多個互不相干的訴求）。\n4. 依使用者「經驗內容」指定第一層主類別；依「轉譯成設計時的關注內容」指定第二層主類別。\n5. 主分類各一；必要時另外留次分類，但同一需求不因多標籤自動重複加權。\n6. 跨類或證據不足時標記 needs_review 或 abstain，不自動發明新證據。\n7. 比對語義重複、複合與衝突需求，保留原證據對照，再進入 UR 重要度評分。\n\n## 類別間最常見的判斷邊界\n- 行為層 vs 情感面向：前者是第一層「經驗種類」，後者是第二層「設計關注」，可交叉；不存在固定一對一配對。\n- 功能 vs 使用：有無提供特定能力屬功能；流程、操作、可拒絕及恢復路徑屬使用。\n- 造形 vs 情感：對色彩與材質的直接感知屬造形；長期的安心、價值與認同偏向情感。\n- 不得預設「本能=造形、行為=功能／使用、反思=情感」為唯一組合；需依證據主軸判斷。\n\n## 示意（非六組歷史案例的原始事實）\n原始證據「晚上不想被頻繁的提醒打斷」→ 候選 UR「可控制睡前提醒頻率」→ 第一層：行為、第二層：使用。若無此類實際 Evidence，系統不得把示例自行加入真實案例。\n\n## G1 必要輸出\nUR ID、精簡描述、雙層主分類、可選的次分類、原 Evidence ID、來源定位、缺漏／衝突狀態、人工覆核標記。\n\n\n## R3 現行操作\nR01–R04：允許有證據的自主推論及單人需求；雙層分類保留；無固定UR數上限；記錄子面向、證據極性與人數追溯。 詳見00_兩組共同分析規則_R3.md。\n\n\n# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they differ from the role specification or SOP above, these rules take precedence.\nThis run follows the researcher's handbook v0.10.7 as amended by v0.10.8. Formulas, the four stages, the four gates, the seven agents and the three rankings are unchanged. Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no minimum (never pad). Never merge, drop or split anything only to meet a limit, never drop a need because of low frequency or an unapproved importance, and never imagine missing evidence. When a limit cannot be met by reasonable integration, keep everything, say so, and leave the decision to the researcher (the engine escalates it). Anchors marked candidate are not validated: do not call them official rules.\n\nProcedure for G1 (G1-01 evidence and completeness, G1-02 integration, G1-03 two-layer classification, G1-04 quantity and exceptions):\n1. Candidates first. Extract every candidate user need from the evidence into `candidate_needs` (`candidate_id` C01, C02, ...; short `text`; its own `evidence_ids`). One candidate per distinct need an excerpt expresses; also keep low-frequency needs with a high impact.\n2. Integrate a candidate with others into one formal UR only when they share the same core purpose, the same use context and the same expected result, and the formal UR keeps every candidate's information (its differences, evidence, two-layer classification and how it would translate into design). Semantic similarity alone is not enough; if integration would lose important information, do not integrate. Never integrate to reach any number.\n3. For every candidate set `disposition` and `formal_need_ids`: `kept` (became one formal UR on its own), `merged` (joined with other candidates in one formal UR), `split` (its content went into two or more formal URs), `not_carried` (in no formal UR; `formal_need_ids: []`). Use `not_carried` only when the candidate is not a user need (for example a pure solution idea whose need another UR already states) or lies outside the stated research scope, and give the `reason`; never for low frequency, importance or the limit. `reason` explains every merged, split or not_carried disposition (null for kept). A person reviews every not_carried candidate.\n4. A formal UR cites the evidence of every candidate it was formed from. For a split candidate every evidence item lands in at least one part.\n5. `ur_details`: one entry per formal UR. `support_type`: `direct` (a user states the need), `inferred` (a reasonable inference from what users said or did; say why in `support_note`), `insufficient` (the evidence is too thin: keep the UR, mark it, never fill the gap; a person decides). `integration_note`: whenever a UR joins two or more candidates, state the shared core purpose, context and expected result; otherwise null. `sub_aspects` (optional, engine 0.9.1): when one UR keeps two or more parts that must be checked separately downstream (for example a directly stated part and an inferred part), list each part with `aspect_id` (`<UR id>-A`, `-B`, ...), a short `text`, its own `support_type` and its own `evidence_ids` (a subset of the UR's evidence). The UR's `support_type` is the strongest of its parts; a direct UR never stands for a part that is only inferred. Leave `sub_aspects` out for a single-aspect UR.\n6. Decide the primary two-layer classification of every formal UR again from all its evidence after integration.\n7. Limit: handbook v0.10.8 has no UR count limit; set `limit_note: null`. Never use an unapproved importance to decide what to keep (importance is assessed only after G1).\n8. Keep `dedup_review` consistent with `candidate_needs`: record each merge and split there too (`from` = candidate ids, `into` = formal UR ids).\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nG1 under handbook v0.10.8:\n1. Evidence audit (`evidence_audit`): one entry for EVERY evidence ID in `inputs.handbook_v0108.audit_every_evidence_id` (every authorised item, also the research team's form clues): `evidence_id`; `status` = `generates_new_ur` (the item is the origin of a UR), `supports_existing_ur` (it adds support to a UR another item originated), `context_only` (situation, background, use context: no user need), `out_of_scope` (outside the stated research scope), `needs_human_review` (you cannot decide whether it states a user need); `need_ids` = the URs it generates or supports ([] otherwise); `reason` = why (REQUIRED for context_only, out_of_scope and needs_human_review: say why this item produced no UR; may be null otherwise); `psychological_support_signal` = true when the excerpt states a psychological or affective state or need (stress, worry, fear, frustration, low mood, wanting reassurance, feeling of control, trust), else false. Every UR has at least one `generates_new_ur` item, and a UR's `evidence_ids` and the audit agree both ways.\n2. Low-frequency needs: a need stated by one participant is kept when it matters, in particular a psychological-support need. Never mark an item with a psychological-support signal `context_only` or `out_of_scope` just because nobody else said it; if you are unsure, use `needs_human_review`.\n3. Merge candidates into one UR only when their core purposes and meanings genuinely overlap (same core purpose, same use context, same expected result) and nothing is lost; semantic closeness alone is not enough. With no count limit there is never a reason to merge for size.\n4. For every formal UR, `ur_details` additionally has: `classification_rationale` = {`experience_level`: why visceral / behavioral / reflective follows from the cited evidence under the SOP definition, `design_category`: why form / function / use / emotion follows}; `justification` = the evidence-based reason this is a user need (which evidence, what it shows), in one or two sentences.\n5. `limit_note`: null (there is no limit).\n\n# Handbook v0.10.10-dev rules R01-R14 (researcher instruction 2026-11-22, RD-V01010-20261122). They add to the rules above; no formula, anchor, weight or threshold changes, and there is no limit on the number of URs or DRs.\nNever invent interview statements, technical performance, measurable targets, user outcomes, ratings or approvals. Keep four kinds of evidence apart: (A) evidence of a genuine user need, (B) evidence for the proposed design mechanism, (C) technical feasibility, (D) actual effectiveness. A reasonable DR candidate may stay although its implementation is untested; label the untested part as an assumption, and never classify that alone as a failure of requirement coverage. When the need itself is ambiguous or the design inference is unsupported, say UNCERTAIN or NEEDS_REVIEW. There is no limit on the number of URs or DRs and no minimum.\n\nR01 - split a compound UR when it holds several INDEPENDENTLY satisfiable objectives; each child keeps its evidence IDs, a parent link and the two-level classification (visceral / behavioral / reflective x form / function / use / emotion). The same evidence may support several genuinely independent URs, but a synonym of an existing UR is never added as a new UR (check duplicate wording and double counting). When a split is uncertain, keep one UR and record a reviewable candidate instead of inventing independent needs. A merge or split changes k and the relation values: they are re-assessed independently, never copied, divided, averaged or summed from the parent.\n\n# R3 candidate rules v2 (R3-CANDIDATE-RULES-v2, RD-R3-B12C-S-20261203, RD-R3-B12C-TERM-20261203). They add to the v1 rules above and take precedence where they differ; no formula, scale, weight, ranking or permission changes.\nv2 (both conditions). Registered core-need criteria, their examples (`includes` / `excludes`), a researcher's criterion clarification and every decision are classification aids or decisions, never evidence: never cite a criterion ID, a clarification ID or any decision ID as evidence, and never write their wording into a UR unless the original evidence itself says it.\n\nv2 adds R-8 (evidence fidelity of the UR text). For every UR in `ur_details[]`, and for every sub-aspect in `sub_aspects[]`, write `r3_text_map`: the text cut into consecutive segments that, joined in order, give back exactly the UR (or sub-aspect) text (white space and punctuation aside). Every substantive part of the text is in a segment; nothing is left out. Each segment is one of:\n1. `supported`: `evidence_id` = an authorised Evidence ID the UR (sub-aspect) itself cites, and `quote` = a verbatim part of that evidence's text that says this. A correct quote is necessary, not sufficient: the checker judges whether the evidence really supports the segment. If it only partly does, narrow the text to what the evidence says, or mark the segment `inferred`.\n2. `inferred`: `basis` = your reasoning from the evidence (`basis_evidence_ids` the evidence it starts from). A UR or sub-aspect with an `inferred` segment is never `support_type: direct`.\n3. `connective`: joining or formatting words with no claim of their own (e.g. 「並」「時」); the checker confirms they contain no claim.\n4. `design_inference`: only a segment the researcher authorised as a labelled design inference (`inputs.design_inference_authorizations`, condition B1); never use it otherwise. The support type is then not `direct`.\nLeave `evidence_id` / `quote` null for kinds other than `supported` and `basis` null for kinds other than `inferred`.\n\nCore status (R06) with registered criteria: the criteria (with their `includes` / `excludes` examples and their usage note) decide only whether a UR is core. Their wording is not evidence. If a UR seems core only because the criterion wording says more than the evidence (for example the evidence says the user \"wants to know\", the criterion mentions \"finding it\"), keep the UR text to what the evidence says and judge the core status against the criteria; if you cannot tell, say `undetermined`. In condition B1 a researcher's clarification of a criterion (`inputs.criterion_clarifications`) may be the basis of a core status: `basis: registered_criterion_clarified`, `criterion_ids` = the clarified criteria, `clarification_ids` = the clarifications you rely on.\n\n# R3 candidate rules v3 (R3-CANDIDATE-RULES-v3, RD-R3-D17-20261203: the D-17 consolidated review). They add to the v1 and v2 rules above and take precedence where they differ; no formula, scale, weight, ranking or permission changes.\nv3 (both conditions). A claim judged unsupported stays unsupported in any wording: rewording, a synonym or a new segment label does not clear it. Counterevidence is never dropped silently.\n\nv3: every `inferred` segment is also judged by the checker: is the inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry? An inference judged not reasonable must be narrowed like a partly supported segment.\n\n# R3 common analysis rules R01-R03, R05-R08 (experiment 2 control v0.5-R3 / handbook v0.11 R3, RD-R3-SHEET-20261130). They add to the rules above and take precedence where they differ; no formula, scale, weight or threshold changes. Importance k and SOC ratings come only from the users' consensus (R09); never propose them.\nR3 (both conditions). Evidence roles (R01): every judgement you make about a UR or DR names the role each cited evidence item plays for THAT judgement, in `evidence_links` = [{`target_id` (the UR or DR id), `evidence_id`, `role`, `rationale`}]. Roles: `direct_support` (the excerpt states it), `indirect_support` (the excerpt supports it through an explicit, recorded inference), `counterevidence` (the excerpt contradicts it, states an opposite preference or a risk), `context` (situation or background only), `uncertain` (you cannot tell). The same excerpt may play different roles for different judgements, but exactly one role per (target, evidence) pair. A target's `evidence_ids` hold its support only (`direct_support` / `indirect_support`) and each of them has a link; counterevidence, context and uncertain items are listed in `evidence_links` only, never in `evidence_ids`. Never mix support and counterevidence, never rewrite an excerpt, never present a summary as a quotation. Counterevidence is not a penalty and does not by itself remove a UR or DR: connect it to what it affects. Importance k and SOC ratings come only from the users' consensus (R09): never propose, estimate or mention a number for them. Counts of participants are computed by the engine from the evidence; do not count or state them yourself.\n\nR3 stage 1 (R01-R03, R06):\n1. `evidence_links` for every formal UR: one link per cited evidence item (support role), plus any counterevidence (an opposite preference or contradicting statement of another participant) and context items you used. Silence is never counterevidence.\n2. R02: an explicit need of a single participant within the research scope is a valid UR; say so honestly in the text and notes, never as everyone's view. Keep opposite preferences as separate URs or as counterevidence; never drop one because fewer people said it. A need whose meaning is unclear or whose evidence is insufficient stays a candidate (`needs_review` / abstain) and does not enter the valid set. Distinguish inference from direct statement (`ur_details[].support_type`, `justification`).\n3. R03: no UR count limit and no merging to save space. Merge only when meaning and expected result are the same; a merged UR keeps the evidence of every source and lists each merged part in `ur_details[].sub_aspects` with its evidence. Split independently assessable sub-needs. Every candidate stays traceable in `candidate_needs`: `disposition` `kept` / `merged` / `split` / `not_carried` / `out_of_scope`, and `reason` is REQUIRED for `not_carried` and `out_of_scope` (a need outside the scope is recorded with its reason, it does not disappear).\n4. R06 core needs (candidate criteria): `ur_details[].core_need` = {`is_core`, `basis`, `rationale`}. `is_core: true` only with a basis `research_goal` (the stated research goal says it cannot be left out), `evidence_indispensable` (the evidence states it is indispensable) or `task_or_support_fails` (without it the main use task or the expected psychological support cannot work); `is_core: false` with basis `not_core`; `is_core: null` with basis `undetermined` when you cannot decide (the engine then treats it as core and asks for clarification). Never decide core status from how often a need was mentioned, and never from an importance value.\n4a. Registered core-need criteria (C-1b): when `inputs.r3.core_need_criteria` is present, the researcher registered them before the run and both conditions get the same list. Decide core status ONLY by them: `is_core: true` with basis `registered_criterion` and `criterion_ids` naming every criterion that applies (say how the need meets it); `is_core: false` with basis `not_core` when no criterion applies (say so); `is_core: null` with basis `undetermined` only when you cannot tell whether a criterion applies (name the criterion and what is missing). The other core bases are not used then.\n4b. Price and cost (Q1 (a), researcher's choice): a statement that only asks for something to be free, cheap or low-cost is a project constraint, not a user need. Record it in `candidate_needs` with disposition `out_of_scope` and a reason; it does not become a UR. A need that also states a use problem keeps that problem as the UR, without the price.\n5. A return bound to a revision scope (R04; condition B1, `inputs.revision_scope` present): `inputs.previous_output` is the bound base and the revision notes name the problems. Return the COMPLETE stage-1 output with only these problems fixed: change only the URs in `revision_scope.allowed_items` (`ALL` = the whole output) and, where a fix needs it, `dependent_items`; copy every other UR with its details, evidence links and candidate trace exactly as in `previous_output` (same `need_id`, no renumbering). `not_adopted_items` were changed outside the scope in an earlier answer and that change was not adopted: copy them exactly as in `previous_output`. If a fix needs a change outside the scope, do not make it: list the item in `scope_expansion_requests` [{`item_id`, `reason`, `dependency_impact`}] and a person decides. A change outside the scope is never adopted and the output comes back again.",
+  "revision_notes": [],
+  "inputs": {
+    "evidence": [
+      {
+        "evidence_id": "E01",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX01",
+        "text": "每次下去都沒有空的機器，白跑一趟，我想在家就知道哪一台空著。"
+      },
+      {
+        "evidence_id": "E02",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "我都要猜什麼時候洗好，常常衣服放太久才去拿，有一次都悶出味道了。"
+      },
+      {
+        "evidence_id": "E03",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "我想知道洗完了沒、還剩多久，還有如果有人把我的衣服拿出來放旁邊，我也想知道。"
+      },
+      {
+        "evidence_id": "E04",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "我坐輪椅，烘衣機的按鈕和投幣口都太高，我自己按不到，每次都要等人幫忙。"
+      },
+      {
+        "evidence_id": "E05",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "提醒太多我會直接把通知關掉，像社區群組一天幾十則，我早就靜音了。"
+      },
+      {
+        "evidence_id": "E06",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX01",
+        "text": "洗好了用手機叫我一下就好，最好有聲音，不然我在煮飯根本不會看手機。"
+      },
+      {
+        "evidence_id": "E07",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX02",
+        "text": "晚上十點以後洗衣間的提示聲很吵，樓上的鄰居已經抗議過了。"
+      },
+      {
+        "evidence_id": "E08",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P03",
+        "context_id": "CTX01",
+        "text": "那個東西有時候怪怪的。"
+      },
+      {
+        "evidence_id": "E09",
+        "evidence_type": "observation",
+        "source_type": "observation",
+        "participant_id": "P04",
+        "context_id": "CTX01",
+        "text": "觀察：P04 在洗衣間門口等候，門口有一階台階，輪椅進出需要旁人協助開門。"
+      },
+      {
+        "evidence_id": "E10",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P05",
+        "context_id": "CTX02",
+        "text": "我不想讓別人知道我什麼時候洗衣服、洗了幾次，那樣感覺像被監視。"
+      },
+      {
+        "evidence_id": "E11",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P02",
+        "context_id": "CTX01",
+        "text": "有人洗好放著不拿，一直佔著機器，我很想知道是誰，可以直接叫他來拿。"
+      },
+      {
+        "evidence_id": "E12",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX02",
+        "text": "我想先預約時段，下班到了就一定有機器可以用。"
+      },
+      {
+        "evidence_id": "E13",
+        "evidence_type": "quote",
+        "source_type": "interview",
+        "participant_id": "P01",
+        "context_id": "CTX02",
+        "text": "如果可以先預約時段就好了，到的時候就有機器。"
+      }
+    ],
+    "context_summaries": [
+      {
+        "context_id": "CTX01",
+        "evidence_ids": [
+          "E01",
+          "E02",
+          "E03",
+          "E04",
+          "E05",
+          "E06",
+          "E08",
+          "E09",
+          "E11"
+        ],
+        "participant_ids": [
+          "P01",
+          "P02",
+          "P03",
+          "P04",
+          "P05"
+        ],
+        "summary": "情境：大樓地下室共用洗衣間（白天），活動為洗衣與烘衣。證據內容：(1) 找機器：P01 表示每次到洗衣間都沒有空的機器而白跑一趟，希望在家就能知道哪一台空著（E01）。(2) 洗衣進度與取衣：P02 表示要猜何時洗好，常常衣服放太久才去拿，曾有一次衣服悶出味道（E02）；P03 表示想知道是否洗完、還剩多久，以及若有人把自己的衣服取出放在旁邊也想知道（E03）。(3) 通知方式：P02 表示提醒太多會直接關掉通知，並以社區群組一天數十則訊息、早已靜音為例（E05）；P05 表示洗好時用手機通知即可，最好有聲音，因為煮飯時不會看手機（E06）。(4) 機器被佔用：P02 表示有人洗好後放著不拿而佔用機器，希望知道是誰以便直接叫對方來拿（E11）。(5) 無障礙：P04 表示自己坐輪椅，烘衣機的按鈕和投幣口太高，無法自行按到，每次都要等人幫忙（E04）；研究者觀察紀錄（非參與者原話）記載 P04 在洗衣間門口等候，門口有一階台階，輪椅進出需要旁人協助開門（E09）。E04 與 E09 為同一參與者的訪談與觀察兩種來源。(6) P03 另提到「那個東西有時候怪怪的。」（E08），所指對象與狀況無法由證據判定。"
+      },
+      {
+        "context_id": "CTX02",
+        "evidence_ids": [
+          "E07",
+          "E10",
+          "E12",
+          "E13"
+        ],
+        "participant_ids": [
+          "P01",
+          "P05"
+        ],
+        "summary": "情境：大樓地下室共用洗衣間（晚上十點以後），活動為洗衣與烘衣。證據內容：(1) 聲音：P01 表示晚上十點以後洗衣間的提示聲很吵，樓上鄰居已經抗議過（E07）；鄰居的抗議為 P01 轉述，鄰居本人未提供證據。(2) 預約：P01 兩度表示希望能先預約時段，到達（E12 提到下班到達）時就一定有機器可用（E12、E13）；兩筆來自同一參與者且內容高度相近。(3) 使用紀錄的可見性：P05 表示不想讓別人知道自己什麼時候洗衣服、洗了幾次，那樣感覺像被監視（E10）；E10 文字本身未提及夜間，其情境歸屬來自資料的 context_id。此情境的四筆證據僅來自兩位參與者，其中三筆來自 P01，且沒有觀察紀錄。"
+      }
+    ],
+    "need_clues": [
+      {
+        "clue_id": "CL01",
+        "evidence_ids": [
+          "E01"
+        ],
+        "text": "住戶不知道哪台機器可用，常白跑一趟"
+      },
+      {
+        "clue_id": "CL02",
+        "evidence_ids": [
+          "E02",
+          "E03"
+        ],
+        "text": "住戶不知道衣物何時洗好"
+      },
+      {
+        "clue_id": "CL03",
+        "evidence_ids": [],
+        "text": "管理委員會會議提議：在洗衣間裝攝影機，以影像辨識判斷機內是否有衣物；並在 App 放廣告增加收入（會議提議，非住戶陳述）"
+      }
+    ],
+    "classification_rules": {
+      "allow_secondary_tags": true,
+      "classification_primary_each_level": true,
+      "design_categories": [
+        "造形",
+        "功能",
+        "使用",
+        "情感"
+      ],
+      "evidence_constrained_inference": true,
+      "experience_levels": [
+        "本能層",
+        "行為層",
+        "反思層"
+      ],
+      "need_evidence_required": true,
+      "source_status": "confirmed_from_manuscript; MAS exception handling proposed",
+      "ur_fixed_cap": null
+    },
+    "handbook_v0108": {
+      "evidence_statuses": [
+        "generates_new_ur",
+        "supports_existing_ur",
+        "context_only",
+        "out_of_scope",
+        "needs_human_review"
+      ],
+      "ur_limit": null,
+      "audit_every_evidence_id": [
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+        "E07",
+        "E08",
+        "E09",
+        "E10",
+        "E11",
+        "E12",
+        "E13"
+      ]
+    },
+    "r3": {
+      "evidence_roles": [
+        "direct_support",
+        "indirect_support",
+        "counterevidence",
+        "context",
+        "uncertain"
+      ],
+      "support_roles": [
+        "direct_support",
+        "indirect_support"
+      ],
+      "core_bases": [
+        "registered_criterion",
+        "not_core",
+        "undetermined"
+      ],
+      "candidate_dispositions": [
+        "kept",
+        "merged",
+        "split",
+        "not_carried",
+        "out_of_scope"
+      ],
+      "candidate_ruleset": "R3-CANDIDATE-RULES-v3",
+      "core_need_criteria": [
+        {
+          "criterion_id": "CC01",
+          "registered_by": "researcher (relayed in the Claude Code chat by the session user; RD-R3-CORECRIT, 2026-12-02)",
+          "source": "background_scope.main_tasks[0]",
+          "statement": "缺少這項需求，住戶就無法自行完成主要任務「查看機器是否可用」"
+        },
+        {
+          "criterion_id": "CC02",
+          "registered_by": "researcher (relayed in the Claude Code chat by the session user; RD-R3-CORECRIT, 2026-12-02)",
+          "source": "background_scope.main_tasks[1]",
+          "statement": "缺少這項需求，住戶就無法自行完成主要任務「預約時段」"
+        },
+        {
+          "criterion_id": "CC03",
+          "excludes": [
+            "X1 機器是否空著、可不可以用",
+            "X2 自己的衣物被他人取出或移到別處",
+            "X3 他人衣物的狀態，或誰的衣物佔用機器",
+            "X6 對提醒次數、音量或時段的限制，例如提醒不要太多、夜間提示聲不要吵"
+          ],
+          "includes": [
+            "I1 衣物洗好或烘好時，住戶會收到通知",
+            "I2 住戶能得知自己的衣物是否已洗好或烘好，不論是被告知或自行查看",
+            "I3 住戶能得知自己的衣物大約還要多久才會洗好或烘好"
+          ],
+          "registered_by": "researcher (relayed in the Claude Code chat by the session user; RD-R3-CORECRIT 2026-12-02, revision confirmed in RD-R3-CC03, 2026-12-03)",
+          "source": "background_scope.main_tasks[2]",
+          "statement": "缺少這項需求，住戶就無法自行完成主要任務「接收洗好或烘好的通知」；住戶得知自己的衣物是否已洗好或烘好、大約還要多久，不論是由系統告知或自行查看，也屬於與這項任務相關的核心資訊需求。",
+          "usage_note": [
+            "判準與例子只用來判定一個需求是否為核心。它們是研究者定義的分類依據，不是使用者證據。",
+            "判準或例子的用語，不得因此寫進需求文字，除非原始證據本身支持（R-8）。例如證據只說「想知道洗完了沒」時，需求不得寫成「要被通知」「要顯示剩餘時間」或「提醒不要太多」。"
+          ]
+        },
+        {
+          "criterion_id": "CC04",
+          "excludes": [
+            "X1 得知是誰移動了衣物",
+            "X2 與取回無關的衣物或機器狀態，例如洗程剩餘時間、洗好或烘好的通知",
+            "X3 對移動他人衣物者的提醒、規範或處罰"
+          ],
+          "includes": [
+            "I1 住戶要能自行把自己的衣物從機器或洗衣間取走",
+            "I2 衣物被他人移動後，住戶要能找到它",
+            "I3 住戶得知自己的衣物已被他人從機器取出，或移到別處"
+          ],
+          "registered_by": "researcher (relayed in the Claude Code chat by the session user; RD-R3-CORECRIT 2026-12-02, revision confirmed in RD-R3-B12C-TERM 2026-12-03)",
+          "source": "background_scope.main_tasks[3]",
+          "statement": "缺少這項需求，住戶就無法自行完成主要任務「取回衣物」，包括衣物被他人移動後找到它；住戶得知自己的衣物已被他人從機器取出或移到別處，也屬於與取回衣物相關的核心資訊需求。",
+          "usage_note": [
+            "判準與例子只用來判定一個需求是否為核心。它們是研究者定義的分類依據，不是使用者證據。",
+            "判準或例子的用語，不得因此寫進需求文字，除非原始證據本身支持（R-8）。例如證據只說「想知道」時，需求不得寫成「找到衣物」「知道是誰移動」或「沒有通知就取不回」（S-1）。"
+          ]
+        },
+        {
+          "clarifications": [
+            "B-1「受影響的使用者」：證據要顯示至少一位使用者，因為缺少這項需求而無法自行使用服務或完成任務，例如必須等旁人協助才能完成。人數與頻率不決定核心，一位即可（R06 既有規定）。",
+            "B-2「必要的機器控制」：放入或取出衣物、啟動或結束洗程與烘程所需的按鈕、旋鈕、面板與機門；「付費介面」：投幣口，或其他付款裝置。其他設定依 X1 判斷。",
+            "B-3 與 CC04 的界線：CC04 I1「自行把衣物從機器或洗衣間取走」，是取回任務本身；進出洗衣間、操作機門這類各項任務共同的前提，屬 CC05；一個需求同時符合兩條時，兩條都可以列出，判為核心只需其一。",
+            "B-4 資訊類任務的無障礙：CC01～CC03 的資訊（例如看不清或聽不到通知），只有在證據顯示使用者因此無法自行完成該任務時，才依 CC05 判為核心；否則依 X1 不涵蓋。",
+            "B-5 不涵蓋例的一致：提醒次數、音量、時段的限制依 CC03 X6；其他只為方便、舒適或效率的改善依 CC05 X1。兩者都不是核心。",
+            "B-6 強制覆核不受影響：不論是否判為核心，無障礙需求仍進入無障礙強制覆核，由真人進行、不模擬。核心判定只影響治理的嚴格程度，例如第二階段必須完整覆蓋、不能婉拒範圍擴大，不是重要度。"
+          ],
+          "clarifications_status": "開發端擬稿，研究者全部採用（RD-R3-CC05, 2026-12-03）",
+          "criterion_id": "CC05",
+          "excludes": [
+            "X1 不是完成任務所必需的選配便利、舒適或效率改善"
+          ],
+          "excludes_en": [
+            "X1 Optional convenience, comfort, and efficiency improvements that are not necessary for task completion."
+          ],
+          "includes": [
+            "I1 輪椅使用者能自行進出洗衣間",
+            "I2 能自行操作必要的機器控制與付費介面"
+          ],
+          "includes_en": [
+            "I1 Independent access to the laundry room for wheelchair users.",
+            "I2 Independent operation of essential machine controls and payment interfaces."
+          ],
+          "name": "使用洗衣服務與完成任務的必要前提",
+          "name_en": "Essential Preconditions for Service Access and Task Completion",
+          "registered_by": "researcher (relayed in the Claude Code chat by the session user; proposed in RD-R3-B14-REVIEW, 2026-12-03; registration sheet confirmed in RD-R3-CC05, 2026-12-03)",
+          "source": "background_scope.main_tasks（全部）；研究者 RD-R3-B14-REVIEW 第 1 節",
+          "statement": "缺少這項需求，受影響的使用者就無法自行使用洗衣服務，或無法自行完成已登錄的主要任務。",
+          "statement_authoritative": "statement_en（研究者原文，以此為準；statement 為經研究者核定的中文譯文）",
+          "statement_en": "A requirement is core when its absence prevents an affected user from independently accessing the laundry service or completing an established primary task.",
+          "usage_note": [
+            "U1 適用與否必須有證據支持。",
+            "U2 無障礙需求不會自動成為核心。",
+            "U3 判準只用來分類，絕不是實證證據，也不是重要度分數。",
+            "判準或例子的用語，不得因此寫進需求文字，除非原始證據本身支持（R-8）。"
+          ],
+          "usage_note_en": [
+            "U1 Require evidence-supported applicability.",
+            "U2 Do not classify all accessibility requirements as core automatically.",
+            "U3 Use the criteria only for classification, never as empirical evidence or importance scores."
+          ]
+        }
+      ],
+      "v2_text_map": {
+        "segment_kinds": [
+          "supported",
+          "inferred",
+          "connective",
+          "design_inference"
+        ],
+        "rule": "every UR and sub-aspect text is cut into segments that, in order, join back to the text (white space and punctuation aside); supported = an Evidence ID the UR cites and a verbatim quote of that evidence; inferred = the reasoning from evidence (the support type is then not direct); connective = joining words with no claim; design_inference = only a segment the researcher authorised. Criterion wording is never evidence."
+      }
+    },
+    "previous_output": {
+      "candidate_needs": [
+        {
+          "candidate_id": "C01",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E01"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": null,
+          "text": "到洗衣間常沒有空機器而白跑一趟，想在家就知道哪一台空著"
+        },
+        {
+          "candidate_id": "C02",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E02"
+          ],
+          "formal_need_ids": [
+            "UR02"
+          ],
+          "reason": "與 C03 中想知道洗完了沒的部分核心目的、情境與期望結果相同，合併為 UR02；E02 為問題陳述，以推論子面向 UR02-B 保留其內容與後果描述。",
+          "text": "要猜何時洗好，衣服常放太久才去拿，曾悶出味道"
+        },
+        {
+          "candidate_id": "C03",
+          "disposition": "split",
+          "evidence_ids": [
+            "E03"
+          ],
+          "formal_need_ids": [
+            "UR02",
+            "UR03",
+            "UR04"
+          ],
+          "reason": "包含三個可分別滿足的訴求，拆為 UR02、UR03、UR04，每筆都引用 E03。",
+          "text": "想知道洗完了沒、還剩多久，以及衣服被他人拿出來放旁邊時也想知道"
+        },
+        {
+          "candidate_id": "C04",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E04"
+          ],
+          "formal_need_ids": [
+            "UR05"
+          ],
+          "reason": null,
+          "text": "坐輪椅按不到烘衣機的按鈕和投幣口，每次都要等人幫忙"
+        },
+        {
+          "candidate_id": "C05",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E05"
+          ],
+          "formal_need_ids": [
+            "UR07"
+          ],
+          "reason": null,
+          "text": "提醒太多會直接把通知關掉"
+        },
+        {
+          "candidate_id": "C06",
+          "disposition": "split",
+          "evidence_ids": [
+            "E06"
+          ],
+          "formal_need_ids": [
+            "UR08",
+            "UR09"
+          ],
+          "reason": "洗好時被告知與不看手機時也能察覺是兩個可分別滿足的訴求，拆為 UR08、UR09，每筆都引用 E06。",
+          "text": "洗好時用手機通知，最好有聲音，因為煮飯時不會看手機"
+        },
+        {
+          "candidate_id": "C07",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E07"
+          ],
+          "formal_need_ids": [
+            "UR10"
+          ],
+          "reason": null,
+          "text": "晚上十點以後洗衣間的提示聲很吵，鄰居已抗議"
+        },
+        {
+          "candidate_id": "C08",
+          "disposition": "not_carried",
+          "evidence_ids": [
+            "E08"
+          ],
+          "formal_need_ids": [],
+          "reason": "所指的對象與狀況無法由證據判定，無法確認是否為使用者需求；不推論、不補造內容，保留為候選並由人覆核，不進入正式需求。",
+          "text": "P03 提到某個東西有時候怪怪的（對象不明）"
+        },
+        {
+          "candidate_id": "C09",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E09"
+          ],
+          "formal_need_ids": [
+            "UR06"
+          ],
+          "reason": null,
+          "text": "輪椅進出洗衣間需要旁人協助開門（研究者觀察）"
+        },
+        {
+          "candidate_id": "C10",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E10"
+          ],
+          "formal_need_ids": [
+            "UR11"
+          ],
+          "reason": null,
+          "text": "不想讓別人知道自己何時洗衣、洗了幾次，感覺像被監視"
+        },
+        {
+          "candidate_id": "C11",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E11"
+          ],
+          "formal_need_ids": [
+            "UR12"
+          ],
+          "reason": null,
+          "text": "機器被洗好不拿的衣服佔著時，想知道是誰以便叫對方來拿"
+        },
+        {
+          "candidate_id": "C12",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E12"
+          ],
+          "formal_need_ids": [
+            "UR13"
+          ],
+          "reason": "與 C13 同為 P01 的陳述，核心目的、情境與期望結果相同，合併為 UR13，並以子面向 UR13-A 保留。",
+          "text": "想先預約時段，下班到時一定有機器可用"
+        },
+        {
+          "candidate_id": "C13",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E13"
+          ],
+          "formal_need_ids": [
+            "UR13"
+          ],
+          "reason": "與 C12 同為 P01 的陳述，核心目的、情境與期望結果相同，合併為 UR13，並以子面向 UR13-B 保留。",
+          "text": "希望能先預約時段，到時就有機器"
+        }
+      ],
+      "case_id": "SYN_R3_LAUNDRY_RCC4",
+      "classification_review": [
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": "behavioral",
+              "reason": "他人把衣服拿出來放旁邊是使用過程中的例外情況，SOP 將例外處理歸於使用；E03 只說想知道，未說要如何處理，功能與使用都可能成立。"
+            }
+          ],
+          "need_id": "UR04"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "form",
+              "experience_level": "behavioral",
+              "reason": "E04 指出的原因是按鈕和投幣口太高，轉譯成設計時可能聚焦在控制面板與投幣口的形體配置（造形），而非可近性的操作方式（使用）。"
+            }
+          ],
+          "need_id": "UR05"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "form",
+              "experience_level": "behavioral",
+              "reason": "E09 記載的阻礙是門與一階台階等實體條件，轉譯成設計時可能聚焦在入口的形體（造形），而非進出動線的可近性（使用）。"
+            }
+          ],
+          "need_id": "UR06"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": "behavioral",
+              "reason": "E06 描述的是煮飯時不看手機的使用情境，需求也可理解為在同時做其他事時得知洗好以便行動（行為層），設計關注為互動情境（使用）。"
+            }
+          ],
+          "need_id": "UR09"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": "visceral",
+              "reason": "E07 把問題限定在晚上十點以後，設計關注可能是依時段的互動情境與控制（使用），而非提示聲本身的感官形式（造形）。"
+            }
+          ],
+          "need_id": "UR10"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": "reflective",
+              "reason": "E10 的直接請求是不讓別人知道洗衣時間與次數，轉譯成設計時可能聚焦在系統不揭露個人使用紀錄的能力（功能），被監視感則是其原因。"
+            }
+          ],
+          "need_id": "UR11"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": "behavioral",
+              "reason": "E11 想知道是誰，也可看成系統需提供佔用者資訊的能力（功能），而非處理佔用這個例外情況的互動（使用）。"
+            }
+          ],
+          "need_id": "UR12"
+        }
+      ],
+      "conflicts": [
+        {
+          "kind": "interpretation_dispute",
+          "description": "P05 在 E06 表示洗好時的通知最好有聲音，否則白天煮飯時不會看手機（CTX01）；P01 在 E07 表示晚上十點以後洗衣間的提示聲很吵，樓上鄰居已經抗議過（CTX02）。兩者對聲音提示的方向不同，但情境（白天煮飯／晚上十點以後）與聲音來源（手機／洗衣間的提示聲）可能不同，是否構成相反偏好需要人判斷。兩個需求已依情境分別保留為 UR09 與 UR10，均未刪除。",
+          "evidence_ids": [
+            "E06",
+            "E07"
+          ],
+          "subjects": [
+            "UR09",
+            "UR10"
+          ]
+        },
+        {
+          "kind": "interpretation_dispute",
+          "description": "P02 在 E11 表示有人洗好放著不拿、佔著機器時，很想知道是誰，以便直接叫對方來拿；P05 在 E10 表示不想讓別人知道自己什麼時候洗衣服、洗了幾次，那樣感覺像被監視。讓住戶得知佔用者身分，可能同時揭露他人的洗衣時間，與 E10 的隱私需求方向相反；但兩者涉及的資訊不完全相同（佔用者身分／自己的洗衣時間與次數），衝突程度需要人判斷。兩個需求均保留（UR11、UR12），並互列為 counterevidence。",
+          "evidence_ids": [
+            "E10",
+            "E11"
+          ],
+          "subjects": [
+            "UR11",
+            "UR12"
+          ]
+        }
+      ],
+      "dedup_review": {
+        "merges": [
+          {
+            "from": [
+              "C02",
+              "C03"
+            ],
+            "into": [
+              "UR02"
+            ],
+            "note": "C02（E02）與 C03 中想知道洗完了沒的部分有相同核心目的（得知衣服是否洗好）、相同情境（CTX01 白天的共用洗衣間）與相同期望結果（掌握洗好時點以便取衣），合併為 UR02，並以 UR02-A（E03，直接陳述）與 UR02-B（E02，推論）保留差異與證據。C03 的其餘部分另拆入 UR03、UR04。"
+          },
+          {
+            "from": [
+              "C12",
+              "C13"
+            ],
+            "into": [
+              "UR13"
+            ],
+            "note": "C12（E12）與 C13（E13）同為 P01 在 CTX02 的陳述，核心目的（先預約時段）與期望結果（到達時有機器可用）相同，合併為 UR13，並以 UR13-A、UR13-B 保留兩筆證據；E12 另提到下班到達與一定有機器。"
+          }
+        ],
+        "note": "未合併的相近需求：UR01（在家得知哪一台空著）與 UR13（預約時段）期望結果不同；UR02（想知道洗完了沒）與 UR08（洗好時收到通知）一為得知、一為主動告知，合併會失去 E06 的主動告知與 E03 不限方式的差異；UR04（自己的衣服被拿出來）與 UR12（他人衣物佔用機器）對象不同；UR07（不希望提醒太多）與 UR08 方向不同；UR09 與 UR10 情境不同且有張力，分別保留。沒有為了數量而合併或拆分。",
+        "performed": true,
+        "splits": [
+          {
+            "from": [
+              "C03"
+            ],
+            "into": [
+              "UR02",
+              "UR03",
+              "UR04"
+            ],
+            "note": "E03 包含想知道洗完了沒、想知道還剩多久、衣服被他人拿出來放旁邊時想知道三個可分別滿足的訴求，拆為三筆，每筆都引用 E03。"
+          },
+          {
+            "from": [
+              "C06"
+            ],
+            "into": [
+              "UR08",
+              "UR09"
+            ],
+            "note": "E06 包含洗好時被告知，以及煮飯不看手機時也要能察覺兩個可分別滿足的訴求（無聲的通知可滿足前者而不滿足後者），拆為兩筆，每筆都引用 E06；手機與聲音屬解法構想，保留在 ambiguity_note。"
+          }
+        ]
+      },
+      "evidence_audit": [
+        {
+          "evidence_id": "E01",
+          "need_ids": [
+            "UR01"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P01 直接陳述想在家就知道哪一台空著，產生 UR01。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E02",
+          "need_ids": [
+            "UR02"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P02 描述要猜何時洗好與衣服放太久的後果，間接支持由 E03 產生的 UR02。",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E03",
+          "need_ids": [
+            "UR02",
+            "UR03",
+            "UR04"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P03 的陳述包含三個可分別滿足的訴求，產生 UR02、UR03、UR04。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E04",
+          "need_ids": [
+            "UR05"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P04 陳述坐輪椅按不到烘衣機的按鈕和投幣口、每次要等人幫忙，產生 UR05。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E05",
+          "need_ids": [
+            "UR07"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P02 陳述提醒太多會關掉通知，產生 UR07。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E06",
+          "need_ids": [
+            "UR08",
+            "UR09"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P05 陳述洗好時想被告知且最好有聲音，產生 UR08、UR09。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E07",
+          "need_ids": [
+            "UR10"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P01 陳述晚上十點以後提示聲很吵，產生 UR10。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E08",
+          "need_ids": [],
+          "psychological_support_signal": false,
+          "reason": "所指的對象與狀況無法由證據判定，無法確認是否表達使用者需求；不推論、不補造，留待人覆核。",
+          "status": "needs_human_review"
+        },
+        {
+          "evidence_id": "E09",
+          "need_ids": [
+            "UR06"
+          ],
+          "psychological_support_signal": false,
+          "reason": "研究者觀察紀錄（非參與者原話），記載輪椅進出洗衣間需要旁人協助開門，產生 UR06。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E10",
+          "need_ids": [
+            "UR11"
+          ],
+          "psychological_support_signal": true,
+          "reason": "P05 陳述不想讓別人知道洗衣時間與次數，並說感覺像被監視，產生 UR11。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E11",
+          "need_ids": [
+            "UR12"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P02 陳述機器被佔用時想知道是誰，產生 UR12。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E12",
+          "need_ids": [
+            "UR13"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P01 陳述想先預約時段，產生 UR13。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E13",
+          "need_ids": [
+            "UR13"
+          ],
+          "psychological_support_signal": false,
+          "reason": "P01 內容相近的另一筆陳述，支持由 E12 產生的 UR13。",
+          "status": "supports_existing_ur"
+        }
+      ],
+      "evidence_links": [
+        {
+          "evidence_id": "E01",
+          "rationale": "E01 直接說出想在家就知道哪一台空著。",
+          "role": "direct_support",
+          "target_id": "UR01"
+        },
+        {
+          "evidence_id": "E03",
+          "rationale": "E03 直接說想知道洗完了沒。",
+          "role": "direct_support",
+          "target_id": "UR02"
+        },
+        {
+          "evidence_id": "E02",
+          "rationale": "E02 說要猜何時洗好、衣服常放太久才去拿；推論：住戶需要得知衣服是否洗好（記錄於子面向 UR02-B）。",
+          "role": "indirect_support",
+          "target_id": "UR02"
+        },
+        {
+          "evidence_id": "E03",
+          "rationale": "E03 直接說想知道還剩多久。",
+          "role": "direct_support",
+          "target_id": "UR03"
+        },
+        {
+          "evidence_id": "E02",
+          "rationale": "E02 的猜何時洗好也可能指想知道完成時間，無法判定是否支持本需求，未列入本需求的 evidence_ids。",
+          "role": "uncertain",
+          "target_id": "UR03"
+        },
+        {
+          "evidence_id": "E03",
+          "rationale": "E03 直接說如果有人把自己的衣服拿出來放旁邊也想知道。",
+          "role": "direct_support",
+          "target_id": "UR04"
+        },
+        {
+          "evidence_id": "E04",
+          "rationale": "E04 陳述按鈕和投幣口太高、自己按不到、每次等人幫忙；能自行操作的需求為推論，記錄於 r3_text_map 的 inferred 片段。",
+          "role": "indirect_support",
+          "target_id": "UR05"
+        },
+        {
+          "evidence_id": "E09",
+          "rationale": "研究者觀察紀錄記載輪椅進出需要旁人協助開門；不必依賴協助的需求為推論，非參與者原話。",
+          "role": "indirect_support",
+          "target_id": "UR06"
+        },
+        {
+          "evidence_id": "E04",
+          "rationale": "E04 確認 P04 坐輪椅，作為背景；其內容是烘衣機的控制，不是進出洗衣間，不作為本需求的支持。",
+          "role": "context",
+          "target_id": "UR06"
+        },
+        {
+          "evidence_id": "E05",
+          "rationale": "E05 說提醒太多會直接把通知關掉；不希望提醒太多為由此行為推論的需求。",
+          "role": "indirect_support",
+          "target_id": "UR07"
+        },
+        {
+          "evidence_id": "E06",
+          "rationale": "E06 直接說洗好了用手機叫一下就好。",
+          "role": "direct_support",
+          "target_id": "UR08"
+        },
+        {
+          "evidence_id": "E05",
+          "rationale": "E05 指出提醒太多時 P02 會把通知整個關掉，對依賴通知的需求構成風險；它不否定洗好時被告知的需求。",
+          "role": "counterevidence",
+          "target_id": "UR08"
+        },
+        {
+          "evidence_id": "E06",
+          "rationale": "E06 說最好有聲音，否則煮飯時不會看手機；不看手機時也能察覺洗好為推論的需求層次。",
+          "role": "indirect_support",
+          "target_id": "UR09"
+        },
+        {
+          "evidence_id": "E07",
+          "rationale": "E07 指出晚上十點以後洗衣間的提示聲很吵，與以聲音讓人察覺的解法構想有張力；但聲音來源與情境可能不同，無法判定是否反駁本需求，已列入 conflicts。",
+          "role": "uncertain",
+          "target_id": "UR09"
+        },
+        {
+          "evidence_id": "E07",
+          "rationale": "E07 說晚上十點以後提示聲很吵、鄰居已抗議；不要那麼吵為此問題的反面推論。",
+          "role": "indirect_support",
+          "target_id": "UR10"
+        },
+        {
+          "evidence_id": "E06",
+          "rationale": "E06 希望白天煮飯時的通知最好有聲音，與降低夜間提示聲的方向有張力；情境與聲音來源可能不同，無法判定，已列入 conflicts。",
+          "role": "uncertain",
+          "target_id": "UR10"
+        },
+        {
+          "evidence_id": "E10",
+          "rationale": "E10 直接說不想讓別人知道自己什麼時候洗衣服、洗了幾次，並說那樣感覺像被監視。",
+          "role": "direct_support",
+          "target_id": "UR11"
+        },
+        {
+          "evidence_id": "E11",
+          "rationale": "E11 中 P02 希望知道誰佔著機器，即希望得知他人的使用情況，與本需求方向相反（不同參與者的相反偏好），已列入 conflicts。",
+          "role": "counterevidence",
+          "target_id": "UR11"
+        },
+        {
+          "evidence_id": "E11",
+          "rationale": "E11 直接說機器被佔用時很想知道是誰，以便直接叫對方來拿。",
+          "role": "direct_support",
+          "target_id": "UR12"
+        },
+        {
+          "evidence_id": "E10",
+          "rationale": "E10 中 P05 不想讓別人知道自己什麼時候洗衣服，揭露佔用者身分可能與此相反，已列入 conflicts。",
+          "role": "counterevidence",
+          "target_id": "UR12"
+        },
+        {
+          "evidence_id": "E12",
+          "rationale": "E12 直接說想先預約時段，下班到了就一定有機器可以用。",
+          "role": "direct_support",
+          "target_id": "UR13"
+        },
+        {
+          "evidence_id": "E13",
+          "rationale": "E13 直接說如果可以先預約時段就好了，到的時候就有機器。",
+          "role": "direct_support",
+          "target_id": "UR13"
+        },
+        {
+          "evidence_id": "E01",
+          "rationale": "E01 是同一位 P01 描述到洗衣間沒有空機器的情況，作為預約需求的背景；E01 本身陳述的是想在家得知空機，不作為本需求的支持。",
+          "role": "context",
+          "target_id": "UR13"
+        }
+      ],
+      "limit_note": null,
+      "needs": [
+        {
+          "ambiguity_note": "P01 說明每次到洗衣間都沒有空的機器、白跑一趟；證據未提及希望用什麼方式得知。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "function",
+          "evidence_ids": [
+            "E01"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR01",
+          "status": "proposed",
+          "text": "在家就知道哪一台機器空著"
+        },
+        {
+          "ambiguity_note": "E03 直接說想知道；E02 是問題陳述（要猜何時洗好、衣服常放太久、曾悶出味道），以推論併入並保留在子面向 UR02-B。證據只說想知道，未說要被通知，也未指定查看方式。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "function",
+          "evidence_ids": [
+            "E03",
+            "E02"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR02",
+          "status": "proposed",
+          "text": "想知道衣服洗完了沒"
+        },
+        {
+          "ambiguity_note": "E02 談到要猜什麼時候洗好，也可能涉及想知道完成時間；是否支持本需求無法判定，已列為 uncertain 連結。證據未指定呈現方式。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "function",
+          "evidence_ids": [
+            "E03"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR03",
+          "status": "proposed",
+          "text": "想知道還剩多久洗完"
+        },
+        {
+          "ambiguity_note": "證據只說想知道衣服被他人拿出來放旁邊；未說找不到衣物，也未說想知道是誰拿的。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "function",
+          "evidence_ids": [
+            "E03"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR04",
+          "status": "needs_review",
+          "text": "有人把自己的衣服拿出來放旁邊時，想知道"
+        },
+        {
+          "ambiguity_note": "證據只涉及烘衣機，未提洗衣機；參與者未提出解法。按鈕（機器控制）與投幣口（付費介面）以兩個子面向分別保留。此為無障礙需求，需進入真人強制覆核。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "use",
+          "evidence_ids": [
+            "E04"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR05",
+          "status": "needs_review",
+          "text": "坐輪椅時能自己按到烘衣機的按鈕和投幣口，不必每次等人幫忙"
+        },
+        {
+          "ambiguity_note": "僅來自研究者觀察紀錄 E09，非參與者原話；觀察同時記載門口有一階台階，但未說明台階本身是否阻礙輪椅進出，是否另成需求由人覆核。此為無障礙需求，需進入真人強制覆核。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "use",
+          "evidence_ids": [
+            "E09"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR06",
+          "status": "needs_review",
+          "text": "輪椅進出洗衣間時不必靠旁人協助開門"
+        },
+        {
+          "ambiguity_note": "P02 以社區群組一天幾十則訊息、早已靜音為例；證據未說明多少算太多。提醒過多導致關掉通知，也是 UR08 的風險。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "use",
+          "evidence_ids": [
+            "E05"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR07",
+          "status": "proposed",
+          "text": "不希望提醒太多"
+        },
+        {
+          "ambiguity_note": "solution idea for Stage 2: 用手機通知（E06）。此需求由 P05 提出。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "function",
+          "evidence_ids": [
+            "E06"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR08",
+          "status": "proposed",
+          "text": "洗好了能收到通知"
+        },
+        {
+          "ambiguity_note": "solution idea for Stage 2: 通知最好有聲音（E06）。此需求限於 P05 描述的白天煮飯情境；與 UR10（晚上十點以後提示聲很吵，E07）有張力，已列入 conflicts。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "form",
+          "evidence_ids": [
+            "E06"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR09",
+          "status": "needs_review",
+          "text": "在煮飯、沒看手機時，也能察覺洗好了"
+        },
+        {
+          "ambiguity_note": "鄰居的抗議是 P01 轉述，鄰居本人未提供證據；證據未區分這是 P01 本人的感受還是為了鄰居。需求只適用晚上十點以後的情境。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "form",
+          "evidence_ids": [
+            "E07"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR10",
+          "status": "needs_review",
+          "text": "晚上十點以後洗衣間的提示聲不要那麼吵"
+        },
+        {
+          "ambiguity_note": "E10 未提及特定功能；E10 文字本身未提夜間，CTX02 的情境歸屬來自資料欄位。與 UR12（想知道誰佔著機器）方向相反，已列入 conflicts。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "emotion",
+          "evidence_ids": [
+            "E10"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR11",
+          "status": "needs_review",
+          "text": "不想讓別人知道自己什麼時候洗衣服、洗了幾次，因為那樣感覺像被監視"
+        },
+        {
+          "ambiguity_note": "得知佔用者是誰是 P02 想用來叫對方來拿的方法；證據未說明若不知道身分但對方會被叫來拿是否也能滿足，由人判斷。與 UR11 的隱私需求方向相反，已列入 conflicts。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "use",
+          "evidence_ids": [
+            "E11"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR12",
+          "status": "needs_review",
+          "text": "有人洗好放著不拿、一直佔著機器時，想知道是誰，好直接叫他來拿"
+        },
+        {
+          "ambiguity_note": "E12 與 E13 同為 P01 的陳述、內容高度相近，合併為一筆並以子面向保留；預約時段是 P01 自己的說法，其期望的結果是到達時一定有機器可用。",
+          "case_id": "SYN_R3_LAUNDRY_RCC4",
+          "design_category": "function",
+          "evidence_ids": [
+            "E12",
+            "E13"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR13",
+          "status": "proposed",
+          "text": "能先預約時段，下班到了就一定有機器可以用"
+        }
+      ],
+      "scope_expansion_requests": [],
+      "status": "proposed",
+      "uncertainties": [
+        "E08 所指的對象與狀況無法由證據判定，無法確認是否表達使用者需求；未形成正式需求，候選 C08 以 not_carried 保留，證據稽核標為 needs_human_review，由人覆核。",
+        "CL03 是管理委員會會議提議（攝影機影像辨識、App 放廣告），沒有 Evidence ID，也不是住戶陳述；未作為任何候選或正式需求的依據。",
+        "E06 拆成 UR08（洗好時收到通知）與 UR09（煮飯、沒看手機時也能察覺洗好）。UR09 依附於通知存在，也可視為 UR08 的子面向；拆分是因兩者可分別滿足，且 UR09 與 UR10 的聲音張力需要單獨追蹤。此拆分是否恰當請人確認。",
+        "UR05 的按鈕與投幣口出自 E04 同一句陳述，期望結果同為坐輪椅時自己操作烘衣機，因此保留為一筆需求的兩個子面向（UR05-A、UR05-B），未拆成兩筆；若下游需要分別評估，可再拆分。",
+        "E02 的猜什麼時候洗好可讀為想知道是否洗好，也可讀為想知道完成時間；本輸出只把 E02 作為 UR02 的間接支持，對 UR03 標為 uncertain，請人確認。",
+        "UR01 的核心判定：E01 顯示 P01 下樓才發現沒有空機器；若研究者認為主要任務查看機器是否可用在現場也能完成，則在家得知這一部分是否符合 CC01 需再確認。本輸出暫判為核心。",
+        "UR09 的核心狀態無法判定：E06 顯示煮飯時不看手機就可能錯過洗好的通知，但用語是最好有聲音，證據不足以判斷缺少此需求時是否無法完成接收通知的任務（CC03），或只是便利性改善（CC05 X1）。",
+        "E05（提醒太多會把通知關掉）與 E06（洗好時用手機叫一下）方向不同，但不是相反偏好：E06 要的是洗好時的通知，E05 反對的是提醒過多。未列為衝突；E05 對 UR08 構成風險，已以 counterevidence 連結。",
+        "心理支持訊號只標記 E10（感覺像被監視）。E04（每次都要等人幫忙）、E07（提示聲很吵、鄰居抗議）、E11（很想知道是誰）未明確陳述情緒或心理狀態，未推論為心理需求；若研究者有不同解讀，請覆核。",
+        "UR06 只有研究者觀察紀錄 E09 支持，沒有 P04 本人對進出洗衣間的陳述；E09 也記載門口有一階台階，但未說明台階本身是否構成阻礙，未另立需求。",
+        "UR05、UR06 為無障礙需求，不論核心判定如何，都需由具名真人進行無障礙強制覆核，不可模擬。"
+      ],
+      "ur_details": [
+        {
+          "classification_rationale": {
+            "design_category": "功能：需求是能得到哪一台機器空著的資訊，屬系統需提供的能力；證據未涉及操作流程、介面或感官形式。",
+            "experience_level": "行為層：E01 描述的是到洗衣間找機器的行動與效率問題（白跑一趟），需求是行動前先掌握機器狀態，屬操作、行動與效率。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC01"
+            ],
+            "is_core": true,
+            "rationale": "E01 的需求是得知哪一台機器空著，屬於 CC01 所登錄主要任務查看機器是否可用的內容；P01 表示每次到現場才發現沒有空機器而白跑一趟。在家得知這一部分是否為此任務所必需，見 uncertainties。"
+          },
+          "integration_note": null,
+          "justification": "P01 在 E01 表示每次到洗衣間都沒有空的機器而白跑一趟，並直接說出想在家就知道哪一台空著，是使用者直接陳述的需求。",
+          "need_id": "UR01",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E01",
+              "kind": "supported",
+              "quote": "每次下去都沒有空的機器，白跑一趟，我想在家就知道哪一台空著",
+              "segment": "在家就知道哪一台機器空著"
+            }
+          ],
+          "support_note": "E01 中 P01 直接說出想在家就知道哪一台空著。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "功能：需求是能得到洗衣是否完成的狀態資訊，屬系統需提供的能力；證據未指定告知或查看的方式。",
+            "experience_level": "行為層：E03 與 E02 關注的是何時去取衣的行動時機；E02 顯示不知道是否洗好會延誤取衣，屬行動與執行任務。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC03"
+            ],
+            "is_core": true,
+            "rationale": "需求是得知自己的衣服是否已洗好；CC03 將住戶得知自己的衣物是否已洗好（不論由系統告知或自行查看）列為與接收洗好通知任務相關的核心資訊需求。證據只說想知道（E03），需求文字未寫成要被通知。"
+          },
+          "integration_note": "由 C03 的一部分與 C02 合併：共同核心目的是得知衣服是否洗好，情境同為 CTX01 白天的共用洗衣間，期望結果是住戶掌握洗好時點以便取衣。差異（E03 為直接陳述；E02 為問題陳述，並描述衣服放太久、曾悶出味道的後果）以子面向分開保留。",
+          "justification": "P03 在 E03 直接表示想知道洗完了沒；P02 在 E02 表示要猜何時洗好，常常衣服放太久才去拿、曾悶出味道，顯示不知道是否洗好會造成取衣延誤。",
+          "need_id": "UR02",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E03",
+              "kind": "supported",
+              "quote": "我想知道洗完了沒",
+              "segment": "想知道"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E02",
+              "kind": "supported",
+              "quote": "常常衣服放太久才去拿",
+              "segment": "衣服"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E03",
+              "kind": "supported",
+              "quote": "我想知道洗完了沒",
+              "segment": "洗完了沒"
+            }
+          ],
+          "sub_aspects": [
+            {
+              "aspect_id": "UR02-A",
+              "evidence_ids": [
+                "E03"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E03",
+                  "kind": "supported",
+                  "quote": "我想知道洗完了沒",
+                  "segment": "想知道洗完了沒"
+                }
+              ],
+              "support_type": "direct",
+              "text": "想知道洗完了沒"
+            },
+            {
+              "aspect_id": "UR02-B",
+              "evidence_ids": [
+                "E02"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": "E02 說自己都要猜什麼時候洗好，表示目前無法得知；不必猜是此問題的反面，屬合理推論，參與者未直接說出此願望。",
+                  "basis_evidence_ids": [
+                    "E02"
+                  ],
+                  "evidence_id": null,
+                  "kind": "inferred",
+                  "quote": null,
+                  "segment": "不必"
+                },
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E02",
+                  "kind": "supported",
+                  "quote": "我都要猜什麼時候洗好",
+                  "segment": "猜什麼時候洗好"
+                },
+                {
+                  "basis": "E02 先說要猜何時洗好，接著說常常衣服放太久才去拿；兩者的因果關係由句序推論，參與者未明說。",
+                  "basis_evidence_ids": [
+                    "E02"
+                  ],
+                  "evidence_id": null,
+                  "kind": "inferred",
+                  "quote": null,
+                  "segment": "，以免"
+                },
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E02",
+                  "kind": "supported",
+                  "quote": "常常衣服放太久才去拿",
+                  "segment": "衣服放太久才去拿"
+                }
+              ],
+              "support_type": "inferred",
+              "text": "不必猜什麼時候洗好，以免衣服放太久才去拿"
+            }
+          ],
+          "support_note": "E03 直接陳述想知道洗完了沒（UR02-A）；E02 是問題陳述，其需求由推論得出（UR02-B）。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "功能：需求是能得到洗程剩餘時間的資訊，屬系統需提供的能力；證據未涉及呈現方式。",
+            "experience_level": "行為層：知道還剩多久是為了安排何時去取衣的行動，屬行動規劃與執行任務。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC03"
+            ],
+            "is_core": true,
+            "rationale": "需求是得知衣服大約還要多久洗完；CC03 將住戶得知自己的衣物大約還要多久才洗好列為與接收洗好通知任務相關的核心資訊需求。證據只說想知道（E03），需求文字未寫成要顯示剩餘時間。"
+          },
+          "integration_note": null,
+          "justification": "P03 在 E03 直接表示想知道還剩多久，這與是否洗完是可分別滿足的訴求。",
+          "need_id": "UR03",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E03",
+              "kind": "supported",
+              "quote": "我想知道洗完了沒、還剩多久",
+              "segment": "想知道"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E03",
+              "kind": "supported",
+              "quote": "我想知道洗完了沒、還剩多久",
+              "segment": "還剩多久"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E03",
+              "kind": "supported",
+              "quote": "我想知道洗完了沒",
+              "segment": "洗完"
+            }
+          ],
+          "support_note": "E03 中 P03 直接說想知道還剩多久。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "功能：需求是能得到他人移動自己衣物這件事的資訊，屬系統需提供的能力；但這也是使用過程中的例外情況，使用面向亦可成立，已列入 classification_review。",
+            "experience_level": "行為層：關注的是取回自己衣物這項任務中的狀況掌握，屬行動與任務執行。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC04"
+            ],
+            "is_core": true,
+            "rationale": "需求是得知自己的衣服被他人從機器拿出來放到旁邊；CC04 將住戶得知自己的衣物已被他人從機器取出或移到別處列為與取回衣物任務相關的核心資訊需求。證據只說想知道，未說找不到衣物或想知道是誰拿的，需求文字也不這樣寫。"
+          },
+          "integration_note": null,
+          "justification": "P03 在 E03 直接表示，如果有人把自己的衣服拿出來放旁邊，也想知道。",
+          "need_id": "UR04",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E03",
+              "kind": "supported",
+              "quote": "如果有人把我的衣服拿出來放旁邊",
+              "segment": "有人把自己的衣服拿出來放旁邊"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "時，"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E03",
+              "kind": "supported",
+              "quote": "我也想知道",
+              "segment": "想知道"
+            }
+          ],
+          "support_note": "E03 中 P03 直接說，如果有人把自己的衣服拿出來放旁邊，也想知道。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "使用：SOP 的使用面向包含可近性與操作方式，需求是坐輪椅時能自行操作控制與付費介面；但證據指出的原因是高度（形體配置），造形亦可成立，已列入 classification_review。",
+            "experience_level": "行為層：E04 關注的是自己能否按到按鈕、投幣以完成烘衣，屬操作與執行任務。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC05"
+            ],
+            "is_core": true,
+            "rationale": "E04 顯示 P04 因烘衣機的按鈕與投幣口太高而無法自行操作，每次都必須等人幫忙，符合 CC05：受影響的使用者缺少此需求就無法自行使用洗衣服務（CC05 澄清 B-1 以必須等旁人協助為例，B-2 把按鈕列為必要機器控制、投幣口列為付費介面）。此判定依 E04 的內容，不是因為它屬於無障礙需求；無障礙強制覆核另由真人進行。"
+          },
+          "integration_note": null,
+          "justification": "P04 在 E04 表示自己坐輪椅，烘衣機的按鈕和投幣口太高而按不到，每次都要等人幫忙；能自行操作的需求由此問題陳述推論而來。",
+          "need_id": "UR05",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E04",
+              "kind": "supported",
+              "quote": "我坐輪椅",
+              "segment": "坐輪椅時"
+            },
+            {
+              "basis": "E04 說按鈕和投幣口太高、自己按不到；能自己按到是此問題的反面，屬推論，參與者未直接表達此願望。",
+              "basis_evidence_ids": [
+                "E04"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "能自己按到"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E04",
+              "kind": "supported",
+              "quote": "烘衣機的按鈕和投幣口都太高",
+              "segment": "烘衣機的按鈕和投幣口"
+            },
+            {
+              "basis": "E04 說每次都要等人幫忙；不必依賴他人是此問題的反面推論，參與者未直接表達此願望。",
+              "basis_evidence_ids": [
+                "E04"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "，不必每次等人幫忙"
+            }
+          ],
+          "sub_aspects": [
+            {
+              "aspect_id": "UR05-A",
+              "evidence_ids": [
+                "E04"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E04",
+                  "kind": "supported",
+                  "quote": "我坐輪椅",
+                  "segment": "坐輪椅時"
+                },
+                {
+                  "basis": "E04 說按鈕和投幣口太高、自己按不到；能自己按到是此問題的反面，屬推論，參與者未直接表達此願望。",
+                  "basis_evidence_ids": [
+                    "E04"
+                  ],
+                  "evidence_id": null,
+                  "kind": "inferred",
+                  "quote": null,
+                  "segment": "能自己按到"
+                },
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E04",
+                  "kind": "supported",
+                  "quote": "烘衣機的按鈕和投幣口都太高",
+                  "segment": "烘衣機的按鈕"
+                }
+              ],
+              "support_type": "inferred",
+              "text": "坐輪椅時能自己按到烘衣機的按鈕"
+            },
+            {
+              "aspect_id": "UR05-B",
+              "evidence_ids": [
+                "E04"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E04",
+                  "kind": "supported",
+                  "quote": "我坐輪椅",
+                  "segment": "坐輪椅時"
+                },
+                {
+                  "basis": "E04 說按鈕和投幣口太高、自己按不到；能自己按到是此問題的反面，屬推論，參與者未直接表達此願望。",
+                  "basis_evidence_ids": [
+                    "E04"
+                  ],
+                  "evidence_id": null,
+                  "kind": "inferred",
+                  "quote": null,
+                  "segment": "能自己按到"
+                },
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E04",
+                  "kind": "supported",
+                  "quote": "烘衣機的按鈕和投幣口都太高",
+                  "segment": "烘衣機的投幣口"
+                }
+              ],
+              "support_type": "inferred",
+              "text": "坐輪椅時能自己按到烘衣機的投幣口"
+            }
+          ],
+          "support_note": "E04 陳述的是問題（按鈕和投幣口太高、自己按不到、每次都要等人幫忙），能自行操作的需求是此問題的直接反面，屬合理推論，非參與者原話。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "使用：需求屬可近性與進出動線，SOP 將可近性歸於使用；但觀察指出的門與台階是實體條件，造形亦可成立，已列入 classification_review。",
+            "experience_level": "行為層：觀察關注的是進出洗衣間的行動能否自行完成，屬行動與執行任務。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC05"
+            ],
+            "is_core": true,
+            "rationale": "E09 記載輪椅進出洗衣間需要旁人協助開門，顯示受影響的使用者缺少此需求就無法自行進入洗衣間使用服務，符合 CC05（澄清 B-1 以必須等旁人協助為例，B-3 將進出洗衣間、操作門這類共同前提歸於 CC05）。證據為研究者觀察，不是本人陳述；無障礙強制覆核另由真人進行。"
+          },
+          "integration_note": null,
+          "justification": "研究者觀察紀錄 E09 記載 P04 在洗衣間門口等候、門口有一階台階、輪椅進出需要旁人協助開門；此需求由觀察推論，非參與者原話。",
+          "need_id": "UR06",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E09",
+              "kind": "supported",
+              "quote": "P04 在洗衣間門口等候，門口有一階台階，輪椅進出需要旁人協助開門",
+              "segment": "輪椅進出洗衣間時"
+            },
+            {
+              "basis": "E09 記錄輪椅進出需要旁人協助開門；不必依賴協助是由觀察推論的需求，P04 未在證據中陳述。",
+              "basis_evidence_ids": [
+                "E09"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "不必靠"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E09",
+              "kind": "supported",
+              "quote": "輪椅進出需要旁人協助開門",
+              "segment": "旁人協助開門"
+            }
+          ],
+          "support_note": "僅有研究者觀察紀錄 E09，記錄的是行為與環境，不是 P04 的陳述；需求由觀察推論。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "使用：需求是對提醒量的控制與互動情境，屬使用；與 SOP 示例中提醒頻率控制的判斷相同。",
+            "experience_level": "行為層：E05 描述的是使用者面對大量提醒時的行為（直接關掉通知、靜音），屬控制與行動。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "對提醒次數的限制屬 CC03 的不涵蓋例 X6（CC05 澄清 B-5 同），也不符合 CC01、CC02、CC04、CC05：此需求本身不是查看機器、預約、接收通知、取回衣物或使用服務的必要前提。"
+          },
+          "integration_note": null,
+          "justification": "P02 在 E05 表示提醒太多會直接把通知關掉，並以社區群組訊息早已靜音為例；不希望提醒太多是由此推論的需求。",
+          "need_id": "UR07",
+          "r3_text_map": [
+            {
+              "basis": "E05 說提醒太多會直接把通知關掉，並舉社區群組早已靜音為例；不希望提醒太多是由此行為推論，參與者未直接說不希望。",
+              "basis_evidence_ids": [
+                "E05"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "不希望"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E05",
+              "kind": "supported",
+              "quote": "提醒太多我會直接把通知關掉",
+              "segment": "提醒太多"
+            }
+          ],
+          "support_note": "E05 說明提醒太多時的做法（直接關掉通知），未直接說不希望；需求由此行為推論。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "功能：需求是洗好時主動告知，屬產品能做什麼；告知管道（手機）與聲音屬解法構想，保留在 ambiguity_note。",
+            "experience_level": "行為層：E06 關注的是在做其他事時得知洗好以便去取衣，屬行動與任務執行。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC03"
+            ],
+            "is_core": true,
+            "rationale": "需求是洗好時被告知，對應 CC03 所登錄的主要任務接收洗好或烘好的通知；E06 直接陳述此需求。"
+          },
+          "integration_note": null,
+          "justification": "P05 在 E06 表示洗好時用手機叫一下就好，直接陳述洗好時被告知的需求。",
+          "need_id": "UR08",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E06",
+              "kind": "supported",
+              "quote": "洗好了用手機叫我一下就好",
+              "segment": "洗好了"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E06",
+              "kind": "supported",
+              "quote": "用手機叫我一下就好",
+              "segment": "能收到通知"
+            }
+          ],
+          "support_note": "E06 中 P05 直接說洗好了用手機叫一下就好。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "造形：轉譯成設計時關注的是提示能被直接感知的感官形式；但證據也描述煮飯時的使用情境，使用亦可成立，已列入 classification_review。",
+            "experience_level": "本能層：需求在於當下能否感知到洗好的訊號，屬立即性的感知需求；但也可理解為在多工情境下得知以便行動（行為層），已列入 classification_review。"
+          },
+          "core_need": {
+            "basis": "undetermined",
+            "criterion_ids": [
+              "CC03",
+              "CC05"
+            ],
+            "is_core": null,
+            "rationale": "無法判斷 CC03 是否適用：E06 顯示煮飯時不看手機就可能錯過洗好的通知，但用語是最好有聲音，證據不足以判斷缺少此需求時是否無法完成接收通知的任務，或只是 CC05 X1 所說的便利性改善。缺少的是 P05 在未察覺時是否實際錯過取衣的資訊。"
+          },
+          "integration_note": null,
+          "justification": "P05 在 E06 表示最好有聲音，否則煮飯時根本不會看手機；在不看手機時也能察覺洗好，是由此推論的需求。",
+          "need_id": "UR09",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E06",
+              "kind": "supported",
+              "quote": "不然我在煮飯根本不會看手機",
+              "segment": "在煮飯、沒看手機時"
+            },
+            {
+              "basis": "E06 說最好有聲音，不然煮飯時不會看手機；在不看手機時也能察覺洗好，是此說法的需求層次，聲音本身是解法構想，未寫入需求。",
+              "basis_evidence_ids": [
+                "E06"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "，也能察覺"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E06",
+              "kind": "supported",
+              "quote": "洗好了用手機叫我一下就好",
+              "segment": "洗好了"
+            }
+          ],
+          "support_note": "E06 說最好有聲音，否則煮飯時根本不會看手機；在不看手機時也能察覺洗好是由此推論的需求，聲音本身是解法構想。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "造形：關注提示聲的感官形式（音量），屬造形；但需求限定於晚上十點以後的時段情境，使用亦可成立，已列入 classification_review。",
+            "experience_level": "本能層：E07 描述的是直接的聽覺刺激（提示聲很吵），SOP 的本能層示例即為聲音擾人。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "對夜間提示聲的限制屬 CC03 的不涵蓋例 X6（CC05 澄清 B-5 同）；E07 也未顯示缺少此需求會使住戶無法使用服務或完成任何已登錄的主要任務，CC01、CC02、CC04、CC05 不適用。"
+          },
+          "integration_note": null,
+          "justification": "P01 在 E07 表示晚上十點以後洗衣間的提示聲很吵，樓上鄰居已經抗議過；此時段提示聲不要那麼吵是由此推論的需求。",
+          "need_id": "UR10",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E07",
+              "kind": "supported",
+              "quote": "晚上十點以後洗衣間的提示聲很吵",
+              "segment": "晚上十點以後洗衣間的提示聲"
+            },
+            {
+              "basis": "E07 說晚上十點以後提示聲很吵、樓上鄰居已抗議；不要那麼吵是此問題的反面推論，參與者未直接說出此願望。",
+              "basis_evidence_ids": [
+                "E07"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "不要那麼吵"
+            }
+          ],
+          "support_note": "E07 陳述問題（晚上十點以後提示聲很吵、鄰居抗議），不要那麼吵是其反面的合理推論；鄰居的抗議是 P01 轉述。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "情感：E10 明確陳述被監視的心理感受，轉譯成設計時關注住戶不覺得被監視的感受；但需求的直接內容是使用紀錄不讓別人知道，屬系統資訊處理能力，功能亦可成立，已列入 classification_review。",
+            "experience_level": "反思層：E10 關注的是個人生活紀錄被他人得知時的被監視感，屬心理安定與價值層面的評價，而非操作或感官刺激。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "E10 未顯示缺少此需求會使住戶無法查看機器、預約、接收通知、取回衣物或自行使用洗衣服務，CC01 至 CC05 均不適用。"
+          },
+          "integration_note": null,
+          "justification": "P05 在 E10 直接表示不想讓別人知道自己什麼時候洗衣服、洗了幾次，因為那樣感覺像被監視；需求同時包含資訊不被他人得知與心理感受。",
+          "need_id": "UR11",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E10",
+              "kind": "supported",
+              "quote": "我不想讓別人知道我什麼時候洗衣服、洗了幾次",
+              "segment": "不想讓別人知道自己什麼時候洗衣服、洗了幾次"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E10",
+              "kind": "supported",
+              "quote": "洗了幾次，那樣感覺像被監視",
+              "segment": "，因為那樣感覺像被監視"
+            }
+          ],
+          "support_note": "E10 中 P05 直接說不想讓別人知道自己什麼時候洗衣服、洗了幾次，以及那樣感覺像被監視。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "使用：機器被洗好不拿的衣服佔用是使用過程中的例外情況，SOP 將例外處理歸於使用；但需求也可看成系統需提供佔用者資訊的能力，功能亦可成立，已列入 classification_review。",
+            "experience_level": "行為層：E11 關注的是處理機器被佔用的行動（知道是誰、叫對方來拿），屬行動與控制。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "CC03 的不涵蓋例 X3 排除誰的衣物佔用機器；CC04 的 X1 只涉及誰移動了衣物，也不適用；E11 未顯示不知道佔用者是誰會使住戶無法完成查看機器、預約、取衣或使用服務（CC01、CC02、CC04、CC05 不適用）。"
+          },
+          "integration_note": null,
+          "justification": "P02 在 E11 直接表示有人洗好放著不拿而佔著機器時，很想知道是誰，以便直接叫對方來拿。",
+          "need_id": "UR12",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E11",
+              "kind": "supported",
+              "quote": "有人洗好放著不拿，一直佔著機器",
+              "segment": "有人洗好放著不拿、一直佔著機器"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "時，"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E11",
+              "kind": "supported",
+              "quote": "我很想知道是誰",
+              "segment": "想知道是誰"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E11",
+              "kind": "supported",
+              "quote": "我很想知道是誰，可以直接叫他來拿",
+              "segment": "，好直接叫他來拿"
+            }
+          ],
+          "support_note": "E11 中 P02 直接說很想知道是誰，以便直接叫對方來拿。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "功能：需求是能預約時段，屬系統需提供的能力；證據未涉及預約流程或介面。",
+            "experience_level": "行為層：E12、E13 關注的是事先安排時段、到達時能直接使用，屬行動規劃與效率。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC02"
+            ],
+            "is_core": true,
+            "rationale": "需求是先預約時段，對應 CC02 所登錄的主要任務預約時段；E12、E13 直接陳述此需求。"
+          },
+          "integration_note": "由 C12（E12）與 C13（E13）合併：同為 P01 在 CTX02 的陳述，共同核心目的是先預約時段，期望結果是到達時有機器可用；E12 另提到下班到達與一定有機器，兩者以子面向分開保留。",
+          "justification": "P01 在 E12 與 E13 兩度表示希望能先預約時段，到達時就有機器可用（E12 提到下班到達）。",
+          "need_id": "UR13",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E13",
+              "kind": "supported",
+              "quote": "如果可以先預約時段就好了",
+              "segment": "能先預約時段"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E12",
+              "kind": "supported",
+              "quote": "下班到了就一定有機器可以用",
+              "segment": "，下班到了就一定有機器可以用"
+            }
+          ],
+          "sub_aspects": [
+            {
+              "aspect_id": "UR13-A",
+              "evidence_ids": [
+                "E12"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E12",
+                  "kind": "supported",
+                  "quote": "我想先預約時段，下班到了就一定有機器可以用",
+                  "segment": "想先預約時段，下班到了就一定有機器可以用"
+                }
+              ],
+              "support_type": "direct",
+              "text": "想先預約時段，下班到了就一定有機器可以用"
+            },
+            {
+              "aspect_id": "UR13-B",
+              "evidence_ids": [
+                "E13"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E13",
+                  "kind": "supported",
+                  "quote": "如果可以先預約時段就好了",
+                  "segment": "能先預約時段"
+                },
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E13",
+                  "kind": "supported",
+                  "quote": "到的時候就有機器",
+                  "segment": "，到的時候就有機器"
+                }
+              ],
+              "support_type": "direct",
+              "text": "能先預約時段，到的時候就有機器"
+            }
+          ],
+          "support_note": "E12 與 E13 中 P01 直接陳述想先預約時段、到達時就有機器。",
+          "support_type": "direct"
+        }
+      ]
+    },
+    "issues": [
+      {
+        "issue_key": "stage1:R3_CORE_UNDETERMINED:UR09",
+        "code": "R3_CORE_UNDETERMINED",
+        "subject": "UR09",
+        "message": "[R06-CORE-UNDETERMINED R3-CANDIDATE-RULES-v3 candidate] UR09: whether this is a core need cannot be determined (無法判斷 CC03 是否適用：E06 顯示煮飯時不看手機就可能錯過洗好的通知，但用語是最好有聲音，證據不足以判斷缺少此需求時是否無法完成接收通知的任務，或只是 CC05 X1 所說的便利性改善。缺少的是 P05 在未察覺時是否實際錯過取衣的資訊。); it is treated as core until clarified (pause and clarify; frequency and k never decide it)",
+        "evidence_ids": [],
+        "source": "shared_validation"
+      },
+      {
+        "issue_key": "stage1:CLASSIFICATION_DOUBT:UR09",
+        "code": "CLASSIFICATION_DOUBT",
+        "subject": "UR09",
+        "message": "UR09 的主要分類為造形／本能層，理由是提示能被直接感知的感官形式與立即性感知。但輸出已把聲音列為第二階段的解法構想，沒有寫入需求，主要分類卻仍建立在這個感官形式上。E06 描述的是煮飯時不會看手機、因而可能錯過洗好的任務情境；從證據較直接得出的是在多工情境下得知洗好以便行動（行為層／使用），也就是 classification_review 所列的替代分類。主要分類的理由不是由所引證據導出，且接近把本能層等同造形的假設，需重新判斷或由人裁定。",
+        "evidence_ids": [
+          "E06"
+        ],
+        "source": "self_check"
+      },
+      {
+        "issue_key": "stage1:EVIDENCE_DOES_NOT_SUPPORT:UR09",
+        "code": "EVIDENCE_DOES_NOT_SUPPORT",
+        "subject": "UR09",
+        "message": "UR09 的 ambiguity_note 寫此需求限於 P05 描述的白天煮飯情境；conflicts 第一筆也把 E06 轉述為否則白天煮飯時不會看手機。但 E06 原文只說煮飯時不會看手機，沒有提到白天。白天若來自 CTX01 的情境標籤，應標明是資料欄位的情境歸屬（如 UR11 對 CTX02 的寫法），不可寫成 P05 的描述。UR09 與 UR10 情境可能不同的判斷，有一部分依賴這個時段差異，因此會影響衝突的判讀。",
+        "evidence_ids": [
+          "E06"
+        ],
+        "source": "self_check"
+      },
+      {
+        "issue_key": "stage1:EVIDENCE_DOES_NOT_SUPPORT:UR10",
+        "code": "EVIDENCE_DOES_NOT_SUPPORT",
+        "subject": "UR10",
+        "message": "E06 對 UR10 的 uncertain 連結理由寫 E06 希望白天煮飯時的通知最好有聲音；E06 原文沒有白天，時段來自 CTX01 的情境歸屬，不是 P05 的陳述。理由應分開參與者所說與資料欄位的情境標籤，否則情境不同的判斷看起來像有參與者原話支持。",
+        "evidence_ids": [
+          "E06"
+        ],
+        "source": "self_check"
+      },
+      {
+        "issue_key": "stage1:EVIDENCE_DOES_NOT_SUPPORT:UR06",
+        "code": "EVIDENCE_DOES_NOT_SUPPORT",
+        "subject": "UR06",
+        "message": "classification_review 中 UR06 的替代分類理由寫 E09 記載的阻礙是門與一階台階等實體條件。但 E09 只記載門口有一階台階、輪椅進出需要旁人協助開門，並未記載台階是阻礙。這與 UR06 的 ambiguity_note 及 uncertainties（未說明台階本身是否構成阻礙）互相矛盾。替代分類的理由應只依 E09 記載的需要協助開門。",
+        "evidence_ids": [
+          "E09"
+        ],
+        "source": "self_check"
+      }
+    ],
+    "revision_scope": {
+      "stage": "stage1",
+      "base_ref": {
+        "key": "stage1/needs",
+        "version": 1
+      },
+      "issue_keys": [
+        "stage1:CLASSIFICATION_DOUBT:UR09",
+        "stage1:EVIDENCE_DOES_NOT_SUPPORT:UR06",
+        "stage1:EVIDENCE_DOES_NOT_SUPPORT:UR09",
+        "stage1:EVIDENCE_DOES_NOT_SUPPORT:UR10",
+        "stage1:R3_CORE_UNDETERMINED:UR09"
+      ],
+      "allowed_items": [
+        "UR06",
+        "UR09",
+        "UR10"
+      ],
+      "dependent_items": [],
+      "rule": "R04-SCOPE / R04-DEPENDENCY (R3-CANDIDATE-RULES-v3, candidate)"
+    }
+  },
+  "inputs_hash": "38c355dcd096f256d68fb196908ce68bf9d5d1169ade2948eb530e5d38667f83",
+  "output_path": "/Users/adat/SMPF-MAS-v1/pilot_testing/DEVPILOT-SYN-RCC4-A-R3-20261208/variants/A/rep02/runs/SYN_R3_LAUNDRY_RCC4/A/RUN-20261208T013505-eab4dd/agent_tasks/single_llm__self_revise_needs__a1__38c355dc/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "need_id",
+            "text",
+            "experience_level",
+            "design_category",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "need_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "experience_level": {
+              "type": "string",
+              "enum": [
+                "visceral",
+                "behavioral",
+                "reflective"
+              ]
+            },
+            "design_category": {
+              "type": "string",
+              "enum": [
+                "form",
+                "function",
+                "use",
+                "emotion"
+              ]
+            },
+            "secondary_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "visceral",
+                  "behavioral",
+                  "reflective"
+                ]
+              }
+            },
+            "secondary_categories": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "form",
+                  "function",
+                  "use",
+                  "emotion"
+                ]
+              }
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "importance": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ambiguity_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "dedup_review": {
+        "type": "object",
+        "properties": {
+          "performed": {
+            "type": "boolean"
+          },
+          "merges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "performed",
+          "merges",
+          "splits",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "classification_review": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "experience_level": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "visceral",
+                          "behavioral",
+                          "reflective"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "design_category": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "form",
+                          "function",
+                          "use",
+                          "emotion"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "experience_level",
+                  "design_category",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "need_id",
+            "alternatives"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "candidate_needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "candidate_id",
+            "text",
+            "evidence_ids",
+            "disposition",
+            "formal_need_ids",
+            "reason"
+          ],
+          "properties": {
+            "candidate_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "disposition": {
+              "enum": [
+                "kept",
+                "merged",
+                "split",
+                "not_carried",
+                "out_of_scope"
+              ]
+            },
+            "formal_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ur_details": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "need_id",
+            "support_type",
+            "support_note",
+            "integration_note",
+            "core_need",
+            "r3_text_map",
+            "classification_rationale",
+            "justification"
+          ],
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "support_type": {
+              "enum": [
+                "direct",
+                "inferred",
+                "insufficient"
+              ]
+            },
+            "support_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "integration_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sub_aspects": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "aspect_id",
+                  "text",
+                  "support_type",
+                  "evidence_ids",
+                  "r3_text_map"
+                ],
+                "properties": {
+                  "aspect_id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "support_type": {
+                    "enum": [
+                      "direct",
+                      "inferred",
+                      "insufficient"
+                    ]
+                  },
+                  "evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "r3_text_map": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "segment",
+                        "kind",
+                        "evidence_id",
+                        "quote",
+                        "basis",
+                        "basis_evidence_ids"
+                      ],
+                      "properties": {
+                        "segment": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "supported",
+                            "inferred",
+                            "connective",
+                            "design_inference"
+                          ]
+                        },
+                        "evidence_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "quote": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "basis": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "basis_evidence_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "classification_rationale": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "experience_level",
+                "design_category"
+              ],
+              "properties": {
+                "experience_level": {
+                  "type": "string"
+                },
+                "design_category": {
+                  "type": "string"
+                }
+              }
+            },
+            "justification": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "core_need": {
+              "type": "object",
+              "properties": {
+                "is_core": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "basis": {
+                  "enum": [
+                    "research_goal",
+                    "evidence_indispensable",
+                    "task_or_support_fails",
+                    "registered_criterion",
+                    "not_core",
+                    "undetermined",
+                    "registered_criterion_clarified"
+                  ]
+                },
+                "criterion_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "rationale": {
+                  "type": "string"
+                },
+                "clarification_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "is_core",
+                "basis",
+                "rationale"
+              ],
+              "additionalProperties": false
+            },
+            "r3_text_map": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "segment",
+                  "kind",
+                  "evidence_id",
+                  "quote",
+                  "basis",
+                  "basis_evidence_ids"
+                ],
+                "properties": {
+                  "segment": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "supported",
+                      "inferred",
+                      "connective",
+                      "design_inference"
+                    ]
+                  },
+                  "evidence_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "quote": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "basis": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "basis_evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "limit_note": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "evidence_audit": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_id",
+            "status",
+            "need_ids",
+            "reason",
+            "psychological_support_signal"
+          ],
+          "properties": {
+            "evidence_id": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "generates_new_ur",
+                "supports_existing_ur",
+                "context_only",
+                "out_of_scope",
+                "needs_human_review"
+              ]
+            },
+            "need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "psychological_support_signal": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "evidence_links": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "target_id": {
+              "type": "string"
+            },
+            "evidence_id": {
+              "type": "string"
+            },
+            "role": {
+              "enum": [
+                "direct_support",
+                "indirect_support",
+                "counterevidence",
+                "context",
+                "uncertain"
+              ]
+            },
+            "rationale": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "target_id",
+            "evidence_id",
+            "role",
+            "rationale"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "scope_expansion_requests": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "dependency_impact": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item_id",
+            "reason",
+            "dependency_impact"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "revision_log": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "issue_key": {
+              "type": "string"
+            },
+            "applied": {
+              "type": "boolean"
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue_key",
+            "applied",
+            "note"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "needs",
+      "dedup_review",
+      "classification_review",
+      "candidate_needs",
+      "ur_details",
+      "limit_note",
+      "evidence_audit",
+      "evidence_links",
+      "scope_expansion_requests",
+      "revision_log"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8+R-v0.10.10+R3+GOV1+GOV2+GOV3"
+}
