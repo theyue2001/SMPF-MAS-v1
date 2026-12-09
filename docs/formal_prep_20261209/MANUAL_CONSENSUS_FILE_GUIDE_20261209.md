@@ -25,14 +25,18 @@
 | `responds_to` | `exchange_id` 與 `exchange_type` 照抄 X01／X03；`file_sha256` 為 X01／X03 檔案位元組的 SHA-256（`shasum -a 256 <檔>`，須等於同名 `.sha256`） |
 | `rater_group_id` | 同一批評分者的穩定代號（真實分組，不含姓名）；A 與 B1 若同一批人，兩份用同一代號 |
 | `presentation` | 見 §3（FORMAL 必填） |
-| `note` | 如實寫「研究者手工編輯，來源非評估網站；共識分來自目標使用者討論，由研究者填入確認」 |
-| `source_versions` | 見 §4 |
+| `note` | 如實寫「研究者手工編輯，來源非評估網站；`source_versions.system` 為 schema 佔位值；共識分來自目標使用者討論，由研究者填入確認」 |
+| `source_versions` | `system` = `evaluation_website`、`system_version` = `manual-by-researcher-no-website-20261209`（見 §4） |
 
 ## 3. `presentation`（V-23；必須是真實場次的紀錄）
 `session_id`、`position_in_session`（1 或 2；該場次先評哪一版）、`order_scheme_id`、`version_order_draw`（A／B1 版本呈現順序如何抽定）、`item_order`（實際呈現給評分者的項目順序，**須恰好列出清單上全部項目 ID**）、`item_order_seed`（抽順序用的種子或「人工排序」說明）。這些必須如實反映評分當下做法；開發端不替你編造。
 
-## 4. `source_versions` 的值（需你決定一次）
-schema 只允許 `system` ∈ {`smpf_mas_engine`, `evaluation_website`, `independent_ai_review`}，**沒有「研究者手工」這一值**；引擎只做 schema 檢查，不看這個值。三個都不精確。建議：選一個後，在 `note` 與登錄檔明寫「實際為研究者手工編輯」，不要讓讀者誤以為是網站產物。請你指定要用哪一個；我不替你選。`system_version` 填如 `manual-by-researcher-20261209`；`commit`、各 sha 可為 `null`。
+## 4. `source_versions` 的值（研究者已決定）
+schema 只允許 `system` ∈ {`smpf_mas_engine`, `evaluation_website`, `independent_ai_review`}，沒有「研究者手工」這一值；引擎只做 schema 檢查，不看這個值。**研究者決定：`system` 填 `evaluation_website`**（對話委派轉錄，2026-12-09）。這個值只是 schema 的佔位，實際上評估網站延後、並未使用。為避免誤導讀者：
+- `system_version` 一律填 `manual-by-researcher-no-website-20261209`（不得填成網站版本號）。
+- `note` 必須明寫「研究者手工編輯，來源非評估網站；`source_versions.system` 為 schema 佔位值」。
+- `commit`、各 sha 填 `null`。
+- 之後登錄檔與任何報告引用這些檔案時，也要同樣註明。
 
 ## 5. 記錄列（`records`）
 ### Step 5（X02，每個 UR 一筆）
