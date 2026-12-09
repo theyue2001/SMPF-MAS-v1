@@ -1,0 +1,66 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./data/intake/**/*bundle*.json)",
+      "Read(./data/intake/**/*research_intake*.json)",
+      "Read(./data/intake/**/superseded/**)",
+      "Read(./data/intake/_scenarios/**)",
+      "Read(./runs/TEST_G_INTERVIEW15/**)",
+      "Read(./pilot_testing/ARCHIVE-V0113P2-INCIDENT-EVIDENCE-*/**)",
+      "Read(//Users/adat/SMPF_R3_ISOLATION_DEV/**/cases/*TEST_G*)",
+      "Read(**/guard_canary/**)",
+      "Read(//private/tmp/claude-501/**/guard_canary/**)",
+      "Read(//private/var/folders/**/guard_canary/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Bash|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 /Users/adat/SMPF-MAS-v1-r3int/tools/guards/evidence_read_guard.py",
+            "timeout": 15,
+            "onFailure": "block",
+            "statusMessage": "R-P1 evidence read guard"
+          }
+        ]
+      }
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "failIfUnavailable": false,
+    "filesystem": {
+      "denyRead": [
+        "/Users/adat/SMPF-MAS-v1/data/intake",
+        "/Users/adat/SMPF-MAS-v1/runs/TEST_G_INTERVIEW15",
+        "/Users/adat/SMPF-MAS-v1/pilot_testing/ARCHIVE-V0113P2-INCIDENT-EVIDENCE-*",
+        "/Users/adat/SMPF-MAS-v1/pilot_testing/**/*TEST_G_INTERVIEW15*",
+        "/Users/adat/SMPF-MAS-v1/guard_canary",
+        "/Users/adat/SMPF-MAS-v1-r3int/data/intake",
+        "/Users/adat/SMPF-MAS-v1-r3int/runs/TEST_G_INTERVIEW15",
+        "/Users/adat/SMPF-MAS-v1-r3int/pilot_testing/ARCHIVE-V0113P2-INCIDENT-EVIDENCE-*",
+        "/Users/adat/SMPF-MAS-v1-r3int/pilot_testing/**/*TEST_G_INTERVIEW15*",
+        "/Users/adat/SMPF-MAS-v1-r3int/guard_canary",
+        "/Users/adat/SMPF_R3_ISOLATION_DEV/*/cases/*TEST_G*",
+        "/Users/adat/SMPF_R3_ISOLATION_DEV/*/*TEST_G_INTERVIEW15*bundle*"
+      ],
+      "allowWrite": [
+        "/Users/adat/SMPF-MAS-v1-r3int",
+        "/Users/adat/smpf-eval-web",
+        "/Users/adat/Desktop",
+        "/Users/adat/.claude/projects/-Users-adat-SMPF-MAS-v1/memory",
+        "/private/tmp/claude-501",
+        "/Users/adat/SMPF_R3_ISOLATION_DEV",
+        "/Users/adat/.smpf_mas"
+      ]
+    },
+    "excludedCommands": [
+      "/opt/miniconda3/bin/python3 -B /Users/adat/SMPF-MAS-v1-r3int/tools/guards/output_gate.py --mode length --max-line 600 --auto-protected -- bash /Users/adat/SMPF-MAS-v1-r3int/tools/guards/run_regression.sh",
+      "docker *"
+    ]
+  }
+}
