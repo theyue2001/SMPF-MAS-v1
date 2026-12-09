@@ -22,7 +22,7 @@ from . import itemhash
 from .util import sha256_obj
 
 RULESET_ID = "R3-CANDIDATE-RULES-v0"
-RULESET_STATUS = "candidate_pending_RG"   # not frozen: RG01-RG03, RG05-RG08 first, then the researcher (A5)
+RULESET_STATUS = "frozen"   # frozen 2026-12-09 (RD-R3-RULESET-FREEZE-20261209): RG01-RG10 PASS in the acceptance documents, then the researcher (A5); content unchanged
 DECISION_ID = "RD-R3-SHEET-20261130"
 
 ROLES = ("direct_support", "indirect_support", "counterevidence", "context", "uncertain")   # R01

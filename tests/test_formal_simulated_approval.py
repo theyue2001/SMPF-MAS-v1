@@ -45,10 +45,12 @@ class TestFormalRefusesSimulatedApprovals(unittest.TestCase):
             cfg = validate_config(formal_r3(approved_by_role="researcher", provenance="preregistered"))
         self.assertTrue(cfg["formal_evaluation"])
 
-    def test_shipped_candidate_rules_still_refuse_every_formal_r3_config(self):
-        self.assertNotEqual(r3_audit.RULESET_STATUS, "frozen")
-        with self.assertRaises(ValueError) as cm:
-            validate_config(formal_r3(approved_by_role="researcher", provenance="preregistered"))
+    def test_shipped_rules_are_frozen_and_a_candidate_status_still_refuses_every_formal_r3_config(self):
+        # RD-R3-RULESET-FREEZE-20261209: the shipped status is frozen; the refusal itself is unchanged
+        self.assertEqual(r3_audit.RULESET_STATUS, "frozen")
+        with mock.patch.object(r3_audit, "RULESET_STATUS", "candidate_pending_RG"):
+            with self.assertRaises(ValueError) as cm:
+                validate_config(formal_r3(approved_by_role="researcher", provenance="preregistered"))
         self.assertIn("candidate rules", str(cm.exception))
 
 
