@@ -259,9 +259,12 @@ def validate_aggregate_response(step: int, pending: dict, pending_sha: str, resp
         out.append(f"V-35: {prob}")
     ap = resp["approval"]
     has_value = any(r["rating_status"] == "approved" for r in resp["records"])
-    if has_value and (ap["status"] != "approved" or not ap["approved_by"] or not ap["approved_at"]):
-        out.append("V-36: approved scores need the researcher's approval record (status approved, approved_by, "
-                   "approved_at) - the aggregate enters the analysis only after researcher approval")
+    # V-36 (0.31.1, researcher decision 2026-12-12, option A): the website does NOT approve. The researcher's act of
+    # importing the file is the approval, and the engine stamps it from the import record (who, when, file hash). A file
+    # may therefore carry status not_approved with null fields; only a half-filled "approved" block is refused.
+    if ap["status"] == "approved" and not (ap["approved_by"] and ap["approved_at"]):
+        out.append("V-36: an approval block with status approved must name approved_by and approved_at (or send "
+                   "status not_approved with null fields - the researcher's import is the approval)")
     if run_mode == "FORMAL":
         if resp["contains_simulated"]:
             out.append("V-06: a FORMAL run refuses simulated or synthetic ratings")
@@ -707,6 +710,8 @@ def import_file(ctx, run_dir, path, imported_by: str, now: str) -> dict:
     if independent:
         if step != AGG_TYPES[resp["exchange_type"]]:
             raise ConsensusError(f"{resp['exchange_type']} belongs to step {AGG_TYPES[resp['exchange_type']]}, not {step!r}")
+        if not (imported_by or "").strip():
+            raise ConsensusError("the importer must be named (imported_by): importing is the researcher's approval")
         if not rating_input.is_independent(ctx.config):
             raise ConsensusError("this run uses the consensus rating path (config rating_input_mode is not "
                                  f"{rating_input.MODE_ID}); an independent-mean aggregate file is refused")
@@ -766,6 +771,13 @@ def import_file(ctx, run_dir, path, imported_by: str, now: str) -> dict:
                    rating_mode=rating_input.MODE_ID, aggregation=resp["aggregation"],
                    release_policy=resp["release_policy"], disagreement_policy=resp["disagreement_policy"],
                    approval=resp["approval"], schema_version=resp["schema_version"])
+        if resp["approval"]["status"] == "approved":
+            rec["approval_basis"] = "approval_block_in_file"
+        else:  # the importing researcher's act is the approval (option A); stamped from the import record
+            rec["approval"] = {"status": "approved", "approved_by": imported_by, "approved_at": now,
+                               "approval_ref": rating_input.release_policy(ctx.config).get("approval_ref")}
+            rec["approval_basis"] = "researcher_import_record"
+            rec["website_approval_block"] = resp["approval"]
     lab = simulation_label(resp)
     if lab:  # RD-R3-M2-IMPL-20261204: additive, derived from the response; absent for a person's file
         rec["simulation"] = lab
@@ -775,7 +787,8 @@ def import_file(ctx, run_dir, path, imported_by: str, now: str) -> dict:
                   details={"exchange_id": rec["exchange_id"], "responds_to": rt.get("exchange_id"), "file_sha256": sha,
                            "confirmed": confirmed, "waiting": len(resp["records"]) - confirmed,
                            "neutral_confirmations": sum(1 for r in resp["records"] if r.get("neutral_confirmation")),
-                           **({"rating_mode": rating_input.MODE_ID, "approved_by": resp["approval"]["approved_by"],
+                           **({"rating_mode": rating_input.MODE_ID, "approved_by": rec["approval"]["approved_by"],
+                               "approval_basis": rec["approval_basis"],
                                "release_policy": resp["release_policy"]} if independent else {}),
                            "contains_simulated": resp["contains_simulated"], "rater_group_id": resp["rater_group_id"],
                            "imported_by": imported_by,

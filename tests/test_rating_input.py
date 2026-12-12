@@ -270,6 +270,28 @@ class IndependentFlows(V2Flows):
     def stored(self, run):
         return json.dumps(consensus._imports(run.ctx.memory.view("human")), sort_keys=True)
 
+    def test_the_researchers_import_is_the_approval_no_website_approval_needed(self):
+        b1, folder, _ = self.waiting_b1()
+        doc = self.sim(b1, 5)
+        doc["approval"] = {"status": "not_approved", "approved_by": None, "approved_at": None, "approval_ref": None}
+        self.assertEqual(validate_named("r3x02a_ur_aggregate_ratings", doc), [])
+        self.assertEqual(self.do_import(b1, doc)["status"], "imported")
+        imp = consensus._imports(b1.ctx.memory.view("human"))[-1]
+        self.assertEqual(imp["approval"]["status"], "approved")
+        self.assertEqual(imp["approval"]["approved_by"], "test-researcher")   # stamped from the import record
+        self.assertEqual(imp["approval_basis"], "researcher_import_record")
+        self.assertEqual(imp["website_approval_block"]["status"], "not_approved")  # the file's own block is kept as received
+        b1.ctx.memory.close()
+
+    def test_import_needs_a_named_importer_and_a_half_filled_approval_is_refused(self):
+        b1, folder, _ = self.waiting_b1()
+        doc = self.sim(b1, 5)
+        with self.assertRaises(consensus.ConsensusError) as cm:
+            consensus.import_file(b1.ctx, b1.run_dir, self.write(b1, doc), "  ", now_iso())
+        self.assertIn("importer must be named", str(cm.exception))
+        doc["approval"] = {"status": "approved", "approved_by": None, "approved_at": None, "approval_ref": None}
+        self.refused(b1, doc, "V-36")
+
     def test_group_consensus_file_is_refused_in_an_independent_run_and_vice_versa(self):
         b1, folder, _ = self.waiting_b1()
         e, pend, sha = self.pending(b1)
@@ -314,7 +336,7 @@ class IndependentFlows(V2Flows):
                      1 if d["records"][0]["individual_ratings"][0]["rating"] != 1 else 2)),
             "V-35": tamper(lambda d: d["release_policy"].update(min_valid_responses=3)),
             "V-35 ": tamper(lambda d: d["release_policy"].update(status=rating_input.POLICY_APPROVED)),
-            "V-36": tamper(lambda d: d.update(approval={"status": "not_approved", "approved_by": None,
+            "V-36": tamper(lambda d: d.update(approval={"status": "approved", "approved_by": None,
                                                         "approved_at": None, "approval_ref": None})),
             "V-05": tamper(lambda d: d.update(records=d["records"][:-1])),
             "schema": tamper(lambda d: d["records"][0].update(approved_score=0)),

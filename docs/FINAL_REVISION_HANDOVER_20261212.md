@@ -154,3 +154,8 @@
 **注意**：重新匯出成品後，成品 PDF 的「評分紀錄」表會同時顯示補評前的 `insufficient_responses` 列與補評後的 `approved` 列（歷史紀錄都保留），閱讀時以最後一次為準。
 
 **仍待**：活手冊改寫（會改套件雜湊）、正式套件重建重簽、真實 LLM 端到端、網站讀 X05 的驗收、T16 同時執行。
+
+### 11.x 研究者後續決定（2026-12-12）：匯入即核准等
+- 網站不需核准按鈕；研究者匯入彙整檔即為核准。引擎 V-36 改為：核准區塊寫 approved 就必須有核准者與時間；匯入必須署名（`--imported-by`），引擎以匯入紀錄蓋章（`approval_basis: researcher_import_record`）。版本號維持 0.31.0。
+- 不設補評期限天數；送錯檔案版本不自動改採最新版（人工更正步驟並留紀錄）；文件中的 B＝B1。手冊 00_ 檔與契約 §5.4 已改，`MANIFEST_R3_SHA256.json` 僅更新該檔一筆（研究者明確許可）。
+- 回歸：`python -m unittest discover -s tests -t .` 1730 項，OK（跳過 8、預期失敗 3）。契約範例已重產（負例 NEG_no_researcher_approval 改為 NEG_half_filled_approval）。

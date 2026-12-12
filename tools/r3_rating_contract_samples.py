@@ -109,8 +109,8 @@ def negatives(t: IndependentFlows, run, out: Path) -> dict:
         "NEG_outdated_item_version": ("V-03", lambda d: d["records"][0].update(item_hash="0" * 64)),
         "NEG_wrong_pending_list": ("V-02", lambda d: d["responds_to"].update(file_sha256="f" * 64)),
         "NEG_incomplete_coverage": ("V-05", lambda d: d.update(records=d["records"][:-1])),
-        "NEG_no_researcher_approval": ("V-36", lambda d: d.update(approval={"status": "not_approved", "approved_by": None,
-                                                                            "approved_at": None, "approval_ref": None})),
+        "NEG_half_filled_approval": ("V-36", lambda d: d.update(approval={"status": "approved", "approved_by": None,
+                                                                          "approved_at": None, "approval_ref": None})),
         "NEG_release_policy_not_the_runs": ("V-35", lambda d: d["release_policy"].update(min_valid_responses=3)),
     }
     (out / "negative").mkdir(exist_ok=True)
