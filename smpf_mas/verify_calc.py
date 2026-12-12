@@ -44,11 +44,20 @@ def _frac(x, name) -> Fraction:
     return simple if abs(simple - dec) <= NOISE else dec
 
 
-def h_values(k: dict, relations: dict, dr_ids: list) -> dict:
-    """relations: (need_id, requirement_id) -> strength for EVERY pair; a missing or null cell is an error."""
+def _exact_text(text) -> Fraction:
+    a, _, b = str(text).partition("/")
+    return Fraction(int(a), int(b or 1))
+
+
+def h_values(k: dict, relations: dict, dr_ids: list, decimal: bool = False) -> dict:
+    """relations: (need_id, requirement_id) -> strength for EVERY pair; a missing or null cell is an error.
+    decimal (engine 0.31.0, independent-mean input): k_i is an exact rational in [1, 5] (a participants' mean)."""
     out = {}
     for nid, kv in k.items():
-        if isinstance(kv, bool) or not isinstance(kv, int) or not 1 <= kv <= 5:
+        if decimal:
+            if isinstance(kv, bool) or not isinstance(kv, (int, Fraction)) or not 1 <= kv <= 5:
+                raise VerificationInputError(f"k[{nid}] = {kv!r} is not a number 1-5")
+        elif isinstance(kv, bool) or not isinstance(kv, int) or not 1 <= kv <= 5:
             raise VerificationInputError(f"k[{nid}] = {kv!r} is not an integer 1-5")
     for rid in dr_ids:
         total = Fraction(0)
@@ -70,7 +79,7 @@ def minmax(h: dict) -> dict:
     return {rid: (v - lo) / (hi - lo) for rid, v in h.items()}
 
 
-def soc_values(ratings: dict, weights: dict) -> dict:
+def soc_values(ratings: dict, weights: dict, decimal: bool = False) -> dict:
     w = {d: _frac(weights.get(d), f"w_{d}") for d in SOC_DIMS}
     if set(weights) != set(SOC_DIMS) or any(x < 0 or x > 1 for x in w.values()) \
             or abs(sum(w.values()) - 1) > WEIGHT_TOL:  # the calculator's own tolerance (validate_weights, 1e-9)
@@ -80,9 +89,12 @@ def soc_values(ratings: dict, weights: dict) -> dict:
         s = Fraction(0)
         for d in SOC_DIMS:
             x = dims.get(d)
-            if isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= 7:
+            if decimal:  # independent-mean input: an exact rational in [1, 7]
+                if isinstance(x, bool) or not isinstance(x, (int, Fraction)) or not 1 <= x <= 7:
+                    raise VerificationInputError(f"{rid}.{d} = {x!r} is not a number 1-7 (an abstention is never filled)")
+            elif isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= 7:
                 raise VerificationInputError(f"{rid}.{d} = {x!r} is not an integer 1-7 (an abstention is never filled)")
-            s += w[d] * Fraction(x - 1, 6)
+            s += w[d] * (Fraction(x) - 1) / 6
         out[rid] = s
     return out
 
@@ -126,10 +138,12 @@ def verify(calc2: dict | None, calc3: dict | None = None, pri: dict | None = Non
         out["notes"].append("no computed QFD step (h) to verify")
         return out
     try:
-        k = {r["need_id"]: r["score"] for r in calc2.get("importance_used") or []}
+        dec2 = calc2.get("input_mode") == "decimal"
+        k = {r["need_id"]: (_exact_text(r["score_exact"]) if dec2 and r.get("score_exact") is not None else r["score"])
+             for r in calc2.get("importance_used") or []}
         rel = {(x["need_id"], x["requirement_id"]): x["strength"] for x in calc2.get("relations_used") or []}
         dr = list(calc2.get("active_requirement_ids") or [])
-        h = h_values(k, rel, dr)
+        h = h_values(k, rel, dr, decimal=dec2)
         _cmp("h", h, calc2.get("h"), out["mismatches"])
         q = minmax(h)
         _cmp("Q", q, calc2.get("q"), out["mismatches"])
@@ -142,7 +156,13 @@ def verify(calc2: dict | None, calc3: dict | None = None, pri: dict | None = Non
         out["ties"]["qfd_only"] = tie_groups(q)
         s = None
         if calc3 and calc3.get("s") is not None and calc3.get("weights"):
-            s = soc_values(calc3["ratings"], calc3["weights"])
+            dec3 = calc3.get("input_mode") == "decimal"
+            ratings3 = calc3["ratings"]
+            if dec3 and calc3.get("ratings_exact"):  # the exact (unrounded) means, not their float renderings
+                ratings3 = {rid: {d: (_exact_text(calc3["ratings_exact"][rid][d]) if rid in calc3["ratings_exact"]
+                                      and d in calc3["ratings_exact"][rid] else x) for d, x in dims.items()}
+                            for rid, dims in ratings3.items()}
+            s = soc_values(ratings3, calc3["weights"], decimal=dec3)
             _cmp("S", s, calc3.get("s"), out["mismatches"])
             out["checked"].append("S")
             out["ties"]["soc"] = tie_groups(s)

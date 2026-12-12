@@ -170,6 +170,14 @@ def is_csi(config: dict | None) -> bool:
 
 
 def packet_rules(config: dict | None) -> str:
+    """The label of `_packet_rules_base`, plus `+IND1` for a run with independent participant ratings (engine 0.31.0;
+    packets of every other run stay byte-identical)."""
+    label = _packet_rules_base(config)
+    from .rating_input import is_independent
+    return f"{label}+IND1" if is_independent(config) else label
+
+
+def _packet_rules_base(config: dict | None) -> str:
     """Rule-set label carried by a task packet: 'v0.10' / 'v0.10.7' as before, 'v0.10.7+CSI-0.1-20261118' for a
     CSI run (so packets of earlier runs stay byte-identical)."""
     from .rules_v0107 import rules_of

@@ -1123,6 +1123,56 @@ def acquire_session_locks(root, purpose: str = "start_claude.sh", pair: bool = T
     return held
 
 
+OS_TMP_PREFIX = "claude-"
+
+
+def _claude_tmp_key(path: Path) -> str:
+    """How Claude Code names a project's folder under /tmp/claude-<uid>: every non-alphanumeric character of the
+    absolute project path becomes '-' (so two packages of one account get two different folders in the same base)."""
+    import re
+    return re.sub(r"[^A-Za-z0-9]", "-", str(Path(path).resolve()))
+
+
+def os_tmp_scrub(root, tmp_base=None, uid: int | None = None) -> dict:
+    """Engine 0.31.0 (T16 residual, sequential workflow with interleaved pauses). Claude Code's sandbox lets Bash write
+    anywhere under /tmp/claude-<uid>, shared by every package of this account, so a finished session of condition X
+    could leave files a later session of the other condition can read. T16 (simultaneous execution) stays NOT
+    accepted - this does not make it so - but the SEQUENTIAL workflow (one session at a time, runs paused and resumed
+    on different days) no longer carries OS-temp residue from one condition to the other:
+
+    called by the launcher AFTER the pair lock and the package lock are held (so no session of either package is
+    alive), it lists (path, size, sha256) and then removes the OS-temp folders of THIS package and of its SIBLING
+    package, and logs the listing in the pair audit. Nothing else is touched; a folder that is not one of the two
+    packages' keys is only counted (reported), never read or removed. Returns the record that was logged."""
+    root = Path(root).resolve()
+    ident = read_json(root / PACKAGE_FILE)
+    base = Path(tmp_base) if tmp_base else Path("/tmp") / f"{OS_TMP_PREFIX}{os.getuid() if uid is None else uid}"
+    siblings = [p for p in root.parent.iterdir()
+                if p.is_dir() and p != root and (p / PACKAGE_FILE).exists()] if root.parent.exists() else []
+    keys = {"own": _claude_tmp_key(root), **{f"sibling:{p.name}": _claude_tmp_key(p) for p in siblings}}
+    rec = {"tmp_base": str(base), "scrubbed": {}, "other_entries_not_touched": 0}
+    if base.is_dir():
+        for label, key in keys.items():
+            d = base / key
+            if not d.is_dir() or d.is_symlink():
+                continue
+            files = []
+            for f in sorted(d.rglob("*")):
+                if f.is_file() and not f.is_symlink():
+                    try:
+                        data = f.read_bytes()
+                        files.append({"path": str(f.relative_to(d)), "bytes": len(data),
+                                      "sha256": hashlib.sha256(data).hexdigest()})
+                    except OSError:
+                        files.append({"path": str(f.relative_to(d)), "bytes": None, "sha256": None})
+            shutil.rmtree(d, ignore_errors=True)
+            rec["scrubbed"][label] = {"key": key, "files_removed": len(files), "listing": files[:200],
+                                      "removed": not d.exists()}
+        rec["other_entries_not_touched"] = sum(1 for x in base.iterdir() if x.name not in set(keys.values()))
+    _pair_event(ident, "os_tmp_scrubbed", rec)
+    return rec
+
+
 def release_session_locks(fds: list[int]) -> None:
     for fd in fds:
         try:
@@ -1155,5 +1205,13 @@ def launch_main(argv: list[str]) -> int:  # pragma: no cover - replaces the proc
     except PackageError as e:
         sys.stderr.write(f"{e}\n")
         return 1
+    try:  # no session of either package is alive now: clear the shared OS-temp residue (sequential workflow)
+        scrub = os_tmp_scrub(root)
+        n = sum(x["files_removed"] for x in scrub["scrubbed"].values())
+        if n:
+            sys.stderr.write(f"[ok] OS temp: removed {n} leftover file(s) of earlier sessions of this package pair "
+                             "(listing and hashes in the pair audit log)\n")
+    except Exception as e:  # noqa: BLE001 - a scrub problem is reported, never silently ignored
+        sys.stderr.write(f"[warn] OS temp scrub failed: {e}\n")
     os.execve(exe, [exe] + cmd[1:], env)
     return 0

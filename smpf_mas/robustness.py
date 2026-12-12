@@ -217,6 +217,13 @@ def _summary(items: list, ks) -> dict:
 
 
 def analyse(calc2: dict, calc3: dict, pri: dict, alphas=None, simulated_drs=()) -> dict:
+    """The analyses use the decimal-input derivation of the pinned calculator (engine 0.31.0): a perturbation of an
+    independent-mean k or SOC value (k +/- 1) is a number, not an integer. On integer inputs it is the pinned calculator."""
+    with scoring.decimal_inputs(True):
+        return _analyse(calc2, calc3, pri, alphas, simulated_drs)
+
+
+def _analyse(calc2: dict, calc3: dict, pri: dict, alphas=None, simulated_drs=()) -> dict:
     """Every robustness check for one computed G4 basis. `simulated_drs`: DRs whose S rests on a simulated value
     (labelled in the output; never treated as a result)."""
     k = {r["need_id"]: r["score"] for r in calc2.get("importance_used") or []}

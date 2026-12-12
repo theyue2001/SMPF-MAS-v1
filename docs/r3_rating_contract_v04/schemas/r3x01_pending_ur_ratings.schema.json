@@ -1,0 +1,473 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "smpf-r3-exchange/R3-ext-0.2-draft/pending_ur_ratings",
+  "title": "X01 待評 UR（引擎→網站，Step 5）",
+  "description": "condition 與 run_id 只供管理端；評分者只看 anonymous_version_id。evidence 只供 R09 中立確認一次展示，平時不顯示。不含任何 AI 候選分。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_id": {
+      "const": "smpf-r3-exchange"
+    },
+    "schema_version": {
+      "enum": [
+        "R3-ext-0.2-draft",
+        "R3-ext-0.4-draft"
+      ]
+    },
+    "exchange_type": {
+      "const": "pending_ur_ratings"
+    },
+    "exchange_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{5,127}$"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "condition": {
+      "enum": [
+        "A",
+        "B1"
+      ]
+    },
+    "anonymous_version_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evaluation_mode": {
+      "enum": [
+        "DEVELOPMENT",
+        "FORMAL"
+      ]
+    },
+    "contains_simulated": {
+      "type": "boolean"
+    },
+    "source_versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "enum": [
+            "smpf_mas_engine",
+            "evaluation_website",
+            "independent_ai_review"
+          ]
+        },
+        "system_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "config_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "rules_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "calc_module_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "schema_bundle_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        }
+      },
+      "required": [
+        "system",
+        "system_version"
+      ]
+    },
+    "hash_conventions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_hash": {
+          "const": "sha256-file-bytes"
+        },
+        "item_hash_method": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "file_hash",
+        "item_hash_method"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}"
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "step": {
+      "const": 5
+    },
+    "anchor_set_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "need_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "item_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "item_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "experience_level": {
+            "enum": [
+              "visceral",
+              "behavioral",
+              "reflective"
+            ]
+          },
+          "design_category": {
+            "enum": [
+              "form",
+              "function",
+              "use",
+              "emotion"
+            ]
+          },
+          "secondary_levels": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "visceral",
+                "behavioral",
+                "reflective"
+              ]
+            }
+          },
+          "secondary_categories": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "form",
+                "function",
+                "use",
+                "emotion"
+              ]
+            }
+          },
+          "rating_request": {
+            "enum": [
+              "new",
+              "re_rating_after_substantive_change",
+              "format_only_rebind"
+            ]
+          },
+          "supersedes_item_hash": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            ]
+          },
+          "change_evidence": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "method_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "format_only_classes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "whitespace",
+                        "punctuation"
+                      ]
+                    }
+                  },
+                  "unicode_version": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "previous_item_version": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "previous_item_hash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "item_hash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "classification": {
+                    "enum": [
+                      "format_only",
+                      "substantive"
+                    ]
+                  },
+                  "diff_ops": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "op": {
+                          "enum": [
+                            "replace",
+                            "delete",
+                            "insert"
+                          ]
+                        },
+                        "old": {
+                          "type": "string"
+                        },
+                        "new": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "old",
+                        "new"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "method_id",
+                  "format_only_classes",
+                  "unicode_version",
+                  "previous_item_version",
+                  "previous_item_hash",
+                  "item_hash",
+                  "classification",
+                  "diff_ops"
+                ]
+              }
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "evidence_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source_locator": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "evidence_id",
+                "source_locator",
+                "text"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "need_id",
+          "item_version",
+          "item_hash",
+          "text",
+          "experience_level",
+          "design_category",
+          "rating_request",
+          "supersedes_item_hash",
+          "change_evidence",
+          "evidence"
+        ],
+        "anyOf": [
+          {
+            "properties": {
+              "rating_request": {
+                "const": "new"
+              },
+              "supersedes_item_hash": {
+                "type": "null"
+              },
+              "change_evidence": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "properties": {
+              "rating_request": {
+                "const": "re_rating_after_substantive_change"
+              },
+              "supersedes_item_hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "change_evidence": {
+                "type": "object",
+                "properties": {
+                  "classification": {
+                    "const": "substantive"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "rating_request": {
+                "const": "format_only_rebind"
+              },
+              "supersedes_item_hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "change_evidence": {
+                "type": "object",
+                "properties": {
+                  "classification": {
+                    "const": "format_only"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "minItems": 1
+    },
+    "rating_mode": {
+      "enum": [
+        "independent_mean_v1"
+      ]
+    },
+    "assessment_stage": {
+      "enum": [
+        "step5_ur_importance",
+        "step10_soc"
+      ]
+    },
+    "release_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_valid_responses": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": [
+            "PROPOSED_PENDING_RESEARCHER_APPROVAL",
+            "RESEARCHER_APPROVED"
+          ]
+        },
+        "approval_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "min_valid_responses",
+        "status",
+        "approval_ref"
+      ]
+    }
+  },
+  "required": [
+    "schema_id",
+    "schema_version",
+    "exchange_type",
+    "exchange_id",
+    "case_id",
+    "run_id",
+    "condition",
+    "anonymous_version_id",
+    "evaluation_mode",
+    "contains_simulated",
+    "source_versions",
+    "hash_conventions",
+    "created_at",
+    "step",
+    "anchor_set_id",
+    "items"
+  ]
+}

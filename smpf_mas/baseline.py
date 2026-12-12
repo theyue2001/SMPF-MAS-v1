@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import calc, handoff, rules_v0107, rules_v0108
+from . import calc, handoff, rating_input, rules_v0107, rules_v0108
 from . import sandbox_simulated_soc as _sim_soc
 from .agents.backends import AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, QFDTranslator, SOCEvaluator,
@@ -119,7 +119,8 @@ class BaselineRun:
     def _checked(self, key: str) -> dict:
         payload = self.v.get(key)
         from . import rules_r3
-        errs = handoff.validate(key, payload, r3=rules_r3.is_r3(self.ctx.config))
+        errs = handoff.validate(key, payload, r3=rules_r3.is_r3(self.ctx.config),
+                                agg=rating_input.is_independent(self.ctx.config))
         if isinstance(payload, dict):  # 0.14.0: a wrongly shaped answer (normalize_needs_payload) is a hand-off error
             errs += list(payload.get("format_errors") or [])
         self.ctx.log.event("handoff_validation", stage=key.split("/")[0], agent_id=AGENT,
@@ -175,7 +176,10 @@ class BaselineRun:
             env2 = v.get("stage2/requirements")
             needs2 = QFDTranslator(ctx, AGENT)._needs()
             k = consensus.k_ready(ctx, self.run_dir, needs2, now_iso())  # raises ConsensusWaiting
-            c2 = calc.compute_qfd(needs2, env2["requirements"], [], k, [], ai_importance=[])
+            indep = rating_input.is_independent(ctx.config)
+            if indep:  # G2-equivalent rating-input validation, the same function B1's gate runs (0.31.0)
+                self._rating_input_stop(5, k, [n["need_id"] for n in needs2])
+            c2 = calc.compute_qfd(needs2, env2["requirements"], [], k, [], ai_importance=[], decimal_inputs=indep)
             v.put("stage2/qfd_calc", c2)
             ctx.log.event("calculation", stage="stage2", status=c2["status"], model_version="deterministic:smpf_scoring",
                           error=c2["error"], details={"step": "8-9", "k_source": "user_consensus"})
@@ -189,6 +193,10 @@ class BaselineRun:
             active = set(c2["active_requirement_ids"])
             reqs = [r for r in v.get("stage2/requirements")["requirements"] if r["requirement_id"] in active]
             consensus.soc_stage(ctx, self.run_dir, QFDTranslator(ctx, AGENT)._needs(), reqs, now_iso())
+            if rating_input.is_independent(ctx.config):  # G3-equivalent rating-input validation (0.31.0)
+                self._rating_input_stop(10, consensus.soc_used_records(ctx.memory.view(consensus.ACTOR),
+                                                                       QFDTranslator(ctx, AGENT)._needs(), reqs),
+                                        [r["requirement_id"] for r in reqs])
             self._checked("stage3/soc")
         elif step == "stage2":
             QFDTranslator(ctx, AGENT).run()
@@ -243,8 +251,17 @@ class BaselineRun:
             # fix branch (pilot sandbox only): labelled SIMULATED cells for the SOC dimensions A abstained on; None for
             # every ordinary run, whose calculation is exactly as before
             sim_doc = self._simulated_soc()
+            indep = rating_input.is_independent(ctx.config)
+            exact = None
+            if indep:
+                from . import consensus
+                act = set(c2["active_requirement_ids"])
+                exact = consensus.soc_ratings_exact(
+                    ctx.memory.view("deterministic_calculator"), QFDTranslator(ctx, AGENT)._needs(),
+                    [r for r in v.get("stage2/requirements")["requirements"] if r["requirement_id"] in act])
             c3 = calc.compute_soc(env3["assessments"], c2["active_requirement_ids"], w["weights"] if w else None,
-                                  reviews=None if sim_doc is None else _sim_soc.reviews_of(sim_doc))
+                                  reviews=None if sim_doc is None else _sim_soc.reviews_of(sim_doc),
+                                  decimal_inputs=indep, ratings_exact=exact)
             if sim_doc is not None:
                 _sim_soc.label_result(c3, sim_doc)
             v.put("stage3/soc_calc", c3)
@@ -268,6 +285,21 @@ class BaselineRun:
         elif step == "stage4_checks":  # 0.10.1: the v0.10.8 Step 12-13 verification + robustness B runs before G4
             self._stage4_checks()
 
+    def _rating_input_stop(self, step: int, used: list, expected_ids: list) -> None:
+        """Engine 0.31.0: A's equivalent of the G2 (step 5) / G3 (step 10) rating-input checks - the same function B1's
+        gate runs (rating_input.input_problems). A has no gate agent: a problem stops the run with the exact reason."""
+        ctx = self.ctx
+        probs = rating_input.input_problems(
+            step, used, ctx.config, case_id=ctx.case_id, run_id=ctx.run_id, condition=ctx.condition_id,
+            expected_ids=expected_ids, mode=ctx.config.get("evaluation_mode") or "DEVELOPMENT")
+        if probs:
+            ctx.log.event("rating_input_check", stage=f"step{step}", status="blocked",
+                          details={"problems": probs[:20], "same_function_as_b1_gate": True})
+            raise _Fail(f"stage{2 if step == 5 else 3}", "rating input check failed: " + "; ".join(
+                f"{p['code']} {p['item']}" for p in probs[:8]))
+        ctx.log.event("rating_input_check", stage=f"step{step}", status="ok",
+                      details={"items": len(used), "same_function_as_b1_gate": True})
+
     def _offered(self) -> dict:
         usable, _ = Agent(self.ctx, AGENT).usable_evidence()
         return {e["evidence_id"]: e for e in usable}
@@ -282,7 +314,8 @@ class BaselineRun:
         key = SELF_STAGE_KEY[stage]
         env = v.get(key) or {}
         out = [{"code": "SCHEMA_INVALID", "severity": "return", "subject": key, "message": e, "evidence_ids": []}
-               for e in handoff.validate(key, env) + list(env.get("format_errors") or [])]
+               for e in handoff.validate(key, env, agg=rating_input.is_independent(ctx.config))
+               + list(env.get("format_errors") or [])]
         from . import r3_gov, r3_v2
         if stage == "stage1":
             active = [n for n in env.get("needs") or [] if n.get("status") != "abstain"]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from .. import rating_input
 from .. import (FORMULA_VERSION, METHOD_VERSION, adjudication, calc, csi, g2_targeted, handoff, importance, limit_policy,
                limit_review, qc_scope, r3_audit, ranking_policy, rules_r3, rules_v0107, rules_v0108, scoring, soc_review,
                trace_checks)
@@ -1074,7 +1075,7 @@ class QualityChecker(Agent):
             out["full_set_comparison"] = "not computable: an excluded DR has unevaluated cells"
             return out
         try:
-            h_all = scoring.qfd_importance(k, ids, rel)
+            h_all = scoring.decimal_inputs_calculator().qfd_importance(k, ids, rel)  # 0.31.0: decimal k ok
             q_all = scoring.minmax_qfd(h_all)
         except ValueError as exc:
             out["full_set_comparison"] = f"not computable: {exc}"
@@ -1743,15 +1744,35 @@ class QualityChecker(Agent):
                 "unrated_states": states, "review_policy": self.ctx.config.get(
                     "importance_human_review_policy", importance.DEFAULT_POLICY)}
 
+    def _rating_input_issues(self, g: str, step: int, used: list, expected_ids: list) -> list:
+        """Engine 0.31.0: the G2 (step 5) / G3 (step 10) rating-input validation of the independent-participant mean -
+        the same function condition A's self-check runs (rating_input.input_problems). Missing approved ratings are
+        reported by the waiting state, so only problems of the values that are present become issues here."""
+        ctx = self.ctx
+        probs = rating_input.input_problems(
+            step, used, ctx.config, case_id=ctx.case_id, run_id=ctx.run_id, condition=ctx.condition_id,
+            expected_ids=expected_ids, mode=ctx.config.get("evaluation_mode") or "DEVELOPMENT",
+            include_missing=False)  # a missing approved rating is the waiting state (USER_CONSENSUS_K_MISSING), not an issue here
+        return [make_issue(g, p["code"], "blocked", p["item"], p["message"], waivable=False) for p in probs]
+
     def _importance_issues(self, g: str, calc: dict, needs: dict) -> list:
         from .. import rules_r3
         if rules_r3.is_r3(self.ctx.config):  # engine 0.16.0 (R3 B4, R09): k only from the users' confirmed consensus
             issues = []
             for nid in calc.get("importance_missing") or []:
+                indep = rating_input.is_independent(self.ctx.config)
                 issues.append(make_issue(g, "USER_CONSENSUS_K_MISSING", "blocked", nid,
-                                         f"no confirmed user-consensus k for the current text of {nid}; the run waits "
-                                         "for it (WAITING_USER_RATING) - never an AI candidate, average or filled value",
+                                         (f"no approved independent-mean k (participants' arithmetic mean) for the "
+                                          f"current text of {nid}; the run waits for it (WAITING_USER_RATING) - never an "
+                                          "AI candidate or a filled value" if indep else
+                                          f"no confirmed user-consensus k for the current text of {nid}; the run waits "
+                                          "for it (WAITING_USER_RATING) - never an AI candidate, average or filled value"),
                                          waivable=False))
+            if rating_input.is_independent(self.ctx.config):  # engine 0.31.0: G2 rating-input validation (step 5)
+                issues += self._rating_input_issues(g, 5, [dict(r, id=r["need_id"]) for r in
+                                                           calc.get("importance_used") or []],
+                                                    sorted(needs))
+                return issues
             for rec in calc.get("importance_used") or []:
                 if rec.get("provenance") != "user_consensus":
                     issues.append(make_issue(g, "K_SOURCE_NOT_CONSENSUS", "blocked", rec.get("need_id", "?"),
@@ -1820,11 +1841,19 @@ class QualityChecker(Agent):
         if env is None:
             issues.append(make_issue(g, "NO_STAGE_OUTPUT", "return", "stage3/soc", "SOC output missing"))
             return self._finish(g, attempt, issues, refs)
-        for e in (handoff.validate("stage3/soc", env) + list(env.get("format_errors") or [])):
+        indep = rating_input.is_independent(self.ctx.config)
+        for e in (handoff.validate("stage3/soc", env, agg=indep) + list(env.get("format_errors") or [])):
             issues.append(make_issue(g, "SCHEMA_INVALID", "return", "stage3/soc", e))
         issues += self._invalid_output_issues(g, "stage3/soc", env)
         reqs, _ = approved_requirements(self.mem)
         active = [r["requirement_id"] for r in reqs]
+        if indep:  # engine 0.31.0: G3 rating-input validation (step 10), same function as A's self-check
+            from .. import consensus
+            soc_excl = set((self.mem.get("workflow/exclusions") or {}).get("G3") or [])
+            act3 = [r for r in reqs if r["requirement_id"] not in soc_excl]
+            issues += self._rating_input_issues(
+                g, 10, consensus.soc_used_records(self.mem, approved_needs(self.mem), act3),
+                [r["requirement_id"] for r in act3])
         g2_excluded = set((ap2 or {}).get("excluded_requirement_ids", []))
         reviews = soc_review.reviews_for(self.mem, refs["soc"])  # P1 (0.4.4): bound to this SOC version
         excluded = self._exclusions(g)

@@ -13,7 +13,7 @@ from pathlib import Path
 from . import (ENGINE_VERSION, METHOD_VERSION, SCHEMA_VERSION, adjudication, calc, csi, g2_targeted, importance,
                limit_policy, limit_review, sandbox, scoring, soc_review)
 from . import evidence as ev
-from . import evaluation_mode, r3_v2, ranking_policy, rules_r3, rules_v01010, rules_v0107, rules_v0108, runguard
+from . import evaluation_mode, r3_v2, rating_input, ranking_policy, rules_r3, rules_v01010, rules_v0107, rules_v0108, runguard
 from .agents.backends import AgentExecutionFailed, AgentTaskPending, backend_from_spec
 from .agents.domain import (Agent, ContextAnalyst, ImportanceAssessor, NeedStructurer, Prioritizer, QFDTranslator,
                             RunContext, SOCEvaluator)
@@ -382,7 +382,7 @@ def run_stage2_calc(ctx: RunContext) -> dict:
     if rules_r3.is_r3(ctx.config):  # engine 0.16.0 (R3 B4, R09): k only from the users' confirmed consensus
         from . import consensus
         res = calc.compute_qfd(needs, entry["payload"]["requirements"], [], consensus.k_records(v, needs), excluded,
-                               ai_importance=[])
+                               ai_importance=[], decimal_inputs=rating_input.is_independent(ctx.config))
     else:
         res = calc.compute_qfd(needs, entry["payload"]["requirements"], v.get("input/importance_records"),
                                human_importance(v), excluded, ai_importance=ai_importance_records(ctx, v, needs))
@@ -408,9 +408,14 @@ def run_stage3_calc(ctx: RunContext) -> dict:
     if evaluation_mode.participant_ratings_required(ctx.config, sandbox_):
         from . import participant_ratings
         pcells = participant_ratings.cells_for_view(v, active)
+    indep = rating_input.is_independent(ctx.config)
+    exact = None
+    if indep:
+        from . import consensus
+        exact = consensus.soc_ratings_exact(v, approved_needs(v), reqs)
     res = calc.compute_soc(entry["payload"]["assessments"], active, w["weights"] if w else None, reviews=reviews,
                            refuse_simulated=not evaluation_mode.is_development(ctx.config, sandbox_),
-                           participant_cells=pcells)
+                           participant_cells=pcells, decimal_inputs=indep, ratings_exact=exact)
     res["evaluation_mode"] = evaluation_mode.resolve(ctx.config, sandbox_)["mode"]
     res["soc_ref"] = soc_ref
     ver = v.put("stage3/soc_calc", res)

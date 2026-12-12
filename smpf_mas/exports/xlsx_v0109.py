@@ -76,9 +76,11 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     i += 2
     sc = x["soc_source_counts"]
     header(ws, i, ["SOC 評分來源（DR×構面格數）", "SIMULATED 模擬", "受測者 PARTICIPANT", "缺受測者評分", "AI 候選",
-                   "研究者人工評分", "棄權（未評估）"] + (["使用者共識（R09）"] if x.get("r3") else []))
+                   "研究者人工評分", "棄權（未評估）"] + (
+                       ["獨立評分平均（非共識）" if sc.get("independent_mean") else "使用者共識（R09）"] if x.get("r3") else []))
     row(ws, i + 1, ["格數", sc["simulated"], sc["participant"], sc["participant_missing"], sc["ai_candidate"],
-                    sc["human_reviewed"], sc["abstain"]] + ([sc.get("user_consensus", 0)] if x.get("r3") else []))
+                    sc["human_reviewed"], sc["abstain"]] + (
+                        [sc.get("user_consensus", 0) + sc.get("independent_mean", 0)] if x.get("r3") else []))
     i += 3
     header(ws, i, ["議題治理分類", "件數"])
     for g, n in (x.get("governance_counts") or {}).items():
@@ -157,7 +159,8 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
                    "獨立覆核", "套用狀態"])
     ip = {p.get("need_id"): p for p in audit.get("importance") or []}
     src_zh = {"ai_candidate_accepted": "AI 候選（人工接受）", "researcher_rule_placeholder": "研究者佔位規則（非證據）",
-              "human_override": "人工覆寫", "user_consensus": "使用者共識（R09）"}
+              "human_override": "人工覆寫", "user_consensus": "使用者共識（R09）",
+              "independent_participant_mean": "參與者獨立評分平均（非共識）"}
     if x.get("r3"):  # engine 0.19.0 (R3 B7, R09): no AI k proposal exists; the proposal / applied columns do not apply
         ws["A1"] = ws["A1"].value + "｜R3：k 只來自使用者共識（R09），沒有 AI 提案；「提案 k」「套用狀態」不適用"
     for i, (nid, s) in enumerate(sorted((imp.get("by_need") or {}).items()), 3):

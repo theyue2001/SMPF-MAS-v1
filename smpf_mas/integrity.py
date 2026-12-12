@@ -157,14 +157,16 @@ def calculation_findings(basis: dict) -> list:
     if c2 and c2.get("h") is not None:
         k = {r["need_id"]: r["score"] for r in c2.get("importance_used") or []}
         rel = {(x["need_id"], x["requirement_id"]): x["strength"] for x in c2.get("relations_used") or []}
-        h = scoring.qfd_importance(k, c2["active_requirement_ids"], rel)
+        with scoring.decimal_inputs(c2.get("input_mode") == "decimal"):  # engine 0.31.0: independent-mean k
+            h = scoring.qfd_importance(k, c2["active_requirement_ids"], rel)
         q = scoring.minmax_qfd(h)
         bad = sorted(d for d in h if not _close(h[d], c2["h"].get(d)) or not _close(q[d], c2["q"].get(d)))
         if bad:
             out.append(_finding("IC_CALC_MISMATCH", "calc:qfd", f"h/Q recomputation differs for {bad}",
                                 gate="G2", detail={"requirement_ids": bad}))
     if c3 and c3.get("s") is not None and c3.get("weights"):
-        s = scoring.soc_weighted(c3["ratings"], c3["weights"])
+        with scoring.decimal_inputs(c3.get("input_mode") == "decimal"):
+            s = scoring.soc_weighted(c3["ratings"], c3["weights"])
         bad = sorted(d for d in s if not _close(s[d], c3["s"].get(d)))
         if bad:
             out.append(_finding("IC_CALC_MISMATCH", "calc:soc", f"S recomputation differs for {bad}",

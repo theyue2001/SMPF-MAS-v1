@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.30.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.31.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -388,6 +388,16 @@ ENGINE_VERSION = "0.30.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # simulated-score generator evidence_keyed_mean_v1 (workflow testing only), issue
                           # content_hash, governance burden tools, restricted real-case isolation RC-1..RC-10 (approvals
                           # registry empty), S1 and ENG-P3-01 regression tests
+                          # 0.31.0 final revision before the formal experiment (researcher instruction 2026-12-12;
+                          # no formula, normalisation, weight, ranking or agent-authority change; allow_formal_run=false):
+                          # opt-in `rating_input_mode: independent_mean_v1` - Step 5 / Step 10 values are the target
+                          # users' INDEPENDENT arithmetic means (decimals kept exactly, never rounded, missing and
+                          # unable-to-judge explicit, never 0), not a consensus; shared exchange contract
+                          # R3-ext-0.4-draft (X02A / X04A, X05 widened), decimal-input derivation of the pinned
+                          # calculator (the pinned file is byte-identical), one rating-input check for A's self-check
+                          # and B1's G2 / G3, packet rules +IND1 (workload planning targets about 10 URs / 20 DRs, not
+                          # limits), launcher OS-temp scrub for the sequential workflow (T16 simultaneous execution
+                          # stays not accepted). Runs without the option are unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

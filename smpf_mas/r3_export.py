@@ -16,7 +16,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import ENGINE_VERSION, itemhash, r3_audit, r3_lifecycle, rules_r3, scoring
+from . import ENGINE_VERSION, itemhash, r3_audit, r3_lifecycle, rating_input, rules_r3, scoring
 from . import x05_integrity as x05i
 from .util import ROOT, now_iso, read_json
 
@@ -181,9 +181,26 @@ def rating_records(v, env1, env2, approved, active) -> list[dict]:
             if (step, iid) not in current:
                 continue  # an item outside the legal result set
             status = {"confirmed": "confirmed", "WAITING_USER_RATING": "waiting_user_rating",
-                      "waiting_user_rating": "waiting_user_rating"}.get(r.get("rating_status"), "invalidated")
-            if status == "confirmed" and r["item_hash"] != current[(step, iid)]:
+                      "waiting_user_rating": "waiting_user_rating", "approved": "approved",
+                      "insufficient_responses": "insufficient_responses"}.get(r.get("rating_status"), "invalidated")
+            if status in ("confirmed", "approved") and r["item_hash"] != current[(step, iid)]:
                 status = "invalidated"
+            if "approved_score" in r or imp.get("rating_mode"):  # independent participant mean (0.31.0)
+                ap = imp.get("approval") or {}
+                out.append({"step": step, "item_id": iid, "item_version": r.get("item_version") or "v1",
+                            "item_hash": r["item_hash"], "dimension": r.get("dimension") if step == 10 else None,
+                            "consensus_score": None, "approved_score": r.get("approved_score"), "rating_status": status,
+                            "score_source": rating_input.PROVENANCE, "confirmed_by": ap.get("approved_by"),
+                            "confirmed_at": ap.get("approved_at"),
+                            "anonymous_version_id": av or "AV-UNASSIGNED", "neutral_confirmation": None,
+                            "rebound_from_item_hash": r.get("rebound_from_item_hash"),
+                            "source_exchange_id": imp["exchange_id"],
+                            "aggregation": ({"rating_mode": rating_input.MODE_ID,
+                                             **{k: x for k, x in rating_input.approved_record_view(r).items()
+                                                if k != "score"}, "source_exchange_id": imp["exchange_id"]}
+                                            if r.get("approved_score") is not None and r.get("sum_valid") is not None
+                                            else None)})
+                continue
             out.append({"step": step, "item_id": iid, "item_version": r.get("item_version") or "v1",
                         "item_hash": r["item_hash"], "dimension": r.get("dimension") if step == 10 else None,
                         "consensus_score": r.get("consensus_score"), "rating_status": status,
@@ -199,7 +216,19 @@ def rating_summary(v, s5: list, s10: list) -> dict:
     from . import consensus
     st5, st10 = consensus.state(v, 5, s5), consensus.state(v, 10, s10)
     imps = consensus._imports(v)
-    return {"step5": {"complete": st5["complete"], "missing": st5["missing"], "values": st5["values"],
+    indep = any(i.get("rating_mode") for i in imps)
+    extra = {}
+    if indep:
+        def agg(rec):
+            if "approved_score" not in rec:
+                return None
+            return {"rating_mode": rating_input.MODE_ID, **{k: x for k, x in rating_input.approved_record_view(rec).items()
+                                                            if k not in ("score",)},
+                    "source_exchange_id": rec["exchange_id"]}
+        extra = {"independent_mean": True,
+                 "step5_aggregation": {k: agg(r) for k, r in st5["records"].items()},
+                 "step10_aggregation": {f"{k[0]}|{k[1]}": agg(r) for k, r in st10["records"].items()}}
+    return {**extra, "step5": {"complete": st5["complete"], "missing": st5["missing"], "values": st5["values"],
                       "simulated": st5["simulated"]},
             "step10": {"complete": st10["complete"], "missing": st10["missing"],
                        "values": {f"{k[0]}|{k[1]}": x for k, x in st10["values"].items()},
@@ -544,8 +573,12 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
     ev = data["evidence"]
     k = data["ratings"]["step5"]["values"]
     socv = data["ratings"]["step10"]["values"]
+    indep = bool(data["ratings"].get("independent_mean"))
+    kagg = data["ratings"].get("step5_aggregation") or {}
+    sagg = data["ratings"].get("step10_aggregation") or {}
     doc = {
-        "schema_id": "smpf-r3-exchange", "schema_version": x05i.EXT03, "exchange_type": "sealed_results",
+        "schema_id": "smpf-r3-exchange", "schema_version": x05i.EXT04 if indep else x05i.EXT03,
+        "exchange_type": "sealed_results",
         "exchange_id": exchange_id_for(data, export_id), "case_id": data["case_id"], "run_id": data["run_id"],
         "condition": data["condition"],
         "anonymous_version_id": data["ratings"]["anonymous_version_id"] or "AV-UNASSIGNED",
@@ -586,7 +619,8 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                    "secondary_categories": list(n.get("secondary_categories") or []),
                    "evidence_ids": list(dict.fromkeys(n.get("evidence_ids") or [])),
                    "importance": k.get(n["need_id"]),
-                   "importance_status": "confirmed" if n["need_id"] in k else "waiting_user_rating"}
+                   "importance_status": "confirmed" if n["need_id"] in k else "waiting_user_rating",
+                   **({"importance_aggregation": kagg.get(n["need_id"])} if indep else {})}
                   for n in data["needs"]],
         "requirements": [{"requirement_id": r["requirement_id"],
                           "item_version": data["versions"][("DR", r["requirement_id"])],
@@ -596,7 +630,9 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                           "evidence_ids": list(dict.fromkeys(r.get("evidence_ids") or [])),
                           "soc_ratings": {d: socv.get(f"{r['requirement_id']}|{d}") for d in DIMS},
                           "soc_status": "confirmed" if all(f"{r['requirement_id']}|{d}" in socv for d in DIMS)
-                          else "waiting_user_rating"} for r in data["requirements"]],
+                          else "waiting_user_rating",
+                          **({"soc_aggregation": {d: sagg.get(f"{r['requirement_id']}|{d}") for d in DIMS}}
+                             if indep else {})} for r in data["requirements"]],
         "relations": data["relations"],
         "roof": [{"requirement_a": r["requirement_a"], "requirement_b": r["requirement_b"],
                   "correlation": r.get("correlation")} for r in data["roof"]],
@@ -706,9 +742,12 @@ def x05_problems(doc: dict) -> list[str]:
         hi = 5 if x["step"] == 5 else 7
         if sc is not None and not (1 <= sc <= hi and isinstance(sc, int) and not isinstance(sc, bool)):
             errs.append(f"V-13: step {x['step']} {x['item_id']} score {sc!r} outside 1-{hi}")
+        ap = x.get("approved_score")  # R3-ext-0.4: an independent mean may be a decimal in range
+        if ap is not None and (isinstance(ap, bool) or not (1 <= ap <= hi)):
+            errs.append(f"V-13: step {x['step']} {x['item_id']} approved_score {ap!r} outside 1-{hi}")
     # V-07 (integers written as 3.0)
     for n in doc.get("needs") or []:
-        if isinstance(n.get("importance"), float):
+        if isinstance(n.get("importance"), float) and doc.get("schema_version") != x05i.EXT04:
             errs.append(f"V-07: {n['need_id']} importance written as a float")
     return errs
 

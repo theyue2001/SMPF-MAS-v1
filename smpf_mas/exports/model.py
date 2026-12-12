@@ -73,7 +73,7 @@ def mark_simulated_provenance(prov: dict | None, reviews: dict | None) -> dict |
 def consensus_dims(prov: dict | None, rid: str) -> list[str]:
     """R3 (engine 0.19.0): abbreviations of the dimensions whose value is the users' consensus (R09)."""
     p = (prov or {}).get(rid) or {}
-    return [ab for d, ab in SOC_ABBR if (p.get(d) or {}).get("source") == "user_consensus"]
+    return [ab for d, ab in SOC_ABBR if (p.get(d) or {}).get("source") in ("user_consensus", "independent_mean")]
 
 
 def r3_rating_provenance(r3: dict, dr_ids: list) -> dict:
@@ -82,9 +82,11 @@ def r3_rating_provenance(r3: dict, dr_ids: list) -> dict:
     sim = {i["exchange_id"]: i["contains_simulated"] for i in r3["ratings"]["imports"]}
     out = {rid: {} for rid in dr_ids}
     for x in r3["audit"].get("rating_records") or []:
-        if x["step"] == 10 and x["rating_status"] == "confirmed" and x["item_id"] in out:
+        if x["step"] == 10 and x["rating_status"] in ("confirmed", "approved") and x["item_id"] in out:
+            mean = x.get("score_source") == "independent_participant_mean"  # engine 0.31.0
             out[x["item_id"]][x["dimension"]] = {"source": "simulated" if sim.get(x["source_exchange_id"])
-                                                 else "user_consensus", "exchange_id": x["source_exchange_id"]}
+                                                 else ("independent_mean" if mean else "user_consensus"),
+                                                 "exchange_id": x["source_exchange_id"]}
     return out
 
 
@@ -109,6 +111,8 @@ def rating_source_text(prov: dict | None, rid: str) -> str:
             parts.append(f"{ab} 模擬 SIMULATED（非研究結果）" + (f"｜{x['exchange_id']}" if x.get("exchange_id") else ""))
         elif x.get("source") == "user_consensus":  # R3 (engine 0.19.0, R09)
             parts.append(f"{ab} 使用者共識（{x.get('exchange_id')}）")
+        elif x.get("source") == "independent_mean":  # engine 0.31.0: independent participant mean, not a consensus
+            parts.append(f"{ab} 獨立評分平均（非共識；{x.get('exchange_id')}）")
         elif x.get("source") == "candidate":
             parts.append(f"{ab} 代理候選")
         else:

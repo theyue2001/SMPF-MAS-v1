@@ -47,7 +47,8 @@ def collect(v, info: dict, model: dict) -> dict:
                      "participant_missing": by_source.get("participant_missing", 0),
                      "ai_candidate": by_source.get("approved_candidate", 0) + by_source.get("candidate", 0),
                      "human_reviewed": by_source.get("human_reviewed", 0), "abstain": by_source.get("abstain", 0),
-                     "user_consensus": by_source.get("user_consensus", 0)}
+                     "user_consensus": by_source.get("user_consensus", 0),
+                     "independent_mean": by_source.get("independent_mean", 0)}
     audit = None
     try:
         audit = g2_audit.report(v, info)

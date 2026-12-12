@@ -18,14 +18,14 @@ from . import rules_v0108, scoring, soc_review
 from .views import current_approval
 
 STATES = ("abstain", "candidate", "approved_candidate", "human_reviewed", "simulated", "participant",
-          "participant_missing", "user_consensus")
+          "participant_missing", "user_consensus", "independent_mean")
 STATE_ZH = {"abstain": "棄權（未評估）", "candidate": "候選（未核准）", "approved_candidate": "候選（G3 已核准）",
             "human_reviewed": "人工評分", "simulated": "模擬值 SIMULATED（非研究結果）",
             "participant": "受測者評分（FORMAL）", "participant_missing": "缺受測者評分（不補值）",
-            "user_consensus": "使用者共識（R09）"}
+            "user_consensus": "使用者共識（R09）", "independent_mean": "參與者獨立評分的算術平均（非共識）"}
 SOURCE_ZH = {"abstain": "無", "candidate": "AI 候選", "approved_candidate": "AI 候選（G3 已核准）", "human_reviewed": "研究者人工評分",
              "simulated": "SIMULATED（模擬）", "participant": "受測者 PARTICIPANT", "participant_missing": "缺受測者評分",
-             "user_consensus": "使用者共識（R09）"}
+             "user_consensus": "使用者共識（R09）", "independent_mean": "參與者獨立評分平均（非共識）"}
 
 
 def cells(view, soc_env: dict | None, soc_ref: dict | None, active, approved: bool) -> dict:
@@ -101,8 +101,8 @@ def r3_relabel(view, prov: dict, is_r3: bool) -> dict:
     for imp in consensus._imports(view):
         if imp["step"] == 10:
             for r in imp["records"]:
-                if r.get("rating_status") == "confirmed":
-                    src[(r.get("requirement_id"), r.get("dimension"), r.get("consensus_score"))] = imp
+                if r.get("rating_status") in ("confirmed", "approved"):
+                    src[(r.get("requirement_id"), r.get("dimension"), consensus.score_of(r))] = imp
     cells = {rid: {d: dict(c) for d, c in row.items()} for rid, row in (prov.get("cells") or {}).items()}
     if not cells:
         env, calc = view.get("stage3/soc") or {}, view.get("stage3/soc_calc") or {}
@@ -118,8 +118,10 @@ def r3_relabel(view, prov: dict, is_r3: bool) -> dict:
                 continue
             imp = src.get((rid, d, c["value"]))
             if imp is not None:
-                c.update(state="simulated" if imp.get("contains_simulated") else "user_consensus",
-                         basis="user_consensus", source_exchange_id=imp["exchange_id"])
+                mean = bool(imp.get("rating_mode"))  # engine 0.31.0: independent participant mean, never "consensus"
+                c.update(state="simulated" if imp.get("contains_simulated") else
+                         ("independent_mean" if mean else "user_consensus"),
+                         basis="independent_mean" if mean else "user_consensus", source_exchange_id=imp["exchange_id"])
     sim = sorted((rid, d) for rid, row in cells.items() for d, x in row.items() if x["state"] == "simulated")
     counts = {s_: sum(1 for row in cells.values() for x in row.values() if x["state"] == s_) for s_ in STATES}
     return dict(prov, cells=cells, simulated=sim, counts=counts)

@@ -761,7 +761,7 @@ def recalc(case_id: str, basis: dict, new_env: dict, decision: dict | None, k_ov
     changed_cells = sorted(f"{r}|{n}" for (n, r) in set(old) | set(rel) if old.get((n, r)) != rel.get((n, r)))
     out = {"relations_changed": changed_cells, "k_changed": k_changed, "qfd_changed": bool(changed_cells or k_changed),
            "soc_changed": False, "formula_module_sha256": scoring.PINNED_SHA256}
-    h = scoring.qfd_importance(k, c2["active_requirement_ids"], rel)
+    h = scoring.decimal_inputs_calculator().qfd_importance(k, c2["active_requirement_ids"], rel)  # 0.31.0
     q = scoring.minmax_qfd(h)
     out["h_identical"] = all(integ._close(h[d], c2["h"].get(d)) for d in h)
     out["q_identical"] = all(integ._close(q[d], c2["q"].get(d)) for d in q)

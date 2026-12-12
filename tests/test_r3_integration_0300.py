@@ -243,11 +243,12 @@ class Integrated(P3Plumbing):
     def test_version_exchange_formats_and_unchanged_v3_identity(self):
         import smpf_mas
         from smpf_mas import r3_audit
-        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.30.0")
+        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.31.0")  # 0.31.0: independent-rating revision (additive)
         self.assertEqual(r3_audit.ruleset_record(V3())["ruleset_id"], "R3-CANDIDATE-RULES-v3")
         enums = json.dumps(get_schema("r3x05_sealed_results"))
         self.assertIn("R3-ext-0.2-draft", enums)   # ext-0.2 files are still accepted
         self.assertIn("R3-ext-0.3-draft", enums)
+        self.assertIn("R3-ext-0.4-draft", enums)   # 0.31.0: independent-mean ratings (additive)
         self.assertEqual(re.findall(r"allow_formal_run\W+true", json.dumps(V3())), [])
 
 

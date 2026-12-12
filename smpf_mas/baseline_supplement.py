@@ -60,7 +60,7 @@ def compute(needs: list, requirements: list, per_need: dict) -> dict:
         out["status"] = "nothing_to_compute"
         return out
     try:
-        h = scoring.qfd_importance(k, active, rel)
+        h = scoring.decimal_inputs_calculator().qfd_importance(k, active, rel)  # 0.31.0
         q = scoring.minmax_qfd(h)
     except ValueError as exc:  # e.g. every h equal: Min–Max undefined (never repaired)
         out.update(status="undefined", error=str(exc))

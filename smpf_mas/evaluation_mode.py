@@ -95,6 +95,11 @@ def is_development(config: dict | None, sandbox: bool = False) -> bool:
 def participant_ratings_required(config: dict | None, sandbox: bool = False) -> bool:
     """Only an explicitly declared FORMAL run (not a legacy undeclared run, whose config was frozen before the
     participant protocol existed) requires participant SOC ratings at G3."""
+    if (config or {}).get("rule_revision") == "R3" and (config or {}).get("rating_input_mode") == "independent_mean_v1":
+        # engine 0.31.0: a run with independent participant ratings has its own legal rating path (the aggregate
+        # import, rating_input.py); the legacy v0.10.9 participant-SOC overlay must not replace it. The consensus path
+        # of a FORMAL R3 run is unchanged (P4b finding, pinned by tests/test_formal_r3_entry_audit.py, still open).
+        return False
     r = resolve(config, sandbox)
     return r["mode"] == FORMAL and r["source"] in ("config", "formal_evaluation") and \
         (config or {}).get("evaluation_mode") == FORMAL

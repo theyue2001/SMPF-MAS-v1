@@ -292,6 +292,18 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "formula, scale, weight or threshold changes. Importance k and SOC ratings come only from the "
                          "users' consensus (R09); never propose them.\n" + extra)
             label = f"{label}+r3"
+    if ind1_packet(rules_version):  # engine 0.31.0: D03 / Step 5 / Step 10 revision + workload planning targets
+        extra = _rules_section(task, "rules_r3_ind1.md")
+        if stage_task == "self_check":
+            own = re.search(r"^## self_check\n(.*?)(?=^## |\Z)", (PKG / "prompts" / "rules_r3_ind1.md").read_text(
+                encoding="utf-8"), flags=re.S | re.M)
+            extra = "\n\n".join(x for x in (extra, own.group(1).strip() if own else "") if x)
+        if extra:
+            parts.append("# IND1: independent participant ratings and workload planning targets (researcher revision "
+                         "2026-12-12). They REPLACE every statement above that k or SOC ratings come from a user "
+                         "consensus and every statement that there is no size guide for the number of URs or DRs; no "
+                         "formula, scale, weight, ranking or permission changes.\n" + extra)
+            label = f"{label}+ind1"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -401,6 +413,11 @@ def gov2_packet(rules_version: str | None) -> bool:
 def gov3_packet(rules_version: str | None) -> bool:
     """Engine 0.29.0: a packet of an r3_ruleset v3 run (R3-CANDIDATE-RULES-v3, D-17)."""
     return bool(rules_version) and "+GOV3" in rules_version
+
+
+def ind1_packet(rules_version: str | None) -> bool:
+    """Engine 0.31.0: a packet of a run with independent participant ratings (config `rating_input_mode`), both conditions."""
+    return bool(rules_version) and "+IND1" in rules_version
 
 
 def rlog1_packet(rules_version: str | None) -> bool:

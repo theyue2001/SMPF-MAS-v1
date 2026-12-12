@@ -24,7 +24,8 @@ from pathlib import Path
 DIGEST_METHOD = "SMPF-RECOMPUTE-DIGEST-1"
 EXT02 = "R3-ext-0.2-draft"
 EXT03 = "R3-ext-0.3-draft"
-X05_VERSIONS = (EXT02, EXT03)          # the engine accepts both; new files are written as EXT03
+EXT04 = "R3-ext-0.4-draft"             # independent-participant ratings: decimal means + aggregation records
+X05_VERSIONS = (EXT02, EXT03, EXT04)  # the engine accepts all; new files: EXT03, or EXT04 for an independent-mean run
 SOC_STATUS_DEV_ONLY = "approved_development_only"
 WEIGHT_PARAMETER_DEV_ONLY = "development_only"
 
@@ -66,8 +67,8 @@ def digest_problems(doc: dict) -> list[str]:
     file has none (older exchange format, still accepted)."""
     ver = doc.get("schema_version")
     integ = doc.get("integrity")
-    if ver == EXT03 and not isinstance(integ, dict):
-        return ["V-11b: an R3-ext-0.3-draft X05 needs integrity.recompute_digest"]
+    if ver in (EXT03, EXT04) and not isinstance(integ, dict):
+        return [f"V-11b: an {ver} X05 needs integrity.recompute_digest"]
     if not isinstance(integ, dict):
         return []
     out = []

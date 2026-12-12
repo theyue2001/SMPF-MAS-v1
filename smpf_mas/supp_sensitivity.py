@@ -105,6 +105,12 @@ def full_set_qfd(k: dict, requirements: list, active_ids: list) -> dict | None:
 
 
 def analyse(model: dict, alphas=None, stage2_requirements: list | None = None) -> dict:
+    """Engine 0.31.0: decimal-input derivation of the pinned calculator (independent-mean k); identical on integers."""
+    with scoring.decimal_inputs(True):
+        return _analyse(model, alphas, stage2_requirements)
+
+
+def _analyse(model: dict, alphas=None, stage2_requirements: list | None = None) -> dict:
     """All checks for an export model (exports/model.collect). `alphas` None = the alpha part is not run."""
     h, q, s = model["h"], model["q"], model["soc"]["s"]
     weights = model["integration_weights"]

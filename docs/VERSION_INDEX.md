@@ -50,3 +50,11 @@
 - R3 的 run（`rule_revision: "R3"`）讀現行手冊：角色規格、方法 SOP、`method_rules_v07.json`，以及第四階段 schema。
 - 舊規則集（v0.10、v0.10.7、v0.10.8、v0.10.10 覆蓋層）的 run 讀 `smpf_mas/spec_pins/v0.10/` 的釘選副本（雜湊見 `PINS.json`），所以套用新手冊不會改變它們的行為。
 - 公式 `03_QFD_SOC_Scoring/smpf_scoring.py`（`c2edfc6a…`）兩版相同，沒有釘選的必要。
+
+
+## 2026-12-12 增補：獨立評分修訂（引擎 0.31.0）
+
+| 文件 | 角色 |
+|---|---|
+| `docs/SHARED_RATING_EXCHANGE_CONTRACT_R3-ext-0.4-draft.md` | 引擎與評估網站共用的評分交換契約（草案，未凍結）；範例與 schema 在 `docs/r3_rating_contract_v04/` |
+| `docs/FINAL_REVISION_HANDOVER_20261212.md` | 最終修訂與正式實驗前驗收的交接文件（完成項、修改檔、測試、提交、待辦） |

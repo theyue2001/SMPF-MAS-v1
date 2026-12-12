@@ -1,0 +1,584 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "smpf-r3-exchange/R3-ext-0.4-draft/soc_aggregate_ratings",
+  "title": "X04A SOC 獨立評分彙整（網站→同一 run 的引擎，Step 10）",
+  "description": "每個項目為參與者獨立評分的算術平均（可為小數，不四捨五入），含有效／缺漏／無法判斷人數、樣本標準差、最小最大值；不是群體共識。只回應 responds_to 指定的待評清單；不可跨組。min_valid_responses 與分歧門檻為研究者政策，引擎不自訂。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_id": {
+      "const": "smpf-r3-exchange"
+    },
+    "exchange_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{5,127}$"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "condition": {
+      "enum": [
+        "A",
+        "B1"
+      ]
+    },
+    "anonymous_version_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evaluation_mode": {
+      "enum": [
+        "DEVELOPMENT",
+        "FORMAL"
+      ]
+    },
+    "contains_simulated": {
+      "type": "boolean"
+    },
+    "source_versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "enum": [
+            "smpf_mas_engine",
+            "evaluation_website",
+            "independent_ai_review"
+          ]
+        },
+        "system_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "config_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "rules_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "calc_module_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "schema_bundle_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        }
+      },
+      "required": [
+        "system",
+        "system_version"
+      ]
+    },
+    "hash_conventions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_hash": {
+          "const": "sha256-file-bytes"
+        },
+        "item_hash_method": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "file_hash",
+        "item_hash_method"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}"
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "responds_to": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exchange_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exchange_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "exchange_id",
+        "exchange_type",
+        "file_sha256"
+      ]
+    },
+    "presentation": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "position_in_session": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "order_scheme_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version_order_draw": {
+              "type": "string",
+              "minLength": 1
+            },
+            "item_order": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true,
+              "minItems": 1
+            },
+            "item_order_seed": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "session_id",
+            "position_in_session",
+            "order_scheme_id",
+            "version_order_draw",
+            "item_order",
+            "item_order_seed"
+          ]
+        }
+      ]
+    },
+    "schema_version": {
+      "const": "R3-ext-0.4-draft"
+    },
+    "exchange_type": {
+      "const": "soc_aggregate_ratings"
+    },
+    "step": {
+      "const": 10
+    },
+    "assessment_stage": {
+      "const": "step10_soc"
+    },
+    "rating_mode": {
+      "const": "independent_mean_v1"
+    },
+    "rater_group_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aggregation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "arithmetic_mean"
+        },
+        "sd_method": {
+          "const": "sample_n_minus_1"
+        },
+        "rounding": {
+          "const": "none"
+        },
+        "scale_low": {
+          "const": 1
+        },
+        "scale_high": {
+          "const": 7
+        },
+        "expected_raters": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rater_codes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^P\\d{2,3}$"
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "method",
+        "sd_method",
+        "rounding",
+        "scale_low",
+        "scale_high",
+        "expected_raters",
+        "rater_codes"
+      ]
+    },
+    "release_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_valid_responses": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": [
+            "PROPOSED_PENDING_RESEARCHER_APPROVAL",
+            "RESEARCHER_APPROVED"
+          ]
+        },
+        "approval_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "min_valid_responses",
+        "status",
+        "approval_ref"
+      ]
+    },
+    "disagreement_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "NOT_DEFINED",
+            "RESEARCHER_APPROVED"
+          ]
+        },
+        "criteria": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_sd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "max_range": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "criteria"
+      ]
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "approved",
+            "not_approved"
+          ]
+        },
+        "approved_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "approved_at": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}"
+            }
+          ]
+        },
+        "approval_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "approved_by",
+        "approved_at",
+        "approval_ref"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requirement_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dimension": {
+            "enum": [
+              "comprehensibility",
+              "manageability",
+              "meaningfulness"
+            ]
+          },
+          "item_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "item_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "rating_status": {
+            "enum": [
+              "approved",
+              "insufficient_responses",
+              "waiting_user_rating"
+            ]
+          },
+          "approved_score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 7
+          },
+          "sum_valid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "n_valid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "n_missing": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "n_unable_to_judge": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "n_expected": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sd_sample": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 7
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 7
+          },
+          "score_source": {
+            "const": "independent_participant_mean"
+          },
+          "individual_ratings": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "rater_code": {
+                      "type": "string",
+                      "pattern": "^P\\d{2,3}$"
+                    },
+                    "state": {
+                      "enum": [
+                        "rated",
+                        "missing",
+                        "unable_to_judge"
+                      ]
+                    },
+                    "rating": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "maximum": 7
+                    },
+                    "rated_at": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "rater_code",
+                    "state",
+                    "rating"
+                  ]
+                }
+              }
+            ]
+          },
+          "rebound_from_item_hash": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requirement_id",
+          "dimension",
+          "item_version",
+          "item_hash",
+          "rating_status",
+          "approved_score",
+          "sum_valid",
+          "n_valid",
+          "n_missing",
+          "n_unable_to_judge",
+          "n_expected",
+          "sd_sample",
+          "min",
+          "max",
+          "score_source",
+          "individual_ratings",
+          "rebound_from_item_hash"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_id",
+    "schema_version",
+    "exchange_type",
+    "exchange_id",
+    "case_id",
+    "run_id",
+    "condition",
+    "anonymous_version_id",
+    "evaluation_mode",
+    "contains_simulated",
+    "source_versions",
+    "hash_conventions",
+    "created_at",
+    "step",
+    "assessment_stage",
+    "rating_mode",
+    "responds_to",
+    "rater_group_id",
+    "aggregation",
+    "release_policy",
+    "disagreement_policy",
+    "approval",
+    "presentation",
+    "records"
+  ]
+}

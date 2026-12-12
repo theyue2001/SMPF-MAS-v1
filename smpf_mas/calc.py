@@ -37,9 +37,16 @@ def resolve_importance(need_ids, input_records, human_records, ai_records=None) 
     return k, used, missing
 
 
+def _sc(decimal_inputs: bool):
+    """The calculator functions: the pinned module, or (engine 0.31.0, independent-mean rating input) its mechanically
+    derived decimal-input variant - same formulas, range-only validation of k and SOC (scoring.decimal_inputs_*)."""
+    return scoring.decimal_inputs_calculator() if decimal_inputs else scoring.calc
+
+
 def compute_qfd(needs: list, requirements: list, input_importance: list, human_importance: list,
-                excluded_requirement_ids=(), ai_importance=None) -> dict:
+                excluded_requirement_ids=(), ai_importance=None, decimal_inputs: bool = False) -> dict:
     """Steps 8–9 + QFD-only ranking over the active, evaluated DR set of one case."""
+    sc = _sc(decimal_inputs)
     need_ids = [n["need_id"] for n in needs]
     active = [r for r in requirements if r["requirement_id"] not in set(excluded_requirement_ids)]
     active_ids = [r["requirement_id"] for r in active]
@@ -60,6 +67,8 @@ def compute_qfd(needs: list, requirements: list, input_importance: list, human_i
                               for (a, b), v in sorted(relations.items())],
            "h": None, "q": None, "qfd_only_rank": None, "error": None,
            "formula_module_sha256": scoring.PINNED_SHA256}
+    if decimal_inputs:
+        out.update(input_mode="decimal", derived_module_sha256=scoring.decimal_inputs_digest())
     if not active_ids:
         out["status"] = "no_active_requirements"
     elif missing_k:
@@ -68,18 +77,19 @@ def compute_qfd(needs: list, requirements: list, input_importance: list, human_i
         out["status"] = "relations_incomplete"
     else:
         try:
-            h = scoring.qfd_importance(k, active_ids, relations)
+            h = sc.qfd_importance(k, active_ids, relations)
         except ValueError as exc:
             out.update(status="calc_error", error=str(exc))
             return out
         out["h"] = h
         try:
-            q = scoring.minmax_qfd(h)
+            q = sc.minmax_qfd(h)
         except ValueError as exc:
             out.update(status="minmax_undefined", error=str(exc))
             return out
         out["q"] = q
-        out["qfd_only_rank"] = scoring.qfd_only_ranks(q)
+        out["qfd_only_rank"] = sc._ranks([{"requirement_id": r, "qfd_normalized": x} for r, x in q.items()],
+                                         "qfd_normalized") if decimal_inputs else scoring.qfd_only_ranks(q)
     out["input_hash"] = sha256_obj({"needs": need_ids, "k": k, "relations": out["relations_used"]})
     return out
 
@@ -110,12 +120,14 @@ def _participant_s(ratings: dict, weights: dict, cells: dict):
 
 def compute_soc(assessments: list, active_requirement_ids: list, weights: dict | None,
                 reviews: dict | None = None, refuse_simulated: bool = False,
-                participant_cells: dict | None = None) -> dict:
+                participant_cells: dict | None = None, decimal_inputs: bool = False,
+                ratings_exact: dict | None = None) -> dict:
     """Steps 10–11. Per-dimension normalised values use the same approved
     soc_weighted() with one-hot weights, so (x-1)/6 is never re-implemented.
     0.4.4 (P1): `reviews` lays the human-reviewed ratings over the candidates
     (soc_review.overlay); a dimension nobody rated stays missing — nothing is filled."""
     prov = None
+    sc = _sc(decimal_inputs)
     # engine 0.11.0 (v0.10.9-dev): the calculation itself refuses SIMULATED values in a FORMAL run (not only the gate)
     if refuse_simulated and reviews:
         from . import rules_v0108
@@ -136,6 +148,10 @@ def compute_soc(assessments: list, active_requirement_ids: list, weights: dict |
            "formula_module_sha256": scoring.PINNED_SHA256,
            "rating_provenance": None if prov is None else
            {rid: prov[rid] for rid in active_requirement_ids if rid in prov}}
+    if decimal_inputs:  # independent-mean rating input (0.31.0): decimal means, exact values kept beside the floats
+        out.update(input_mode="decimal", derived_module_sha256=scoring.decimal_inputs_digest())
+        if ratings_exact:
+            out["ratings_exact"] = {r: ratings_exact[r] for r in active_requirement_ids if r in ratings_exact}
     if participant_cells is not None:
         out["rating_source"] = "participant"
         out["participant_cells"] = {f"{r}:{d}": {k: c[k] for k in ("state", "value", "n")}
@@ -161,8 +177,8 @@ def compute_soc(assessments: list, active_requirement_ids: list, weights: dict |
             # S_j on the mean ratings exactly; every participant rated all three dimensions of the DR (balanced).
             out["s"], out["normalized"], out["aggregation"] = _participant_s(out["ratings"], weights, participant_cells)
         else:
-            out["s"] = scoring.soc_weighted(out["ratings"], weights)
-            out["normalized"] = {d: scoring.soc_weighted(out["ratings"], ONE_HOT[d]) for d in scoring.SOC_DIMS}
+            out["s"] = sc.soc_weighted(out["ratings"], weights)
+            out["normalized"] = {d: sc.soc_weighted(out["ratings"], ONE_HOT[d]) for d in scoring.SOC_DIMS}
     except ValueError as exc:
         out.update(status="calc_error", error=str(exc))
     return out
