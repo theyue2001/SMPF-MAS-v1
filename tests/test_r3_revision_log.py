@@ -35,21 +35,24 @@ from tests.test_r3_eng_p3_01 import Plumbing, fill_values, relations_edit
 from tests.test_r3_gov_v2_flows import v2edit
 
 # prompt / schema fingerprints of engine 0.29.2 (bf22ff5) for configs WITHOUT r3_revision_log: they must not move
+# 2026-12-12 (RD-R3-RATING-POLICY-20261212): the prompt-text fingerprints of translate_qfd and self_revise_requirements
+# changed on purpose - the QFD SOP sentence on Step 5 now says independent rating mean instead of consensus. The schema
+# fingerprints and every other task are unchanged.
 GOLDEN = {
     "v1": {"rules": "v0.10.8+R-v0.10.10+R3+GOV1",
            "need_structurer/structure_needs": ["c13a1d71581b495e", "f8b810595f299854"],
-           "qfd_translator/translate_qfd": ["720725e59e2097b5", "8f5dac8ecf558463"],
-           "single_llm/self_revise_requirements": ["fff5bc8165161d50", "8240cbd7897efc18"],
+           "qfd_translator/translate_qfd": ["bfc9750c4843fea3", "8f5dac8ecf558463"],
+           "single_llm/self_revise_requirements": ["9f7e63fd31b6d49f", "8240cbd7897efc18"],
            "quality_checker/semantic_qc": ["0514cfa9b5147c5e", "57a360d6c6a62f09"]},
     "v2": {"rules": "v0.10.8+R-v0.10.10+R3+GOV1+GOV2",
            "need_structurer/structure_needs": ["468260c559b4c5a6", "ffba831abc1f8c2b"],
-           "qfd_translator/translate_qfd": ["fda1f56891f25886", "449d315db2090237"],
-           "single_llm/self_revise_requirements": ["361de0bc898526b5", "052988f6bc2dc46e"],
+           "qfd_translator/translate_qfd": ["14b9ca0be86352b0", "449d315db2090237"],
+           "single_llm/self_revise_requirements": ["f37c41269d2781ff", "052988f6bc2dc46e"],
            "quality_checker/semantic_qc": ["3aa105e92be7b212", "7d9098ea9a36e634"]},
     "v3": {"rules": "v0.10.8+R-v0.10.10+R3+GOV1+GOV2+GOV3",
            "need_structurer/structure_needs": ["f3b4d81e1366cc67", "ffba831abc1f8c2b"],
-           "qfd_translator/translate_qfd": ["a15ef685d94a8514", "449d315db2090237"],
-           "single_llm/self_revise_requirements": ["a30db056b0855239", "052988f6bc2dc46e"],
+           "qfd_translator/translate_qfd": ["01191db18bd08057", "449d315db2090237"],
+           "single_llm/self_revise_requirements": ["514c9ac7e56c4102", "052988f6bc2dc46e"],
            "quality_checker/semantic_qc": ["e94a1f4593b19c4a", "23337212170739da"]},
 }
 
