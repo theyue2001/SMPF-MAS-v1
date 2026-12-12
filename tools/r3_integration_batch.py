@@ -137,7 +137,8 @@ def match_report(base: Path, step: int, files: dict) -> dict:
             rep[cond] = r
             continue
         c = batch["conditions"][cond]
-        pend = c["step5"] if step == 5 else c.get("step10")
+        rounds = (c.get("rounds") or {}).get(str(step))
+        pend = rounds[-1] if rounds else (c["step5"] if step == 5 else c.get("step10"))  # the latest list of this step
         ck = r["checks"]
         ck["step"] = doc.get("step") == step
         ck["condition"] = doc.get("condition") == cond
@@ -146,6 +147,7 @@ def match_report(base: Path, step: int, files: dict) -> dict:
         if pend is None:
             ck["pending_list_exists_for_this_step"] = False
         else:
+            ck["pending_list_still_open"] = not pend.get("answered")
             rt = doc.get("responds_to") or {}
             ck["anonymous_version_id"] = doc.get("anonymous_version_id") == pend["anonymous_version_id"]
             ck["responds_to.exchange_id"] = rt.get("exchange_id") == pend["exchange_id"]
@@ -182,30 +184,45 @@ def cmd_import(a) -> int:
     base = Path(a.base).expanduser().resolve()
     files = parse_files(a)
     rep = match_report(base, a.step, files)
-    if not all(r.get("match") for r in rep.values()) or set(files) != set(CONDITIONS):
+    if not files or not set(files) <= set(CONDITIONS) or not all(r.get("match") for r in rep.values()):
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         print("refused: not every file matches this batch; nothing was imported")
         return 1
     t = harness(base)
     batch = read_json(base / "batch.json")
     summary = {}
-    for cond in CONDITIONS:  # sequential: A first, then B1
+    for cond in [c for c in CONDITIONS if c in files]:  # sequential: A first, then B1
         run, folder = open_run(base, cond)
-        res = consensus.import_file(run.ctx, run.run_dir, files[cond], "dev-integration-test", now_iso())
+        try:
+            res = consensus.import_file(run.ctx, run.run_dir, files[cond], "dev-integration-test", now_iso())
+        except consensus.ConsensusError as exc:  # the engine refused: nothing was stored; stop (sequential)
+            summary[cond] = {"import": {"status": "refused", "reason": str(exc).split("\n", 1)[1][:600]},
+                             "state_after": "unchanged"}
+            run.ctx.memory.close()
+            print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
+            return 1
         doc = read_json(files[cond])
         stored = [r for r in consensus._imports(run.ctx.memory.view("human")) if r["exchange_id"] == doc["exchange_id"]][0]
         decimals_kept = [(r.get("need_id") or r.get("requirement_id"), r.get("dimension"), r["approved_score"])
                          for r in stored["records"] if isinstance(r.get("approved_score"), float)
                          and r["approved_score"] != int(r["approved_score"])]
         same = all(a_["approved_score"] == b_["approved_score"] for a_, b_ in zip(doc["records"], stored["records"]))
+        cur = batch["conditions"][cond]
+        rr = (cur.setdefault("rounds", {}).setdefault(str(a.step), [dict(cur["step5"] if a.step == 5 else cur["step10"])]))
+        rr[-1]["answered"] = True
         st = advance(t, run, folder, cond)
         s = {"import": res, "decimals_kept_exactly": same, "decimal_examples": decimals_kept[:6],
              "state_after": st["status"], "phase": st.get("phase")}
         if st["status"] == "waiting_user_rating":
             w = st["waiting_user_rating"]["step"]
             s["waiting_step"] = w
+            ent = export_pending(run, w, base, cond)
+            cur.setdefault("rounds", {}).setdefault(str(w), [])
+            if not cur["rounds"][str(w)] or cur["rounds"][str(w)][-1]["exchange_id"] != ent["exchange_id"]:
+                cur["rounds"][str(w)].append(ent)
             if w == 10:
-                batch["conditions"][cond]["step10"] = export_pending(run, 10, base, cond)
+                cur["step10"] = ent
+            s["next_pending"] = {"exchange_id": ent["exchange_id"], "file": ent["file"], "items": ent["items"]}
         elif st["status"] == "completed":
             exp = export_run(run.run_dir)
             dst = base / "results" / cond

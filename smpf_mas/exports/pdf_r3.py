@@ -6,7 +6,7 @@ release (R10, V-12); a missing value is printed as missing.
 """
 from __future__ import annotations
 
-from .. import consensus
+from .. import consensus, rating_input
 from .. import r3_export as rx
 from ..r3_lifecycle import R3_STATUS_ZH
 from .xlsx_r3 import (ASSUMPTION_ZH, COVERAGE_ZH, MISSING, RATING_ZH, REVIEW_ZH, ROLE_ZH, STAGE_ZH,  # noqa: F401
@@ -30,8 +30,9 @@ def r3_pages(p, data: dict) -> None:
             ["產品驗證", "not_validated（未驗證）"],
             ["正式評估資格", "不符合：" + "；".join(rel["formal_eligibility"]["reasons"])
              if not rel["formal_eligibility"]["eligible"] else "符合"],
-            ["含模擬值", ("是（SIMULATED_USER_CONSENSUS 等開發模擬值，不是使用者評分"
-                      + ("；" + consensus.SIMULATION_NOTICE_ZH if data["ratings"]["simulated"] else "")
+            ["含模擬值", ("是（" + ("SIMULATED_PARTICIPANT_RATINGS" if data["ratings"].get("independent_mean") else "SIMULATED_USER_CONSENSUS") + " 等開發模擬值，不是使用者評分"
+                      + ("；" + (rating_input.SIM_NOTICE_ZH if data["ratings"].get("independent_mean")
+                      else consensus.SIMULATION_NOTICE_ZH) if data["ratings"]["simulated"] else "")
                       + ("；SIMULATED_SAFETY_REVIEW 模擬強制覆核，不是具名覆核者的覆核"
                          if rel.get("simulated_mandatory_reviews") else "") + "）")
              if data["contains_simulated"] else "否"],
@@ -115,11 +116,13 @@ def r3_pages(p, data: dict) -> None:
             rows or [["—", "", "", "", "", "無衝突紀錄", "", ""]], title, size=7.5)
 
     # 4 rating sources and issue ledger
-    title = "R3｜評分來源（使用者共識，R09）與議題帳"
-    p.frame(title)
     rt = data["ratings"]
-    rows = [["來源", "Step 5 k 與 Step 10 SOC 只來自使用者共識，由研究者錄入並確認；沒有 AI 候選"
-             + ("。本 run 含 SIMULATED_USER_CONSENSUS（開發產生器，不是使用者評分）。" + consensus.SIMULATION_NOTICE_ZH
+    ind = bool(rt.get("independent_mean"))
+    title = "R3｜評分來源（獨立評分平均，非共識）與議題帳" if ind else "R3｜評分來源（使用者共識，R09）與議題帳"
+    p.frame(title)
+    rows = [["來源", (rating_input.SOURCE_SENTENCE_ZH if ind else "Step 5 k 與 Step 10 SOC 只來自使用者共識，由研究者錄入並確認；沒有 AI 候選")
+             + (("。本 run 含 " + rating_input.SIM_LABEL_ZH + "。" + rating_input.SIM_NOTICE_ZH) if rt["simulated"] and ind else
+                ("。本 run 含 SIMULATED_USER_CONSENSUS（開發產生器，不是使用者評分）。" + consensus.SIMULATION_NOTICE_ZH)
                 if rt["simulated"] else "")],
             ["Step 5", "完整" if rt["step5"]["complete"] else "等待：" + _ids(rt["step5"]["missing"])],
             ["Step 10", "完整" if rt["step10"]["complete"] else "等待：" + _ids(rt["step10"]["missing"])],
@@ -128,12 +131,14 @@ def r3_pages(p, data: dict) -> None:
                                                                        else "") + "）" for x in rt["imports"]) or "無"]]
     y = p.table(24, p.H - 62, [120, W - 48 - 120], ["項目", "內容"], rows, title, size=8) - 12
     rows = [[x["step"], x["item_id"], x["item_version"], x.get("dimension") or "—",
-             "null" if x["consensus_score"] is None else x["consensus_score"],
-             RATING_ZH.get(x["rating_status"], x["rating_status"]), x.get("confirmed_by") or "—",
+             ("null" if x.get("approved_score") is None else x["approved_score"]) if ind else
+             ("null" if x["consensus_score"] is None else x["consensus_score"]),
+             (rating_input.RATING_STATUS_ZH.get(x["rating_status"]) if ind else None) or RATING_ZH.get(x["rating_status"], x["rating_status"]), x.get("confirmed_by") or "—",
              "有" if x.get("neutral_confirmation") else "—", x["source_exchange_id"]]
             for x in a.get("rating_records") or []]
     y = p.table(24, y, [40, 60, 50, 110, 60, 140, W - 48 - 760, 60, 240],
-                ["Step", "項目", "版本", "構面", "共識分數", "狀態", "確認者", "中立確認", "來源交換檔"],
+                ["Step", "項目", "版本", "構面", rating_input.SCORE_COL_ZH if ind else "共識分數", "狀態", "確認者",
+                 "—" if ind else "中立確認", "來源交換檔"],
                 rows or [["—", MISSING, "", "", "", "", "", "", ""]], title, size=7) - 12
     rows = [[x["issue_id"], R3_STATUS_ZH.get(x["status"], x["status"]), x["original_version"],
              x.get("revised_version") or "—", {"v": "是", "mark": "red"} if x["blocking"] else "否", x["reason"]]

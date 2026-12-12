@@ -519,7 +519,9 @@ def _main_page(p: Painter, dr_ids: list, part: str):
             h, sm, u = human_reviewed_dims(prov, r), simulated_dims(prov, r), consensus_dims(prov, r)
             return "；".join(x for x in (("H: " + "/".join(h)) if h else "", ("U: " + "/".join(u)) if u else "",
                                          ("S: " + "/".join(sm)) if sm else "") if x) or "—"
-        legend = ("Rating source（U＝使用者共識 R09；S＝SIMULATED_USER_CONSENSUS 模擬；—＝等待共識）" if m.get("r3") else
+        legend = ("Rating source（U＝獨立評分平均，非共識；S＝SIMULATED_PARTICIPANT_RATINGS 模擬；—＝等待評分）"
+                  if m.get("r3") and m["r3"]["ratings"].get("independent_mean") else
+                  "Rating source（U＝使用者共識 R09；S＝SIMULATED_USER_CONSENSUS 模擬；—＝等待共識）" if m.get("r3") else
                   "Rating source（H＝人工審查 P1；S＝SIMULATED 模擬值；—＝代理候選）")
         rows2.insert(3, ("", legend, {r: _src(r) for r in dr_ids}))
     y2 = _section_table(p, g, dr_ids, y, "Requirement-Level SOC Appraisal", "Aligned to Design Requirements (HOWs)",

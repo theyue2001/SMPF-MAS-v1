@@ -117,9 +117,13 @@ def write_xlsx(model: dict, path) -> None:
         _rel = model["r3"]["release"]
         rows[0:0] = [("R3 發布狀態", _rx.ANALYSIS_ZH[_rel["analysis_status"]] + "｜產品驗證 not_validated｜正式資格："
                       + ("符合" if _rel["formal_eligibility"]["eligible"] else "不符合（見「R3發布狀態」）")),
-                     ("評分來源", "k 與 SOC＝使用者共識（R09），由研究者錄入並確認；沒有 AI 候選"
-                      + ("｜含 SIMULATED_USER_CONSENSUS 模擬值（開發產生器，不是使用者評分）"
-                         if model["r3"]["ratings"]["simulated"] else "")),
+                     ("評分來源", ("k 與 SOC＝目標使用者獨立評分的算術平均（不是共識），經研究者核准；沒有 AI 候選"
+                                  + ("｜含 SIMULATED_PARTICIPANT_RATINGS 模擬值（開發產生器，不是使用者評分）"
+                                     if model["r3"]["ratings"]["simulated"] else ""))
+                      if model["r3"]["ratings"].get("independent_mean") else
+                      ("k 與 SOC＝使用者共識（R09），由研究者錄入並確認；沒有 AI 候選"
+                       + ("｜含 SIMULATED_USER_CONSENSUS 模擬值（開發產生器，不是使用者評分）"
+                          if model["r3"]["ratings"]["simulated"] else ""))),
                      ("排序政策", _rx.POLICY_ZH)]
     for i, (k, v) in enumerate(rows, 3):
         _row(ws, i, [k, v])
@@ -301,7 +305,10 @@ def write_xlsx(model: dict, path) -> None:
            "SOC_j 公式重算", "SOC_j 系統值", "一致性", "Evidence ID", "系統層級理由", "評分來源（C／M／Me）"]
     _header(s, 5, hdr)
     prov = model["soc"].get("rating_provenance")
-    s["E1"] = ("評分來源（R3，R09）：「使用者共識」＝使用者小組的共識分數，由研究者錄入並確認，附交換檔編號；"
+    s["E1"] = (("評分來源（R3）：「獨立評分平均」＝目標使用者各自獨立評分的算術平均（不是共識），經研究者核准，附交換檔編號；"
+                "「模擬 SIMULATED」＝SIMULATED_PARTICIPANT_RATINGS 開發產生器的值，不是使用者評分。沒有 AI 候選；缺分保持空白，不補分。")
+               if model.get("r3") and model["r3"]["ratings"].get("independent_mean") else
+               "評分來源（R3，R09）：「使用者共識」＝使用者小組的共識分數，由研究者錄入並確認，附交換檔編號；"
                "「模擬 SIMULATED」＝SIMULATED_USER_CONSENSUS 開發產生器的值，不是使用者評分。沒有 AI 候選；缺分保持空白，不補分。"
                if model.get("r3") else
                "評分來源：「人工審查」＝研究者以 P1（RD-P1-20261109）逐項給的 1–7 分，附審查紀錄版本；"

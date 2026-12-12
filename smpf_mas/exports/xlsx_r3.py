@@ -10,7 +10,7 @@ import json
 
 from openpyxl.styles import Font
 
-from .. import consensus
+from .. import consensus, rating_input
 from .. import r3_export as rx
 from ..r3_a_handover import BASIS_ZH
 from ..r3_lifecycle import R3_STATUS_ZH
@@ -74,8 +74,9 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
             ("正式評估資格", "不符合：" + "；".join(rel["formal_eligibility"]["reasons"])
              if not rel["formal_eligibility"]["eligible"] else "符合"),
             ("評估模式", data["evaluation_mode"]),
-            ("含模擬值", "是：SIMULATED_USER_CONSENSUS 等開發模擬值，不是使用者評分或任何人的決定"
-             + ("；" + consensus.SIMULATION_NOTICE_ZH if data["ratings"]["simulated"] else "")
+            ("含模擬值", "是：" + ("SIMULATED_PARTICIPANT_RATINGS" if data["ratings"].get("independent_mean") else "SIMULATED_USER_CONSENSUS") + " 等開發模擬值，不是使用者評分或任何人的決定"
+             + ("；" + (rating_input.SIM_NOTICE_ZH if data["ratings"].get("independent_mean")
+                      else consensus.SIMULATION_NOTICE_ZH) if data["ratings"]["simulated"] else "")
              if data["contains_simulated"] else "否"),
             ("阻擋／未完成原因", "；".join(rel["reasons"]) or "無"),
             ("合法成果階段", "、".join(rel["legal_stages"]) or "無"),
@@ -292,33 +293,39 @@ def record_sheets(wb, data: dict) -> None:
     # rating sources (R09)
     rt = data["ratings"]
     ws = wb.create_sheet("R3評分來源")
-    ws["A1"] = ("Step 5 重要度 k 與 Step 10 SOC 只來自使用者共識（R09），由研究者錄入並確認；沒有 AI 候選、代填或跨組值。"
-                + ("本 run 含 SIMULATED_USER_CONSENSUS（開發產生器，不是使用者評分）。" + consensus.SIMULATION_NOTICE_ZH + "。"
-                   if rt["simulated"] else ""))
+    ind = bool(rt.get("independent_mean"))
+    ws["A1"] = ((rating_input.SOURCE_SENTENCE_ZH + "。"
+                 + (("本 run 含 " + rating_input.SIM_LABEL_ZH + "。" + rating_input.SIM_NOTICE_ZH + "。") if rt["simulated"] else ""))
+                if ind else
+                ("Step 5 重要度 k 與 Step 10 SOC 只來自使用者共識（R09），由研究者錄入並確認；沒有 AI 候選、代填或跨組值。"
+                 + ("本 run 含 SIMULATED_USER_CONSENSUS（開發產生器，不是使用者評分）。" + consensus.SIMULATION_NOTICE_ZH + "。"
+                    if rt["simulated"] else "")))
     ws["A1"].font = RED if rt["simulated"] else Font(bold=True)
     summary = [("Step 5 完整", "是" if rt["step5"]["complete"] else "否：等待 " + _ids(rt["step5"]["missing"])),
                ("Step 10 完整", "是" if rt["step10"]["complete"] else "否：等待 " + _ids(rt["step10"]["missing"])),
                ("匿名版本", rt["anonymous_version_id"] or MISSING),
-               ("中立確認範本", rt["neutral_template"]),
+               ("中立確認範本", "不適用（獨立評分，沒有共識會議）" if ind else rt["neutral_template"]),
                ("匯入紀錄", "；".join(f"{x['exchange_id']}（step {x['step']}，{x['imported_by']}，{x['imported_at']}"
                                      + ("，SIMULATED" if x["contains_simulated"] else "") + "）"
                                      for x in rt["imports"]) or "無")]
     for i, (k, v) in enumerate(summary, 2):
         row(ws, i, [k, v])
     i = len(summary) + 3
-    header(ws, i, ["Step", "項目", "版本", "項目 hash", "構面", "共識分數", "狀態", "確認者", "確認時間", "匿名版本",
+    header(ws, i, ["Step", "項目", "版本", "項目 hash", "構面", rating_input.SCORE_COL_ZH if ind else "共識分數", "狀態", "確認者", "確認時間", "匿名版本",
                    "中立確認（原分→最終分）", "改綁自", "來源交換檔"])
     for x in a.get("rating_records") or []:
         i += 1
         nc = x.get("neutral_confirmation")
         row(ws, i, [x["step"], x["item_id"], x["item_version"], x["item_hash"], x.get("dimension") or "—",
-                    "null" if x["consensus_score"] is None else x["consensus_score"],
-                    RATING_ZH.get(x["rating_status"], x["rating_status"]), x.get("confirmed_by") or "—",
+                    ("null" if x.get("approved_score") is None else x["approved_score"]) if ind else
+                    ("null" if x["consensus_score"] is None else x["consensus_score"]),
+                    (rating_input.RATING_STATUS_ZH.get(x["rating_status"]) if ind else None)
+                    or RATING_ZH.get(x["rating_status"], x["rating_status"]), x.get("confirmed_by") or "—",
                     x.get("confirmed_at") or "—", x["anonymous_version_id"],
                     f"{nc['original_score']}→{nc['final_score']}（{nc['outcome']}，{nc['template_id']}）" if nc else "—",
                     x.get("rebound_from_item_hash") or "—", x["source_exchange_id"]])
     if not a.get("rating_records"):
-        row(ws, i + 1, ["—", MISSING + "：尚未匯入任何共識評分"])
+        row(ws, i + 1, ["—", MISSING + ("：尚未匯入任何獨立評分彙整" if ind else "：尚未匯入任何共識評分")])
     widths(ws, [8, 10, 8, 20, 16, 10, 16, 30, 26, 14, 26, 20, 30])
 
     # issue ledger (A2 labels)

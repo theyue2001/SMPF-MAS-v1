@@ -243,7 +243,7 @@ def rating_summary(v, s5: list, s10: list) -> dict:
             "simulation": ({"generators": sorted({(i.get("simulation") or {}).get("generator_id") for i in imps
                                                   if i.get("contains_simulated")} - {None}),
                             "purpose": consensus.SIMULATION_PURPOSE, "comparative_use_prohibited": True,
-                            "notice": consensus.SIMULATION_NOTICE_ZH}
+                            "notice": rating_input.SIM_NOTICE_ZH if indep else consensus.SIMULATION_NOTICE_ZH}
                            if any(i.get("contains_simulated") for i in imps) else None)}
 
 
@@ -590,9 +590,12 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                             "schema_bundle_sha256": _schema_bundle_sha()},
         "hash_conventions": {"file_hash": "sha256-file-bytes", "item_hash_method": itemhash.METHOD_ID},
         "created_at": now,
-        "note": ("DEVELOPMENT：開發結果，非正式評估成果" + ("；含 SIMULATED_USER_CONSENSUS 模擬共識值，不是使用者評分"
+        "note": ("DEVELOPMENT：開發結果，非正式評估成果" + (f"；含 {rating_input.SIM_LABEL_ZH} 模擬值，不是使用者評分"
+                                                         if data["contains_simulated"] and indep else
+                                                         "；含 SIMULATED_USER_CONSENSUS 模擬共識值，不是使用者評分"
                                                          if data["contains_simulated"] else "")
-                 + (f"；{consensus.SIMULATION_NOTICE_ZH}" if data["ratings"]["simulated"] else "")
+                 + (f"；{rating_input.SIM_NOTICE_ZH if indep else consensus.SIMULATION_NOTICE_ZH}"
+                    if data["ratings"]["simulated"] else "")
                  + (f"；{rel['simulated_mandatory_reviews']} 項強制覆核是 SIMULATED_SAFETY_REVIEW 模擬值，不是具名覆核者的覆核"
                     if rel.get("simulated_mandatory_reviews") else "")
                  + ("；ENGINEERING TEST ONLY：強制覆核含工程測試紀錄（TEST_FIXTURE），不是任何人的覆核"

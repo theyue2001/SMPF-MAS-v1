@@ -783,7 +783,9 @@ def release(condition: str, state: dict, reviews: list, config: dict | None, sim
     formal = ["evaluation_mode DEVELOPMENT"] if (config or {}).get("evaluation_mode") != "FORMAL" else []
     formal.append(f"candidate rules {r3_audit.ruleset_id(config)} not frozen")  # 0.26.1: the run's own ruleset
     if simulated:
-        formal.append("contains SIMULATED_USER_CONSENSUS values")
+        formal.append("contains SIMULATED_PARTICIPANT_RATINGS values"
+                      if (config or {}).get("rating_input_mode") == "independent_mean_v1"
+                      else "contains SIMULATED_USER_CONSENSUS values")
     sim_reviews = [r for r in reviews if r.get("simulated")]  # engine 0.23.4 (RD-R3-SIMREVIEW-20261201)
     if sim_reviews:
         formal.append(f"{len(sim_reviews)} mandatory safety review(s) are SIMULATED_SAFETY_REVIEW values, not a named "

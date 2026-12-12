@@ -87,6 +87,7 @@ def collect(v, info: dict, model: dict) -> dict:
     pending = [r for r in (v.get("human/requests") or {}).values() if r.get("status") in ("open", "paused")]
     return {"eligibility": el, "mode": mode, "label": el["label"], "soc_cells": prov["cells"],
             "soc_source_counts": source_counts, "audit": audit, "applied": applied,
+            "independent_mean": any(i.get("rating_mode") for i in __import__("smpf_mas.consensus", fromlist=["x"])._imports(v)),
             "conflicts": conflicts.states(v), "mandatory_reviews": _r3_review_overlay(mandatory_review.states(v), model),
             "governance_counts": reg.get("governance_counts") or {}, "governance_zh": reg.get("governance_zh") or {},
             "robustness_extra": extra, "method_decision_simulated": _method_decision_simulated(v),

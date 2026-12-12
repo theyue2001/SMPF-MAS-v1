@@ -77,7 +77,7 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     sc = x["soc_source_counts"]
     header(ws, i, ["SOC 評分來源（DR×構面格數）", "SIMULATED 模擬", "受測者 PARTICIPANT", "缺受測者評分", "AI 候選",
                    "研究者人工評分", "棄權（未評估）"] + (
-                       ["獨立評分平均（非共識）" if sc.get("independent_mean") else "使用者共識（R09）"] if x.get("r3") else []))
+                       ["獨立評分平均（非共識）" if x.get("independent_mean") else "使用者共識（R09）"] if x.get("r3") else []))
     row(ws, i + 1, ["格數", sc["simulated"], sc["participant"], sc["participant_missing"], sc["ai_candidate"],
                     sc["human_reviewed"], sc["abstain"]] + (
                         [sc.get("user_consensus", 0) + sc.get("independent_mean", 0)] if x.get("r3") else []))
@@ -99,8 +99,12 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
     # ------------------------------------------------------------ SOC sources per cell
     ws = wb.create_sheet("SOC評分來源（模式）")
     ws["A1"] = ("每格 SOC 分數的來源：SIMULATED（開發模擬，非證據、非受測者）／受測者 PARTICIPANT（正式）／AI 候選／研究者人工評分／"
-                "棄權。公式與量尺兩種模式相同。" + ("R3：分數只來自使用者共識（R09），由研究者錄入並確認；SIMULATED＝"
-                                         "SIMULATED_USER_CONSENSUS 開發產生器，不是使用者評分。" if x.get("r3") else ""))
+                "棄權。公式與量尺兩種模式相同。" + (
+                    ("R3：分數為目標使用者獨立評分的算術平均（不是共識），經研究者核准後匯入；SIMULATED＝"
+                     "SIMULATED_PARTICIPANT_RATINGS 開發產生器，不是使用者評分。")
+                    if x.get("r3") and x.get("independent_mean") else
+                    ("R3：分數只來自使用者共識（R09），由研究者錄入並確認；SIMULATED＝"
+                     "SIMULATED_USER_CONSENSUS 開發產生器，不是使用者評分。" if x.get("r3") else "")))
     ws["A1"].font = Font(bold=True)
     header(ws, 2, ["DR", "構面", "分數", "來源", "受測者人數", "AI 候選（參考）"])
     i = 3
@@ -162,7 +166,10 @@ def v0109_sheets(wb, m, header, row, widths, review_fill) -> None:
               "human_override": "人工覆寫", "user_consensus": "使用者共識（R09）",
               "independent_participant_mean": "參與者獨立評分平均（非共識）"}
     if x.get("r3"):  # engine 0.19.0 (R3 B7, R09): no AI k proposal exists; the proposal / applied columns do not apply
-        ws["A1"] = ws["A1"].value + "｜R3：k 只來自使用者共識（R09），沒有 AI 提案；「提案 k」「套用狀態」不適用"
+        ws["A1"] = ws["A1"].value + (
+            "｜R3：k 為目標使用者獨立評分的算術平均（不是共識），沒有 AI 提案；「提案 k」「套用狀態」不適用"
+            if x.get("independent_mean") else
+            "｜R3：k 只來自使用者共識（R09），沒有 AI 提案；「提案 k」「套用狀態」不適用")
     for i, (nid, s) in enumerate(sorted((imp.get("by_need") or {}).items()), 3):
         p = ip.get(nid) or {}
         cons = p.get("consequences") or {}

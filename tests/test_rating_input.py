@@ -250,6 +250,21 @@ class IndependentFlows(V2Flows):
         self.assertTrue(all(x["rating_status"] == "approved" and x["score_source"] == "independent_participant_mean"
                             for x in doc["r3_audit"]["rating_records"]))
         self.assertNotIn("共識", json.dumps(doc["r3_audit"]["rating_records"], ensure_ascii=False))
+        # the deliverables never call the mean a consensus (researcher instruction 2026-12-12)
+        from openpyxl import load_workbook
+        try:
+            import pymupdf as fitz
+        except ImportError:  # older PyMuPDF
+            import fitz
+        wb = load_workbook(res["xlsx"], data_only=True)
+        cells = [str(c) for ws in wb.worksheets for r in ws.iter_rows(values_only=True) for c in r if c is not None]
+        pdf = fitz.open(res["pdf"])
+        text = "\n".join(cells) + "\n" + "\n".join(pg.get_text() for pg in pdf)
+        pdf.close()
+        self.assertNotIn("USER_CONSENSUS", text)
+        bare = [ln for ln in text.split("\n") if "共識" in ln and not any(k in ln for k in ("非共識", "不是共識", "沒有共識"))]
+        self.assertEqual(bare, [])
+        self.assertIn("獨立評分平均", text)
 
     # ---- refusals: nothing is stored
     def stored(self, run):
@@ -468,6 +483,84 @@ class IndependentFlows(V2Flows):
                 break
         self.assertEqual(st3["status"], "waiting_user_rating")
         self.assertEqual(st3["waiting_user_rating"]["step"], 10)  # resumed at Step 10, Step 5 not asked again
+
+
+class PairCheck(unittest.TestCase):
+    """Read-only A / B1 rater comparison (RD-R3-RATING-POLICY-20261212): the same raters, the same policy."""
+
+    @staticmethod
+    def imp(step, codes, valid_by_code=None, scale=None, policy=None):
+        low, high = (1, 5) if step == 5 else (1, 7)
+        entries = [{"rater_code": c, "state": "rated" if (valid_by_code or {}).get(c, True) else "missing",
+                    "rating": 3 if (valid_by_code or {}).get(c, True) else None} for c in codes]
+        return {"step": step, "rating_mode": rating_input.MODE_ID,
+                "aggregation": {"method": "arithmetic_mean", "sd_method": "sample_n_minus_1", "rounding": "none",
+                                "scale_low": low, "scale_high": scale or high, "expected_raters": len(codes),
+                                "rater_codes": list(codes)},
+                "release_policy": policy or {"min_valid_responses": 5, "status": "P", "approval_ref": None},
+                "disagreement_policy": {"status": "NOT_DEFINED", "criteria": None},
+                "records": [{"individual_ratings": entries}]}
+
+    def run_compare(self, a, b):
+        from unittest import mock
+        from smpf_mas import rating_pair_check as pc
+        with mock.patch.object(pc, "_imports", side_effect=[a, b]):
+            return pc.compare("A", "B1")
+
+    def test_same_raters_and_policy_is_consistent(self):
+        c = [f"P0{i}" for i in range(1, 6)]
+        r = self.run_compare([self.imp(5, c), self.imp(10, c)], [self.imp(5, c), self.imp(10, c)])
+        self.assertTrue(r["consistent"], r)
+        self.assertEqual(r["steps"]["5"]["status"], "same_raters")
+
+    def test_different_raters_policy_or_scale_are_reported(self):
+        c = [f"P0{i}" for i in range(1, 6)]
+        r = self.run_compare([self.imp(5, c)], [self.imp(5, c[:4] + ["P06"], policy={"min_valid_responses": 4,
+                                                                                    "status": "P", "approval_ref": None})])
+        text = " | ".join(r["differences"])
+        self.assertFalse(r["consistent"])
+        self.assertIn("rater codes differ", text)
+        self.assertIn("release_policy differs", text)
+
+    def test_a_participant_who_rated_only_one_condition_is_reported_for_exclusion_from_both(self):
+        c = [f"P0{i}" for i in range(1, 6)]
+        r = self.run_compare([self.imp(5, c)], [self.imp(5, c, valid_by_code={"P03": False})])
+        self.assertEqual(r["participant_excluded_from_both"]["5"], [{"rater_code": "P03", "valid_in_A": 1,
+                                                                    "valid_in_B1": 0}])
+        self.assertFalse(r["consistent"])
+        self.assertTrue(r["read_only"])
+
+
+class TargetScale(unittest.TestCase):
+    """About 10 URs and 20 DRs (planning targets): decimal means through calculation, exact verification and the
+    robustness analyses; no hidden integer assumption and a sensible running time."""
+
+    def test_ten_urs_twenty_drs_with_decimal_means(self):
+        import time
+        from smpf_mas import calc, robustness
+        from smpf_mas.agents.domain import build_prioritization
+        rng = random.Random(1010)
+        needs = [{"need_id": f"UR{i:02d}"} for i in range(1, 11)]
+        k = [{"need_id": n["need_id"], "score": round(rng.uniform(1, 5), 1), "provenance": rating_input.PROVENANCE}
+             for n in needs]
+        for r in k:
+            r["score_exact"] = rating_input.exact_text(Fraction(str(r["score"])))
+        reqs = [{"requirement_id": f"DR{j:02d}", "relations": [{"need_id": n["need_id"], "strength":
+                 rng.choice((0, 0, 1, 3, 5, 7, 9))} for n in needs]} for j in range(1, 21)]
+        t0 = time.time()
+        c2 = calc.compute_qfd(needs, reqs, [], k, [], ai_importance=[], decimal_inputs=True)
+        self.assertEqual((c2["status"], c2["input_mode"]), ("ok", "decimal"))
+        ratings = {r["requirement_id"]: {d: round(rng.uniform(1, 7), 1) for d in scoring.SOC_DIMS} for r in reqs}
+        exact = {rid: {d: rating_input.exact_text(Fraction(str(x))) for d, x in row.items()} for rid, row in ratings.items()}
+        assessments = [{"requirement_id": rid, "ratings": row, "status": "proposed"} for rid, row in ratings.items()]
+        c3 = calc.compute_soc(assessments, list(ratings), W, decimal_inputs=True, ratings_exact=exact)
+        self.assertEqual(c3["status"], "ok")
+        pri = build_prioritization("C", c2["q"], c3["s"], {"alpha": 0.5, "beta": 0.5}, None)["prioritization"]
+        ver = verify_calc.verify(c2, c3, pri)
+        self.assertEqual((ver["status"], ver["mismatches"], ver["rank_mismatches"]), ("verified", [], []))
+        rob = robustness.analyse(c2, c3, pri, [0.1, 0.5, 0.9])
+        self.assertGreater(rob["top_k_levels"][0], 0)
+        self.assertLess(time.time() - t0, 30)  # generous: a laptop does this in about a second
 
 
 class ContractSchemas(unittest.TestCase):

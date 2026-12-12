@@ -41,7 +41,9 @@ def v01010_sheets(wb, m, header, row, widths, review_fill) -> None:
     hq = f.get("hoq_scope") or {}
     row(ws, i, ["R10", "整合品質屋範圍", hq.get("note_zh")])
     pol = f.get("k_policy") or {}
-    row(ws, i + 1, ["R06", "k 審查政策", ("R3：k 只來自使用者共識（R09）；本列的舊 k 審查政策不適用" if m.get("r3") else
+    row(ws, i + 1, ["R06", "k 審查政策", (("R3：k 為目標使用者獨立評分的算術平均（不是共識）；本列的舊 k 審查政策不適用"
+                                          if (m.get("r3") or {}).get("ratings", {}).get("independent_mean") else
+                                          "R3：k 只來自使用者共識（R09）；本列的舊 k 審查政策不適用") if m.get("r3") else
                                          (pol.get("note_zh") or "未記錄")) + f"（模式 {pol.get('mode')}）"])
     fr = x.get("freeze") or {}
     row(ws, i + 2, ["R14", "技術版本凍結", fr.get("note_zh")])

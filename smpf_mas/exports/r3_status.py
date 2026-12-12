@@ -16,7 +16,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from reportlab.lib.pagesizes import A3, landscape
 
-from .. import ENGINE_VERSION, METHOD_VERSION, r3_export as rx, scoring, versioning
+from .. import ENGINE_VERSION, METHOD_VERSION, r3_export as rx, rating_input, scoring, versioning
 from ..util import now_iso, read_json
 from . import identifiers as _ident
 from .model import CATEGORY_ZH, LEVEL_ZH, ROOF_SYMBOL, manual_label
@@ -58,9 +58,12 @@ def _pdf(m: dict, data: dict, path: Path) -> dict:
         p.text(24, p.H - 84, BANNER[a], size=10, bold=True, color=(0.75, 0.1, 0.1))
         rows = [[n["need_id"], n["text"], f"{LEVEL_ZH.get(n['experience_level'])}／{CATEGORY_ZH.get(n['design_category'])}",
                  ", ".join(n.get("evidence_ids") or []),
-                 data["ratings"]["step5"]["values"].get(n["need_id"], "等待共識")] for n in data["needs"]]
+                 data["ratings"]["step5"]["values"].get(
+                     n["need_id"], rating_input.WAITING_ZH if data["ratings"].get("independent_mean") else "等待共識")]
+                for n in data["needs"]]
         p.table(24, p.H - 96, [60, W - 48 - 60 - 120 - 200 - 90, 120, 200, 90],
-                ["UR", "需求", "分類", "Evidence ID", "k（使用者共識）"], rows, title, size=8)
+                ["UR", "需求", "分類", "Evidence ID",
+                 rating_input.K_COL_ZH if data["ratings"].get("independent_mean") else "k（使用者共識）"], rows, title, size=8)
     if data["requirements"]:
         title = "設計要求 DR 與 QFD 關係（合法成果；名次不公開）"
         p.frame(title)
@@ -111,11 +114,13 @@ def _xlsx(m: dict, data: dict, path: Path) -> None:
     r3_sheets(wb, data)
     if data["needs"]:
         s = wb.create_sheet("使用者需求UR")
-        _header(s, 1, ["UR", "需求描述", "經驗層次（主）", "設計面向（主）", "Evidence ID", "重要度 k（使用者共識）"])
+        _header(s, 1, ["UR", "需求描述", "經驗層次（主）", "設計面向（主）", "Evidence ID",
+                       "重要度 k（獨立評分平均）" if data["ratings"].get("independent_mean") else "重要度 k（使用者共識）"])
         for i, n in enumerate(data["needs"], 2):
             _row(s, i, [n["need_id"], n["text"], LEVEL_ZH.get(n["experience_level"]),
                         CATEGORY_ZH.get(n["design_category"]), ", ".join(n.get("evidence_ids") or []),
-                        data["ratings"]["step5"]["values"].get(n["need_id"], "等待共識")])
+                        data["ratings"]["step5"]["values"].get(
+                            n["need_id"], rating_input.WAITING_ZH if data["ratings"].get("independent_mean") else "等待共識")])
         _widths(s, [8, 60, 12, 12, 30, 18])
     cited = sorted({e for n in data["needs"] for e in n.get("evidence_ids") or []} |
                    {e for r in data["requirements"] for e in r.get("evidence_ids") or []})

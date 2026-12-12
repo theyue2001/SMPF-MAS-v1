@@ -261,3 +261,16 @@ def input_problems(step: int, used: list, config: dict | None, *, case_id: str, 
         if not r.get("item_version") or not r.get("item_hash"):
             add("RATING_VERSION_MISSING", item, "item version / hash missing on the stored rating")
     return probs
+
+
+# ---- wording of the deliverables (xlsx / pdf / X05 note) for a run with independent participant ratings. A mean is
+# never called a consensus (researcher instruction 2026-12-12).
+SOURCE_SENTENCE_ZH = ("Step 5 重要度 k 與 Step 10 SOC 為目標使用者各自獨立評分後的算術平均（不是共識），經研究者核准後匯入；"
+                      "沒有 AI 候選、代填或跨組值；缺漏與無法判斷不算 0")
+SIM_LABEL_ZH = "SIMULATED_PARTICIPANT_RATINGS（開發產生器，不是使用者評分）"
+SIM_NOTICE_ZH = ("模擬評分值僅限流程測試（purpose=workflow_testing_only，comparative_use_prohibited=true）："
+                 "模擬排名不得用於推論方法比較效力")
+WAITING_ZH = "等待評分"
+SCORE_COL_ZH = "獨立評分平均"
+K_COL_ZH = "k（獨立評分平均）"
+RATING_STATUS_ZH = {"approved": "已核准（獨立評分平均）", "insufficient_responses": "有效評分不足（等待補評）"}
