@@ -736,9 +736,10 @@ def transfer_problems(inputs: dict, source_evidence: list, authorization: dict |
     the one check the guard raises on and the G1 pre-check / submission validation report from)."""
     auth = authorization or {}
     out = []
-    for flag in ("research_use_approved", "deidentified", "external_ai_processing_approved"):
-        if not auth.get(flag):
-            out.append(f"case authorization '{flag}' is not true")
+    # research-use authorization, ethics approval and third-party AI usage are researcher-managed outside the system
+    # (2026-12-12): only the de-identification flag and the identifier scan below remain
+    if not auth.get("deidentified"):
+        out.append("case authorization 'deidentified' is not true")
     full = {e["evidence_id"]: e for e in source_evidence}
     for item in inputs.get("evidence", []):
         rec = full.get(item.get("evidence_id"))

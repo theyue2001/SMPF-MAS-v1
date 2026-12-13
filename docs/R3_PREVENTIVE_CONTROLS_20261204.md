@@ -1,5 +1,8 @@
 # 防再發控制 R-P1、R-P2、R-P5 與繞過驗證（INC-20261204-01）
 
+> **2026-12-12 更新（研究者指示）**：本文的 R-P5（授權核實檢查）及各處「倫理授權核實前不得讀取／處理」的放行條件，已從系統放行條件、自動驗證與阻擋條件中移除。研究資料授權、倫理核准、第三方 AI 資料使用、隱私與模型訓練設定由研究者於系統外自行管理，系統不檢核、不要求確認。`tools/guards/authorization_check.py` 與對話啟動範本已移除。R-P1 讀取守門仍保留為路徑層的證據檔保護（不再以倫理授權為條件）。本文其餘內容為歷史紀錄，保持不變。
+
+
 2026-12-04｜DEVELOPMENT｜`allow_formal_run=false`｜分支 `dev/r3-impl-preventive`（自 `bf22ff5`）｜引擎版本未改
 
 寫給：研究者與整合者。依據：研究者指示「Approve preventive controls R-P1, R-P2, and R-P5 using synthetic fixtures. Verify that alternative file-access paths cannot bypass the intended protections.」（R-P3 搬移證據包、R-P6 事後覆核**未核准**，本文不處理）。

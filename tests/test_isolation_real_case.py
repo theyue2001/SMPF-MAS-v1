@@ -464,9 +464,10 @@ class Refusals(RealFixture):
         self.assertIn("neither intake_provenance nor derived_from",
                       self.refused("RC_PROVENANCE_CHAIN", p, self.approvals_file([self.approval(p)])))
 
-    def test_n14b_the_three_authorization_flags(self):
-        for k, v in (("deidentified", False), ("research_use_approved", False),
-                     ("external_ai_processing_approved", False), ("verified_by", "")):
+    def test_n14b_only_the_deidentified_flag_is_still_required(self):
+        # 2026-12-12: research-use authorization, third-party AI usage and verified_by are researcher-managed outside
+        # the system and are no longer verified (RC-7 keeps the de-identification flag only).
+        for k, v in (("deidentified", False),):
             with self.subTest(k):
                 b = read_json(self.derived())
                 b["integrity_authorization"][k] = v

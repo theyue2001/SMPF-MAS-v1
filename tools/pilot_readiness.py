@@ -96,14 +96,8 @@ def check_case(case_id: str, orch_model: str | None, archives: dict) -> dict:
     ok, why = core._intake_ok(case)
     add("intake_confirmed", "PASS" if ok else "BLOCKED", f"confirmed by the researcher's intake record ({case.input_hash[:16]})"
         if ok else str(why))
-    auth = case.authorization or {}
-    flags_ok = all(auth.get(k) for k in ("deidentified", "research_use_approved", "external_ai_processing_approved"))
-    add("authorization_flags", "PASS" if flags_ok else "BLOCKED",
-        f"recorded in the confirmed intake (origin: researcher's form): {auth}")
-    add("ethics_and_training_setting", "WARNING",
-        "OD-9 is still open: whether the ethics review covers Claude Code processing of de-identified data and the "
-        "subscription's data-training setting. The flags above are the researcher's recorded authorization; the wider "
-        "confirmation is not on record.", "researcher confirms OD-9 in writing")
+    # authorization flags, ethics approval, third-party AI usage and training settings are researcher-managed outside
+    # the system (2026-12-12): no readiness check and no confirmation request for them
     dry = core.init_pilot(f"READINESS-{case_id}", bundle, cfg_path, ["A", "B1", "B2"],
                           root=ROOT / "pilot_testing", orchestrator_model=orch_model, dry_run=True)
     add("pilot_init_dry_run", "PASS", f"all `pilot init` checks passed (nothing written); flags: "

@@ -280,9 +280,6 @@ def init_pilot(pilot_id: str, case_path, config_path, variants=("A", "B1"), root
         flags.append({"code": "PREREGISTRATION_INCOMPLETE", "missing": missing,
                       "reason": allow_incomplete_preregistration, "message": msg})
     auth = case.authorization or {}
-    if not auth.get("external_ai_processing_approved"):
-        flags.append({"code": "EXTERNAL_AI_NOT_APPROVED", "message": "the claude_code backend writes no packet for "
-                      "this case (external AI processing not approved); only file / none backends can run"})
     if case.case_type == "synthetic":
         flags.append({"code": "SYNTHETIC_CASE", "message": "engineering smoke test only, not research evidence"})
     ep = cfg.get("evidence_provenance")

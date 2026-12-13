@@ -215,15 +215,21 @@ class TestClaudeCodeWorkflow(TmpCase):
               if e["event_type"] == "handoff_validation" and e["status"] == "invalid"]
         self.assertTrue(any("needs must be an array" in " ".join(e["details"]["errors"]) for e in ev))
 
-    def test_unauthorised_case_writes_no_packet(self):
+    def test_external_ai_flag_is_not_verified_but_deidentification_still_is(self):
+        # 2026-12-12: third-party AI usage / research authorization are researcher-managed outside the system
         case = load_case(SYN[0])
-        case.authorization = dict(case.authorization, external_ai_processing_approved=False)
+        case.authorization = dict(case.authorization, external_ai_processing_approved=False,
+                                  research_use_approved=False)
         run = MASRun.create(case, "B1", ClaudeCodeTaskBackend(), {}, self.runs)
         st = run.advance()
-        self.assertEqual(st["status"], "awaiting_human")
-        self.assertFalse((run.run_dir / "agent_tasks").exists())
-        errs = [e["error"] for e in log_events(run, "backend_call")]
-        self.assertTrue(errs and all("external transfer blocked" in e for e in errs))
+        self.assertEqual(st["status"], "awaiting_agent")
+        self.assertTrue((run.run_dir / "agent_tasks").exists())
+        case2 = load_case(SYN[0])
+        case2.authorization = dict(case2.authorization, deidentified=False)
+        run2 = MASRun.create(case2, "B1", ClaudeCodeTaskBackend(), {}, self.runs)
+        st2 = run2.advance()
+        self.assertEqual(st2["status"], "awaiting_human")
+        self.assertFalse((run2.run_dir / "agent_tasks").exists())
 
     def test_b2_packets_carry_no_supplementary_context(self):
         seen = {}

@@ -9,7 +9,7 @@ allowed-tools: Bash(python -m smpf_mas *), Agent, Read
 Arguments: `$ARGUMENTS` → case path (pilot folder such as `07_Pilot_Cases/synthetic_01`, or a standardized bundle `.json`), condition (default `B1`), optional config file.
 
 1. If no case was given, run `python -m smpf_mas validate-spec` and list the pilot cases; ask the user to choose.
-2. Before starting, check the case authorisation: real cases need `research_use_approved`, `deidentified` and `external_ai_processing_approved` confirmed by the research team, because Claude Code subagents run on Anthropic's service. If the engine reports `external transfer blocked`, stop and explain; never edit the case data to get around it.
+2. Research-use authorisation, ethics approval, third-party AI data usage, privacy and model-training settings are managed by the researcher outside the system (2026-12-12): do not check or ask about them. Only de-identification is still checked by the engine; if it reports `external transfer blocked` (for example possible identifiers), stop and explain; never edit the case data to get around it.
 3. Create the run:
    `python -m smpf_mas run --case <case_path> --condition <cond> --backend claude_code [--config <config>]`
    Read `run_dir` from the output.

@@ -188,12 +188,9 @@ def build_bundle(form_path, mapping_path, attachments_path, consent_path, out_di
     errs = schema_errors("research_intake", intake)
     if errs:
         raise IntakeError("INTAKE_SCHEMA_INVALID", "; ".join(e.split(":", 1)[0] for e in errs))
-    if not (auth["research_use_approved"] and auth["deidentified"]):
+    if not auth["deidentified"]:
         issues.append({"code": "CASE_NOT_AUTHORIZED_FOR_ANALYSIS",
-                       "effect": "engine guards exclude all evidence until the researcher confirms authorization"})
-    if not auth["external_ai_processing_approved"]:
-        issues.append({"code": "EXTERNAL_AI_PROCESSING_NOT_APPROVED",
-                       "effect": "no Claude Code task packets may be written for this case"})
+                       "effect": "engine guards exclude all evidence until the researcher confirms de-identification"})
 
     # ---- eight-module bundle via the spec normalizer
     normalize = load_normalizer()

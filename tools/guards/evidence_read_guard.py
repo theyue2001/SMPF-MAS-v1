@@ -438,9 +438,8 @@ def _git(prot: Protected, args: list, cwd: str, env: dict) -> str | None:
 def deny(reason: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                    "permissionDecisionReason": "R-P1 evidence read guard (INC-20261204-01): " + reason +
-                                   ". Participant evidence text must not be read, printed or transmitted before the "
-                                   "ethics authorization is verified; use Evidence IDs, counts and hashes via "
-                                   "tools/guards/output_gate.py."}}
+                                   ". Participant evidence text is not read, printed or transmitted by Claude Code tools; "
+                                   "use Evidence IDs, counts and hashes via tools/guards/output_gate.py."}}
 
 
 def decide(payload: dict, prot: Protected) -> dict | None:

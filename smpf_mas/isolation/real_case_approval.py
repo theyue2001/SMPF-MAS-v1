@@ -168,8 +168,6 @@ def entry_problems(a: dict, *, conditions=("A", "B1"), base: Path | None = None,
             p.append("scope.conditions must list A and / or B1")
         elif not set(conditions) <= set(conds):
             p.append(f"scope.conditions {sorted(conds)} does not cover {sorted(conditions)}")
-        if not isinstance(sc.get("external_ai_processing"), str) or not sc["external_ai_processing"].strip():
-            p.append("scope.external_ai_processing missing")
     if not isinstance(a.get("provenance"), dict) or not a["provenance"]:
         p.append("provenance missing")
     ref = a.get("answers_ref")
@@ -466,12 +464,11 @@ def authorize(case, case_dir, *, config_path, conditions=("A", "B1"), layout: di
     if len(valid) > 1:
         raise RealCaseRefused("RC_NO_VALID_APPROVAL", "approval", "several valid approvals; give --approval-id")
     approval = valid[0][0]
-    auth = case.authorization or {}                                                                  # RC-7
-    if not (auth.get("deidentified") is True and auth.get("research_use_approved") is True
-            and auth.get("external_ai_processing_approved") is True
-            and isinstance(auth.get("verified_by"), str) and auth["verified_by"].strip()):
-        raise RealCaseRefused("RC_AUTH_FLAGS", "authorization",
-                              "the three authorization flags must be true and verified_by must be filled")
+    # RC-7 (2026-12-12): research-use authorization, ethics approval and third-party AI usage are researcher-managed
+    # outside the system and are no longer verified; only the de-identification flag is still required.
+    auth = case.authorization or {}
+    if auth.get("deidentified") is not True:
+        raise RealCaseRefused("RC_AUTH_FLAGS", "authorization", "the de-identification flag must be true")
     bundle = read_json(src)                                                                          # RC-6
     prov = approval["provenance"]
     if "derived_from" in bundle:

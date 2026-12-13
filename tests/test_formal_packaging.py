@@ -252,9 +252,11 @@ class FormalRefusals(FormalBase):
                 shutil.rmtree(self.audit, ignore_errors=True)
                 self.refuse_formal("RC_PROVENANCE_CHAIN", case, entries=[self.formal_entry(case, provenance=prov)])
 
-    def test_n7_the_authorization_flags_and_verified_by_are_still_required(self):
+    def test_n7_verified_by_is_no_longer_required(self):
+        # 2026-12-12: authorization / ethics verification is researcher-managed outside the system
         case = self.conv_case(verified_by=False)
-        self.refuse_formal("RC_AUTH_FLAGS", case)
+        _, rec = self.build_formal(case)
+        self.assertEqual(rec["status"], iso.STATUS_FORMAL)
 
     def test_n8_the_bundle_must_match_the_approved_hash_and_the_tree_must_be_clean(self):
         case = self.conv_case()

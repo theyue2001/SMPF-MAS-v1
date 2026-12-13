@@ -94,8 +94,7 @@ def validate_item(item: dict) -> list[str]:
 
 
 def usable_for_analysis(item: dict, authorization: dict) -> tuple[bool, str]:
-    if not authorization.get("research_use_approved"):
-        return False, "case research use not approved"
+    # research-use authorization / ethics approval is researcher-managed outside the system (2026-12-12): not verified here
     if not authorization.get("deidentified"):
         return False, "case not confirmed de-identified"
     if item["consent_status"] != "approved_for_processing":
@@ -108,12 +107,8 @@ def usable_for_analysis(item: dict, authorization: dict) -> tuple[bool, str]:
 
 
 def usable_for_external_llm(item: dict, authorization: dict) -> tuple[bool, str]:
-    ok, why = usable_for_analysis(item, authorization)
-    if not ok:
-        return ok, why
-    if not authorization.get("external_ai_processing_approved"):
-        return False, "external AI processing not approved for this case"
-    return True, "ok"
+    # third-party AI data usage / privacy / training settings are researcher-managed outside the system (2026-12-12)
+    return usable_for_analysis(item, authorization)
 
 
 def is_primary_user_evidence(item: dict) -> bool:

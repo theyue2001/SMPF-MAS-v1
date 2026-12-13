@@ -1,4 +1,4 @@
-"""R-P1 / R-P2 / R-P5 preventive controls (INC-20261204-01), tested on SYNTHETIC canary files only.
+"""R-P1 / R-P2 preventive controls (INC-20261204-01), tested on SYNTHETIC canary files only.
 
 Everything below is built in a temporary directory with invented text ("SYN-CANARY ..."). No participant data, no
 real evidence file and no path into the real data/intake is touched.
@@ -26,7 +26,6 @@ def _load(name):
 
 G = _load("evidence_read_guard")
 GATE = _load("output_gate")
-AUTH = _load("authorization_check")
 
 CANARY_TEXT = "SYN-CANARY 這是一段合成金絲雀文字僅供守門測試 alpha-bravo-charlie"
 
@@ -398,123 +397,8 @@ class OutputGate(unittest.TestCase):
         self.assertEqual(p.stdout.strip(), "count 3")
 
 
-# ------------------------------------------------------------------------------------------------ R-P5
-class AuthorizationCheck(unittest.TestCase):
-    def run_check(self, rec_path, *extra):
-        p = subprocess.run([sys.executable, str(GUARDS / "authorization_check.py"), "--record", str(rec_path), *extra],
-                           capture_output=True, text=True)
-        return p.returncode, p.stdout.strip()
-
-    @staticmethod
-    def complete_record(quote_sha, synthetic):
-        sig = {"signed_by": "TEST-ONLY-NOT-A-PERSON", "role": "researcher", "date": "2026-12-04"}
-        return {
-            "schema": "smpf-authorization-record/1", "synthetic_test_record": synthetic, "case_id": "SYN_CASE",
-            "evaluation_mode": "DEVELOPMENT",
-            "items": {
-                "A2_external_ai_authorization": dict(quote_file="quote.txt", quote_file_sha256=quote_sha,
-                                                     scope="synthetic", covers_development_pilot_only=True,
-                                                     covers_new_case_versions_and_reruns=True, **sig),
-                "A3_deviation_handling": dict(incident_id="INC-20261204-01", decision="x",
-                                              ethics_office_response_ref="x", **sig),
-                "A4_ethics_consent": dict(ethics_document_ref="x", consent_document_ref="x",
-                                          consent_scope_covers_ai_processing=True, account_plan="x",
-                                          training_use_setting_confirmed_by_researcher=True,
-                                          retention_rule_ref="x", report_quotation_rule_ref="x", **sig),
-                "A5_deidentification": dict(procedure_ref="x", performed_by="x", rule_ref="x",
-                                            indirect_identification_assessed=True,
-                                            original_and_identity_map_location_ref="x", **sig),
-            }}
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
-        (self.dir / "quote.txt").write_text("synthetic quote\n", encoding="utf-8")
-        self.sha = hashlib.sha256((self.dir / "quote.txt").read_bytes()).hexdigest()
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def write(self, rec):
-        p = self.dir / "rec.json"
-        p.write_text(json.dumps(rec), encoding="utf-8")
-        return p
-
-    def test_blank_template_fails_and_is_unfilled(self):
-        tpl = REPO / "configs" / "real_case_authorization_record.TEMPLATE.json"
-        rec = json.loads(tpl.read_text(encoding="utf-8"))
-        for name, it in rec["items"].items():
-            for k, v in it.items():
-                if k not in ("incident_id",):
-                    self.assertIn(v, ("", None), f"template must not be pre-filled: {name}.{k}")
-        code, out = self.run_check(tpl)
-        self.assertEqual(code, 2)
-        self.assertIn("AUTHORIZATION_NOT_VERIFIED", out)
-
-    def test_missing_record_fails(self):
-        code, out = self.run_check(self.dir / "nope.json")
-        self.assertEqual(code, 1)
-
-    def test_missing_field_fails(self):
-        rec = self.complete_record(self.sha, False)
-        rec["items"]["A4_ethics_consent"]["retention_rule_ref"] = ""
-        self.assertEqual(self.run_check(self.write(rec))[0], 2)
-        rec = self.complete_record(self.sha, False)
-        del rec["items"]["A5_deidentification"]
-        self.assertEqual(self.run_check(self.write(rec))[0], 2)
-        rec = self.complete_record(self.sha, False)
-        rec["items"]["A2_external_ai_authorization"]["covers_development_pilot_only"] = False
-        self.assertEqual(self.run_check(self.write(rec))[0], 2)
-
-    def test_simulated_or_other_role_fails(self):
-        for role in ("simulated_researcher", "synthetic_test_reviewer", "assistant", ""):
-            rec = self.complete_record(self.sha, False)
-            rec["items"]["A3_deviation_handling"]["role"] = role
-            code, out = self.run_check(self.write(rec))
-            self.assertNotEqual(code, 0, role)
-            self.assertNotIn("AUTHORIZATION_VERIFIED", out)
-
-    def test_formal_mode_fails(self):
-        rec = self.complete_record(self.sha, False)
-        rec["evaluation_mode"] = "FORMAL"
-        self.assertEqual(self.run_check(self.write(rec))[0], 2)
-
-    def test_quote_hash_mismatch_fails(self):
-        rec = self.complete_record("0" * 64, False)
-        code, _ = self.run_check(self.write(rec), "--root", str(self.dir))
-        self.assertEqual(code, 2)
-        code, _ = self.run_check(self.write(self.complete_record(self.sha, False)), "--root", str(self.dir / "empty"))
-        self.assertEqual(code, 1)
-
-    def test_synthetic_record_is_never_an_authorization(self):
-        rec = self.complete_record(self.sha, True)
-        code, out = self.run_check(self.write(rec), "--root", str(self.dir))
-        self.assertEqual(code, 4)
-        self.assertNotIn("AUTHORIZATION_VERIFIED", out)
-        code, out = self.run_check(self.write(rec), "--root", str(self.dir), "--allow-synthetic")
-        self.assertEqual(code, 0)
-        self.assertIn("SYNTHETIC_ONLY_OK", out)
-        self.assertNotIn("AUTHORIZATION_VERIFIED", out)
-
-    def test_complete_researcher_record_passes_only_in_a_temp_dir(self):
-        # test-construction of the positive path; the record lives in a temporary directory and is deleted
-        code, out = self.run_check(self.write(self.complete_record(self.sha, False)), "--root", str(self.dir))
-        self.assertEqual(code, 0)
-        self.assertEqual(out, "AUTHORIZATION_VERIFIED")
-
-    def test_repo_record_is_never_synthetic_or_a_verified_authorization_without_all_items(self):
-        # 2026-12-08: the old assertion (no record file in the repository) is obsolete since the researcher committed
-        # the signed A1-A5 record; what must stay true is that the committed record is a real-case record, not a
-        # synthetic one, and that the checker does not report AUTHORIZATION_VERIFIED while any item is unsigned.
-        rec = REPO / "configs" / "real_case_authorization_record.json"
-        if not rec.exists():
-            return
-        data = json.loads(rec.read_text(encoding="utf-8"))
-        self.assertFalse(data.get("synthetic_test_record"))
-        code, out = self.run_check(rec)
-        if any(not (v or {}).get("signed_by") and not ((v or {}).get("signature") or {}).get("signed_by")
-               for v in (data.get("items") or {}).values()):
-            self.assertNotIn("AUTHORIZATION_VERIFIED", out)
+# R-P5 (authorization verification check) removed 2026-12-12: research authorization / ethics approval is
+# researcher-managed outside the system; the engine no longer verifies it.
 
 
 class PersonToolEngineRoot(unittest.TestCase):

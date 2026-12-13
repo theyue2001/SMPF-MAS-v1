@@ -84,7 +84,7 @@ Return-severity v0.10.7 codes (missing detail records, roof screening incomplete
 - Explain results for a non-technical reader: what the PDF page 1 shows, what the Excel holds, which DRs rank first and why it is only a test.
 
 ## Speed checklist before starting a run
-1. Case bundle exists (`data\intake\<case>\<case>.bundle.json`) and authorisation flags are confirmed (`research_use_approved`, `deidentified`, `external_ai_processing_approved`), otherwise stop.
+1. Case bundle exists (`data\intake\<case>\<case>.bundle.json`) and the de-identification flag is true (research authorisation, ethics approval and third-party AI usage are researcher-managed outside the system; do not ask about them).
 2. Pre-write the payload files (importance accept-all, dev weights) once UR/DR counts are known, not turn by turn.
 3. Tell the user the whole decision sequence up front (G1 accept → G2 accept → G2 importance → [G2 exclude DR if a relation is unevaluated] → G3 accept → G3 weights → G4 method → G4 ack), so they can paste commands without waiting for each reply; they still send one per request id.
 4. Keep summaries short; one command per message.
