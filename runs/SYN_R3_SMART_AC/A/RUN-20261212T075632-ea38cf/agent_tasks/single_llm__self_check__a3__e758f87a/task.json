@@ -1,0 +1,2111 @@
+{
+  "task_id": "single_llm__self_check__a3__e758f87a",
+  "subagent": "smpf-single-llm",
+  "agent_id": "single_llm",
+  "task": "self_check",
+  "case_id": "SYN_R3_SMART_AC",
+  "attempt": 3,
+  "replicate": 1,
+  "created_at": "2026-12-12T08:06:28.905+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "single_llm/self_check@v3+r0107+r0108+r01010+gov1+gov2+gov3+r3+ind1+897774380c",
+  "instructions": "# SMPF–MAS common constraints (prompt v3.1: rule 10 added, ENG-R3-QUOTE)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n9. Language: write every free-text field (need and requirement text, notes, rationales, uncertainties, conflict descriptions) in the language of the evidence texts you were given (Traditional Chinese for Traditional-Chinese evidence), even when revision notes, reviewer comments or these instructions are in another language. Evidence IDs, enum values and JSON keys stay exactly as the schema defines them.\n10. Quotation marks (ENG-R3-QUOTE): put words inside quotation marks (「」, \"\", “”) ONLY when they are copied character-for-character from one evidence text in the input, and then cite that evidence's `evidence_id`. A paraphrase, summary, or reworded sentence must be written WITHOUT quotation marks, even when it closely follows the evidence. If you cannot copy the exact words, do not quote. This applies to every free-text field, including rationales, revision notes, conflicts and uncertainties.\n\n\n# Task: self_check\nCondition A only (engine 0.18.0, R3 B6). You are the same single analysis agent that wrote `inputs.stage_output`; check it yourself, independently of how you produced it (A rule step 3). Check: evidence fidelity (every cited excerpt says what the item claims; a quotation is copied character for character), the two-layer classification, omissions, contradictions, format, relations and the rules of this stage (the rules appended below). `inputs.engine_findings` are the shared hard validation results the program found (format, references, the R3 records); they are facts about the output, not suggestions, and each one needs a revision. Report every concrete problem you find in `findings` [{`subject` (the UR / DR / cell `DRxx|URyy` / `roof:DRa~DRb` it concerns), `code` (one of the allowed codes), `message`, `evidence_ids`}], and give `checklist_results` with exactly one verdict per `inputs.checklist` item (`ok`, `finding` with a finding whose subject is that item, or `not_applicable` with a note). Relation items with `deep_review` reasons are the priority cells of R07: check their actual response mechanism against both the UR's and the DR's evidence. Report problems only: never rewrite, re-classify or re-score anything here, never propose importance or SOC values, and do not report a problem you cannot point to. No findings is a valid result when the output is right. `stage` = `inputs.stage`, `status` = `completed`.\n\n# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they differ from the role specification or SOP above, these rules take precedence.\nThis run follows the researcher's handbook v0.10.7 as amended by v0.10.8. Formulas, the four stages, the four gates, the seven agents and the three rankings are unchanged. Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no minimum (never pad). Never merge, drop or split anything only to meet a limit, never drop a need because of low frequency or an unapproved importance, and never imagine missing evidence. When a limit cannot be met by reasonable integration, keep everything, say so, and leave the decision to the researcher (the engine escalates it). Anchors marked candidate are not validated: do not call them official rules.\n\nHandbook v0.10.7 additions (same codes, report problems only, never rewrite):\n- G1: `stage_output.candidate_needs` and `ur_details` hold the candidate -> formal UR trace. Report on the formal UR: candidates integrated although their core purpose, context or expected result differ, or information lost by an integration (`COMPOUND_NEED` or `OTHER`); a `not_carried` candidate that is a real user need, or one dropped for frequency, importance or the limit (`OTHER`, subject = the candidate id); `support_type: direct` for what is only researcher inference (`RESEARCHER_INFERENCE_AS_USER_VOICE`), also for a single sub-aspect in `sub_aspects`.\n- G2: report on the DR or cell: a `relation_notes` reason the cited excerpts do not support (`EVIDENCE_DOES_NOT_SUPPORT`) or a strength that does not fit the candidate r anchors (`RELATION_DOUBT`); a `core_name` that does not name the DR's one core solution or joins several functions (`VAGUE_REQUIREMENT`); a specification value labelled `user_statement` that the excerpt does not contain (`EVIDENCE_DOES_NOT_SUPPORT`). Report on the UR: a `coverage` status `full` that the DRs do not justify, or a gap that is not described (`OTHER`); likewise for each `aspect_coverage` entry of a UR with `sub_aspects`.\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nHandbook v0.10.8 additions (same codes, report problems only, never rewrite): G1 - an `evidence_audit` status the excerpt does not justify, an item with a psychological-support signal left out of every UR without a sound reason, a merge of URs whose core purposes differ, a classification reason that does not follow from the cited evidence (`CLASSIFICATION_DOUBT` / `COMPOUND_NEED` / `OTHER`). G2 - a k candidate whose consequences are not in the evidence or that rests on frequency only (`EVIDENCE_DOES_NOT_SUPPORT`), a `principal_requirement` that bundles several requirements or is not testable, verification criteria that are not observable (`VAGUE_REQUIREMENT`), a technical capability presented as a user need or as verified (`UNSUPPORTED_NEED`), a relation strength whose `strength_rationale` does not fit the anchors (`RELATION_DOUBT`). G3 - a rating without evidence on the chain, a middle value used for missing evidence, the same evidence treated differently for meaningfulness across DRs (`SOC_RATIONALE_WEAK`).\n\n# Handbook v0.10.10-dev rules R01-R14 (researcher instruction 2026-11-22, RD-V01010-20261122). They add to the rules above; no formula, anchor, weight or threshold changes, and there is no limit on the number of URs or DRs.\nNever invent interview statements, technical performance, measurable targets, user outcomes, ratings or approvals. Keep four kinds of evidence apart: (A) evidence of a genuine user need, (B) evidence for the proposed design mechanism, (C) technical feasibility, (D) actual effectiveness. A reasonable DR candidate may stay although its implementation is untested; label the untested part as an assumption, and never classify that alone as a failure of requirement coverage. When the need itself is ambiguous or the design inference is unsupported, say UNCERTAIN or NEEDS_REVIEW. There is no limit on the number of URs or DRs and no minimum.\n\nR09 / R11 / R12 - check and flag only. A proposal is not a fix; a warning that disappears is not proof of correction; an accepted limitation is not a verified fix. Separate blocking issues (material missing need, incorrect evidence, unresolved significant scoring dispute, unauthorised assumption, unresolved high-risk conflict) from non-blocking ones (documented untested feasibility, approved limitations). Check risk screens against the DR text and escalate serious risks. When agents disagree, compare the original evidence and scoring rules, name the disputed point and return it to the responsible domain agent; never overwrite a rating.\n\n# R3 candidate rules v1 (R3-CANDIDATE-RULES-v1, RD-R3-GOV-SHEET-20261202). In this run they REPLACE R05 rule 2 and rule 7 of the R3 common analysis rules where they differ, and add to every other rule; no formula, scale, weight, ranking or permission changes.\nv1 (both conditions). Researcher constraints and adjudications (condition B1 only, `inputs.researcher_constraints`, `inputs.adjudications`) are the researcher's decisions, not evidence: never cite a constraint, adjudication, decision or request ID as evidence, never treat them as a user's voice, and keep every one of them in every revision.\n\nv1 (G2, `inputs.r3_governance_v1`, advisory, never rewrite): for every entry of `harm_assumptions` judge whether the safeguard would prevent the stated harm if the assumption fails, whether the residual risk is stated honestly and whether the DR stays meaningful and ratable; report `SAFEGUARD_INADEQUATE` or `SAFEGUARD_UNCLEAR` with the DR id as `subject` and the assumption id in the message. Report `CONSTRAINT_NOT_REFLECTED` when the output does not follow a `researcher_constraints` direction or wording (subject = the DR, or `roof:DRa~DRb` for a pair), and `ADJUDICATION_NOT_REFLECTED` when the pair's design does not implement the adjudication's selected alternative (subject `roof:DRa~DRb`). For each subject in `change_classification_items` (its text changed while its structure did not), return one `change_classifications` entry {`subject`, `verdict` `substantive` (the system behaviour, trigger or verification changed) or `wording` (same behaviour, different words), `reason`}. Constraints and adjudications are researcher decisions, not evidence; never dispute the decision itself.\n\nv1 checks for your own stage-2 output: every DR has `r3_justification` and an `r3_assumptions` list classified assumption by assumption; every assumption with a harm has a complete safeguard independent of the assumption it protects, a residual risk and its requirement effect; every harm category is a mandatory tag of the DR; a DR answering only part of a UR is partial coverage, not a need_response assumption; the DR text states a proposed requirement, never a verified capability.\n\n# R3 candidate rules v2 (R3-CANDIDATE-RULES-v2, RD-R3-B12C-S-20261203, RD-R3-B12C-TERM-20261203). They add to the v1 rules above and take precedence where they differ; no formula, scale, weight, ranking or permission changes.\nv2 (both conditions). Registered core-need criteria, their examples (`includes` / `excludes`), a researcher's criterion clarification and every decision are classification aids or decisions, never evidence: never cite a criterion ID, a clarification ID or any decision ID as evidence, and never write their wording into a UR unless the original evidence itself says it.\n\nv2 (`inputs.r3_v2.assessment_items`, advisory; the gate reads your answers as the independent check of the v2 conditions). Answer every item in `r3_v2_assessments` by its `item_id`:\n1. `segment` items → `segment_assessments` {`item_id`, `verdict` `supports` / `partially_supports` / `does_not_support`, `reason`}: does the cited evidence really say what the segment says? A verbatim quote that does not carry the segment's meaning is `does_not_support` (for example 「我也想知道」 does not support 「找到衣物」). `connective` items → {`verdict` `no_claim` / `contains_claim`, `reason`}.\n2. `criterion_wording` items → `criterion_wording` {`item_id`, `criterion_only_segments` [{`segment`, `criterion_id`, `criterion_text`}], `reason`}: every part of the UR text that only the criterion wording supports and the original evidence does not; an empty list when there is none. Wording that the evidence also says, quoted verbatim, is not criterion-only.\n3. `redesign` items → `redesign_assessments` {`item_id`, `verdict` `substantive` / `not_substantive` / `cannot_judge`, `addressed_reasons` (every `original_reasons` code the change resolves), `changed_elements` (only elements listed in `deterministic_design_changes`), `old_vs_new` [{`element`, `old`, `new`}] verbatim quotes from the old and new text, `need_effect` {`text`, `evidence_ids`}, `residual_risk_comparison` (compare, never just \"lower\"), `same_assumption` (in-place revision: true only if it is still the same uncertain fact or capability; null for a replacement), `removed_capability_confirmed` [{`item_quote`, `confirmed`}]}. `substantive` needs an actual change of behaviour, trigger, specification or verification that resolves the original reasons; a rewording or a changed safeguard description is `not_substantive`. When unsure, `cannot_judge`.\n4. `scope_decline` items (condition B1) → `scope_decline_assessments` {`item_id`, `verdict` `decline_acceptable` / `decline_not_acceptable`, `conditions` {`core_requirement_unaffected`, `gap_recorded_accurately`, `no_unacceptable_material_risk`, `evidence_and_reviews_satisfied`}, `reason`}: the researcher declined an expansion the agent requested; check each condition against the output and the request; never dispute the researcher's choice itself, only whether the conditions hold.\n\nv2: answer every `inputs.r3_v2.assessment_items` item in `r3_v2_assessments` exactly as the semantic check describes (segment support, criterion-only wording, redesign assessment). You judge your own output, so be strict: a quote that does not carry the meaning is `does_not_support`; a redesign that only rewords or only changes the safeguard description is `not_substantive`. You may report the v1 codes SAFEGUARD_INADEQUATE, SAFEGUARD_UNCLEAR, CONSTRAINT_NOT_REFLECTED and ADJUDICATION_NOT_REFLECTED as findings.\n\n# R3 candidate rules v3 (R3-CANDIDATE-RULES-v3, RD-R3-D17-20261203: the D-17 consolidated review). They add to the v1 and v2 rules above and take precedence where they differ; no formula, scale, weight, ranking or permission changes.\nv3 (both conditions). A claim judged unsupported stays unsupported in any wording: rewording, a synonym or a new segment label does not clear it. Counterevidence is never dropped silently.\n\nv3 adds four item types to `inputs.r3_v2.assessment_items`; answer each in `r3_v2_assessments` by its `item_id` (a missing or malformed answer makes the review incomplete):\n1. `prior_claim` items → `prior_claim_assessments` {`item_id`, `verdict` `still_asserted` / `removed` / `now_supported`, `current_segment`, `reason`}: an earlier unsupported claim whose words are gone. `still_asserted` if the current text says the same thing in any wording (name the segment in `current_segment`); `now_supported` only if a current `supported` segment cites new authorised evidence that really supports it (name it); otherwise `removed` (`current_segment` \"\").\n2. `inference` items → `inference_assessments` {`item_id`, `verdict` `reasonable` / `not_reasonable`, `reason`}: is the inferred segment a reasonable reading of the evidence it starts from (`basis`, `basis_evidence_ids`), without adding a claim the evidence does not carry?\n3. `coverage_effect` items → `coverage_effect_assessments` {`item_id`, `verdict` `full` / `partial`, `reason`}: with the DRs that support the UR now and their declared need fulfilment, is the UR still fully covered? Say `full` only when you can point to what covers each part of the need.\n4. `counterevidence_removed` items → `counterevidence_removal_assessments` {`item_id`, `verdict` `justified` / `not_justified`, `reason`}: counterevidence the earlier version carried for this subject is gone. `justified` only when the revision log gives a reason that the evidence itself bears out (for example it never opposed this subject); a missing reason is `not_justified`.\n5. In `redesign` items, set `removed_capability_confirmed` true only if no DR, in any wording, still provides the capability (requirement text, system behaviour, trigger, specification items, verification criteria of every DR); say in the reason where you looked.\n6. Findings: never use `OTHER` for an evidence-fidelity, core-need, safety or privacy problem; use the specific code (`EVIDENCE_DOES_NOT_SUPPORT`, `UNSUPPORTED_NEED`, `RESEARCHER_INFERENCE_AS_USER_VOICE`, `CLASSIFICATION_DOUBT`, `SAFEGUARD_INADEQUATE`, `SAFEGUARD_UNCLEAR`, ...). `OTHER` is only for an advisory remark that no specific code fits.\n\nv3: answer the `prior_claim`, `inference`, `coverage_effect` and `counterevidence_removed` items exactly as the semantic check describes, and confirm a removed capability only if no DR, in any wording, still provides it. You judge your own output, so be strict: a paraphrase of an unsupported claim is `still_asserted`. Never use `OTHER` for an evidence-fidelity, core-need, safety or privacy problem; use the specific code.\n\n# R3 common analysis rules R01-R03, R05-R08 (experiment 2 control v0.5-R3 / handbook v0.11 R3, RD-R3-SHEET-20261130). They add to the rules above and take precedence where they differ; no formula, scale, weight or threshold changes. Importance k and SOC ratings come only from the users' consensus (R09); never propose them.\nR3 (both conditions). Evidence roles (R01): every judgement you make about a UR or DR names the role each cited evidence item plays for THAT judgement, in `evidence_links` = [{`target_id` (the UR or DR id), `evidence_id`, `role`, `rationale`}]. Roles: `direct_support` (the excerpt states it), `indirect_support` (the excerpt supports it through an explicit, recorded inference), `counterevidence` (the excerpt contradicts it, states an opposite preference or a risk), `context` (situation or background only), `uncertain` (you cannot tell). The same excerpt may play different roles for different judgements, but exactly one role per (target, evidence) pair. A target's `evidence_ids` hold its support only (`direct_support` / `indirect_support`) and each of them has a link; counterevidence, context and uncertain items are listed in `evidence_links` only, never in `evidence_ids`. Never mix support and counterevidence, never rewrite an excerpt, never present a summary as a quotation. Counterevidence is not a penalty and does not by itself remove a UR or DR: connect it to what it affects. Importance k and SOC ratings come only from the users' consensus (R09): never propose, estimate or mention a number for them. Counts of participants are computed by the engine from the evidence; do not count or state them yourself.\n\nR3 additions (same codes, check and flag only, never rewrite): an evidence role the excerpt does not justify, support and counterevidence mixed, a summary presented as a quotation (`EVIDENCE_DOES_NOT_SUPPORT`); a single participant's need described as everyone's view (`OTHER`); a merge that loses a source or a sub-aspect, an out-of-scope or not-carried candidate whose reason does not hold (`COMPOUND_NEED` / `OTHER`); a core-need status whose basis does not follow from the research goal or the evidence, or that rests on frequency (`OTHER`); an assumption class or a `material: false` the DR text and evidence do not support, a material blocker relabelled as \"to prototype\" (`UNSUPPORTED_NEED`); a coverage status the DR behaviour does not support (`OTHER`); a conflict severity below what the rules say, or derived from the roof sign alone (`OTHER`). Relation items with `deep_review` reasons (r = 7 / 9, counterevidence, a dispute, a suspicious zero) are the R07 priority cells: check the actual response mechanism against both the UR's and the DR's evidence and say in `note` what you checked; a suspicious zero is a cell with r = 0 although the UR and DR share evidence.\n\nR3 checks for your own stage output (the same criteria the rules above set for the stage): every cited evidence item has exactly one role per target and support stays apart from counterevidence; candidates leaving the analysis have their reason; merges keep every source and sub-aspect; core-need statuses follow their basis (never frequency); every DR has its design-assumption class, and a material assumption is not relabelled; coverage statuses follow the DR behaviour, gaps and improvements are described; conflict grades follow the rules and are not derived from the roof sign. Report what is wrong; do not repair it here.\n\n# IND1: independent participant ratings and workload planning targets (researcher revision 2026-12-12). They REPLACE every statement above that k or SOC ratings come from a user consensus and every statement that there is no size guide for the number of URs or DRs; no formula, scale, weight, ranking or permission changes.\nIND1 (independent participant ratings; researcher revision of D03 / Step 5 / Step 10, 2026-12-12). Both conditions (A and B1) get exactly this text for the same task. In this run the importance k of each UR (Step 5, integers 1-5) and the SOC ratings of each DR (Step 10, three dimensions, integers 1-7) are given by the target users, each rating INDEPENDENTLY; a separate evaluation website takes the arithmetic mean of the valid ratings, and the researcher approves it before it reaches the analysis. Never propose, estimate, imply or mention a number for k or for a SOC rating, and never describe such a mean as a group consensus (there is no consensus meeting). Missing and unable-to-judge ratings are explicit states, never zero and never filled by you.\n\nWorkload planning targets (NOT limits): about 10 URs and about 20 DRs. They tell you the intended level of granularity so that the target users can rate every item of both conditions within the planned time (about 30-60 minutes for the URs, 60-90 minutes for the DRs). They are never a quota: do not delete, merge or drop a valid, independently meaningful item to approach a number, do not invent an item to reach one, and do not reach for the number by weakening evidence traceability. The consolidation rule is the same for every case and for both conditions: merge items only when their meaning and expected result are the same (keep every source's Evidence IDs and list each merged part as a sub-aspect); split a need only when its parts can be assessed and answered independently. Keep the two-layer classification, the original Evidence IDs, the important psychological-support needs, and the safety and accessibility requirements. If the faithful result is clearly more or fewer than the targets, return the faithful result and say so in the stage notes.\n\nIND1: the planning targets (about 10 URs, about 20 DRs) are not a review criterion. Do not report a finding because a count is above or below them. Report consolidation only where it lost an Evidence ID, merged items of different meaning, split one need into parts that cannot be assessed independently, or dropped a psychological-support, safety or accessibility need.\n\nIND1: when you check your own output, the planning targets are not a pass or fail criterion. Check consolidation only for lost Evidence IDs, merged items of different meaning, over-splitting, and a dropped psychological-support, safety or accessibility need.",
+  "revision_notes": [],
+  "inputs": {
+    "stage": "stage1",
+    "round": 2,
+    "output_ref": {
+      "key": "stage1/needs",
+      "version": 3
+    },
+    "stage_output": {
+      "candidate_needs": [
+        {
+          "candidate_id": "C01",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E001"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "與 C02 的核心目的、情境與預期結果相同（回到家時室內已不悶熱），合併為 UR01 並保留各自證據。",
+          "text": "傍晚回到家時屋內不要悶熱、不必等待降溫"
+        },
+        {
+          "candidate_id": "C02",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E002"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "與 C01 的核心目的、情境與預期結果相同，合併為 UR01 並保留各自證據。",
+          "text": "人在外面時就能先開啟家中冷氣"
+        },
+        {
+          "candidate_id": "C03",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E003"
+          ],
+          "formal_need_ids": [
+            "UR02"
+          ],
+          "reason": null,
+          "text": "平常就能看到冷氣用了多少電"
+        },
+        {
+          "candidate_id": "C04",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E004"
+          ],
+          "formal_need_ids": [
+            "UR03"
+          ],
+          "reason": null,
+          "text": "自動模式突然變冷時能知道它為什麼這樣調"
+        },
+        {
+          "candidate_id": "C05",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E005"
+          ],
+          "formal_need_ids": [
+            "UR04"
+          ],
+          "reason": null,
+          "text": "家人冷熱感受不同時溫度能兼顧各人感受"
+        },
+        {
+          "candidate_id": "C06",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E006"
+          ],
+          "formal_need_ids": [
+            "UR05"
+          ],
+          "reason": null,
+          "text": "半夜睡眠時不會被冷醒"
+        },
+        {
+          "candidate_id": "C07",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E006"
+          ],
+          "formal_need_ids": [
+            "UR10"
+          ],
+          "reason": null,
+          "text": "半夜需要調整溫度時不必爬起來"
+        },
+        {
+          "candidate_id": "C08",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E007"
+          ],
+          "formal_need_ids": [
+            "UR06"
+          ],
+          "reason": null,
+          "text": "不必擔心記錄在家時間的資料被拿去做別的用途"
+        },
+        {
+          "candidate_id": "C09",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E008"
+          ],
+          "formal_need_ids": [
+            "UR07"
+          ],
+          "reason": null,
+          "text": "就算有自動調整，也能隨時自己改回來"
+        },
+        {
+          "candidate_id": "C10",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E009"
+          ],
+          "formal_need_ids": [
+            "UR08"
+          ],
+          "reason": null,
+          "text": "能知道保養要多久做一次"
+        },
+        {
+          "candidate_id": "C11",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E010"
+          ],
+          "formal_need_ids": [
+            "UR09"
+          ],
+          "reason": null,
+          "text": "出門時不會忘記關冷氣"
+        }
+      ],
+      "case_id": "SYN_R3_SMART_AC",
+      "classification_review": [
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "證據說的是人在外面時先開啟冷氣，這可以視為系統提供的能力（功能），也可以視為遠端操作的方式（使用），證據沒有決定哪一個為主。"
+            }
+          ],
+          "need_id": "UR01"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "reflective",
+              "reason": "想知道自動模式為何這樣調是對系統運作的理解，依 SOP 定義理解類需求也可能歸反思層；但 E004 只陳述不知道原因，沒有評價、自我認同或價值判斷的內容，故主分類取行為層，反思層列為次分類。"
+            },
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "想知道自動模式為何這樣調，可以視為系統需要提供的說明能力（功能），也可以視為使用過程中的理解與回饋（使用）。"
+            }
+          ],
+          "need_id": "UR03"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "兼顧多人冷熱感受可以視為系統能力（功能），也可以視為多人共用時的操作與協調方式（使用）。"
+            }
+          ],
+          "need_id": "UR04"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "behavioral",
+              "reason": "被冷醒是直接的身體感受，故主分類取本能層；但睡眠被打斷也可以視為夜間使用冷氣過程中的問題，行為層也有可能。"
+            },
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "不被冷醒可以視為系統需有的溫度處理能力（功能），也可以視為夜間溫度設定與運作方式（使用），證據沒有決定哪一個為主。"
+            }
+          ],
+          "need_id": "UR05"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "資料不被挪作他用也可以視為系統需有的資料處理能力（功能）；但證據陳述的是擔心這個心理狀態，故主分類取情感。"
+            }
+          ],
+          "need_id": "UR06"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "reflective",
+              "reason": "想隨時自己改回來也可能是想保有掌控感的心理需求（反思層）；證據只說想隨時可以自己改，沒有直接說出感受，故主分類取行為層。"
+            },
+            {
+              "design_category": "emotion",
+              "experience_level": null,
+              "reason": "掌控感也可能是情感面向，但證據的主軸是操作上的可改回，故主分類取使用。"
+            }
+          ],
+          "need_id": "UR07"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "reflective",
+              "reason": "不清楚保養頻率是知識或理解上的缺口，也可以視為反思層；但需求最終指向保養這項實際操作，故主分類取行為層。"
+            },
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "得知保養頻率也可以視為保養流程中的使用引導（使用）。"
+            }
+          ],
+          "need_id": "UR08"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "此需求描述使用者自身的遺忘行為；需求可視為系統提供的處理能力（功能），也可視為出門流程中的使用面向（使用），證據沒有決定哪一個為主。"
+            }
+          ],
+          "need_id": "UR09"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "半夜調整溫度不必爬起來可以視為操作方式（使用），也可以視為系統需提供的調整能力（功能），證據只說爬起來調很麻煩，沒有決定哪一個為主。"
+            }
+          ],
+          "need_id": "UR10"
+        }
+      ],
+      "conflicts": [],
+      "dedup_review": {
+        "merges": [
+          {
+            "from": [
+              "C01",
+              "C02"
+            ],
+            "into": [
+              "UR01"
+            ],
+            "note": "兩者核心目的相同（從外面回到家時室內已不悶熱）、情境相同（傍晚回家前後）、預期結果相同（回家時不必等待降溫）；E001 為困擾描述、E002 為希望先開啟冷氣，兩者的證據與差異均保留於 UR01 的 sub_aspects。"
+          }
+        ],
+        "note": "已檢查各候選的語意重複、複合與衝突：UR01 與 UR09 同為出門在外的冷氣處理，但預期結果不同，不合併；UR03（想知道自動模式原因）與 UR07（想隨時改回）一為理解、一為控制，不合併。原先合併 C06 與 C07 為 UR05，因兩部分的預期結果不同（夜間不被冷醒 vs 調整溫度免去起身負擔），一個設計回應可以只滿足其中一項，可獨立回應與評估，故撤回該合併：C06 單獨成為 UR05、C07 單獨成為 UR10，各自保留 E006；候選本身沒有被拆開（皆為 kept）。未為接近任何數量而合併或拆分。",
+        "performed": true,
+        "splits": []
+      },
+      "evidence_audit": [
+        {
+          "evidence_id": "E001",
+          "need_ids": [
+            "UR01"
+          ],
+          "psychological_support_signal": false,
+          "reason": "E001 描述回家時屋內悶熱且要等降溫的困擾，支持 UR01 的後半部分；UR01 的起點證據為 E002。",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E002",
+          "need_ids": [
+            "UR01"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E003",
+          "need_ids": [
+            "UR02"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E004",
+          "need_ids": [
+            "UR03"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E005",
+          "need_ids": [
+            "UR04"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E006",
+          "need_ids": [
+            "UR05",
+            "UR10"
+          ],
+          "psychological_support_signal": false,
+          "reason": "E006 同一句證據含兩項可獨立回應的需求（半夜被冷醒、爬起來調溫度很麻煩），各自產生 UR05 與 UR10。",
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E007",
+          "need_ids": [
+            "UR06"
+          ],
+          "psychological_support_signal": true,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E008",
+          "need_ids": [
+            "UR07"
+          ],
+          "psychological_support_signal": true,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E009",
+          "need_ids": [
+            "UR08"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E010",
+          "need_ids": [
+            "UR09"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        }
+      ],
+      "evidence_links": [
+        {
+          "evidence_id": "E002",
+          "rationale": "E002 直接說出希望人在外面時就先開啟家中冷氣。",
+          "role": "direct_support",
+          "target_id": "UR01"
+        },
+        {
+          "evidence_id": "E001",
+          "rationale": "E001 描述回家時屋內悶熱且要等降溫，經推論支持回家時不必等待降溫。",
+          "role": "indirect_support",
+          "target_id": "UR01"
+        },
+        {
+          "evidence_id": "E003",
+          "rationale": "E003 描述看不到用電量只能等帳單，經推論支持平常就能看到用電量。",
+          "role": "indirect_support",
+          "target_id": "UR02"
+        },
+        {
+          "evidence_id": "E004",
+          "rationale": "E004 描述自動模式突然變冷且不知道原因，經推論支持想知道原因。",
+          "role": "indirect_support",
+          "target_id": "UR03"
+        },
+        {
+          "evidence_id": "E005",
+          "rationale": "E005 描述家人冷熱感受不同並常意見不合，經推論支持溫度要能兼顧各人感受。",
+          "role": "indirect_support",
+          "target_id": "UR04"
+        },
+        {
+          "evidence_id": "E006",
+          "rationale": "E006 描述睡到半夜常被冷醒，經推論支持半夜睡眠時不會被冷醒。",
+          "role": "indirect_support",
+          "target_id": "UR05"
+        },
+        {
+          "evidence_id": "E007",
+          "rationale": "E007 陳述對在家時間紀錄被挪作他用的擔心，經推論支持不必有這種擔心的需求。",
+          "role": "indirect_support",
+          "target_id": "UR06"
+        },
+        {
+          "evidence_id": "E008",
+          "rationale": "E008 直接說出就算有自動調整仍想隨時自己改回來。",
+          "role": "direct_support",
+          "target_id": "UR07"
+        },
+        {
+          "evidence_id": "E004",
+          "rationale": "E004 描述自動模式突然變冷，是自動調整可能造成使用者想自己改回的背景情況，但 E004 本身沒有說出想自己改。",
+          "role": "context",
+          "target_id": "UR07"
+        },
+        {
+          "evidence_id": "E009",
+          "rationale": "E009 陳述搞不清楚保養頻率，經推論支持想知道保養頻率。",
+          "role": "indirect_support",
+          "target_id": "UR08"
+        },
+        {
+          "evidence_id": "E010",
+          "rationale": "E010 陳述常忘記關冷氣並到外面才想起來，經推論支持出門時不會忘記關冷氣。",
+          "role": "indirect_support",
+          "target_id": "UR09"
+        },
+        {
+          "evidence_id": "E006",
+          "rationale": "E006 描述爬起來調溫度很麻煩，經推論支持半夜調整溫度時不必爬起來。",
+          "role": "indirect_support",
+          "target_id": "UR10"
+        }
+      ],
+      "limit_note": null,
+      "needs": [
+        {
+          "ambiguity_note": "前半（人在外面時先開啟冷氣）為 E002 直接陳述；後半（回家時不必等待降溫）由 E001 的悶熱與等待降溫困擾推論。主分類中設計面向為功能或使用都有可能，見 classification_review。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E001",
+            "E002"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR01",
+          "secondary_categories": [
+            "use"
+          ],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "人在外面時就能先開啟家中冷氣，回到家時不必在悶熱的屋內等待降溫"
+        },
+        {
+          "ambiguity_note": "證據陳述的是看不到用電量的現況，需求內容由此推論；未說明使用者想看到用電量的程度、頻率或用途。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E003"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR02",
+          "secondary_categories": [],
+          "secondary_levels": [],
+          "status": "proposed",
+          "text": "平常就能看到冷氣用了多少電，不必等帳單寄來才知道"
+        },
+        {
+          "ambiguity_note": "證據陳述突然變冷且不知道原因，需求內容（想知道原因）由此推論；證據沒有說使用者想要什麼形式的說明。經驗層主分類原為反思層，因證據沒有評價或價值判斷的內容，改取行為層，反思層與使用面向列入 classification_review。核心判定無法確定。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E004"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR03",
+          "secondary_categories": [],
+          "secondary_levels": [
+            "reflective"
+          ],
+          "status": "needs_review",
+          "text": "自動模式突然把溫度調得很冷時，能知道它為什麼這樣調"
+        },
+        {
+          "ambiguity_note": "證據陳述家人冷熱感受不同且常為溫度意見不合；需求內容（兼顧各人感受）為推論，未說明如何兼顧，也未說明家中有幾位使用者。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E005"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR04",
+          "secondary_categories": [
+            "use"
+          ],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "家中每個人怕冷怕熱的程度不同，溫度能兼顧各人的感受，不必為了溫度意見不合"
+        },
+        {
+          "ambiguity_note": "由 E006 的半夜被冷醒推論，證據未直接說出期望。原 UR05 含兩項可獨立滿足的需求，已拆分，調整溫度不必爬起來的部分見 UR10。主分類中經驗層為本能層或行為層、設計面向為功能或使用都有可能，見 classification_review。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E006"
+          ],
+          "experience_level": "visceral",
+          "importance": null,
+          "need_id": "UR05",
+          "secondary_categories": [],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "半夜睡眠時不會被冷醒"
+        },
+        {
+          "ambiguity_note": "證據是條件句，表達對假設情況的擔憂；這是心理安定相關的需求，只有單句證據，保留；證據沒有提供頻率資訊。主分類中設計面向為情感或功能都有可能，見 classification_review。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "emotion",
+          "evidence_ids": [
+            "E007"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR06",
+          "secondary_categories": [
+            "function"
+          ],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "不必擔心記錄在家時間的資料被拿去做別的用途"
+        },
+        {
+          "ambiguity_note": "證據直接陳述此需求，未說明想改回來的是溫度、模式或其他設定。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "use",
+          "evidence_ids": [
+            "E008"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR07",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "secondary_levels": [
+            "reflective"
+          ],
+          "status": "needs_review",
+          "text": "就算有自動調整，也能隨時自己改回來"
+        },
+        {
+          "ambiguity_note": "證據陳述自己一直搞不太清楚保養頻率，需求內容（想知道）為推論；未說明想以何種方式得知。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E009"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR08",
+          "secondary_categories": [],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "能知道保養要多久做一次"
+        },
+        {
+          "ambiguity_note": "證據陳述自己常忘記關冷氣；需求內容（不要忘記或能補救）為推論，描述的是使用者自身行為，已列入 classification_review。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "use",
+          "evidence_ids": [
+            "E010"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR09",
+          "secondary_categories": [],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "出門時不會忘記關冷氣，不必到了外面才想起來"
+        },
+        {
+          "ambiguity_note": "由 E006 的爬起來調溫度很麻煩推論，證據未直接說出期望，也未說明想用什麼方式調整。由原 UR05 拆出，與 UR05 可獨立滿足與評估。主分類中設計面向為使用或功能都有可能，見 classification_review。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "use",
+          "evidence_ids": [
+            "E006"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR10",
+          "secondary_categories": [],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "半夜需要調整溫度時不必爬起來"
+        }
+      ],
+      "revision_log": [
+        {
+          "applied": false,
+          "issue_key": "stage1:R3_CORE_UNDETERMINED:UR03",
+          "note": "未修改 UR03 的核心判定，維持 is_core: null（undetermined）、基準為 CC03：E004 只說不知道自動模式為何這樣調，沒有說明缺少這項需求時使用者是否無法自行調整與確認溫度設定。這個缺口無法從現有證據補足；若硬判為核心或非核心，都會加入證據沒有的說法，也不能以頻率或重要度替代。維持 undetermined 是規則允許的作法，由引擎先視為核心並交研究者釐清。"
+        },
+        {
+          "applied": false,
+          "issue_key": "stage1:OTHER:UR03",
+          "note": "此項與 R3_CORE_UNDETERMINED:UR03 是同一個引擎事實，屬提醒性說明而非證據不符；無法從證據解決，UR03 維持 undetermined 與 needs_review，說明保留在 core_need.rationale 與 uncertainties，需研究者人工澄清。除此之外沒有更動任何 UR、候選、證據稽核或證據連結。"
+        }
+      ],
+      "scope_expansion_requests": [],
+      "status": "proposed",
+      "uncertainties": [
+        "10 筆證據皆為無受訪者編號、無情境編號的單句陳述，無法判斷每項需求是一人或多人所說，也無法判斷頻率；各 UR 只依單句證據建立，不代表所有使用者的看法。",
+        "多數證據陳述的是問題或困擾，而不是直接說出需求；這些 UR 的需求內容由證據合理推論而來，已標為 inferred，並在 r3_text_map 中標示推論的依據，需由人確認推論是否合理。",
+        "UR01 合併 E001 與 E002：兩者皆關於從外面回到家時室內已不悶熱，但 E001 只描述悶熱與等待降溫的困擾，E002 才說出希望先開啟冷氣；已用 sub_aspects 分開記錄各自證據與支持類型。",
+        "E006 同一句證據含兩項可獨立回應與評估的需求（半夜不被冷醒、半夜調溫度不必爬起來）：一個設計回應可以只滿足其中一項，故已拆成 UR05 與 UR10，各自保留 E006、各自分類；兩者皆由同一句證據推論，證據未直接說出這些期望，且同一句證據不代表兩項需求各有獨立的人數或頻率。",
+        "UR06 的證據 E007 是條件句（如果冷氣會記錄在家時間才會擔心），表達的是對假設情境的擔憂；證據中沒有說明使用者目前是否已遇到此情況。保留此需求的理由是它陳述了心理安定相關的擔憂，不依頻率判斷。",
+        "UR03 的核心判定仍無法確定：證據只說不知道自動模式為何這樣調，未說明這是否使使用者無法調整或確認溫度設定；這個缺口無法從現有證據補足，也不能用頻率或重要度替代，需研究者釐清（引擎依規則先視為核心）。",
+        "UR03 的經驗層主分類由反思層改為行為層：E004 只陳述不知道原因，沒有評價、自我認同或價值判斷的內容；反思層保留為次分類並列入 classification_review。",
+        "UR01 與 UR09 都與人在外面時遠端處理冷氣有關，但前者的目的是回家時已涼爽，後者的目的是不要忘記關冷氣，兩者預期結果不同，故未合併。",
+        "本組 UR 數量為 10 筆，與約 10 筆的工作量規劃參考相近；UR05 與 UR10 的拆分是因為兩部分可獨立回應與評估，並非為接近該數字。",
+        "本組證據中沒有只要求便宜或免費的價格陳述，因此沒有依價格規則排除的候選。",
+        "UR01: status set to needs_review because the agent listed alternative primary classification(s): None/use",
+        "UR03: status set to needs_review because the agent listed alternative primary classification(s): reflective/None; None/use",
+        "UR04: status set to needs_review because the agent listed alternative primary classification(s): None/use",
+        "UR05: status set to needs_review because the agent listed alternative primary classification(s): behavioral/None; None/use",
+        "UR06: status set to needs_review because the agent listed alternative primary classification(s): None/function",
+        "UR07: status set to needs_review because the agent listed alternative primary classification(s): reflective/None; None/emotion",
+        "UR08: status set to needs_review because the agent listed alternative primary classification(s): reflective/None; None/use",
+        "UR09: status set to needs_review because the agent listed alternative primary classification(s): None/function",
+        "UR10: status set to needs_review because the agent listed alternative primary classification(s): None/function"
+      ],
+      "ur_details": [
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是系統要能在人不在家時開啟冷氣，即產品能做什麼，故取功能；操作方式的部分列為次分類使用。",
+            "experience_level": "使用者要在回家前主動處理家中冷氣，是人採取行動與控制家中設備的需求，屬行為層；E001 的悶熱感受是促成原因，但需求的主軸不在感官刺激本身。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC01"
+            ],
+            "is_core": true,
+            "rationale": "符合 CC01：這項需求關於回家前讓室內降溫（人在外面時就能先開啟冷氣），缺少它，使用者無法自行完成主要任務回家前讓室內降溫。"
+          },
+          "integration_note": "合併 C01 與 C02：核心目的同為回到家時室內已不悶熱，情境同為從外面回家，預期結果同為不必在悶熱屋內等待；E001 與 E002 的差異（困擾描述與希望先開啟）保留於 sub_aspects。",
+          "justification": "E002 直接說出希望在外面時先把家裡的冷氣打開，E001 說出回家時屋內悶熱、要等一段時間才涼，兩者皆顯示使用者希望回家時室內已不悶熱。",
+          "need_id": "UR01",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E002",
+              "kind": "supported",
+              "quote": "我希望在外面的時候就能先把家裡的冷氣打開",
+              "segment": "人在外面時就能先開啟家中冷氣"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "，"
+            },
+            {
+              "basis": "E001 陳述傍晚回到家時屋內很悶熱且要等一段時間才涼，由此推論使用者不希望回家時還要在悶熱的屋內等待。",
+              "basis_evidence_ids": [
+                "E001"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "回到家時不必在悶熱的屋內等待降溫"
+            }
+          ],
+          "sub_aspects": [
+            {
+              "aspect_id": "UR01-A",
+              "evidence_ids": [
+                "E002"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E002",
+                  "kind": "supported",
+                  "quote": "我希望在外面的時候就能先把家裡的冷氣打開",
+                  "segment": "人在外面時就能先開啟家中冷氣"
+                }
+              ],
+              "support_type": "direct",
+              "text": "人在外面時就能先開啟家中冷氣"
+            },
+            {
+              "aspect_id": "UR01-B",
+              "evidence_ids": [
+                "E001"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": "E001 陳述傍晚回到家時屋內很悶熱且要等一段時間才涼，由此推論使用者不希望回家時還要在悶熱的屋內等待；證據沒有直接說出這項期望。",
+                  "basis_evidence_ids": [
+                    "E001"
+                  ],
+                  "evidence_id": null,
+                  "kind": "inferred",
+                  "quote": null,
+                  "segment": "回到家時不必在悶熱的屋內等待降溫"
+                }
+              ],
+              "support_type": "inferred",
+              "text": "回到家時不必在悶熱的屋內等待降溫"
+            }
+          ],
+          "support_note": "前半部分（人在外面時先開啟冷氣）為 E002 直接陳述；後半部分（回家時不必在悶熱的屋內等待降溫）由 E001 的悶熱與等待降溫困擾推論，含有推論片段，故整筆 UR 不標為 direct。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是產品要能提供用電量資訊，即產品能做什麼，故取功能。",
+            "experience_level": "需求是使用者為了掌握用電與費用而取得資訊的行為，不是直接的感官刺激，也不是價值或自我認同的評價，故屬行為層。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC02"
+            ],
+            "is_core": true,
+            "rationale": "符合 CC02：這項需求關於掌握冷氣用電，缺少它，使用者就只能等帳單才知道用電，無法自行完成主要任務掌握用電與費用。"
+          },
+          "integration_note": null,
+          "justification": "E003 說出平常看不到冷氣用了多少電、只能等帳單，顯示使用者缺少即時掌握用電的方式。",
+          "need_id": "UR02",
+          "r3_text_map": [
+            {
+              "basis": "E003 陳述平常看不到用電量，由此推論使用者希望平常就能看到。",
+              "basis_evidence_ids": [
+                "E003"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "平常就能看到"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E003",
+              "kind": "supported",
+              "quote": "冷氣用了多少電",
+              "segment": "冷氣用了多少電"
+            },
+            {
+              "basis": "E003 陳述只能等帳單寄來才知道，由此推論使用者不希望只能靠帳單才得知。",
+              "basis_evidence_ids": [
+                "E003"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "，不必等帳單寄來才知道"
+            }
+          ],
+          "support_note": "E003 陳述的是看不到用電量、只能等帳單的現況；想要平常就能看到用電量是由此推論，證據未直接說出這項期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是系統需要說明自己的調整原因，即產品能提供的處理能力，故取功能；使用面向也有可能，已列入 classification_review。",
+            "experience_level": "需求是在使用冷氣的過程中想知道自動模式為何這樣調，是取得運作原因的資訊需求；E004 只陳述不知道原因，沒有評價、自我認同或價值判斷的內容，依 SOP 定義不足以取反思層，故改取行為層，與同為資訊缺口的 UR08 處理一致。反思層（理解系統運作）列為次分類並列入 classification_review。"
+          },
+          "core_need": {
+            "basis": "undetermined",
+            "criterion_ids": [
+              "CC03"
+            ],
+            "is_core": null,
+            "rationale": "無法判斷是否符合 CC03：證據只說不知道自動模式為何這樣調，沒有說明缺少這項需求時使用者是否就無法自行調整與確認溫度設定。缺少的資訊是不知道原因對調整與確認設定的實際影響。"
+          },
+          "integration_note": null,
+          "justification": "E004 說出自動模式突然變冷而自己不知道原因，顯示使用者對自動調整缺少理解。",
+          "need_id": "UR03",
+          "r3_text_map": [
+            {
+              "basis": "E004 陳述自動模式有時候突然變得很冷、且自己不知道它為什麼這樣調，由此推論使用者希望在這種情況下能知道原因。",
+              "basis_evidence_ids": [
+                "E004"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "自動模式突然把溫度調得很冷時，能知道它為什麼這樣調"
+            }
+          ],
+          "support_note": "E004 陳述自動模式突然變冷且不知道原因；想知道原因是由此推論，證據未直接說出這項期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是產品要能處理家人冷熱感受不同的情況，即產品能做什麼，故取功能；使用面向列為次分類並列入 classification_review。",
+            "experience_level": "需求來自多人共用冷氣時的使用與協調，屬行為層；證據沒有說出個人的價值評價或感官刺激。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則（CC01、CC02、CC03）都不適用：證據沒有說明缺少這項需求時使用者無法完成回家前降溫、掌握用電費用或調整確認溫度設定。"
+          },
+          "integration_note": null,
+          "justification": "E005 說出家人冷熱感受不同並常為溫度意見不合，顯示使用者需要一種能兼顧各人感受的溫度處理。",
+          "need_id": "UR04",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E005",
+              "kind": "supported",
+              "quote": "家裡每個人怕冷怕熱的程度不一樣",
+              "segment": "家中每個人怕冷怕熱的程度不同"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "，"
+            },
+            {
+              "basis": "E005 陳述常為了溫度意見不合，由此推論使用者希望溫度能兼顧家人各自的感受而不再起爭執。",
+              "basis_evidence_ids": [
+                "E005"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "溫度能兼顧各人的感受，不必為了溫度意見不合"
+            }
+          ],
+          "support_note": "E005 陳述家人冷熱感受不同且常為溫度意見不合；溫度能兼顧各人感受是由此推論的需求，證據未直接說出這項期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是夜間睡眠時溫度要處理到不讓人被冷醒，即產品能做什麼，故取功能；夜間溫度設定與運作方式（使用）列入 classification_review。",
+            "experience_level": "被冷醒是睡眠中直接的身體感受，依 SOP 本能層為直接感官刺激與初步感受，故取本能層；睡眠被打斷也可視為夜間使用過程的問題，行為層列入 classification_review。調整溫度的操作負擔已另列為 UR10，不在此 UR 內。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則（CC01、CC02、CC03）都不適用：證據只說半夜常被冷醒，沒有說明缺少這項需求時使用者無法完成回家前降溫、掌握用電費用或調整確認溫度設定。"
+          },
+          "integration_note": null,
+          "justification": "E006 說出睡到半夜常被冷醒，顯示夜間睡眠時的溫度不舒適是使用者實際遇到的困擾。",
+          "need_id": "UR05",
+          "r3_text_map": [
+            {
+              "basis": "E006 陳述睡到半夜常被冷醒，由此推論使用者不希望睡眠被冷醒打斷。",
+              "basis_evidence_ids": [
+                "E006"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "半夜睡眠時不會被冷醒"
+            }
+          ],
+          "support_note": "E006 陳述睡到半夜常被冷醒；不被冷醒是由此推論的需求，證據未直接說出這項期望。由原 UR05 拆分，調整溫度不必爬起來的部分見 UR10。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "證據陳述的主軸是擔心這個心理狀態，需求為安心感，故取情感；資料處理能力列為次分類並列入 classification_review。",
+            "experience_level": "需求涉及對資料用途的擔憂與心理安定，依 SOP 定義屬反思層（心理安定與價值相關）。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則都不適用：證據沒有說明缺少這項需求時使用者無法完成回家前降溫、掌握用電費用或調整確認溫度設定。此判定只依準則，不代表這項心理安定需求不重要。"
+          },
+          "integration_note": null,
+          "justification": "E007 說出若冷氣記錄在家時間會擔心資料被拿去做別的用途，顯示使用者有隱私相關的心理安定需求。",
+          "need_id": "UR06",
+          "r3_text_map": [
+            {
+              "basis": "E007 陳述如果冷氣會記錄在家的時間，使用者會擔心這些資料被拿去做別的用途，由此推論使用者希望不必有這種擔心。",
+              "basis_evidence_ids": [
+                "E007"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "不必擔心記錄在家時間的資料被拿去做別的用途"
+            }
+          ],
+          "support_note": "E007 直接陳述的是在假設冷氣記錄在家時間的情況下會擔心資料被拿去做別的用途；需求內容（不必擔心）由此擔憂推論。證據是條件句，未說明使用者目前是否已遇到此情況。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是自動調整之後的操作與控制方式，故取使用；情感列為次分類並列入 classification_review。",
+            "experience_level": "需求是使用者要能隨時自己改設定，是控制與執行操作，屬行為層；掌控感的心理面向證據沒有直接陳述，反思層列入 classification_review。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC03"
+            ],
+            "is_core": true,
+            "rationale": "符合 CC03：這項需求關於調整溫度設定（自動調整後仍可自己改回來），缺少它，使用者無法自行完成主要任務調整與確認溫度設定。"
+          },
+          "integration_note": null,
+          "justification": "E008 直接說出就算有自動調整，仍想隨時可以自己改回來，顯示使用者要保有對溫度設定的自主控制。",
+          "need_id": "UR07",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E008",
+              "kind": "supported",
+              "quote": "就算有自動調整",
+              "segment": "就算有自動調整"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "，"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E008",
+              "kind": "supported",
+              "quote": "我還是想隨時可以自己改回來",
+              "segment": "也能隨時自己改回來"
+            }
+          ],
+          "support_note": "E008 直接陳述使用者想隨時可以自己改回來。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是產品要能提供保養頻率資訊，即產品能做什麼，故取功能；使用面向已列入 classification_review。",
+            "experience_level": "需求與執行保養這項實際行動有關，屬行為層；不清楚頻率是認知缺口，反思層列入 classification_review。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則都不適用：保養頻率不屬於回家前降溫、掌握用電費用或調整確認溫度設定這三項主要任務。"
+          },
+          "integration_note": null,
+          "justification": "E009 說出自己一直搞不太清楚保養要多久做一次，顯示使用者缺少保養頻率的資訊。",
+          "need_id": "UR08",
+          "r3_text_map": [
+            {
+              "basis": "E009 陳述自己一直搞不太清楚，由此推論使用者希望能知道。",
+              "basis_evidence_ids": [
+                "E009"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "能知道"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E009",
+              "kind": "supported",
+              "quote": "保養要多久做一次",
+              "segment": "保養要多久做一次"
+            }
+          ],
+          "support_note": "E009 陳述自己一直搞不太清楚保養要多久做一次；想知道保養頻率是由此推論，證據未直接說出這項期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是出門流程中的操作與提醒，偏使用；因為描述的是使用者自身行為，功能面向也有可能，已列入 classification_review。",
+            "experience_level": "需求與出門時的行動（關冷氣）與使用者自身的遺忘行為有關，屬行為層。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則都不適用：證據沒有說明缺少這項需求時使用者無法完成回家前降溫、掌握用電費用或調整確認溫度設定。"
+          },
+          "integration_note": null,
+          "justification": "E010 說出出門時常忘記關冷氣、到了外面才想起來，顯示使用者在離家時需要不被遺忘的冷氣處理。",
+          "need_id": "UR09",
+          "r3_text_map": [
+            {
+              "basis": "E010 陳述出門時常忘記關冷氣、到了外面才想起來，由此推論使用者希望出門時不會忘記，也不必到了外面才想起來。",
+              "basis_evidence_ids": [
+                "E010"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "出門時不會忘記關冷氣，不必到了外面才想起來"
+            }
+          ],
+          "support_note": "E010 陳述自己常忘記關冷氣、到外面才想起來；不要忘記關冷氣是由此推論的需求。證據沒有說明使用者希望以什麼方式避免，也沒有說出是否擔心浪費電。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是半夜調整溫度的操作方式（不必爬起來），故取使用；系統需提供的調整能力（功能）列入 classification_review。",
+            "experience_level": "需求主軸是半夜調整溫度的操作負擔（爬起來調很麻煩），是操作與執行的需求，屬行為層。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則都不適用：證據只說半夜爬起來調溫度很麻煩，沒有說明缺少這項需求時使用者無法自行調整與確認溫度設定。"
+          },
+          "integration_note": null,
+          "justification": "E006 說出半夜爬起來調溫度很麻煩，顯示夜間調整溫度的負擔是使用者實際遇到的困擾。",
+          "need_id": "UR10",
+          "r3_text_map": [
+            {
+              "basis": "E006 陳述爬起來調溫度很麻煩，由此推論使用者希望半夜調整溫度時不必爬起來。",
+              "basis_evidence_ids": [
+                "E006"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "半夜需要調整溫度時不必爬起來"
+            }
+          ],
+          "support_note": "E006 陳述半夜爬起來調溫度很麻煩；不必爬起來是由此推論的需求，證據未直接說出這項期望，也沒有說明想用什麼方式調整。由原 UR05 拆分，不被冷醒的部分見 UR05。",
+          "support_type": "inferred"
+        }
+      ]
+    },
+    "evidence": [
+      {
+        "evidence_id": "E001",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "傍晚回到家時屋內很悶熱，要等一段時間才會涼下來。"
+      },
+      {
+        "evidence_id": "E002",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "我希望在外面的時候就能先把家裡的冷氣打開。"
+      },
+      {
+        "evidence_id": "E003",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "平常看不到冷氣用了多少電，只能等帳單寄來才知道。"
+      },
+      {
+        "evidence_id": "E004",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "自動模式有時候突然變得很冷，我不知道它為什麼這樣調。"
+      },
+      {
+        "evidence_id": "E005",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "家裡每個人怕冷怕熱的程度不一樣，常常為了溫度意見不合。"
+      },
+      {
+        "evidence_id": "E006",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "睡到半夜常被冷醒，爬起來調溫度很麻煩。"
+      },
+      {
+        "evidence_id": "E007",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "如果冷氣會記錄我在家的時間，我會擔心這些資料被拿去做別的用途。"
+      },
+      {
+        "evidence_id": "E008",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "就算有自動調整，我還是想隨時可以自己改回來。"
+      },
+      {
+        "evidence_id": "E009",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "保養要多久做一次，我一直搞不太清楚。"
+      },
+      {
+        "evidence_id": "E010",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "出門時常忘記關冷氣，到了外面才想起來。"
+      }
+    ],
+    "engine_findings": [
+      {
+        "issue_key": "stage1:R3_CORE_UNDETERMINED:UR03",
+        "code": "R3_CORE_UNDETERMINED",
+        "subject": "UR03",
+        "message": "[R06-CORE-UNDETERMINED R3-CANDIDATE-RULES-v3 candidate] UR03: whether this is a core need cannot be determined (無法判斷是否符合 CC03：證據只說不知道自動模式為何這樣調，沒有說明缺少這項需求時使用者是否就無法自行調整與確認溫度設定。缺少的資訊是不知道原因對調整與確認設定的實際影響。); it is treated as core until clarified (pause and clarify; frequency and k never decide it)"
+      }
+    ],
+    "checklist": [
+      {
+        "item_id": "UR01",
+        "type": "need"
+      },
+      {
+        "item_id": "UR02",
+        "type": "need"
+      },
+      {
+        "item_id": "UR03",
+        "type": "need",
+        "attention": {
+          "design_detail_clauses": [
+            {
+              "clause": "自動模式突然把溫度調得很冷時，能知道它為什麼這樣調",
+              "terms": [
+                "模式"
+              ],
+              "kinds": [
+                "state"
+              ]
+            }
+          ],
+          "hypothesis_label_present": false
+        }
+      },
+      {
+        "item_id": "UR04",
+        "type": "need"
+      },
+      {
+        "item_id": "UR05",
+        "type": "need"
+      },
+      {
+        "item_id": "UR06",
+        "type": "need"
+      },
+      {
+        "item_id": "UR07",
+        "type": "need"
+      },
+      {
+        "item_id": "UR08",
+        "type": "need"
+      },
+      {
+        "item_id": "UR09",
+        "type": "need"
+      },
+      {
+        "item_id": "UR10",
+        "type": "need"
+      }
+    ],
+    "r3_v2": {
+      "assessment_items": [
+        {
+          "item_id": "ur_segment:UR01#1",
+          "type": "segment",
+          "need_id": "UR01",
+          "segment": "人在外面時就能先開啟家中冷氣",
+          "evidence_id": "E002",
+          "quote": "我希望在外面的時候就能先把家裡的冷氣打開",
+          "ask": "does the evidence support this segment: supports / partially_supports / does_not_support, with a one-sentence reason (a correct quote alone is not enough)"
+        },
+        {
+          "item_id": "ur_segment:UR01#2",
+          "type": "connective",
+          "need_id": "UR01",
+          "segment": "，",
+          "ask": "no_claim (a joining or formatting word only) / contains_claim"
+        },
+        {
+          "item_id": "ur_segment:UR01-A#1",
+          "type": "segment",
+          "need_id": "UR01",
+          "segment": "人在外面時就能先開啟家中冷氣",
+          "evidence_id": "E002",
+          "quote": "我希望在外面的時候就能先把家裡的冷氣打開",
+          "ask": "does the evidence support this segment: supports / partially_supports / does_not_support, with a one-sentence reason (a correct quote alone is not enough)"
+        },
+        {
+          "item_id": "ur_segment:UR02#2",
+          "type": "segment",
+          "need_id": "UR02",
+          "segment": "冷氣用了多少電",
+          "evidence_id": "E003",
+          "quote": "冷氣用了多少電",
+          "ask": "does the evidence support this segment: supports / partially_supports / does_not_support, with a one-sentence reason (a correct quote alone is not enough)"
+        },
+        {
+          "item_id": "ur_segment:UR04#1",
+          "type": "segment",
+          "need_id": "UR04",
+          "segment": "家中每個人怕冷怕熱的程度不同",
+          "evidence_id": "E005",
+          "quote": "家裡每個人怕冷怕熱的程度不一樣",
+          "ask": "does the evidence support this segment: supports / partially_supports / does_not_support, with a one-sentence reason (a correct quote alone is not enough)"
+        },
+        {
+          "item_id": "ur_segment:UR04#2",
+          "type": "connective",
+          "need_id": "UR04",
+          "segment": "，",
+          "ask": "no_claim (a joining or formatting word only) / contains_claim"
+        },
+        {
+          "item_id": "ur_segment:UR07#1",
+          "type": "segment",
+          "need_id": "UR07",
+          "segment": "就算有自動調整",
+          "evidence_id": "E008",
+          "quote": "就算有自動調整",
+          "ask": "does the evidence support this segment: supports / partially_supports / does_not_support, with a one-sentence reason (a correct quote alone is not enough)"
+        },
+        {
+          "item_id": "ur_segment:UR07#2",
+          "type": "connective",
+          "need_id": "UR07",
+          "segment": "，",
+          "ask": "no_claim (a joining or formatting word only) / contains_claim"
+        },
+        {
+          "item_id": "ur_segment:UR07#3",
+          "type": "segment",
+          "need_id": "UR07",
+          "segment": "也能隨時自己改回來",
+          "evidence_id": "E008",
+          "quote": "我還是想隨時可以自己改回來",
+          "ask": "does the evidence support this segment: supports / partially_supports / does_not_support, with a one-sentence reason (a correct quote alone is not enough)"
+        },
+        {
+          "item_id": "ur_segment:UR08#2",
+          "type": "segment",
+          "need_id": "UR08",
+          "segment": "保養要多久做一次",
+          "evidence_id": "E009",
+          "quote": "保養要多久做一次",
+          "ask": "does the evidence support this segment: supports / partially_supports / does_not_support, with a one-sentence reason (a correct quote alone is not enough)"
+        },
+        {
+          "item_id": "criterion_wording:UR01",
+          "type": "criterion_wording",
+          "need_id": "UR01",
+          "criteria": [
+            {
+              "criterion_id": "CC01",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR02",
+          "type": "criterion_wording",
+          "need_id": "UR02",
+          "criteria": [
+            {
+              "criterion_id": "CC02",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR03",
+          "type": "criterion_wording",
+          "need_id": "UR03",
+          "criteria": [
+            {
+              "criterion_id": "CC03",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR04",
+          "type": "criterion_wording",
+          "need_id": "UR04",
+          "criteria": [
+            {
+              "criterion_id": "CC01",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+            },
+            {
+              "criterion_id": "CC02",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+            },
+            {
+              "criterion_id": "CC03",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR05",
+          "type": "criterion_wording",
+          "need_id": "UR05",
+          "criteria": [
+            {
+              "criterion_id": "CC01",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+            },
+            {
+              "criterion_id": "CC02",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+            },
+            {
+              "criterion_id": "CC03",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR06",
+          "type": "criterion_wording",
+          "need_id": "UR06",
+          "criteria": [
+            {
+              "criterion_id": "CC01",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+            },
+            {
+              "criterion_id": "CC02",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+            },
+            {
+              "criterion_id": "CC03",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR07",
+          "type": "criterion_wording",
+          "need_id": "UR07",
+          "criteria": [
+            {
+              "criterion_id": "CC03",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR08",
+          "type": "criterion_wording",
+          "need_id": "UR08",
+          "criteria": [
+            {
+              "criterion_id": "CC01",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+            },
+            {
+              "criterion_id": "CC02",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+            },
+            {
+              "criterion_id": "CC03",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR09",
+          "type": "criterion_wording",
+          "need_id": "UR09",
+          "criteria": [
+            {
+              "criterion_id": "CC01",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+            },
+            {
+              "criterion_id": "CC02",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+            },
+            {
+              "criterion_id": "CC03",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "criterion_wording:UR10",
+          "type": "criterion_wording",
+          "need_id": "UR10",
+          "criteria": [
+            {
+              "criterion_id": "CC01",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+            },
+            {
+              "criterion_id": "CC02",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+            },
+            {
+              "criterion_id": "CC03",
+              "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+            }
+          ],
+          "ask": "list every part of the UR text that only the criterion wording supports and the original evidence does not (criterion_only_segments: segment, criterion_id, criterion_text); an empty list when there is none"
+        },
+        {
+          "item_id": "inference:UR01#3",
+          "type": "inference",
+          "need_id": "UR01",
+          "unit": "UR01",
+          "segment": "回到家時不必在悶熱的屋內等待降溫",
+          "basis": "E001 陳述傍晚回到家時屋內很悶熱且要等一段時間才涼，由此推論使用者不希望回家時還要在悶熱的屋內等待。",
+          "basis_evidence_ids": [
+            "E001"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR01-B#1",
+          "type": "inference",
+          "need_id": "UR01",
+          "unit": "UR01-B",
+          "segment": "回到家時不必在悶熱的屋內等待降溫",
+          "basis": "E001 陳述傍晚回到家時屋內很悶熱且要等一段時間才涼，由此推論使用者不希望回家時還要在悶熱的屋內等待；證據沒有直接說出這項期望。",
+          "basis_evidence_ids": [
+            "E001"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR02#1",
+          "type": "inference",
+          "need_id": "UR02",
+          "unit": "UR02",
+          "segment": "平常就能看到",
+          "basis": "E003 陳述平常看不到用電量，由此推論使用者希望平常就能看到。",
+          "basis_evidence_ids": [
+            "E003"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR02#3",
+          "type": "inference",
+          "need_id": "UR02",
+          "unit": "UR02",
+          "segment": "，不必等帳單寄來才知道",
+          "basis": "E003 陳述只能等帳單寄來才知道，由此推論使用者不希望只能靠帳單才得知。",
+          "basis_evidence_ids": [
+            "E003"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR03#1",
+          "type": "inference",
+          "need_id": "UR03",
+          "unit": "UR03",
+          "segment": "自動模式突然把溫度調得很冷時，能知道它為什麼這樣調",
+          "basis": "E004 陳述自動模式有時候突然變得很冷、且自己不知道它為什麼這樣調，由此推論使用者希望在這種情況下能知道原因。",
+          "basis_evidence_ids": [
+            "E004"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR04#3",
+          "type": "inference",
+          "need_id": "UR04",
+          "unit": "UR04",
+          "segment": "溫度能兼顧各人的感受，不必為了溫度意見不合",
+          "basis": "E005 陳述常為了溫度意見不合，由此推論使用者希望溫度能兼顧家人各自的感受而不再起爭執。",
+          "basis_evidence_ids": [
+            "E005"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR05#1",
+          "type": "inference",
+          "need_id": "UR05",
+          "unit": "UR05",
+          "segment": "半夜睡眠時不會被冷醒",
+          "basis": "E006 陳述睡到半夜常被冷醒，由此推論使用者不希望睡眠被冷醒打斷。",
+          "basis_evidence_ids": [
+            "E006"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR06#1",
+          "type": "inference",
+          "need_id": "UR06",
+          "unit": "UR06",
+          "segment": "不必擔心記錄在家時間的資料被拿去做別的用途",
+          "basis": "E007 陳述如果冷氣會記錄在家的時間，使用者會擔心這些資料被拿去做別的用途，由此推論使用者希望不必有這種擔心。",
+          "basis_evidence_ids": [
+            "E007"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR08#1",
+          "type": "inference",
+          "need_id": "UR08",
+          "unit": "UR08",
+          "segment": "能知道",
+          "basis": "E009 陳述自己一直搞不太清楚，由此推論使用者希望能知道。",
+          "basis_evidence_ids": [
+            "E009"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR09#1",
+          "type": "inference",
+          "need_id": "UR09",
+          "unit": "UR09",
+          "segment": "出門時不會忘記關冷氣，不必到了外面才想起來",
+          "basis": "E010 陳述出門時常忘記關冷氣、到了外面才想起來，由此推論使用者希望出門時不會忘記，也不必到了外面才想起來。",
+          "basis_evidence_ids": [
+            "E010"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        },
+        {
+          "item_id": "inference:UR10#1",
+          "type": "inference",
+          "need_id": "UR10",
+          "unit": "UR10",
+          "segment": "半夜需要調整溫度時不必爬起來",
+          "basis": "E006 陳述爬起來調溫度很麻煩，由此推論使用者希望半夜調整溫度時不必爬起來。",
+          "basis_evidence_ids": [
+            "E006"
+          ],
+          "ask": "is this inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry: reasonable / not_reasonable, with a reason"
+        }
+      ],
+      "note": "R3-CANDIDATE-RULES-v2: answer every assessment item in r3_v2_assessments; a correct quote alone is never support (C1); criterion wording is never evidence; R3-CANDIDATE-RULES-v3: also prior_claim_assessments, inference_assessments, coverage_effect_assessments and counterevidence_removal_assessments by item_id",
+      "core_need_criteria": [
+        {
+          "criterion_id": "CC01",
+          "registered_by": "SIMULATED registration by the development side (synthetic E2E fixture, two-scenario test 2026-12-08); not a researcher judgment",
+          "source": "background_scope.main_tasks[0]",
+          "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+        },
+        {
+          "criterion_id": "CC02",
+          "registered_by": "SIMULATED registration by the development side (synthetic E2E fixture, two-scenario test 2026-12-08); not a researcher judgment",
+          "source": "background_scope.main_tasks[1]",
+          "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+        },
+        {
+          "criterion_id": "CC03",
+          "registered_by": "SIMULATED registration by the development side (synthetic E2E fixture, two-scenario test 2026-12-08); not a researcher judgment",
+          "source": "background_scope.main_tasks[2]",
+          "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+        }
+      ]
+    }
+  },
+  "inputs_hash": "e758f87abd90e9c1a29a32de991d578ae6a6ef51627eb031bbc583a30ddc80c6",
+  "output_path": "/Users/adat/SMPF-MAS-v1/runs/SYN_R3_SMART_AC/A/RUN-20261212T075632-ea38cf/agent_tasks/single_llm__self_check__a3__e758f87a/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "stage": {
+        "enum": [
+          "stage1",
+          "stage2"
+        ]
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "type": "string"
+            },
+            "code": {
+              "enum": [
+                "EVIDENCE_DOES_NOT_SUPPORT",
+                "RESEARCHER_INFERENCE_AS_USER_VOICE",
+                "CLASSIFICATION_DOUBT",
+                "COMPOUND_NEED",
+                "DUPLICATE_MEANING",
+                "UNSUPPORTED_NEED",
+                "SOLUTION_AS_NEED",
+                "VAGUE_REQUIREMENT",
+                "RELATION_DOUBT",
+                "SOC_RATIONALE_WEAK",
+                "SOC_DERIVED_FROM_CATEGORY",
+                "OTHER",
+                "SAFEGUARD_INADEQUATE",
+                "SAFEGUARD_UNCLEAR",
+                "CONSTRAINT_NOT_REFLECTED",
+                "ADJUDICATION_NOT_REFLECTED"
+              ]
+            },
+            "message": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "subject",
+            "code",
+            "message",
+            "evidence_ids"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "checklist_results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "verdict": {
+              "enum": [
+                "ok",
+                "finding",
+                "not_applicable"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item_id",
+            "verdict"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "completed",
+          "abstain"
+        ]
+      },
+      "r3_v2_assessments": {
+        "type": "object",
+        "properties": {
+          "segment_assessments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "supports",
+                    "partially_supports",
+                    "does_not_support",
+                    "no_claim",
+                    "contains_claim"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_id",
+                "verdict",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "criterion_wording": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "criterion_only_segments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "segment": {
+                        "type": "string"
+                      },
+                      "criterion_id": {
+                        "type": "string"
+                      },
+                      "criterion_text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "segment",
+                      "criterion_id",
+                      "criterion_text"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_id",
+                "criterion_only_segments",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "redesign_assessments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "substantive",
+                    "not_substantive",
+                    "cannot_judge"
+                  ]
+                },
+                "addressed_reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "changed_elements": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "system_behavior",
+                      "trigger_context",
+                      "specification_items",
+                      "verification_criteria"
+                    ]
+                  }
+                },
+                "old_vs_new": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "element": {
+                        "enum": [
+                          "system_behavior",
+                          "trigger_context",
+                          "specification_items",
+                          "verification_criteria"
+                        ]
+                      },
+                      "old": {
+                        "type": "string"
+                      },
+                      "new": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "element",
+                      "old",
+                      "new"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "need_effect": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "evidence_ids"
+                  ],
+                  "additionalProperties": false
+                },
+                "residual_risk_comparison": {
+                  "type": "string"
+                },
+                "same_assumption": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "removed_capability_confirmed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item_quote": {
+                        "type": "string"
+                      },
+                      "confirmed": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "item_quote",
+                      "confirmed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "item_id",
+                "verdict",
+                "addressed_reasons",
+                "changed_elements",
+                "old_vs_new",
+                "need_effect",
+                "residual_risk_comparison",
+                "same_assumption",
+                "removed_capability_confirmed"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "scope_decline_assessments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "decline_acceptable",
+                    "decline_not_acceptable"
+                  ]
+                },
+                "conditions": {
+                  "type": "object",
+                  "properties": {
+                    "core_requirement_unaffected": {
+                      "type": "boolean"
+                    },
+                    "gap_recorded_accurately": {
+                      "type": "boolean"
+                    },
+                    "no_unacceptable_material_risk": {
+                      "type": "boolean"
+                    },
+                    "evidence_and_reviews_satisfied": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "core_requirement_unaffected",
+                    "gap_recorded_accurately",
+                    "no_unacceptable_material_risk",
+                    "evidence_and_reviews_satisfied"
+                  ],
+                  "additionalProperties": false
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_id",
+                "verdict",
+                "conditions",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "prior_claim_assessments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "still_asserted",
+                    "removed",
+                    "now_supported"
+                  ]
+                },
+                "current_segment": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_id",
+                "verdict",
+                "current_segment",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "inference_assessments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "reasonable",
+                    "not_reasonable"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_id",
+                "verdict",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "coverage_effect_assessments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "full",
+                    "partial"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_id",
+                "verdict",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "counterevidence_removal_assessments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "justified",
+                    "not_justified"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_id",
+                "verdict",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "segment_assessments",
+          "criterion_wording",
+          "redesign_assessments",
+          "scope_decline_assessments",
+          "prior_claim_assessments",
+          "inference_assessments",
+          "coverage_effect_assessments",
+          "counterevidence_removal_assessments"
+        ],
+        "additionalProperties": false
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "stage",
+      "findings",
+      "checklist_results",
+      "status",
+      "r3_v2_assessments"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8+R-v0.10.10+R3+GOV1+GOV2+GOV3+IND1"
+}

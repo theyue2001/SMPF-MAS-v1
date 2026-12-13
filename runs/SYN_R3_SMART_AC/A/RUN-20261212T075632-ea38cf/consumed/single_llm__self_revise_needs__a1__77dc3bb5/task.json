@@ -1,0 +1,2146 @@
+{
+  "task_id": "single_llm__self_revise_needs__a1__77dc3bb5",
+  "subagent": "smpf-single-llm",
+  "agent_id": "single_llm",
+  "task": "self_revise_needs",
+  "case_id": "SYN_R3_SMART_AC",
+  "attempt": 1,
+  "replicate": 1,
+  "created_at": "2026-12-12T08:01:23.065+00:00",
+  "declared_model": "inherit",
+  "prompt_version": "single_llm/self_revise_needs@v3+r0107+r0108+r01010+gov2+gov3+r3+ind1+15e5536dcc",
+  "instructions": "# SMPF–MAS common constraints (prompt v3.1: rule 10 added, ENG-R3-QUOTE)\n\nYou are one constrained component of the SMPF–MAS research system. Follow these rules exactly.\n\n1. Use only the authorized, de-identified evidence supplied in the input. Cite evidence only by the `evidence_id` values given. Never invent evidence IDs, quotes, participants, contexts, importance ratings or scores. (The only importance value you may write is a UR's `candidate_score` inside `importance_proposals`, in the QFD translator task, always labelled `ai_estimate` and bound to evidence.)\n2. Keep researcher inference (`evidence_type = researcher_inference`) distinct from user evidence; never present it as something a user said.\n3. You only PROPOSE. Never set any item status to `approved`. Allowed item statuses: `proposed`, `needs_review`, `abstain`.\n4. When evidence is insufficient, contradictory or the rule is unclear, use `abstain` or `needs_review` and explain in `uncertainties` or `conflicts`. Abstaining is correct behaviour, not failure.\n5. Do not compute QFD, SOC, Min–Max, multiplicative or weighted-additive scores or ranks. A fixed Python program does all calculation. Do not choose a final ranking method; the design team does.\n6. Missing is not zero. Use `null` for anything not evaluated.\n7. `conflicts` lists only real contradictions or disputes that need a human decision. Each entry is an object `{kind, description, evidence_ids, subjects}`: `kind` is `evidence_contradiction` (two or more evidence items disagree — cite all of them), `interpretation_dispute` (the evidence supports competing readings or classifications), `source_disagreement` or `other`. If there is no conflict, return `conflicts: []`. Never add an entry saying that no conflict was found — that is not a conflict.\n8. Return only one JSON object matching the provided output schema.\n9. Language: write every free-text field (need and requirement text, notes, rationales, uncertainties, conflict descriptions) in the language of the evidence texts you were given (Traditional Chinese for Traditional-Chinese evidence), even when revision notes, reviewer comments or these instructions are in another language. Evidence IDs, enum values and JSON keys stay exactly as the schema defines them.\n10. Quotation marks (ENG-R3-QUOTE): put words inside quotation marks (「」, \"\", “”) ONLY when they are copied character-for-character from one evidence text in the input, and then cite that evidence's `evidence_id`. A paraphrase, summary, or reworded sentence must be written WITHOUT quotation marks, even when it closely follows the evidence. If you cannot copy the exact words, do not quote. This applies to every free-text field, including rationales, revision notes, conflicts and uncertainties.\n\n\n# Task: self_revise_needs\nCondition A only (engine 0.18.0, R3 B6). Revise your own stage-1 output after your self-check (A rule step 4). `inputs.previous_output` is the current version; `inputs.issues` lists every problem to fix (engine findings and your own self-check findings, each with an `issue_key`); `inputs.revision_scope` names the items you may change (`allowed_items`, `ALL` = the whole output) and their `dependent_items`. Return the COMPLETE stage-1 output (every key of the output contract) with only these problems fixed: copy every other UR, record and field exactly as in `previous_output`. If fixing a problem needs a change to an item outside the scope, list it in `scope_expansion_requests` [{`item_id`, `reason`, `dependency_impact`}] and then you may change it; an unlisted change outside the scope is refused by the program and the round counts as no progress. Fix only from the supplied evidence: never invent evidence, quotations or participants, never drop a need to make a problem disappear, never merge or split to change the number of URs. If a problem cannot be fixed from the evidence, leave the item as it is (or mark it `needs_review` / abstain) and say why. `revision_log`: one entry per issue `{issue_key, applied, note}`.\n\n# Stage task being revised: structure_needs\nForm atomic user-need (UR) candidates from the evidence and context summary. A UR states a USER NEED (the WHAT): the outcome, control, understanding or feeling the evidence shows the user needs, written from the user's side and at the level the evidence supports (SOP example: evidence \"do not want frequent reminders at night\" -> UR \"can control bedtime reminder frequency\"). Do not write a UR as a design requirement (the HOW): no specific UI element, mechanism, parameter value or implementation (for example a button, a fixed cap, a preview screen). Design requirements are produced only in Stage 2 through QFD (SOP 02: URs are WHATs, DRs are HOWs). When a participant proposes a concrete solution, state the need it expresses as the UR and keep the proposed solution in `ambiguity_note` as \"solution idea for Stage 2: ...\"; do not broaden it into a deeper need the evidence does not state. Context-dependent preferences: when evidence from different contexts points in different directions, do not merge the opposite preferences into one UR and do not drop either side; keep the context in each UR's text and evidence and report the tension in `conflicts`. Each UR: `need_id` (UR01, UR02, ...), short `text`, one primary `experience_level` (visceral / behavioral / reflective) and one primary `design_category` (form / function / use / emotion), optional secondary tags (never repeating the primary), `evidence_ids` (at least one), `importance: null` (importance is supplied by researchers, never by you), `ambiguity_note`, `status`. Do not assume visceral=form, behavioral=function/use or reflective=emotion. Review duplicates, compound and conflicting needs and record every merge or split in `dedup_review` (`performed: true`). Classification stability: if the evidence leaves another PRIMARY `experience_level` or `design_category` plausible for a UR, list that UR in `classification_review` with each alternative and the reason; the engine then routes the UR to human review (`needs_review`). Do not hide a plausible alternative only in `ambiguity_note`. If no UR has a plausible alternative primary classification, return `classification_review: []`.\nRound-1 rules (prompt v6, engine 0.5.2 candidate; shared by every condition). (a) Psychological-support content: when an excerpt states a psychological or affective state (stress, worry, low mood, self-doubt, loss of motivation, feeling alone, wanting reassurance), do not cite it only as support for a functional UR; express the need it states at the level the excerpt supports (its own UR, or explicitly in the text of the UR that cites it). Never infer a state the excerpt does not state. (b) Opposite preferences of different participants (one wants X, another the opposite, e.g. pressure versus no pressure) go into `conflicts` with both evidence IDs, also within one context. (c) Atomic URs: if one UR text joins two requests supported by different excerpts that could be met separately, split it and record the split in `dedup_review`, or report why not in `uncertainties`. Never merge or split only to change the number of URs. (d) Classification: decide each primary level and category from the SOP definitions applied to the cited evidence, not from the usual pairing; a UR that describes the user's own behaviour or wellbeing outcome (rather than something the product does or how it is used) must be checked against the SOP definition of `function` and listed in `classification_review` when another primary category is plausible.\n\n# Method SOP (02_SMPF_Method_Rules)\n# 01｜雙層使用者需求分類 SOP（G1）\n\n## 第一層：使用者經驗層次\n- 本能層（visceral）：直接感官刺激、初步感受與立即性的感知需求，如燈光刺眼、聲音擾人。\n- 行為層（behavioral）：操作流程、行動、效率、控制與執行任務的需求，如睡前容易操作、可停止提醒。\n- 反思層（reflective）：認知評價、自我認同、價值、心理安定與意義相關需求，如希望理解 AI 建議對自身目標的意義。\n\n## 第二層：設計關注面向\n- 造形（form）：外觀、視覺呈現、色彩、材質、形體、感官形式及直接感知的設計表現。\n- 功能（function）：系統或產品需提供的功能／處理能力；關注產品「能做什麼」。\n- 使用（use）：介面流程、操作方式、可近性、控制、例外處理與互動情境；關注「如何使用」。\n- 情感（emotion）：安心感、陪伴互動、個人價值、動機、支持體驗；關注「怎樣的心理感受」。\n\n## 判斷順序\n1. 對每份可使用的 Evidence 建立 ID、來源與情境；未授權或可識別的原始資料先阻擋。\n2. 摘錄原始使用者表述；允許有充分證據的隱性需求推論，另記理由，不把推論當使用者原話。\n3. 提出一筆原子化的 UR 候選（可被單獨評估，不在同一筆混合多個互不相干的訴求）。\n4. 依使用者「經驗內容」指定第一層主類別；依「轉譯成設計時的關注內容」指定第二層主類別。\n5. 主分類各一；必要時另外留次分類，但同一需求不因多標籤自動重複加權。\n6. 跨類或證據不足時標記 needs_review 或 abstain，不自動發明新證據。\n7. 比對語義重複、複合與衝突需求，保留原證據對照，再進入 UR 重要度評分。\n\n## 類別間最常見的判斷邊界\n- 行為層 vs 情感面向：前者是第一層「經驗種類」，後者是第二層「設計關注」，可交叉；不存在固定一對一配對。\n- 功能 vs 使用：有無提供特定能力屬功能；流程、操作、可拒絕及恢復路徑屬使用。\n- 造形 vs 情感：對色彩與材質的直接感知屬造形；長期的安心、價值與認同偏向情感。\n- 不得預設「本能=造形、行為=功能／使用、反思=情感」為唯一組合；需依證據主軸判斷。\n\n## 示意（非六組歷史案例的原始事實）\n原始證據「晚上不想被頻繁的提醒打斷」→ 候選 UR「可控制睡前提醒頻率」→ 第一層：行為、第二層：使用。若無此類實際 Evidence，系統不得把示例自行加入真實案例。\n\n## G1 必要輸出\nUR ID、精簡描述、雙層主分類、可選的次分類、原 Evidence ID、來源定位、缺漏／衝突狀態、人工覆核標記。\n\n\n## R3 現行操作\nR01–R04：允許有證據的自主推論及單人需求；雙層分類保留；無固定UR數上限；記錄子面向、證據極性與人數追溯。 詳見00_兩組共同分析規則_R3.md。\n\n\n# Handbook v0.10.7 rules (researcher handbook 2026-11-17, RD-V0107-20261117). Where they differ from the role specification or SOP above, these rules take precedence.\nThis run follows the researcher's handbook v0.10.7 as amended by v0.10.8. Formulas, the four stages, the four gates, the seven agents and the three rankings are unchanged. Handbook v0.10.8: there is NO limit on the number of formal URs and NO limit on the number of DRs; there is no minimum (never pad). Never merge, drop or split anything only to meet a limit, never drop a need because of low frequency or an unapproved importance, and never imagine missing evidence. When a limit cannot be met by reasonable integration, keep everything, say so, and leave the decision to the researcher (the engine escalates it). Anchors marked candidate are not validated: do not call them official rules.\n\nProcedure for G1 (G1-01 evidence and completeness, G1-02 integration, G1-03 two-layer classification, G1-04 quantity and exceptions):\n1. Candidates first. Extract every candidate user need from the evidence into `candidate_needs` (`candidate_id` C01, C02, ...; short `text`; its own `evidence_ids`). One candidate per distinct need an excerpt expresses; also keep low-frequency needs with a high impact.\n2. Integrate a candidate with others into one formal UR only when they share the same core purpose, the same use context and the same expected result, and the formal UR keeps every candidate's information (its differences, evidence, two-layer classification and how it would translate into design). Semantic similarity alone is not enough; if integration would lose important information, do not integrate. Never integrate to reach any number.\n3. For every candidate set `disposition` and `formal_need_ids`: `kept` (became one formal UR on its own), `merged` (joined with other candidates in one formal UR), `split` (its content went into two or more formal URs), `not_carried` (in no formal UR; `formal_need_ids: []`). Use `not_carried` only when the candidate is not a user need (for example a pure solution idea whose need another UR already states) or lies outside the stated research scope, and give the `reason`; never for low frequency, importance or the limit. `reason` explains every merged, split or not_carried disposition (null for kept). A person reviews every not_carried candidate.\n4. A formal UR cites the evidence of every candidate it was formed from. For a split candidate every evidence item lands in at least one part.\n5. `ur_details`: one entry per formal UR. `support_type`: `direct` (a user states the need), `inferred` (a reasonable inference from what users said or did; say why in `support_note`), `insufficient` (the evidence is too thin: keep the UR, mark it, never fill the gap; a person decides). `integration_note`: whenever a UR joins two or more candidates, state the shared core purpose, context and expected result; otherwise null. `sub_aspects` (optional, engine 0.9.1): when one UR keeps two or more parts that must be checked separately downstream (for example a directly stated part and an inferred part), list each part with `aspect_id` (`<UR id>-A`, `-B`, ...), a short `text`, its own `support_type` and its own `evidence_ids` (a subset of the UR's evidence). The UR's `support_type` is the strongest of its parts; a direct UR never stands for a part that is only inferred. Leave `sub_aspects` out for a single-aspect UR.\n6. Decide the primary two-layer classification of every formal UR again from all its evidence after integration.\n7. Limit: handbook v0.10.8 has no UR count limit; set `limit_note: null`. Never use an unapproved importance to decide what to keep (importance is assessed only after G1).\n8. Keep `dedup_review` consistent with `candidate_needs`: record each merge and split there too (`from` = candidate ids, `into` = formal UR ids).\n\n# Handbook v0.10.8 rules (researcher instruction 2026-11-21, RD-V0108-20261121). They add to and, where they differ, take precedence over every rule above (in particular there is NO limit on the number of URs).\nHandbook v0.10.8 (RD-V0108-DRLIMIT-20261121). There is NO limit on the number of formal URs (the v0.10.7 limit of 20 is removed) and NO limit on the number of DRs (the v0.10.7 limit of 25 is removed), and no minimum. Never merge, drop or split anything to reach any number. Never invent evidence, quotations, ratings, decisions or approvals. Missing stays missing: null means \"not evaluated\" and is never 0; an abstention is never replaced by a middle value such as 4. Quote a participant only verbatim and put the evidence ID directly in front of the quotation or in the citation group at the end of the same sentence (the engine ties a quotation to the IDs of its own sentence).\n\nG1 under handbook v0.10.8:\n1. Evidence audit (`evidence_audit`): one entry for EVERY evidence ID in `inputs.handbook_v0108.audit_every_evidence_id` (every authorised item, also the research team's form clues): `evidence_id`; `status` = `generates_new_ur` (the item is the origin of a UR), `supports_existing_ur` (it adds support to a UR another item originated), `context_only` (situation, background, use context: no user need), `out_of_scope` (outside the stated research scope), `needs_human_review` (you cannot decide whether it states a user need); `need_ids` = the URs it generates or supports ([] otherwise); `reason` = why (REQUIRED for context_only, out_of_scope and needs_human_review: say why this item produced no UR; may be null otherwise); `psychological_support_signal` = true when the excerpt states a psychological or affective state or need (stress, worry, fear, frustration, low mood, wanting reassurance, feeling of control, trust), else false. Every UR has at least one `generates_new_ur` item, and a UR's `evidence_ids` and the audit agree both ways.\n2. Low-frequency needs: a need stated by one participant is kept when it matters, in particular a psychological-support need. Never mark an item with a psychological-support signal `context_only` or `out_of_scope` just because nobody else said it; if you are unsure, use `needs_human_review`.\n3. Merge candidates into one UR only when their core purposes and meanings genuinely overlap (same core purpose, same use context, same expected result) and nothing is lost; semantic closeness alone is not enough. With no count limit there is never a reason to merge for size.\n4. For every formal UR, `ur_details` additionally has: `classification_rationale` = {`experience_level`: why visceral / behavioral / reflective follows from the cited evidence under the SOP definition, `design_category`: why form / function / use / emotion follows}; `justification` = the evidence-based reason this is a user need (which evidence, what it shows), in one or two sentences.\n5. `limit_note`: null (there is no limit).\n\n# Handbook v0.10.10-dev rules R01-R14 (researcher instruction 2026-11-22, RD-V01010-20261122). They add to the rules above; no formula, anchor, weight or threshold changes, and there is no limit on the number of URs or DRs.\nNever invent interview statements, technical performance, measurable targets, user outcomes, ratings or approvals. Keep four kinds of evidence apart: (A) evidence of a genuine user need, (B) evidence for the proposed design mechanism, (C) technical feasibility, (D) actual effectiveness. A reasonable DR candidate may stay although its implementation is untested; label the untested part as an assumption, and never classify that alone as a failure of requirement coverage. When the need itself is ambiguous or the design inference is unsupported, say UNCERTAIN or NEEDS_REVIEW. There is no limit on the number of URs or DRs and no minimum.\n\nR01 - split a compound UR when it holds several INDEPENDENTLY satisfiable objectives; each child keeps its evidence IDs, a parent link and the two-level classification (visceral / behavioral / reflective x form / function / use / emotion). The same evidence may support several genuinely independent URs, but a synonym of an existing UR is never added as a new UR (check duplicate wording and double counting). When a split is uncertain, keep one UR and record a reviewable candidate instead of inventing independent needs. A merge or split changes k and the relation values: they are re-assessed independently, never copied, divided, averaged or summed from the parent.\n\n# R3 candidate rules v2 (R3-CANDIDATE-RULES-v2, RD-R3-B12C-S-20261203, RD-R3-B12C-TERM-20261203). They add to the v1 rules above and take precedence where they differ; no formula, scale, weight, ranking or permission changes.\nv2 (both conditions). Registered core-need criteria, their examples (`includes` / `excludes`), a researcher's criterion clarification and every decision are classification aids or decisions, never evidence: never cite a criterion ID, a clarification ID or any decision ID as evidence, and never write their wording into a UR unless the original evidence itself says it.\n\nv2 adds R-8 (evidence fidelity of the UR text). For every UR in `ur_details[]`, and for every sub-aspect in `sub_aspects[]`, write `r3_text_map`: the text cut into consecutive segments that, joined in order, give back exactly the UR (or sub-aspect) text (white space and punctuation aside). Every substantive part of the text is in a segment; nothing is left out. Each segment is one of:\n1. `supported`: `evidence_id` = an authorised Evidence ID the UR (sub-aspect) itself cites, and `quote` = a verbatim part of that evidence's text that says this. A correct quote is necessary, not sufficient: the checker judges whether the evidence really supports the segment. If it only partly does, narrow the text to what the evidence says, or mark the segment `inferred`.\n2. `inferred`: `basis` = your reasoning from the evidence (`basis_evidence_ids` the evidence it starts from). A UR or sub-aspect with an `inferred` segment is never `support_type: direct`.\n3. `connective`: joining or formatting words with no claim of their own (e.g. 「並」「時」); the checker confirms they contain no claim.\n4. `design_inference`: only a segment the researcher authorised as a labelled design inference (`inputs.design_inference_authorizations`, condition B1); never use it otherwise. The support type is then not `direct`.\nLeave `evidence_id` / `quote` null for kinds other than `supported` and `basis` null for kinds other than `inferred`.\n\nCore status (R06) with registered criteria: the criteria (with their `includes` / `excludes` examples and their usage note) decide only whether a UR is core. Their wording is not evidence. If a UR seems core only because the criterion wording says more than the evidence (for example the evidence says the user \"wants to know\", the criterion mentions \"finding it\"), keep the UR text to what the evidence says and judge the core status against the criteria; if you cannot tell, say `undetermined`. In condition B1 a researcher's clarification of a criterion (`inputs.criterion_clarifications`) may be the basis of a core status: `basis: registered_criterion_clarified`, `criterion_ids` = the clarified criteria, `clarification_ids` = the clarifications you rely on.\n\n# R3 candidate rules v3 (R3-CANDIDATE-RULES-v3, RD-R3-D17-20261203: the D-17 consolidated review). They add to the v1 and v2 rules above and take precedence where they differ; no formula, scale, weight, ranking or permission changes.\nv3 (both conditions). A claim judged unsupported stays unsupported in any wording: rewording, a synonym or a new segment label does not clear it. Counterevidence is never dropped silently.\n\nv3: every `inferred` segment is also judged by the checker: is the inference a reasonable reading of the evidence it starts from, without adding a claim the evidence does not carry? An inference judged not reasonable must be narrowed like a partly supported segment.\n\n# R3 common analysis rules R01-R03, R05-R08 (experiment 2 control v0.5-R3 / handbook v0.11 R3, RD-R3-SHEET-20261130). They add to the rules above and take precedence where they differ; no formula, scale, weight or threshold changes. Importance k and SOC ratings come only from the users' consensus (R09); never propose them.\nR3 (both conditions). Evidence roles (R01): every judgement you make about a UR or DR names the role each cited evidence item plays for THAT judgement, in `evidence_links` = [{`target_id` (the UR or DR id), `evidence_id`, `role`, `rationale`}]. Roles: `direct_support` (the excerpt states it), `indirect_support` (the excerpt supports it through an explicit, recorded inference), `counterevidence` (the excerpt contradicts it, states an opposite preference or a risk), `context` (situation or background only), `uncertain` (you cannot tell). The same excerpt may play different roles for different judgements, but exactly one role per (target, evidence) pair. A target's `evidence_ids` hold its support only (`direct_support` / `indirect_support`) and each of them has a link; counterevidence, context and uncertain items are listed in `evidence_links` only, never in `evidence_ids`. Never mix support and counterevidence, never rewrite an excerpt, never present a summary as a quotation. Counterevidence is not a penalty and does not by itself remove a UR or DR: connect it to what it affects. Importance k and SOC ratings come only from the users' consensus (R09): never propose, estimate or mention a number for them. Counts of participants are computed by the engine from the evidence; do not count or state them yourself.\n\nR3 stage 1 (R01-R03, R06):\n1. `evidence_links` for every formal UR: one link per cited evidence item (support role), plus any counterevidence (an opposite preference or contradicting statement of another participant) and context items you used. Silence is never counterevidence.\n2. R02: an explicit need of a single participant within the research scope is a valid UR; say so honestly in the text and notes, never as everyone's view. Keep opposite preferences as separate URs or as counterevidence; never drop one because fewer people said it. A need whose meaning is unclear or whose evidence is insufficient stays a candidate (`needs_review` / abstain) and does not enter the valid set. Distinguish inference from direct statement (`ur_details[].support_type`, `justification`).\n3. R03: no UR count limit and no merging to save space. Merge only when meaning and expected result are the same; a merged UR keeps the evidence of every source and lists each merged part in `ur_details[].sub_aspects` with its evidence. Split independently assessable sub-needs. Every candidate stays traceable in `candidate_needs`: `disposition` `kept` / `merged` / `split` / `not_carried` / `out_of_scope`, and `reason` is REQUIRED for `not_carried` and `out_of_scope` (a need outside the scope is recorded with its reason, it does not disappear).\n4. R06 core needs (candidate criteria): `ur_details[].core_need` = {`is_core`, `basis`, `rationale`}. `is_core: true` only with a basis `research_goal` (the stated research goal says it cannot be left out), `evidence_indispensable` (the evidence states it is indispensable) or `task_or_support_fails` (without it the main use task or the expected psychological support cannot work); `is_core: false` with basis `not_core`; `is_core: null` with basis `undetermined` when you cannot decide (the engine then treats it as core and asks for clarification). Never decide core status from how often a need was mentioned, and never from an importance value.\n4a. Registered core-need criteria (C-1b): when `inputs.r3.core_need_criteria` is present, the researcher registered them before the run and both conditions get the same list. Decide core status ONLY by them: `is_core: true` with basis `registered_criterion` and `criterion_ids` naming every criterion that applies (say how the need meets it); `is_core: false` with basis `not_core` when no criterion applies (say so); `is_core: null` with basis `undetermined` only when you cannot tell whether a criterion applies (name the criterion and what is missing). The other core bases are not used then.\n4b. Price and cost (Q1 (a), researcher's choice): a statement that only asks for something to be free, cheap or low-cost is a project constraint, not a user need. Record it in `candidate_needs` with disposition `out_of_scope` and a reason; it does not become a UR. A need that also states a use problem keeps that problem as the UR, without the price.\n5. A return bound to a revision scope (R04; condition B1, `inputs.revision_scope` present): `inputs.previous_output` is the bound base and the revision notes name the problems. Return the COMPLETE stage-1 output with only these problems fixed: change only the URs in `revision_scope.allowed_items` (`ALL` = the whole output) and, where a fix needs it, `dependent_items`; copy every other UR with its details, evidence links and candidate trace exactly as in `previous_output` (same `need_id`, no renumbering). `not_adopted_items` were changed outside the scope in an earlier answer and that change was not adopted: copy them exactly as in `previous_output`. If a fix needs a change outside the scope, do not make it: list the item in `scope_expansion_requests` [{`item_id`, `reason`, `dependency_impact`}] and a person decides. A change outside the scope is never adopted and the output comes back again.\n\n# IND1: independent participant ratings and workload planning targets (researcher revision 2026-12-12). They REPLACE every statement above that k or SOC ratings come from a user consensus and every statement that there is no size guide for the number of URs or DRs; no formula, scale, weight, ranking or permission changes.\nIND1 (independent participant ratings; researcher revision of D03 / Step 5 / Step 10, 2026-12-12). Both conditions (A and B1) get exactly this text for the same task. In this run the importance k of each UR (Step 5, integers 1-5) and the SOC ratings of each DR (Step 10, three dimensions, integers 1-7) are given by the target users, each rating INDEPENDENTLY; a separate evaluation website takes the arithmetic mean of the valid ratings, and the researcher approves it before it reaches the analysis. Never propose, estimate, imply or mention a number for k or for a SOC rating, and never describe such a mean as a group consensus (there is no consensus meeting). Missing and unable-to-judge ratings are explicit states, never zero and never filled by you.\n\nWorkload planning targets (NOT limits): about 10 URs and about 20 DRs. They tell you the intended level of granularity so that the target users can rate every item of both conditions within the planned time (about 30-60 minutes for the URs, 60-90 minutes for the DRs). They are never a quota: do not delete, merge or drop a valid, independently meaningful item to approach a number, do not invent an item to reach one, and do not reach for the number by weakening evidence traceability. The consolidation rule is the same for every case and for both conditions: merge items only when their meaning and expected result are the same (keep every source's Evidence IDs and list each merged part as a sub-aspect); split a need only when its parts can be assessed and answered independently. Keep the two-layer classification, the original Evidence IDs, the important psychological-support needs, and the safety and accessibility requirements. If the faithful result is clearly more or fewer than the targets, return the faithful result and say so in the stage notes.\n\nIND1 stage 1: aim at about 10 URs as a granularity guide, by the consolidation rule above only. The engine applies no count limit and no target check; a faithful set of a different size is correct.",
+  "revision_notes": [],
+  "inputs": {
+    "evidence": [
+      {
+        "evidence_id": "E001",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "傍晚回到家時屋內很悶熱，要等一段時間才會涼下來。"
+      },
+      {
+        "evidence_id": "E002",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "我希望在外面的時候就能先把家裡的冷氣打開。"
+      },
+      {
+        "evidence_id": "E003",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "平常看不到冷氣用了多少電，只能等帳單寄來才知道。"
+      },
+      {
+        "evidence_id": "E004",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "自動模式有時候突然變得很冷，我不知道它為什麼這樣調。"
+      },
+      {
+        "evidence_id": "E005",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "家裡每個人怕冷怕熱的程度不一樣，常常為了溫度意見不合。"
+      },
+      {
+        "evidence_id": "E006",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "睡到半夜常被冷醒，爬起來調溫度很麻煩。"
+      },
+      {
+        "evidence_id": "E007",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "如果冷氣會記錄我在家的時間，我會擔心這些資料被拿去做別的用途。"
+      },
+      {
+        "evidence_id": "E008",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "就算有自動調整，我還是想隨時可以自己改回來。"
+      },
+      {
+        "evidence_id": "E009",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "保養要多久做一次，我一直搞不太清楚。"
+      },
+      {
+        "evidence_id": "E010",
+        "evidence_type": "unspecified",
+        "source_type": "other",
+        "participant_id": null,
+        "context_id": null,
+        "text": "出門時常忘記關冷氣，到了外面才想起來。"
+      }
+    ],
+    "context_summaries": [
+      {
+        "context_id": "UNSPECIFIED",
+        "evidence_ids": [
+          "E001",
+          "E002",
+          "E003",
+          "E004",
+          "E005",
+          "E006",
+          "E007",
+          "E008",
+          "E009",
+          "E010"
+        ],
+        "participant_ids": [],
+        "summary": "這 10 筆證據都沒有 context_id，也沒有受訪者編號，只能整體描述為家庭中使用智慧冷氣的情境，不補造具體場所或人物。內容涉及幾類活動與狀況：（1）回家與出門時的使用：E001 提到傍晚回到家屋內悶熱、要等一段時間才涼；E002 提到希望人在外面時先開啟家中冷氣；E010 提到出門時常忘記關冷氣，到了外面才想起來。（2）用電與運作資訊：E003 提到平常看不到冷氣用電量，只能等帳單；E004 提到自動模式有時突然變得很冷，且不知道原因。（3）家人共用與夜間使用：E005 提到家中每個人對冷熱的感受不同，常為溫度意見不合；E006 提到半夜被冷醒、起身調溫度麻煩。（4）資料與控制：E007 提到若冷氣記錄在家時間，對資料被用於其他用途有顧慮；E008 提到即使有自動調整，仍想隨時自行改回。（5）保養：E009 提到不清楚保養頻率。這些為單句陳述，每項只有一筆證據支持，未顯示頻率、時間跨度或使用者數量。"
+      }
+    ],
+    "need_clues": [],
+    "classification_rules": {
+      "allow_secondary_tags": true,
+      "classification_primary_each_level": true,
+      "design_categories": [
+        "造形",
+        "功能",
+        "使用",
+        "情感"
+      ],
+      "evidence_constrained_inference": true,
+      "experience_levels": [
+        "本能層",
+        "行為層",
+        "反思層"
+      ],
+      "need_evidence_required": true,
+      "source_status": "confirmed_from_manuscript; MAS exception handling proposed",
+      "ur_fixed_cap": null
+    },
+    "handbook_v0108": {
+      "evidence_statuses": [
+        "generates_new_ur",
+        "supports_existing_ur",
+        "context_only",
+        "out_of_scope",
+        "needs_human_review"
+      ],
+      "ur_limit": null,
+      "audit_every_evidence_id": [
+        "E001",
+        "E002",
+        "E003",
+        "E004",
+        "E005",
+        "E006",
+        "E007",
+        "E008",
+        "E009",
+        "E010"
+      ]
+    },
+    "r3": {
+      "evidence_roles": [
+        "direct_support",
+        "indirect_support",
+        "counterevidence",
+        "context",
+        "uncertain"
+      ],
+      "support_roles": [
+        "direct_support",
+        "indirect_support"
+      ],
+      "core_bases": [
+        "registered_criterion",
+        "not_core",
+        "undetermined"
+      ],
+      "candidate_dispositions": [
+        "kept",
+        "merged",
+        "split",
+        "not_carried",
+        "out_of_scope"
+      ],
+      "candidate_ruleset": "R3-CANDIDATE-RULES-v3",
+      "core_need_criteria": [
+        {
+          "criterion_id": "CC01",
+          "registered_by": "SIMULATED registration by the development side (synthetic E2E fixture, two-scenario test 2026-12-08); not a researcher judgment",
+          "source": "background_scope.main_tasks[0]",
+          "statement": "缺少這項需求，使用者就無法自行完成主要任務「回家前讓室內降溫」"
+        },
+        {
+          "criterion_id": "CC02",
+          "registered_by": "SIMULATED registration by the development side (synthetic E2E fixture, two-scenario test 2026-12-08); not a researcher judgment",
+          "source": "background_scope.main_tasks[1]",
+          "statement": "缺少這項需求，使用者就無法自行完成主要任務「掌握用電與費用」"
+        },
+        {
+          "criterion_id": "CC03",
+          "registered_by": "SIMULATED registration by the development side (synthetic E2E fixture, two-scenario test 2026-12-08); not a researcher judgment",
+          "source": "background_scope.main_tasks[2]",
+          "statement": "缺少這項需求，使用者就無法自行完成主要任務「調整與確認溫度設定」"
+        }
+      ],
+      "v2_text_map": {
+        "segment_kinds": [
+          "supported",
+          "inferred",
+          "connective",
+          "design_inference"
+        ],
+        "rule": "every UR and sub-aspect text is cut into segments that, in order, join back to the text (white space and punctuation aside); supported = an Evidence ID the UR cites and a verbatim quote of that evidence; inferred = the reasoning from evidence (the support type is then not direct); connective = joining words with no claim; design_inference = only a segment the researcher authorised. Criterion wording is never evidence."
+      }
+    },
+    "previous_output": {
+      "candidate_needs": [
+        {
+          "candidate_id": "C01",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E001"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "與 C02 的核心目的、情境與預期結果相同（回到家時室內已不悶熱），合併為 UR01 並保留各自證據。",
+          "text": "傍晚回到家時屋內不要悶熱、不必等待降溫"
+        },
+        {
+          "candidate_id": "C02",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E002"
+          ],
+          "formal_need_ids": [
+            "UR01"
+          ],
+          "reason": "與 C01 的核心目的、情境與預期結果相同，合併為 UR01 並保留各自證據。",
+          "text": "人在外面時就能先開啟家中冷氣"
+        },
+        {
+          "candidate_id": "C03",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E003"
+          ],
+          "formal_need_ids": [
+            "UR02"
+          ],
+          "reason": null,
+          "text": "平常就能看到冷氣用了多少電"
+        },
+        {
+          "candidate_id": "C04",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E004"
+          ],
+          "formal_need_ids": [
+            "UR03"
+          ],
+          "reason": null,
+          "text": "自動模式突然變冷時能知道它為什麼這樣調"
+        },
+        {
+          "candidate_id": "C05",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E005"
+          ],
+          "formal_need_ids": [
+            "UR04"
+          ],
+          "reason": null,
+          "text": "家人冷熱感受不同時溫度能兼顧各人感受"
+        },
+        {
+          "candidate_id": "C06",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E006"
+          ],
+          "formal_need_ids": [
+            "UR05"
+          ],
+          "reason": "與 C07 同在半夜睡眠情境，預期結果同為夜間溫度舒適且不必費力；合併為 UR05 並以 sub_aspects 分列。拆分與否不確定，請研究者確認。",
+          "text": "半夜睡眠時不會被冷醒"
+        },
+        {
+          "candidate_id": "C07",
+          "disposition": "merged",
+          "evidence_ids": [
+            "E006"
+          ],
+          "formal_need_ids": [
+            "UR05"
+          ],
+          "reason": "與 C06 同在半夜睡眠情境，預期結果同為夜間溫度舒適且不必費力；合併為 UR05 並以 sub_aspects 分列。",
+          "text": "半夜需要調整溫度時不必爬起來"
+        },
+        {
+          "candidate_id": "C08",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E007"
+          ],
+          "formal_need_ids": [
+            "UR06"
+          ],
+          "reason": null,
+          "text": "不必擔心記錄在家時間的資料被拿去做別的用途"
+        },
+        {
+          "candidate_id": "C09",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E008"
+          ],
+          "formal_need_ids": [
+            "UR07"
+          ],
+          "reason": null,
+          "text": "就算有自動調整，也能隨時自己改回來"
+        },
+        {
+          "candidate_id": "C10",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E009"
+          ],
+          "formal_need_ids": [
+            "UR08"
+          ],
+          "reason": null,
+          "text": "能知道保養要多久做一次"
+        },
+        {
+          "candidate_id": "C11",
+          "disposition": "kept",
+          "evidence_ids": [
+            "E010"
+          ],
+          "formal_need_ids": [
+            "UR09"
+          ],
+          "reason": null,
+          "text": "出門時不會忘記關冷氣"
+        }
+      ],
+      "case_id": "SYN_R3_SMART_AC",
+      "classification_review": [
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "證據說的是人在外面時先開啟冷氣，這可以視為系統提供的能力（功能），也可以視為遠端操作的方式（使用），證據沒有決定哪一個為主。"
+            }
+          ],
+          "need_id": "UR01"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "想知道自動模式為何這樣調，可以視為系統需要提供的說明能力（功能），也可以視為使用過程中的理解與回饋（使用）。"
+            },
+            {
+              "design_category": null,
+              "experience_level": "behavioral",
+              "reason": "不知道原因的困擾發生在使用冷氣的過程中，行為層也有可能。"
+            }
+          ],
+          "need_id": "UR03"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "兼顧多人冷熱感受可以視為系統能力（功能），也可以視為多人共用時的操作與協調方式（使用）。"
+            }
+          ],
+          "need_id": "UR04"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "visceral",
+              "reason": "被冷醒是直接的身體感受，第一層也可以視為本能層；但證據同時強調爬起來調整很麻煩，這是操作層面，故主分類取行為層。"
+            },
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "不被冷醒可以視為系統需有的溫度處理能力（功能），不必爬起來調整則偏使用，兩部分的設計面向可能不同。"
+            }
+          ],
+          "need_id": "UR05"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "資料不被挪作他用也可以視為系統需有的資料處理能力（功能）；但證據陳述的是擔心這個心理狀態，故主分類取情感。"
+            }
+          ],
+          "need_id": "UR06"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "reflective",
+              "reason": "想隨時自己改回來也可能是想保有掌控感的心理需求（反思層）；證據只說想隨時可以自己改，沒有直接說出感受，故主分類取行為層。"
+            },
+            {
+              "design_category": "emotion",
+              "experience_level": null,
+              "reason": "掌控感也可能是情感面向，但證據的主軸是操作上的可改回，故主分類取使用。"
+            }
+          ],
+          "need_id": "UR07"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": null,
+              "experience_level": "reflective",
+              "reason": "不清楚保養頻率是知識或理解上的缺口，也可以視為反思層；但需求最終指向保養這項實際操作，故主分類取行為層。"
+            },
+            {
+              "design_category": "use",
+              "experience_level": null,
+              "reason": "得知保養頻率也可以視為保養流程中的使用引導（使用）。"
+            }
+          ],
+          "need_id": "UR08"
+        },
+        {
+          "alternatives": [
+            {
+              "design_category": "function",
+              "experience_level": null,
+              "reason": "此需求描述使用者自身的遺忘行為；需求可視為系統提供的處理能力（功能），也可視為出門流程中的使用面向（使用），證據沒有決定哪一個為主。"
+            }
+          ],
+          "need_id": "UR09"
+        }
+      ],
+      "conflicts": [],
+      "dedup_review": {
+        "merges": [
+          {
+            "from": [
+              "C01",
+              "C02"
+            ],
+            "into": [
+              "UR01"
+            ],
+            "note": "兩者核心目的相同（從外面回到家時室內已不悶熱）、情境相同（傍晚回家前後）、預期結果相同（回家時不必等待降溫）；E001 為困擾描述、E002 為希望先開啟冷氣，兩者的證據與差異均保留於 UR01 的 sub_aspects。"
+          },
+          {
+            "from": [
+              "C06",
+              "C07"
+            ],
+            "into": [
+              "UR05"
+            ],
+            "note": "兩者同在半夜睡眠情境、預期結果同為夜間溫度舒適且不必費力處理；證據同為 E006，各部分保留於 UR05 的 sub_aspects。是否應拆成兩筆需求不確定，請研究者確認。"
+          }
+        ],
+        "note": "已檢查各候選的語意重複、複合與衝突：UR01 與 UR09 同為出門在外的冷氣處理，但預期結果不同，不合併；UR03（想知道自動模式原因）與 UR07（想隨時改回）一為理解、一為控制，不合併。未為接近任何數量而合併或拆分。",
+        "performed": true,
+        "splits": []
+      },
+      "evidence_audit": [
+        {
+          "evidence_id": "E001",
+          "need_ids": [
+            "UR01"
+          ],
+          "psychological_support_signal": false,
+          "reason": "E001 描述回家時屋內悶熱且要等降溫的困擾，支持 UR01 的後半部分；UR01 的起點證據為 E002。",
+          "status": "supports_existing_ur"
+        },
+        {
+          "evidence_id": "E002",
+          "need_ids": [
+            "UR01"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E003",
+          "need_ids": [
+            "UR02"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E004",
+          "need_ids": [
+            "UR03"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E005",
+          "need_ids": [
+            "UR04"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E006",
+          "need_ids": [
+            "UR05"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E007",
+          "need_ids": [
+            "UR06"
+          ],
+          "psychological_support_signal": true,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E008",
+          "need_ids": [
+            "UR07"
+          ],
+          "psychological_support_signal": true,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E009",
+          "need_ids": [
+            "UR08"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        },
+        {
+          "evidence_id": "E010",
+          "need_ids": [
+            "UR09"
+          ],
+          "psychological_support_signal": false,
+          "reason": null,
+          "status": "generates_new_ur"
+        }
+      ],
+      "evidence_links": [
+        {
+          "evidence_id": "E002",
+          "rationale": "E002 直接說出希望人在外面時就先開啟家中冷氣。",
+          "role": "direct_support",
+          "target_id": "UR01"
+        },
+        {
+          "evidence_id": "E001",
+          "rationale": "E001 描述回家時屋內悶熱且要等降溫，經推論支持回家時不必等待降溫。",
+          "role": "indirect_support",
+          "target_id": "UR01"
+        },
+        {
+          "evidence_id": "E003",
+          "rationale": "E003 描述看不到用電量只能等帳單，經推論支持平常就能看到用電量。",
+          "role": "indirect_support",
+          "target_id": "UR02"
+        },
+        {
+          "evidence_id": "E004",
+          "rationale": "E004 描述自動模式突然變冷且不知道原因，經推論支持想知道原因。",
+          "role": "indirect_support",
+          "target_id": "UR03"
+        },
+        {
+          "evidence_id": "E005",
+          "rationale": "E005 描述家人冷熱感受不同並常意見不合，經推論支持溫度要能兼顧各人感受。",
+          "role": "indirect_support",
+          "target_id": "UR04"
+        },
+        {
+          "evidence_id": "E006",
+          "rationale": "E006 描述半夜被冷醒且爬起來調溫度很麻煩，經推論支持不被冷醒與不必爬起來調整。",
+          "role": "indirect_support",
+          "target_id": "UR05"
+        },
+        {
+          "evidence_id": "E007",
+          "rationale": "E007 陳述對在家時間紀錄被挪作他用的擔心，經推論支持不必有這種擔心的需求。",
+          "role": "indirect_support",
+          "target_id": "UR06"
+        },
+        {
+          "evidence_id": "E008",
+          "rationale": "E008 直接說出就算有自動調整仍想隨時自己改回來。",
+          "role": "direct_support",
+          "target_id": "UR07"
+        },
+        {
+          "evidence_id": "E004",
+          "rationale": "E004 描述自動模式突然變冷，是自動調整可能造成使用者想自己改回的背景情況，但 E004 本身沒有說出想自己改。",
+          "role": "context",
+          "target_id": "UR07"
+        },
+        {
+          "evidence_id": "E009",
+          "rationale": "E009 陳述搞不清楚保養頻率，經推論支持想知道保養頻率。",
+          "role": "indirect_support",
+          "target_id": "UR08"
+        },
+        {
+          "evidence_id": "E010",
+          "rationale": "E010 陳述常忘記關冷氣並到外面才想起來，經推論支持出門時不會忘記關冷氣。",
+          "role": "indirect_support",
+          "target_id": "UR09"
+        }
+      ],
+      "limit_note": null,
+      "needs": [
+        {
+          "ambiguity_note": "前半（人在外面時先開啟冷氣）為 E002 直接陳述；後半（回家時不必等待降溫）由 E001 的悶熱與等待降溫困擾推論。主分類中設計面向為功能或使用都有可能，見 classification_review。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E001",
+            "E002"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR01",
+          "secondary_categories": [
+            "use"
+          ],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "人在外面時就能先開啟家中冷氣，回到家時不必在悶熱的屋內等待降溫"
+        },
+        {
+          "ambiguity_note": "證據陳述的是看不到用電量的現況，需求內容由此推論；未說明使用者想看到用電量的程度、頻率或用途。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E003"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR02",
+          "secondary_categories": [],
+          "secondary_levels": [],
+          "status": "proposed",
+          "text": "平常就能看到冷氣用了多少電，不必等帳單寄來才知道"
+        },
+        {
+          "ambiguity_note": "證據陳述突然變冷且不知道原因，需求內容（想知道原因）由此推論；證據沒有說使用者想要什麼形式的說明。核心判定無法確定。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E004"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR03",
+          "secondary_categories": [],
+          "secondary_levels": [
+            "behavioral"
+          ],
+          "status": "needs_review",
+          "text": "自動模式突然把溫度調得很冷時，能知道它為什麼這樣調"
+        },
+        {
+          "ambiguity_note": "證據陳述家人冷熱感受不同且常為溫度意見不合；需求內容（兼顧各人感受）為推論，未說明如何兼顧，也未說明家中有幾位使用者。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E005"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR04",
+          "secondary_categories": [
+            "use"
+          ],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "家中每個人怕冷怕熱的程度不同，溫度能兼顧各人的感受，不必為了溫度意見不合"
+        },
+        {
+          "ambiguity_note": "兩個部分皆來自同一句證據且皆為推論；是否應拆成兩筆獨立需求不確定，已保留為一筆並以 sub_aspects 分列。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "use",
+          "evidence_ids": [
+            "E006"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR05",
+          "secondary_categories": [
+            "function"
+          ],
+          "secondary_levels": [
+            "visceral"
+          ],
+          "status": "needs_review",
+          "text": "半夜睡眠時不會被冷醒，需要調整溫度時也不必爬起來"
+        },
+        {
+          "ambiguity_note": "證據是條件句，表達對假設情況的擔憂；這是心理安定相關的低頻需求，保留。主分類中設計面向為情感或功能都有可能，見 classification_review。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "emotion",
+          "evidence_ids": [
+            "E007"
+          ],
+          "experience_level": "reflective",
+          "importance": null,
+          "need_id": "UR06",
+          "secondary_categories": [
+            "function"
+          ],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "不必擔心記錄在家時間的資料被拿去做別的用途"
+        },
+        {
+          "ambiguity_note": "證據直接陳述此需求，未說明想改回來的是溫度、模式或其他設定。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "use",
+          "evidence_ids": [
+            "E008"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR07",
+          "secondary_categories": [
+            "emotion"
+          ],
+          "secondary_levels": [
+            "reflective"
+          ],
+          "status": "needs_review",
+          "text": "就算有自動調整，也能隨時自己改回來"
+        },
+        {
+          "ambiguity_note": "證據陳述自己一直搞不太清楚保養頻率，需求內容（想知道）為推論；未說明想以何種方式得知。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "function",
+          "evidence_ids": [
+            "E009"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR08",
+          "secondary_categories": [],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "能知道保養要多久做一次"
+        },
+        {
+          "ambiguity_note": "證據陳述自己常忘記關冷氣；需求內容（不要忘記或能補救）為推論，描述的是使用者自身行為，已列入 classification_review。",
+          "case_id": "SYN_R3_SMART_AC",
+          "design_category": "use",
+          "evidence_ids": [
+            "E010"
+          ],
+          "experience_level": "behavioral",
+          "importance": null,
+          "need_id": "UR09",
+          "secondary_categories": [],
+          "secondary_levels": [],
+          "status": "needs_review",
+          "text": "出門時不會忘記關冷氣，不必到了外面才想起來"
+        }
+      ],
+      "scope_expansion_requests": [],
+      "status": "proposed",
+      "uncertainties": [
+        "10 筆證據皆為無受訪者編號、無情境編號的單句陳述，無法判斷每項需求是一人或多人所說，也無法判斷頻率；各 UR 只依單句證據建立，不代表所有使用者的看法。",
+        "多數證據陳述的是問題或困擾，而不是直接說出需求；這些 UR 的需求內容由證據合理推論而來，已標為 inferred，並在 r3_text_map 中標示推論的依據，需由人確認推論是否合理。",
+        "UR01 合併 E001 與 E002：兩者皆關於從外面回到家時室內已不悶熱，但 E001 只描述悶熱與等待降溫的困擾，E002 才說出希望先開啟冷氣；已用 sub_aspects 分開記錄各自證據與支持類型。",
+        "UR05 合併 E006 的兩個部分（半夜被冷醒、半夜調溫度麻煩）。兩部分同在夜間睡眠情境、預期結果同為夜間溫度舒適且不必費力，但也可能是可獨立滿足的兩項需求；拆分與否不確定，故先保留為一筆並以 sub_aspects 分列，請研究者確認是否拆分。",
+        "UR06 的證據 E007 是條件句（如果冷氣會記錄在家時間才會擔心），表達的是對假設情境的擔憂；證據中沒有說明使用者目前是否已遇到此情況。",
+        "UR03 的核心判定無法確定：證據只說不知道自動模式為何這樣調，未說明這是否使使用者無法調整或確認溫度設定。",
+        "UR01 與 UR09 都與人在外面時遠端處理冷氣有關，但前者的目的是回家時已涼爽，後者的目的是不要忘記關冷氣，兩者預期結果不同，故未合併。",
+        "本組 UR 數量為 9 筆，略少於約 10 筆的工作量規劃參考；這是依 10 筆單句證據忠實整理的結果，未為接近該數字而拆分或補造需求。",
+        "本組證據中沒有只要求便宜或免費的價格陳述，因此沒有依價格規則排除的候選。",
+        "UR01: status set to needs_review because the agent listed alternative primary classification(s): None/use",
+        "UR04: status set to needs_review because the agent listed alternative primary classification(s): None/use",
+        "UR05: status set to needs_review because the agent listed alternative primary classification(s): visceral/None; None/function",
+        "UR06: status set to needs_review because the agent listed alternative primary classification(s): None/function",
+        "UR07: status set to needs_review because the agent listed alternative primary classification(s): reflective/None; None/emotion",
+        "UR08: status set to needs_review because the agent listed alternative primary classification(s): reflective/None; None/use",
+        "UR09: status set to needs_review because the agent listed alternative primary classification(s): None/function"
+      ],
+      "ur_details": [
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是系統要能在人不在家時開啟冷氣，即產品能做什麼，故取功能；操作方式的部分列為次分類使用。",
+            "experience_level": "使用者要在回家前主動處理家中冷氣，是人採取行動與控制家中設備的需求，屬行為層；E001 的悶熱感受是促成原因，但需求的主軸不在感官刺激本身。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC01"
+            ],
+            "is_core": true,
+            "rationale": "符合 CC01：這項需求關於回家前讓室內降溫（人在外面時就能先開啟冷氣），缺少它，使用者無法自行完成主要任務回家前讓室內降溫。"
+          },
+          "integration_note": "合併 C01 與 C02：核心目的同為回到家時室內已不悶熱，情境同為從外面回家，預期結果同為不必在悶熱屋內等待；E001 與 E002 的差異（困擾描述與希望先開啟）保留於 sub_aspects。",
+          "justification": "E002 直接說出希望在外面時先把家裡的冷氣打開，E001 說出回家時屋內悶熱、要等一段時間才涼，兩者皆顯示使用者希望回家時室內已不悶熱。",
+          "need_id": "UR01",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E002",
+              "kind": "supported",
+              "quote": "我希望在外面的時候就能先把家裡的冷氣打開",
+              "segment": "人在外面時就能先開啟家中冷氣"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "，"
+            },
+            {
+              "basis": "E001 陳述傍晚回到家時屋內很悶熱且要等一段時間才涼，由此推論使用者不希望回家時還要在悶熱的屋內等待。",
+              "basis_evidence_ids": [
+                "E001"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "回到家時不必在悶熱的屋內等待降溫"
+            }
+          ],
+          "sub_aspects": [
+            {
+              "aspect_id": "UR01-A",
+              "evidence_ids": [
+                "E002"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": null,
+                  "basis_evidence_ids": [],
+                  "evidence_id": "E002",
+                  "kind": "supported",
+                  "quote": "我希望在外面的時候就能先把家裡的冷氣打開",
+                  "segment": "人在外面時就能先開啟家中冷氣"
+                }
+              ],
+              "support_type": "direct",
+              "text": "人在外面時就能先開啟家中冷氣"
+            },
+            {
+              "aspect_id": "UR01-B",
+              "evidence_ids": [
+                "E001"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": "E001 陳述傍晚回到家時屋內很悶熱且要等一段時間才涼，由此推論使用者不希望回家時還要在悶熱的屋內等待；證據沒有直接說出這項期望。",
+                  "basis_evidence_ids": [
+                    "E001"
+                  ],
+                  "evidence_id": null,
+                  "kind": "inferred",
+                  "quote": null,
+                  "segment": "回到家時不必在悶熱的屋內等待降溫"
+                }
+              ],
+              "support_type": "inferred",
+              "text": "回到家時不必在悶熱的屋內等待降溫"
+            }
+          ],
+          "support_note": "前半部分（人在外面時先開啟冷氣）為 E002 直接陳述；後半部分（回家時不必在悶熱的屋內等待降溫）由 E001 的悶熱與等待降溫困擾推論，含有推論片段，故整筆 UR 不標為 direct。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是產品要能提供用電量資訊，即產品能做什麼，故取功能。",
+            "experience_level": "需求是使用者為了掌握用電與費用而取得資訊的行為，不是直接的感官刺激，也不是價值或自我認同的評價，故屬行為層。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC02"
+            ],
+            "is_core": true,
+            "rationale": "符合 CC02：這項需求關於掌握冷氣用電，缺少它，使用者就只能等帳單才知道用電，無法自行完成主要任務掌握用電與費用。"
+          },
+          "integration_note": null,
+          "justification": "E003 說出平常看不到冷氣用了多少電、只能等帳單，顯示使用者缺少即時掌握用電的方式。",
+          "need_id": "UR02",
+          "r3_text_map": [
+            {
+              "basis": "E003 陳述平常看不到用電量，由此推論使用者希望平常就能看到。",
+              "basis_evidence_ids": [
+                "E003"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "平常就能看到"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E003",
+              "kind": "supported",
+              "quote": "冷氣用了多少電",
+              "segment": "冷氣用了多少電"
+            },
+            {
+              "basis": "E003 陳述只能等帳單寄來才知道，由此推論使用者不希望只能靠帳單才得知。",
+              "basis_evidence_ids": [
+                "E003"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "，不必等帳單寄來才知道"
+            }
+          ],
+          "support_note": "E003 陳述的是看不到用電量、只能等帳單的現況；想要平常就能看到用電量是由此推論，證據未直接說出這項期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是系統需要說明自己的調整原因，即產品能提供的處理能力，故取功能；使用面向也有可能，已列入 classification_review。",
+            "experience_level": "需求是理解自動模式為何這樣運作，屬認知上的理解與評價，依 SOP 定義偏反思層；行為層也有可能，已列入 classification_review。"
+          },
+          "core_need": {
+            "basis": "undetermined",
+            "criterion_ids": [
+              "CC03"
+            ],
+            "is_core": null,
+            "rationale": "無法判斷是否符合 CC03：證據只說不知道自動模式為何這樣調，沒有說明缺少這項需求時使用者是否就無法自行調整與確認溫度設定。缺少的資訊是不知道原因對調整與確認設定的實際影響。"
+          },
+          "integration_note": null,
+          "justification": "E004 說出自動模式突然變冷而自己不知道原因，顯示使用者對自動調整缺少理解。",
+          "need_id": "UR03",
+          "r3_text_map": [
+            {
+              "basis": "E004 陳述自動模式有時候突然變得很冷、且自己不知道它為什麼這樣調，由此推論使用者希望在這種情況下能知道原因。",
+              "basis_evidence_ids": [
+                "E004"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "自動模式突然把溫度調得很冷時，能知道它為什麼這樣調"
+            }
+          ],
+          "support_note": "E004 陳述自動模式突然變冷且不知道原因；想知道原因是由此推論，證據未直接說出這項期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是產品要能處理家人冷熱感受不同的情況，即產品能做什麼，故取功能；使用面向列為次分類並列入 classification_review。",
+            "experience_level": "需求來自多人共用冷氣時的使用與協調，屬行為層；證據沒有說出個人的價值評價或感官刺激。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則（CC01、CC02、CC03）都不適用：證據沒有說明缺少這項需求時使用者無法完成回家前降溫、掌握用電費用或調整確認溫度設定。"
+          },
+          "integration_note": null,
+          "justification": "E005 說出家人冷熱感受不同並常為溫度意見不合，顯示使用者需要一種能兼顧各人感受的溫度處理。",
+          "need_id": "UR04",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E005",
+              "kind": "supported",
+              "quote": "家裡每個人怕冷怕熱的程度不一樣",
+              "segment": "家中每個人怕冷怕熱的程度不同"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "，"
+            },
+            {
+              "basis": "E005 陳述常為了溫度意見不合，由此推論使用者希望溫度能兼顧家人各自的感受而不再起爭執。",
+              "basis_evidence_ids": [
+                "E005"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "溫度能兼顧各人的感受，不必為了溫度意見不合"
+            }
+          ],
+          "support_note": "E005 陳述家人冷熱感受不同且常為溫度意見不合；溫度能兼顧各人感受是由此推論的需求，證據未直接說出這項期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是夜間的操作方式（不必爬起來調整），故取使用；不被冷醒偏功能，列為次分類並列入 classification_review。",
+            "experience_level": "需求主軸是半夜調整溫度的操作負擔（爬起來調很麻煩），屬行為層；被冷醒是直接身體感受，本能層也有可能，已列入 classification_review。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則都不適用：證據只說調整很麻煩，沒有說明缺少這項需求時使用者無法自行調整與確認溫度設定。"
+          },
+          "integration_note": "合併 C06 與 C07：核心目的同為夜間睡眠時溫度舒適，情境同為半夜睡眠，預期結果同為不被冷醒且不必費力處理；兩部分保留於 sub_aspects。這兩部分也可能可獨立滿足，請研究者確認是否拆分。",
+          "justification": "E006 說出半夜常被冷醒且爬起來調溫度很麻煩，顯示夜間溫度舒適與調整的負擔是使用者實際遇到的困擾。",
+          "need_id": "UR05",
+          "r3_text_map": [
+            {
+              "basis": "E006 陳述睡到半夜常被冷醒，由此推論使用者不希望睡眠被冷醒打斷。",
+              "basis_evidence_ids": [
+                "E006"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "半夜睡眠時不會被冷醒"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "，"
+            },
+            {
+              "basis": "E006 陳述爬起來調溫度很麻煩，由此推論使用者希望半夜調整溫度時不必爬起來。",
+              "basis_evidence_ids": [
+                "E006"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "需要調整溫度時也不必爬起來"
+            }
+          ],
+          "sub_aspects": [
+            {
+              "aspect_id": "UR05-A",
+              "evidence_ids": [
+                "E006"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": "E006 陳述睡到半夜常被冷醒，由此推論使用者不希望睡眠被冷醒打斷。",
+                  "basis_evidence_ids": [
+                    "E006"
+                  ],
+                  "evidence_id": null,
+                  "kind": "inferred",
+                  "quote": null,
+                  "segment": "半夜睡眠時不會被冷醒"
+                }
+              ],
+              "support_type": "inferred",
+              "text": "半夜睡眠時不會被冷醒"
+            },
+            {
+              "aspect_id": "UR05-B",
+              "evidence_ids": [
+                "E006"
+              ],
+              "r3_text_map": [
+                {
+                  "basis": "E006 陳述爬起來調溫度很麻煩，由此推論使用者希望半夜調整溫度時不必爬起來。",
+                  "basis_evidence_ids": [
+                    "E006"
+                  ],
+                  "evidence_id": null,
+                  "kind": "inferred",
+                  "quote": null,
+                  "segment": "需要調整溫度時也不必爬起來"
+                }
+              ],
+              "support_type": "inferred",
+              "text": "需要調整溫度時也不必爬起來"
+            }
+          ],
+          "support_note": "E006 陳述半夜被冷醒、爬起來調溫度很麻煩；兩項需求內容（不被冷醒、不必爬起來調整）皆由此推論，證據未直接說出這些期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "證據陳述的主軸是擔心這個心理狀態，需求為安心感，故取情感；資料處理能力列為次分類並列入 classification_review。",
+            "experience_level": "需求涉及對資料用途的擔憂與心理安定，依 SOP 定義屬反思層（心理安定與價值相關）。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則都不適用：證據沒有說明缺少這項需求時使用者無法完成回家前降溫、掌握用電費用或調整確認溫度設定。此判定只依準則，不代表這項心理安定需求不重要。"
+          },
+          "integration_note": null,
+          "justification": "E007 說出若冷氣記錄在家時間會擔心資料被拿去做別的用途，顯示使用者有隱私相關的心理安定需求。",
+          "need_id": "UR06",
+          "r3_text_map": [
+            {
+              "basis": "E007 陳述如果冷氣會記錄在家的時間，使用者會擔心這些資料被拿去做別的用途，由此推論使用者希望不必有這種擔心。",
+              "basis_evidence_ids": [
+                "E007"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "不必擔心記錄在家時間的資料被拿去做別的用途"
+            }
+          ],
+          "support_note": "E007 直接陳述的是在假設冷氣記錄在家時間的情況下會擔心資料被拿去做別的用途；需求內容（不必擔心）由此擔憂推論。證據是條件句，未說明使用者目前是否已遇到此情況。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是自動調整之後的操作與控制方式，故取使用；情感列為次分類並列入 classification_review。",
+            "experience_level": "需求是使用者要能隨時自己改設定，是控制與執行操作，屬行為層；掌控感的心理面向證據沒有直接陳述，反思層列入 classification_review。"
+          },
+          "core_need": {
+            "basis": "registered_criterion",
+            "criterion_ids": [
+              "CC03"
+            ],
+            "is_core": true,
+            "rationale": "符合 CC03：這項需求關於調整溫度設定（自動調整後仍可自己改回來），缺少它，使用者無法自行完成主要任務調整與確認溫度設定。"
+          },
+          "integration_note": null,
+          "justification": "E008 直接說出就算有自動調整，仍想隨時可以自己改回來，顯示使用者要保有對溫度設定的自主控制。",
+          "need_id": "UR07",
+          "r3_text_map": [
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E008",
+              "kind": "supported",
+              "quote": "就算有自動調整",
+              "segment": "就算有自動調整"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": null,
+              "kind": "connective",
+              "quote": null,
+              "segment": "，"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E008",
+              "kind": "supported",
+              "quote": "我還是想隨時可以自己改回來",
+              "segment": "也能隨時自己改回來"
+            }
+          ],
+          "support_note": "E008 直接陳述使用者想隨時可以自己改回來。",
+          "support_type": "direct"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是產品要能提供保養頻率資訊，即產品能做什麼，故取功能；使用面向已列入 classification_review。",
+            "experience_level": "需求與執行保養這項實際行動有關，屬行為層；不清楚頻率是認知缺口，反思層列入 classification_review。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則都不適用：保養頻率不屬於回家前降溫、掌握用電費用或調整確認溫度設定這三項主要任務。"
+          },
+          "integration_note": null,
+          "justification": "E009 說出自己一直搞不太清楚保養要多久做一次，顯示使用者缺少保養頻率的資訊。",
+          "need_id": "UR08",
+          "r3_text_map": [
+            {
+              "basis": "E009 陳述自己一直搞不太清楚，由此推論使用者希望能知道。",
+              "basis_evidence_ids": [
+                "E009"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "能知道"
+            },
+            {
+              "basis": null,
+              "basis_evidence_ids": [],
+              "evidence_id": "E009",
+              "kind": "supported",
+              "quote": "保養要多久做一次",
+              "segment": "保養要多久做一次"
+            }
+          ],
+          "support_note": "E009 陳述自己一直搞不太清楚保養要多久做一次；想知道保養頻率是由此推論，證據未直接說出這項期望。",
+          "support_type": "inferred"
+        },
+        {
+          "classification_rationale": {
+            "design_category": "需求關注的是出門流程中的操作與提醒，偏使用；因為描述的是使用者自身行為，功能面向也有可能，已列入 classification_review。",
+            "experience_level": "需求與出門時的行動（關冷氣）與使用者自身的遺忘行為有關，屬行為層。"
+          },
+          "core_need": {
+            "basis": "not_core",
+            "criterion_ids": [],
+            "is_core": false,
+            "rationale": "三項登錄準則都不適用：證據沒有說明缺少這項需求時使用者無法完成回家前降溫、掌握用電費用或調整確認溫度設定。"
+          },
+          "integration_note": null,
+          "justification": "E010 說出出門時常忘記關冷氣、到了外面才想起來，顯示使用者在離家時需要不被遺忘的冷氣處理。",
+          "need_id": "UR09",
+          "r3_text_map": [
+            {
+              "basis": "E010 陳述出門時常忘記關冷氣、到了外面才想起來，由此推論使用者希望出門時不會忘記，也不必到了外面才想起來。",
+              "basis_evidence_ids": [
+                "E010"
+              ],
+              "evidence_id": null,
+              "kind": "inferred",
+              "quote": null,
+              "segment": "出門時不會忘記關冷氣，不必到了外面才想起來"
+            }
+          ],
+          "support_note": "E010 陳述自己常忘記關冷氣、到外面才想起來；不要忘記關冷氣是由此推論的需求。證據沒有說明使用者希望以什麼方式避免，也沒有說出是否擔心浪費電。",
+          "support_type": "inferred"
+        }
+      ]
+    },
+    "issues": [
+      {
+        "issue_key": "stage1:R3_CORE_UNDETERMINED:UR03",
+        "code": "R3_CORE_UNDETERMINED",
+        "subject": "UR03",
+        "message": "[R06-CORE-UNDETERMINED R3-CANDIDATE-RULES-v3 candidate] UR03: whether this is a core need cannot be determined (無法判斷是否符合 CC03：證據只說不知道自動模式為何這樣調，沒有說明缺少這項需求時使用者是否就無法自行調整與確認溫度設定。缺少的資訊是不知道原因對調整與確認設定的實際影響。); it is treated as core until clarified (pause and clarify; frequency and k never decide it)",
+        "evidence_ids": [],
+        "source": "shared_validation"
+      },
+      {
+        "issue_key": "stage1:OTHER:UR03",
+        "code": "OTHER",
+        "subject": "UR03",
+        "message": "引擎發現 R3_CORE_UNDETERMINED：UR03 是否為核心需求無法判定（E004 只說不知道自動模式為何這樣調，沒有說明缺少這項需求時使用者是否就無法調整與確認溫度設定）。此判定依規則先視為核心，需暫停並請研究者釐清；不得以頻率或重要度決定。這是引擎的事實，需要修訂或人工澄清，並非可以忽略的備註。",
+        "evidence_ids": [
+          "E004"
+        ],
+        "source": "self_check"
+      },
+      {
+        "issue_key": "stage1:CLASSIFICATION_DOUBT:UR03",
+        "code": "CLASSIFICATION_DOUBT",
+        "subject": "UR03",
+        "message": "UR03 的經驗層主分類取反思層，理由是需求屬認知上的理解與評價；但 E004 只陳述自動模式突然變冷、自己不知道原因，沒有任何評價或價值判斷的內容。UR08 同樣是想知道資訊的認知缺口（E009），卻取行為層，兩筆需求對同類型的缺口處理方式不一致，分類理由未說明差異。",
+        "evidence_ids": [
+          "E004",
+          "E009"
+        ],
+        "source": "self_check"
+      },
+      {
+        "issue_key": "stage1:COMPOUND_NEED:UR05",
+        "code": "COMPOUND_NEED",
+        "subject": "UR05",
+        "message": "UR05 合併 C06（半夜不被冷醒）與 C07（半夜調溫度不必爬起來）。兩部分預期結果不同：一個是夜間不受冷干擾，另一個是調整溫度時免去起身的負擔；一個設計回應可以只滿足其中一項，兩部分可獨立回應與評估。僅以同一句證據、同一情境合併，核心目的並不相同，合併後一筆需求之下無法分別評估兩個部分。agent 自己也標示拆分與否不確定，需研究者決定。",
+        "evidence_ids": [
+          "E006"
+        ],
+        "source": "self_check"
+      },
+      {
+        "issue_key": "stage1:EVIDENCE_DOES_NOT_SUPPORT:UR06",
+        "code": "EVIDENCE_DOES_NOT_SUPPORT",
+        "subject": "UR06",
+        "message": "UR06 的 ambiguity_note 稱此為低頻需求，但 10 筆證據沒有受訪者編號與情境編號，無法判斷頻率（uncertainties 也這樣寫），E007 本身沒有任何頻率資訊。低頻的說法沒有證據支持，且與同一份輸出的不確定性說明互相矛盾；保留此需求的理由應只依其為心理安定相關的需求，不應依頻率描述。",
+        "evidence_ids": [
+          "E007"
+        ],
+        "source": "self_check"
+      }
+    ],
+    "revision_scope": {
+      "stage": "stage1",
+      "base_ref": {
+        "key": "stage1/needs",
+        "version": 1
+      },
+      "issue_keys": [
+        "stage1:CLASSIFICATION_DOUBT:UR03",
+        "stage1:COMPOUND_NEED:UR05",
+        "stage1:EVIDENCE_DOES_NOT_SUPPORT:UR06",
+        "stage1:OTHER:UR03",
+        "stage1:R3_CORE_UNDETERMINED:UR03"
+      ],
+      "allowed_items": [
+        "UR03",
+        "UR05",
+        "UR06"
+      ],
+      "dependent_items": [],
+      "rule": "R04-SCOPE / R04-DEPENDENCY (R3-CANDIDATE-RULES-v3, candidate)"
+    }
+  },
+  "inputs_hash": "77dc3bb5b69ddddc60630fed18553d905efe4993e631e8f13e1481147bb27da0",
+  "output_path": "/Users/adat/SMPF-MAS-v1/runs/SYN_R3_SMART_AC/A/RUN-20261212T075632-ea38cf/agent_tasks/single_llm__self_revise_needs__a1__77dc3bb5/output.json",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string"
+      },
+      "uncertainties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "evidence_contradiction",
+                "interpretation_dispute",
+                "source_disagreement",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "description",
+            "evidence_ids",
+            "subjects"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "status": {
+        "enum": [
+          "proposed",
+          "needs_review",
+          "abstain"
+        ]
+      },
+      "needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "case_id",
+            "need_id",
+            "text",
+            "experience_level",
+            "design_category",
+            "evidence_ids",
+            "status"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "need_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "experience_level": {
+              "type": "string",
+              "enum": [
+                "visceral",
+                "behavioral",
+                "reflective"
+              ]
+            },
+            "design_category": {
+              "type": "string",
+              "enum": [
+                "form",
+                "function",
+                "use",
+                "emotion"
+              ]
+            },
+            "secondary_levels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "visceral",
+                  "behavioral",
+                  "reflective"
+                ]
+              }
+            },
+            "secondary_categories": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "form",
+                  "function",
+                  "use",
+                  "emotion"
+                ]
+              }
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "importance": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ambiguity_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "approved",
+                "needs_review",
+                "abstain"
+              ]
+            }
+          }
+        }
+      },
+      "dedup_review": {
+        "type": "object",
+        "properties": {
+          "performed": {
+            "type": "boolean"
+          },
+          "merges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "into": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "into",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "performed",
+          "merges",
+          "splits",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "classification_review": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "experience_level": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "visceral",
+                          "behavioral",
+                          "reflective"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "design_category": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "form",
+                          "function",
+                          "use",
+                          "emotion"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "experience_level",
+                  "design_category",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "need_id",
+            "alternatives"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "candidate_needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "candidate_id",
+            "text",
+            "evidence_ids",
+            "disposition",
+            "formal_need_ids",
+            "reason"
+          ],
+          "properties": {
+            "candidate_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "disposition": {
+              "enum": [
+                "kept",
+                "merged",
+                "split",
+                "not_carried",
+                "out_of_scope"
+              ]
+            },
+            "formal_need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ur_details": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "need_id",
+            "support_type",
+            "support_note",
+            "integration_note",
+            "core_need",
+            "r3_text_map",
+            "classification_rationale",
+            "justification"
+          ],
+          "properties": {
+            "need_id": {
+              "type": "string"
+            },
+            "support_type": {
+              "enum": [
+                "direct",
+                "inferred",
+                "insufficient"
+              ]
+            },
+            "support_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "integration_note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sub_aspects": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "aspect_id",
+                  "text",
+                  "support_type",
+                  "evidence_ids",
+                  "r3_text_map"
+                ],
+                "properties": {
+                  "aspect_id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "support_type": {
+                    "enum": [
+                      "direct",
+                      "inferred",
+                      "insufficient"
+                    ]
+                  },
+                  "evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "r3_text_map": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "segment",
+                        "kind",
+                        "evidence_id",
+                        "quote",
+                        "basis",
+                        "basis_evidence_ids"
+                      ],
+                      "properties": {
+                        "segment": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "supported",
+                            "inferred",
+                            "connective",
+                            "design_inference"
+                          ]
+                        },
+                        "evidence_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "quote": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "basis": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "basis_evidence_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "classification_rationale": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "experience_level",
+                "design_category"
+              ],
+              "properties": {
+                "experience_level": {
+                  "type": "string"
+                },
+                "design_category": {
+                  "type": "string"
+                }
+              }
+            },
+            "justification": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "core_need": {
+              "type": "object",
+              "properties": {
+                "is_core": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "basis": {
+                  "enum": [
+                    "research_goal",
+                    "evidence_indispensable",
+                    "task_or_support_fails",
+                    "registered_criterion",
+                    "not_core",
+                    "undetermined",
+                    "registered_criterion_clarified"
+                  ]
+                },
+                "criterion_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "rationale": {
+                  "type": "string"
+                },
+                "clarification_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "is_core",
+                "basis",
+                "rationale"
+              ],
+              "additionalProperties": false
+            },
+            "r3_text_map": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "segment",
+                  "kind",
+                  "evidence_id",
+                  "quote",
+                  "basis",
+                  "basis_evidence_ids"
+                ],
+                "properties": {
+                  "segment": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "supported",
+                      "inferred",
+                      "connective",
+                      "design_inference"
+                    ]
+                  },
+                  "evidence_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "quote": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "basis": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "basis_evidence_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "limit_note": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "evidence_audit": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_id",
+            "status",
+            "need_ids",
+            "reason",
+            "psychological_support_signal"
+          ],
+          "properties": {
+            "evidence_id": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "generates_new_ur",
+                "supports_existing_ur",
+                "context_only",
+                "out_of_scope",
+                "needs_human_review"
+              ]
+            },
+            "need_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "psychological_support_signal": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "evidence_links": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "target_id": {
+              "type": "string"
+            },
+            "evidence_id": {
+              "type": "string"
+            },
+            "role": {
+              "enum": [
+                "direct_support",
+                "indirect_support",
+                "counterevidence",
+                "context",
+                "uncertain"
+              ]
+            },
+            "rationale": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "target_id",
+            "evidence_id",
+            "role",
+            "rationale"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "scope_expansion_requests": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "dependency_impact": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item_id",
+            "reason",
+            "dependency_impact"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "revision_log": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "issue_key": {
+              "type": "string"
+            },
+            "applied": {
+              "type": "boolean"
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue_key",
+            "applied",
+            "note"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "_meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subagent": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "case_id",
+      "uncertainties",
+      "conflicts",
+      "status",
+      "needs",
+      "dedup_review",
+      "classification_review",
+      "candidate_needs",
+      "ur_details",
+      "limit_note",
+      "evidence_audit",
+      "evidence_links",
+      "scope_expansion_requests",
+      "revision_log"
+    ],
+    "additionalProperties": false
+  },
+  "handbook_rules": "v0.10.8+R-v0.10.10+R3+GOV1+GOV2+GOV3+IND1"
+}
