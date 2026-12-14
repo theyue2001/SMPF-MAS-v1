@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.31.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.32.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -398,6 +398,11 @@ ENGINE_VERSION = "0.31.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # and B1's G2 / G3, packet rules +IND1 (workload planning targets about 10 URs / 20 DRs, not
                           # limits), launcher OS-temp scrub for the sequential workflow (T16 simultaneous execution
                           # stays not accepted). Runs without the option are unchanged.
+                          # 0.32.0 R5 common structured input (researcher's decision 2026-12-14; no formula, rule,
+                          # weight, ranking or agent-authority change): optional `background_scope.case_background`
+                          # (field names + verbatim text of the research team's form) is read by the context analysis
+                          # of A and B1 alike as context only, never as evidence; it enters the input hash only when
+                          # registered, so cases without it keep their hash.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

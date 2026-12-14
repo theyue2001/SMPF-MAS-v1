@@ -210,11 +210,18 @@ class ContextAnalyst(Agent):
         uncertainties, conflicts, risks, summaries = [], [], [], {}
         result = None
         if usable:
-            result = self.invoke("context_analysis", self.KEY,
-                                 {"case_title": meta.get("title"), "contexts": contexts,
-                                  "context_groups": [{"context_id": cid, "evidence_ids": [e["evidence_id"] for e in items]}
-                                                     for cid, items in sorted(groups.items())],
-                                  "evidence": [slim_evidence(e) for e in usable]}, attempt, notes or [])
+            inputs = {"case_title": meta.get("title"), "contexts": contexts,
+                      "context_groups": [{"context_id": cid, "evidence_ids": [e["evidence_id"] for e in items]}
+                                         for cid, items in sorted(groups.items())],
+                      "evidence": [slim_evidence(e) for e in usable]}
+            bg = self.mem.get("input/case_background")
+            if bg:  # 0.32.0 (R5): the same field names and verbatim text for A and B1; context only, never evidence
+                inputs["case_background"] = {
+                    "fields": bg["fields"],
+                    "use": "Research-team background for understanding the situation only. It is NOT evidence: it has "
+                           "no Evidence ID and must never be cited as support for a need, a design requirement or a "
+                           "rating. Evidence is the interview answers listed under 'evidence'."}
+            result = self.invoke("context_analysis", self.KEY, inputs, attempt, notes or [])
             if isinstance(result.payload, dict):
                 u, c = self._envelope_lists(result.payload, result.provenance)
                 uncertainties += u

@@ -41,6 +41,11 @@ class CaseInput:
     # for A and B1; [] = none registered (then the field stays out of the input hash, so earlier cases keep theirs).
     # C-1b user-confirmed in RD-R3-CONFIRM-20261201.
     core_need_criteria: list = field(default_factory=list)
+    # engine 0.32.0 (R5 common structured input, researcher's decision of 2026-12-14): the research team's case
+    # background, extracted once from the original form (research purpose, subjects, method, execution), the same
+    # field names and verbatim text for A and B1. Context for understanding the situation only, never evidence;
+    # {} = none registered (then the field stays out of the input hash, so earlier cases keep theirs).
+    case_background: dict = field(default_factory=dict)
 
     def input_payload(self) -> dict:
         d = asdict(self)
@@ -48,6 +53,8 @@ class CaseInput:
             d.pop(k)
         if not d.get("core_need_criteria"):
             d.pop("core_need_criteria", None)
+        if not d.get("case_background"):
+            d.pop("case_background", None)
         return d
 
     @property
@@ -169,8 +176,9 @@ def load_bundle(path: Path, descriptor_registry=None) -> CaseInput:
     except cd.DescriptorCorrectionError as exc:
         raise CaseLoadError(f"{path}: descriptor correction refused: {exc}") from exc
     criteria = core_need_criteria((bundle.get("background_scope") or {}).get("core_need_criteria"), path)
+    background = case_background((bundle.get("background_scope") or {}).get("case_background"), path)
     return CaseInput(case_id=case_id, case_type="synthetic" if synthetic else "real",
-                     title=title, core_need_criteria=criteria,
+                     title=title, core_need_criteria=criteria, case_background=background,
                      source_format="bundle", source_path=str(path), evidence=items,
                      contexts=contexts,
                      need_clues=list(bundle.get("pain_points_need_clues", [])),
@@ -193,6 +201,37 @@ def core_need_criteria(raw, path) -> list:
         seen.add(cid)
         out.append(dict(c))
     return out
+
+
+CASE_BACKGROUND_SCHEMA = "smpf-case-background/1"
+
+
+def case_background(raw, path) -> dict:
+    """Engine 0.32.0 (R5): `background_scope.case_background` = {schema, use, source, fields:[{field_name, text}]},
+    extracted once from the research team's form and registered in the bundle, so that A and B1 read the same field
+    names and the same verbatim text. `use` must say it is context only (never evidence). Absent = none registered."""
+    if raw is None:
+        return {}
+    bad = lambda why: CaseLoadError(f"{path}: background_scope.case_background {why}")  # noqa: E731
+    if not isinstance(raw, dict) or raw.get("schema") != CASE_BACKGROUND_SCHEMA:
+        raise bad(f"must be an object with schema {CASE_BACKGROUND_SCHEMA}")
+    if raw.get("use") != "context_only_not_evidence":
+        raise bad("use must be 'context_only_not_evidence'")
+    src = raw.get("source")
+    if not isinstance(src, dict) or not str(src.get("file_sha256") or "").strip():
+        raise bad("needs source.file_sha256 (the original form file)")
+    fields = raw.get("fields")
+    if not isinstance(fields, list) or not fields:
+        raise bad("needs a non-empty fields list")
+    seen = set()
+    for i, f in enumerate(fields):
+        name = f.get("field_name") if isinstance(f, dict) else None
+        text = f.get("text") if isinstance(f, dict) else None
+        if not isinstance(name, str) or not name.strip() or not isinstance(text, str) or not text.strip() \
+                or name in seen or set(f) != {"field_name", "text"}:
+            raise bad(f"fields[{i}] needs a unique field_name and a non-empty text, and nothing else")
+        seen.add(name)
+    return dict(raw)
 
 
 def load_case(path) -> CaseInput:

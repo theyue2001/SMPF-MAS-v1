@@ -274,6 +274,8 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
     intake.put("input/need_clues", case.need_clues)
     if case.core_need_criteria:  # 0.21.0 (C-1b): only a case with a registration gets the entry
         intake.put("input/core_need_criteria", case.core_need_criteria)
+    if case.case_background:  # 0.32.0 (R5): the common structured background, context only, A and B1 alike
+        intake.put("input/case_background", case.case_background)
     intake.put("input/importance_records", case.importance_records)
     intake.put("input/proposed_weights", case.proposed_weights)
     # engine 0.20.0 (R3 B8): R3 runs store the live package rules, earlier rule sets the pinned v0.10 copy
@@ -285,6 +287,11 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
                        "supplementary_retrieval_enabled": condition_id != "B2",
                        "scoring_sha256": scoring.PINNED_SHA256, "load_notes": case.load_notes,
                        "ranking_policy": ranking_policy.describe(cfg), "run_control": control_info,
+                       **({"case_background": {"schema": case.case_background["schema"],
+                                               "field_names": [f["field_name"] for f in case.case_background["fields"]],
+                                               "fields_sha256": sha256_obj(case.case_background["fields"]),
+                                               "source_file_sha256": case.case_background["source"]["file_sha256"]}}
+                          if case.case_background else {}),
                        **({"csi_rules": cfg["csi_rules"], "csi_form_synthesis_evidence": len(synth),
                            "ur_limit_policy": cfg.get("ur_limit_policy"),
                            "ur_limit_policy_decision_id": cfg.get("ur_limit_policy_decision_id")}

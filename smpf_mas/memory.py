@@ -103,7 +103,8 @@ class CaseIsolationError(RuntimeError):
 # ablatable cross-stage lookup; "write" = namespaces the actor may create.
 ACL: dict[str, dict[str, tuple[str, ...]]] = {
     "system_intake": {"read": ("input/",), "write": ("input/", "rules/"), "retrieve": ()},
-    "context_analyst": {"read": ("input/evidence", "input/contexts", "input/case_meta", "rules/"),
+    "context_analyst": {"read": ("input/evidence", "input/contexts", "input/case_meta", "rules/",
+                                 "input/case_background"),  # 0.32.0 (R5): common context, not evidence
                         "write": ("stage1/context_analysis",), "retrieve": ()},
     "need_structurer": {"read": ("input/evidence", "input/contexts", "input/need_clues", "input/case_meta",
                                  "input/core_need_criteria",  # 0.21.0 (C-1b)
