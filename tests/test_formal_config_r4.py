@@ -19,6 +19,7 @@ PREP = ROOT / "docs" / "formal_prep_20261209"
 R4 = ROOT / "docs" / "formal_prep_20261214" / "experiment_config_FORMAL_INPATIENT_SUPPORT_01_R4_READY_TO_SIGN.json"
 READY = PREP / "ready_to_sign" / "experiment_config_FORMAL_INPATIENT_SUPPORT_01_READY_TO_SIGN.json"
 SIGNED_R3 = PREP / "signed" / "experiment_config_FORMAL_INPATIENT_SUPPORT_01_SIGNED_20261209.json"
+SIGNED_R4 = ROOT / "docs" / "formal_prep_20261214" / "signed" / "experiment_config_FORMAL_INPATIENT_SUPPORT_01_R4_SIGNED_20261214.json"
 
 
 def load(p):
@@ -49,6 +50,18 @@ class R4Proposal(unittest.TestCase):
         rep = chk.check(load(SIGNED_R3))
         self.assertTrue(rep["currently_signed"])
         self.assertFalse(rep["checks"]["registered_rating_policy"]["ok"])
+
+    def test_signed_r4_differs_from_the_proposal_only_in_the_four_signing_keys(self):
+        """RD-R3-FORMAL-START-R4-20261214: the transcribed signed copy changes nothing but the signing fields."""
+        rep = chk.check(load(SIGNED_R4), base=load(R4))
+        self.assertTrue(rep["ok"], rep)
+        self.assertTrue(rep["currently_signed"])
+        self.assertEqual(rep["differs_from_base"], ["evaluation_mode", "formal_evaluation", "frozen", "technical_freeze"])
+        cfg = load(SIGNED_R4)
+        self.assertEqual(cfg["technical_freeze"]["decision_id"], "RD-R3-FORMAL-START-R4-20261214")
+        self.assertEqual(cfg["technical_freeze"]["approved_at"], "2026-12-14")
+        self.assertEqual(cfg["rating_release_policy"], load(R4)["rating_release_policy"])
+        self.assertEqual(cfg["config_id"], "SMPF-FORMAL_INPATIENT_SUPPORT_01-v2")
 
     def test_the_check_refuses_a_wrong_policy(self):
         base = load(R4)
