@@ -88,7 +88,18 @@ python -m smpf_mas consensus-import <run_dir> <X02A或X04A.json> --imported-by <
 | `disagreement_policy` | `{status:"NOT_DEFINED", criteria:null}`，除非研究者核准門檻（見 §6）。網站不得自訂分歧門檻 |
 | `approval` | **網站不做核准**：送 `{status:"not_approved", approved_by:null, approved_at:null, approval_ref:null}` 即可。研究者匯入時，引擎依匯入紀錄蓋章：`approved_by`＝匯入者、`approved_at`＝匯入時間、`approval_ref`＝政策核准編號。若檔案自帶 `status:"approved"`，則 `approved_by`、`approved_at` 必填（V-36） |
 | `contains_simulated` | 真實資料一律 `false`；FORMAL run 拒收 `true`（V-06） |
-| `presentation` | 呈現紀錄（工作階段、順序種子）；FORMAL 必填（V-23）；兩個條件的呈現順序由網站隨機，紀錄在此 |
+| `presentation` | 呈現紀錄（工作階段、順序種子），FORMAL 必填（V-23）。全組共用順序時可沿用 `position_in_session`。逐人輪替時用 `rater_positions`，例如 `{"P01":1,"P02":2}`。每個值是本檔條件在該人的第幾份，須為 1 或 2，代碼須與應評名單完全相同。兩種欄位擇一。 |
+
+Google 表單路徑由研究者保存逐人指派順序。轉檔時將順序表存成 UTF-8 CSV，以 `--plan 順序.csv` 傳入。每位受測者一列，兩欄如下（僅示意，請填實際指派）。
+
+```csv
+評分者代碼,先做
+P01,X
+P02,Y
+```
+
+預設 X 對應單一 LLM（A），Y 對應多代理系統（B1）。若本批次的對照相反，加 `--a-label Y`。
+轉檔程式會把順序寫入送給引擎的兩份彙整檔。Google 表單的提交時間僅供對照，與指派順序不同時列入核對報告。
 
 ### 5.2 每筆紀錄
 

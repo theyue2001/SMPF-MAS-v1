@@ -265,6 +265,12 @@ def validate_aggregate_response(step: int, pending: dict, pending_sha: str, resp
     if ap["status"] == "approved" and not (ap["approved_by"] and ap["approved_at"]):
         out.append("V-36: an approval block with status approved must name approved_by and approved_at (or send "
                    "status not_approved with null fields - the researcher's import is the approval)")
+    pres = resp.get("presentation")
+    if pres is not None and "rater_positions" in pres:
+        if "position_in_session" in pres:
+            out.append("V-23: presentation must provide either a shared position or rater_positions")
+        if set(pres["rater_positions"]) != set(ag["rater_codes"]):
+            out.append("V-23: presentation.rater_positions must cover exactly the registered rater codes")
     if run_mode == "FORMAL":
         if resp["contains_simulated"]:
             out.append("V-06: a FORMAL run refuses simulated or synthetic ratings")
@@ -272,7 +278,6 @@ def validate_aggregate_response(step: int, pending: dict, pending_sha: str, resp
             if meth.endswith("-draft") or meth.startswith("PENDING-"):
                 out.append(f"V-06: {label} item hash method {meth} is not frozen (RG04); a FORMAL import is refused")
                 break
-        pres = resp.get("presentation")
         if not pres:
             out.append("V-23: FORMAL needs the presentation record (DEC-11)")
         elif sorted(pres["item_order"]) != sorted(it[spec["id"]] for it in pending["items"]):
