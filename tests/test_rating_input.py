@@ -283,6 +283,22 @@ class IndependentFlows(V2Flows):
         self.assertEqual(imp["website_approval_block"]["status"], "not_approved")  # the file's own block is kept as received
         b1.ctx.memory.close()
 
+    def test_consensus_status_counts_approved_independent_records_as_usable(self):
+        import contextlib
+        import io
+        import types
+        from smpf_mas import cli
+        b1, folder, _ = self.waiting_b1()
+        doc = self.sim(b1, 5)
+        self.do_import(b1, doc)
+        run_dir = str(b1.run_dir)
+        b1.ctx.memory.close()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cli.cmd_consensus_status(types.SimpleNamespace(run_dir=run_dir))
+        imp = json.loads(buf.getvalue())["imports"][-1]
+        self.assertEqual((imp["confirmed"], imp["waiting"]), (len(doc["records"]), 0))
+
     def test_import_needs_a_named_importer_and_a_half_filled_approval_is_refused(self):
         b1, folder, _ = self.waiting_b1()
         doc = self.sim(b1, 5)

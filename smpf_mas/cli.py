@@ -733,8 +733,8 @@ def cmd_consensus_status(args):
                             {"items": len(e["items_index"])} for e in exp["exports"]],
                 "imports": [{k: i[k] for k in ("exchange_id", "step", "file_sha256", "imported_at", "imported_by",
                                                "contains_simulated", "rater_group_id")} |
-                            {"confirmed": sum(1 for r in i["records"] if r["rating_status"] == "confirmed"),
-                             "waiting": sum(1 for r in i["records"] if r["rating_status"] != "confirmed"),
+                            {"confirmed": sum(1 for r in i["records"] if consensus.is_usable(r)),
+                             "waiting": sum(1 for r in i["records"] if not consensus.is_usable(r)),
                              "responds_to": i["responds_to"]["exchange_id"]} for i in imps]})
     finally:
         run.ctx.memory.close()
