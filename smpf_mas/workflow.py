@@ -1050,6 +1050,9 @@ class MASRun:
         from . import r3_gov_flow
         if r3_gov_flow.applies(self, gate):  # engine 0.26.0 (C-8): the gate's version history
             r3_gov_flow.record_check(self, st, gate, report, qc)
+        from . import r3_b1_general
+        if r3_b1_general.applies(self, gate):  # engine 0.38.0 (B1-GEN1): general findings are revised, else carried forward
+            report = r3_b1_general.route(self, st, gate, report, qc)
         decision = report["decision"]
         self._l1_audit(qc, gate, st, report)
         if decision == "pass":

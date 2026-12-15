@@ -38,7 +38,8 @@ def issue_ledger(view) -> dict:
                     seen[(i["code"], i["subject"])] = i
         resolved = [{"code": c, "subject": s} for (c, s) in sorted(seen) if (c, s) not in final_keys]
         counts = {"unresolved": 0, "approved_exception": 0, "informational": 0}
-        state = {"open": "unresolved", "waived_by_human": "approved_exception", "informational": "informational"}
+        state = {"open": "unresolved", "waived_by_human": "approved_exception", "informational": "informational",
+                 "carried_forward": "unresolved"}  # 0.38.0 B1-GEN1: a carried limitation is still unresolved
         for i in last["issues"]:
             counts[state[i["resolution"]]] += 1
         exc = [{"code": i["code"], "subject": i["subject"], "message": i["message"][:300]}

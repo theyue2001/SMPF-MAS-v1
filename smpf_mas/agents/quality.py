@@ -1144,7 +1144,8 @@ class QualityChecker(Agent):
 
     def _csi_summary(self, gate: str, attempt: int, issues: list, input_refs: dict | None = None) -> dict:
         """P0-7 issue states and P0-8 re-check ledger (presentation and audit; the gate decision is unchanged)."""
-        state = {"open": "unresolved", "waived_by_human": "approved_exception", "informational": "informational"}
+        state = {"open": "unresolved", "waived_by_human": "approved_exception", "informational": "informational",
+                 "carried_forward": "unresolved"}  # 0.38.0 B1-GEN1: a carried limitation is still unresolved
         counts = {"unresolved": 0, "approved_exception": 0, "informational": 0}
         for i in issues:
             counts[state[i["resolution"]]] += 1
@@ -1179,7 +1180,8 @@ class QualityChecker(Agent):
         last = max(reqs, key=lambda r: (r.get("created_at") or "", r["request_id"]))
         dec = next((d for d in reversed(self.mem.get("human/decisions") or [])
                     if d.get("request_id") == last["request_id"]), {})
-        state = {"open": "still_open", "waived_by_human": "approved_exception", "informational": "informational"}
+        state = {"open": "still_open", "waived_by_human": "approved_exception", "informational": "informational",
+                 "carried_forward": "carried_forward"}
         items = []
         for i in last.get("issues") or []:
             cur = now_ids.get(i["issue_id"])

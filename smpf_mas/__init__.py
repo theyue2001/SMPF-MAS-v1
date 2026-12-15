@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.37.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.38.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -438,6 +438,14 @@ ENGINE_VERSION = "0.37.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # output says a review passed or the product is safety-verified. New append-only CORRECTION
                           # records (`safety-review-invalidate`) mark an earlier review record invalid without rewriting
                           # it. Formulas, scales, weights, check items, thresholds, caps and revision counts unchanged.
+                          # 0.38.0 (researcher's instruction of 2026-12-15, DEVELOPMENT, B1 only, opt-in
+                          # `r3_b1_general_routing: "B1-GEN1"`): general semantic-QC findings (compound need, duplicate
+                          # meaning, solution as need, vague requirement, classification doubt, OTHER in v3) and candidates
+                          # left out by the shared UR cap are returned to the domain agent within the existing C-8 budget;
+                          # when that budget stops the revision they are carried forward as unresolved limitations
+                          # (resolution `carried_forward`, never accepted by a person) instead of opening a person's
+                          # request. Evidence-fidelity, core, safety, non-waivable issues, agent flags and conflicts keep
+                          # their severity. Budgets, rounds, check items, thresholds, formulas, caps, roles, gates unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

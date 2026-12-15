@@ -130,6 +130,8 @@ def build_package(report: dict, qc_records: list[dict] | None, prior_decisions: 
             excluded["informational"].append(i["issue_id"])
         elif res == "waived_by_human":
             excluded["approved_exception"].append(i["issue_id"])
+        elif res == "carried_forward":  # 0.38.0 B1-GEN1: an unresolved limitation, never "resolved"
+            excluded.setdefault("carried_forward", []).append(i["issue_id"])
         elif res != "open":
             excluded["resolved"].append(i["issue_id"])
         else:
