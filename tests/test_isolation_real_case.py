@@ -596,7 +596,7 @@ class Regression(unittest.TestCase):
             if a.get("approval_id") == "APR-DEV-AC-20261215-01":
                 # 0.33.0: the ONE researcher-instructed DEVELOPMENT release (RD-R3-DEV3-AC-RA2-20261215): a single
                 # condition (A), explicitly not formal, for the AI smart air-conditioner development case only.
-                self.assertEqual(a["case_id"], "DEV3_AC_INTERVIEW8_ZIP20261120")
+                self.assertEqual(a["case_id"], "DEV3_AC_INTERVIEW8_ZIPR2")
                 self.assertEqual(a["scope"]["evaluation_mode"], "DEVELOPMENT")
                 self.assertIs(a["scope"]["not_formal"], True)
                 self.assertEqual(a["scope"]["conditions"], ["A"])
