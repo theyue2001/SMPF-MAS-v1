@@ -770,6 +770,10 @@ def release(condition: str, state: dict, reviews: list, config: dict | None, sim
         elif calc_verified is False:
             analysis = "blocked"
             reasons.append("independent calculation verification failed")
+        elif state.get("a_isolated"):  # engine 0.34.0 (R-A2): an unresolved mandatory item stays a block, never complete
+            analysis = "blocked"
+            reasons.append("unresolved mandatory (T1 / T4) item(s) isolated by A: "
+                           + ", ".join(x["id"] for x in state["a_isolated"]) + " (diagnostic result only)")
         else:
             analysis = "complete"
     elif status == "stopped":
@@ -808,6 +812,7 @@ def release(condition: str, state: dict, reviews: list, config: dict | None, sim
             "simulated_mandatory_reviews": len(sim_reviews),
             "a_handover_limitations": list(state.get("a_handover") or []),  # engine 0.28.0 (R-A1); [] for B1
             "a_handover_excluded": list(state.get("a_excluded") or []),  # engine 0.33.0 (R-A2); [] otherwise
+            "a_handover_isolated": list(state.get("a_isolated") or []),  # engine 0.34.0 (R-A2); [] otherwise
             "ranks_publishable": analysis == "complete",
             "legal_stages": list(state.get("legal_stages") or []), "stop": stop or None,
             "product_validation": "not_validated",

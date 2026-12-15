@@ -286,6 +286,17 @@ class BaselineRun:
         elif step == "stage4_checks":  # 0.10.1: the v0.10.8 Step 12-13 verification + robustness B runs before G4
             self._stage4_checks()
 
+    def _run_step(self, step: str) -> None:
+        """Engine 0.34.0: an export refused by the shared cap is a legal stop before the question list (not a failure)."""
+        from . import r3_count_cap
+        try:
+            self._step(step)
+        except r3_count_cap.CountCapExceeded as exc:
+            stage = {"r3_k_export": "stage1", "stage2_calc": "stage2", "stage3": "stage3"}.get(step, "stage2")
+            self.ctx.log.event("r3_count_cap_stop", stage=stage, agent_id="deterministic_check", status="stopped",
+                               details={"step": step, "before_question_list": True, "reason": str(exc)[:300]})
+            raise _Stop(stage, r3_count_cap.STOP_REASON, str(exc)) from exc
+
     def _rating_input_stop(self, step: int, used: list, expected_ids: list) -> None:
         """Engine 0.31.0: A's equivalent of the G2 (step 5) / G3 (step 10) rating-input checks - the same function B1's
         gate runs (rating_input.input_problems). A has no gate agent: a problem stops the run with the exact reason."""
@@ -351,6 +362,13 @@ class BaselineRun:
         for i in out:
             i["issue_key"] = f"{stage}:{i['code']}:{i['subject']}"
             i["source"] = "shared_validation"
+        from . import r3_count_cap  # engine 0.34.0: the shared 10 / 20 cap (opt-in config key `count_cap`)
+        if r3_count_cap.configured(ctx.config):
+            items = env.get("needs" if stage == "stage1" else "requirements") or []
+            n_active = len([x for x in items if isinstance(x, dict) and x.get("status") != "abstain"])
+            ver1 = v.latest_version(key)
+            out += r3_count_cap.hard_issues(stage, env, n_active, v.get(key, 1) if ver1 and ver1 > 1 else None,
+                                            ctx.config)
         return out
 
     def _v1_d04(self, stage: str, env: dict, issues: list, sc: dict) -> dict:
@@ -527,10 +545,17 @@ class BaselineRun:
                 if dec["decision"] == "T01":
                     sc["phase"] = "done"
                     break
-                from . import r3_a_handover
+                from . import r3_a_handover, r3_count_cap
+                cap_open = [i for i in issues if i["code"] in r3_count_cap.CODES]
+                if cap_open and dec["decision"] != "continue":  # engine 0.34.0: over the shared cap, never handed over
+                    detail = "; ".join(f"{i['code']}: {i['message'][:240]}" for i in cap_open)
+                    ctx.log.event("r3_count_cap_stop", stage=stage, agent_id="deterministic_check", status="stopped",
+                                  details={"round": sc["round"], "version": ver, "codes": [i["code"] for i in cap_open],
+                                           "revision_stop": dec["decision"], "before_question_list": True})
+                    raise _Stop(stage, r3_count_cap.STOP_REASON, detail, [i["issue_key"] for i in cap_open])
                 if dec["decision"] in r3_a_handover.handover_decisions(ctx.config) and \
                         r3_a_handover.enabled(ctx.config):  # engine 0.28.0 (R-A1); 0.33.0 (R-A2): every stop
-                    ho = r3_a_handover.decide(issues, ctx.config)
+                    ho = r3_a_handover.decide(issues, ctx.config, r3_a_handover.valid_ids_of(stage, env))
                     rule = r3_a_handover.rule_id(ctx.config)
                     ctx.log.event("r3_a_handover", stage=stage, agent_id="revision_control",
                                   status="handover" if ho["allowed"] else "stop",
@@ -538,12 +563,30 @@ class BaselineRun:
                                            "trigger": dec["decision"], "tiers": ho["tiers"],
                                            "blocking": ho["blocking"], "budget_reason": dec["reason"]})
                     if ho["allowed"]:
-                        excl = r3_a_handover.excluded_ids(stage, issues, ho["tiers"], env) \
-                            if r3_a_handover.is_ra2(ctx.config) else []
-                        sc["handover"] = {"rule": rule, "round": sc["round"], "version": ver,
-                                          "trigger": dec["decision"], "budget_reason": dec["reason"],
-                                          "limitations": r3_a_handover.limitations(issues, ho["tiers"], ctx.config),
-                                          "excluded": excl}
+                        ra2 = r3_a_handover.is_ra2(ctx.config)
+                        t2 = r3_a_handover.excluded_ids(stage, issues, ho["tiers"], env) if ra2 else []
+                        iso = r3_a_handover.isolated_ids(stage, issues, ho["tiers"], env) if ra2 else {}
+                        excl = sorted(set(t2) | set(iso))
+                        record = {"rule": rule, "round": sc["round"], "version": ver,
+                                  "trigger": dec["decision"], "budget_reason": dec["reason"],
+                                  "limitations": r3_a_handover.limitations(issues, ho["tiers"], ctx.config),
+                                  "excluded": excl}
+                        if iso:  # engine 0.34.0: unresolved mandatory (T1 / T4) items, isolated with the dependency check
+                            record.update(self._isolation_record(stage, env, iso, set(excl), ho["tiers"]))
+                        sc["handover"] = record
+                        if iso:
+                            ctx.log.event("r3_a_isolation", stage=stage, agent_id="revision_control",
+                                          status="isolated" if record["dependency"]["ok"] else "blocked",
+                                          details={"isolated": record["isolated"],
+                                                   "dependency": record["dependency"], "kept_in_record": True,
+                                                   "released_as": "unresolved mandatory limit; never accepted"})
+                            if not record["dependency"]["ok"]:
+                                bad = record["dependency"]["problems"]
+                                raise _Stop(stage, "safety_isolation_blocked",
+                                            "the remaining steps depend on isolated item(s) " + ", ".join(sorted(iso))
+                                            + ": " + "; ".join(f"{x['step']} {x['item']}: {x['fix']}" for x in bad[:4]),
+                                            [i["issue_key"] for i in issues if ho["tiers"][i["issue_key"]]
+                                             in r3_a_handover.ISOLATABLE_TIERS])
                         if excl:
                             self._record_exclusions(stage, excl, rule, dec["reason"])
                         sc["phase"] = "done"
@@ -576,6 +619,18 @@ class BaselineRun:
             else:
                 agent.store(stage, new, result, sc["round"])
             sc["phase"] = "check"
+
+    def _isolation_record(self, stage: str, env: dict, iso: dict, gone: set, tiers: dict) -> dict:
+        """Engine 0.34.0 (R-A2): what the isolated T1 / T4 items touch and whether the remaining steps can run (program
+        computed from the stored outputs; A's judgement plays no part)."""
+        from . import r3_a_handover, r3_audit
+        core = r3_audit.core_map(self.v.get("stage1/needs"))
+        needs = QFDTranslator(self.ctx, AGENT)._needs() if stage == "stage2" else []
+        dep = r3_a_handover.dependency_check(stage, env, needs, gone, core)
+        return {"isolated": [dict(row, codes=iso[row["id"]], safety_status="unresolved_mandatory_limit",
+                                  kept_in_record=True)
+                             for row in r3_a_handover.impact_of(stage, iso, env)],
+                "dependency": dep}
 
     def _record_exclusions(self, stage: str, excluded: list, rule: str, reason: str) -> None:
         """Engine 0.33.0 (R-A2): the invalid inputs A hands over with are listed, never hidden and never counted.
@@ -645,7 +700,7 @@ class BaselineRun:
             if step in st["done"]:
                 continue
             try:
-                self._step(step)
+                self._run_step(step)
             except AgentTaskPending as pending:
                 st["status"], st["pending_tasks"] = "awaiting_agent", [pending.info]
                 self._save(st)

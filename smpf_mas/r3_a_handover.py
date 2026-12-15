@@ -37,14 +37,15 @@ T6_ADVISORY = frozenset({"COMPOUND_NEED", "DUPLICATE_MEANING", "SOLUTION_AS_NEED
 OTHER_A = frozenset({"OTHER"})  # report section 2.4 (a): T6 where the agent rule restricts it (v3), else it blocks
 HANDOVER_TIERS = ("T5", "T6")
 STOP_DECISIONS_RA2 = ("BUDGET", "S1", "T02", "T03")
+ISOLATABLE_TIERS = ("T1", "T4")  # engine 0.34.0 (R-A2): handed over only as isolated items, see decide()
 HANDOVER_TIERS_RA2 = ("T2", "T3", "T5", "T6")  # R-A2: evidence-fidelity (T2) and core (T3) issues are handed over too
 
 BASIS = ("pre-registered handover rule R-A1 (tier T5 / T6 after the C-8 budget): A's own self-check judgement, "
          "not independently checked, not accepted by a person")
 BASIS_ZH = "事前登記的交棒規則 R-A1（預算用完時只剩 T5／T6）：A 自判，未經獨立檢核，未經人接受"
-BASIS_RA2 = ("candidate handover rule R-A2 (self-revision stopped by budget, stagnation or cycle; no T1 / T4 issue open): "
+BASIS_RA2 = ("candidate handover rule R-A2 (self-revision stopped by budget, stagnation or cycle; a T1 / T4 issue is isolated with its items): "
              "A's own self-check judgement, not independently checked, not accepted by a person")
-BASIS_RA2_ZH = "候選交棒規則 R-A2（自我修訂因上限、停滯或循環而停止，且沒有 T1／T4 議題）：A 自判，未經獨立檢核，未經人接受"
+BASIS_RA2_ZH = "候選交棒規則 R-A2（自我修訂因上限、停滯或循環而停止；T1／T4 議題連同其項目隔離）：A 自判，未經獨立檢核，未經人接受"
 
 
 def enabled(config: dict | None) -> bool:
@@ -89,15 +90,116 @@ def tier(code: str | None, config: dict | None = None) -> str:
     return "UNLISTED"
 
 
-def decide(issues: list, config: dict | None = None) -> dict:
+def subject_items(subject, valid: set) -> list:
+    """The UR / DR ids an issue subject names ("DR07", "DR13|UR13", "roof:DR12~DR13"); [] when it names none."""
+    sub = str(subject or "")
+    if sub.startswith("roof:"):
+        parts = sub[5:].split("~")
+    else:
+        parts = [sub.split("|")[0]]
+    return [x for x in parts if x in valid]
+
+
+def decide(issues: list, config: dict | None = None, valid_ids: set | None = None) -> dict:
     """{allowed, tiers {issue_key: tier}, blocking [issue_key]} for the open issues at a stop decision. R-A1: tiers
-    T5 / T6 only. R-A2: T2 / T3 / T5 / T6; T1 (schema invalid, non-waivable), T4 (safety, privacy, accessibility,
-    material assumptions), unlisted codes and OTHER outside a v3 run still stop (mandatory controls are never handed
-    over)."""
-    ok = HANDOVER_TIERS_RA2 if is_ra2(config) else HANDOVER_TIERS
+    T5 / T6 only. R-A2: T2 / T3 / T5 / T6 are handed over; engine 0.34.0: a T1 (non-waivable schema / audit) or T4
+    (safety, privacy, accessibility, material assumptions) issue that names identifiable UR / DR items is handed over
+    too, to be ISOLATED with those items (`safety_isolation`) - the dependency check decides afterwards whether the
+    remaining steps can run. A T1 / T4 issue that names no item, an unlisted code and OTHER outside a v3 run still stop:
+    nothing can be isolated, so nothing downstream is valid."""
+    ra2 = is_ra2(config)
+    ok = HANDOVER_TIERS_RA2 if ra2 else HANDOVER_TIERS
     tiers = {i["issue_key"]: tier(i.get("code"), config) for i in issues}
-    blocking = sorted(k for k, t in tiers.items() if t not in ok)
-    return {"allowed": bool(tiers) and not blocking, "tiers": tiers, "blocking": blocking}
+    blocking = []
+    for i in issues:
+        t = tiers[i["issue_key"]]
+        if t in ok:
+            continue
+        if ra2 and t in ISOLATABLE_TIERS and valid_ids is not None and subject_items(i.get("subject"), valid_ids):
+            continue
+        blocking.append(i["issue_key"])
+    return {"allowed": bool(tiers) and not blocking, "tiers": tiers, "blocking": sorted(blocking)}
+
+
+def valid_ids_of(stage: str, env: dict | None) -> set:
+    if stage == "stage1":
+        return {n.get("need_id") for n in (env or {}).get("needs") or [] if isinstance(n, dict)}
+    return {r.get("requirement_id") for r in (env or {}).get("requirements") or [] if isinstance(r, dict)}
+
+
+def isolated_ids(stage: str, issues: list, tiers: dict, env: dict | None) -> dict:
+    """Engine 0.34.0 (R-A2): {item id: [issue codes]} of the URs (stage 1) / DRs (stage 2) that an open T1 / T4 issue
+    names. They stay in the record as UNRESOLVED mandatory limits (never accepted, never simulated) and are isolated
+    from the calculations while the dependency check below allows the rest to run."""
+    valid = valid_ids_of(stage, env)
+    out: dict = {}
+    for i in issues:
+        if tiers.get(i["issue_key"]) not in ISOLATABLE_TIERS:
+            continue
+        for x in subject_items(i.get("subject"), valid):
+            out.setdefault(x, []).append(str(i.get("code")))
+    return {k: sorted(set(v)) for k, v in sorted(out.items())}
+
+
+def impact_of(stage: str, ids, env: dict | None, needs: list | None = None) -> list:
+    """What each isolated item touches (program-computed from the stored output): the URs it responds to, the roof /
+    conflict pairs it sits in, and the calculations that read it."""
+    env = env or {}
+    rows = []
+    for x in sorted(ids):
+        if stage == "stage1":
+            rows.append({"id": x, "touches_urs": [x], "touches_pairs": [],
+                         "touches_calculations": ["Step 5 rating item", "QFD importance k", "every DR relation to it"]})
+            continue
+        req = next((r for r in env.get("requirements") or [] if r.get("requirement_id") == x), {})
+        urs = sorted({rel.get("need_id") for rel in req.get("relations") or [] if (rel.get("strength") or 0) > 0}
+                     | set(req.get("linked_need_ids") or []))
+        pairs = sorted({"~".join(sorted((p["requirement_a"], p["requirement_b"])))
+                        for k in ("roof", "dr_conflicts") for p in env.get(k) or []
+                        if isinstance(p, dict) and x in (p.get("requirement_a"), p.get("requirement_b"))})
+        rows.append({"id": x, "touches_urs": urs, "touches_pairs": pairs,
+                     "touches_calculations": ["QFD column (h, Min-Max q)", "Step 10 rating item",
+                                              "SOC cells", "multiplicative / additive rankings"]})
+    return rows
+
+
+def dependency_check(stage: str, env: dict | None, needs: list, gone: set, core: dict) -> dict:
+    """Engine 0.34.0 (R-A2): with `gone` (T2 exclusions + isolated items) removed, can the remaining steps run on valid
+    data? Stage 1: no core UR may be isolated. Stage 2: every remaining DR has a complete relation row over the active
+    URs, every core UR keeps at least one remaining DR with a positive relation, and at least two DRs remain.
+    Returns {ok, problems [{step, item, fix}]} - the blocking record when not ok."""
+    problems = []
+    if stage == "stage1":
+        for u in sorted(gone):
+            if core.get(u) is not False:
+                problems.append({"step": "stage1_selfcheck", "item": u,
+                                 "fix": f"{u} is a core (or core-undetermined) need with an open mandatory issue; it "
+                                        "cannot be isolated without losing a core need"})
+        return {"ok": not problems, "problems": problems}
+    reqs = [r for r in (env or {}).get("requirements") or [] if isinstance(r, dict)
+            and r.get("requirement_id") not in gone]
+    need_ids = [n["need_id"] for n in needs]
+    for r in reqs:
+        given = {rel.get("need_id"): rel.get("strength") for rel in r.get("relations") or [] if isinstance(rel, dict)}
+        miss = [u for u in need_ids if given.get(u) is None]
+        if miss:
+            problems.append({"step": "stage2_calc", "item": r.get("requirement_id"),
+                             "fix": f"relation row incomplete after isolation (missing {', '.join(miss[:6])}); "
+                                    "the QFD matrix must be complete over the active URs"})
+    for u in need_ids:
+        if core.get(u) is False:
+            continue
+        sup = [r.get("requirement_id") for r in reqs
+               if any(rel.get("need_id") == u and (rel.get("strength") or 0) > 0
+                      for rel in r.get("relations") or [] if isinstance(rel, dict))]
+        if not sup:
+            problems.append({"step": "stage2_calc", "item": u,
+                             "fix": f"core need {u} has no remaining valid DR after isolating {sorted(gone)}; a DR "
+                                    "that responds to it needs a resolved safeguard first"})
+    if len(reqs) < 2:
+        problems.append({"step": "stage2_calc", "item": "requirements",
+                         "fix": f"{len(reqs)} valid DR(s) remain; the Min-Max normalisation needs at least two"})
+    return {"ok": not problems, "problems": problems}
 
 
 def excluded_ids(stage: str, issues: list, tiers: dict, env: dict | None) -> list:
@@ -147,3 +249,14 @@ def run_exclusions(self_check: dict | None) -> list:
 
 def is_ra2_limitations(lim: list) -> bool:
     return any(str(x.get("basis") or "") == BASIS_RA2 for x in lim or [])
+
+
+def run_isolations(self_check: dict | None) -> list:
+    """Engine 0.34.0: every item A isolated with an open T1 / T4 (mandatory) issue, in stage order, with what it touches
+    and the dependency result of its stage (for the release record, the diagnostic Quality House and the workbook)."""
+    out = []
+    for stage, led in sorted((self_check or {}).items()):
+        h = (led or {}).get("handover") or {}
+        dep = h.get("dependency") or {}
+        out += [dict(x, stage=stage, dependency_ok=dep.get("ok")) for x in h.get("isolated") or []]
+    return out

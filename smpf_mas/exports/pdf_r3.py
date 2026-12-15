@@ -65,6 +65,13 @@ def r3_pages(p, data: dict) -> None:
         if exc:
             rows.append(["A 排除的無效輸入（R-A2）", f"{len(exc)} 項，仍留在紀錄中、不進計算：" + "；".join(
                 f"{x['stage']} {x['id']}" for x in exc)])
+    iso = rel.get("a_handover_isolated") or []
+    if iso:  # engine 0.34.0 (R-A2): the diagnostic Quality House
+        rows.append(["診斷版品質屋", {"v": f"{len(iso)} 項強制（安全／隱私／無障礙）項目未解並被隔離，計算不含這些項目；"
+                                          "名次不公開，不是完整成果：" + "；".join(
+                                              f"{x['stage']} {x['id']}（{'、'.join(x.get('codes') or [])}；影響 UR "
+                                              f"{'、'.join(x.get('touches_urs') or []) or '—'}）" for x in iso),
+                                     "mark": "red"}])
     if rel.get("stop"):
         s = rel["stop"]
         rows.append(["停止紀錄", f"{s.get('reason')}｜階段 {s.get('stage')}｜{s.get('detail') or ''}"

@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.33.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.34.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -411,6 +411,13 @@ ENGINE_VERSION = "0.33.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # excluded from the calculations and listed. Limits are run parameters
                           # (r3_candidate_params: budget_window_auto 4, budget_concern_auto 4, budget_gate 6,
                           # budget_run 10); formulas, scales, weights and agent authority unchanged.
+                          # 0.34.0 (researcher's instruction of 2026-12-15, DEVELOPMENT, opt-in): R-A2 isolates a T1 / T4
+                          # (mandatory) issue WITH its items instead of stopping the run - a program dependency check
+                          # decides whether the remaining steps run on valid data (diagnostic export; the isolated items
+                          # stay unresolved mandatory limits, release never complete) or the run stops with a blocking
+                          # record; new config key `count_cap` (max_ur 10 / max_dr 20), counted by program before the
+                          # Step-5 / Step-10 lists for A and B1 alike. Formulas, scales, weights, check items and
+                          # thresholds unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

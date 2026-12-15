@@ -364,6 +364,9 @@ class NeedStructurer(Agent):
             gov_inputs: dict | None = None) -> int:
         started = now_iso()
         inputs = self.build_inputs()
+        from .. import r3_count_cap  # engine 0.34.0: the shared cap is told to A and B1 alike (opt-in config key)
+        if r3_count_cap.configured(self.ctx.config):
+            inputs["count_cap"] = r3_count_cap.packet_input(self.ctx.config)
         if gov_inputs and self.agent_id != "single_llm":  # engine 0.27.0 (C4): B1 v2 researcher decisions
             inputs.update(gov_inputs)
         if scope:  # engine 0.18.0 (R3 B6, R04): a return to this agent is bound to its revision scope
@@ -649,6 +652,9 @@ class QFDTranslator(Agent):
         r3 = self.r3_inputs() if v0107 else None
         if r3 is not None:
             inputs["r3"] = r3
+        from .. import r3_count_cap  # engine 0.34.0
+        if r3_count_cap.configured(self.ctx.config):
+            inputs["count_cap"] = r3_count_cap.packet_input(self.ctx.config)
         if gov_inputs and self.agent_id != "single_llm":  # engine 0.26.0: B1 v1 constraints / adjudications
             inputs.update(gov_inputs)
         if scope:  # engine 0.18.0 (R3 B6, R04): a return to this agent is bound to its revision scope

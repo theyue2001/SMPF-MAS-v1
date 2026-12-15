@@ -78,9 +78,10 @@ def release_for(run, base: bool) -> dict:
     state = {"status": st["status"], "stop": st.get("stop"), "legal_stages": st.get("legal_stages"),
              "error": st.get("error"), "failed_stage": st.get("failed_stage")}
     if base:  # engine 0.28.0 (R-A1): the limitations A handed over with
-        from .r3_a_handover import run_exclusions, run_limitations
+        from .r3_a_handover import run_exclusions, run_isolations, run_limitations
         state["a_handover"] = run_limitations(st.get("self_check"))
         state["a_excluded"] = run_exclusions(st.get("self_check"))  # engine 0.33.0 (R-A2)
+        state["a_isolated"] = run_isolations(st.get("self_check"))  # engine 0.34.0 (R-A2): unresolved mandatory items
     if st["status"] == "completed":
         state["legal_stages"] = list(STAGES)
     elif st["status"] not in r3_lifecycle.TERMINAL and state["legal_stages"] is None:
@@ -608,6 +609,9 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                     + (f"；已排除 {len(rel['a_handover_excluded'])} 項無效輸入（{', '.join(x['id'] for x in rel['a_handover_excluded'])}；"
                        "仍留在紀錄中，不進計算）" if rel.get("a_handover_excluded") else "")
                     if rel.get("a_handover_limitations") else "")
+                 + (f"；診斷版：{len(rel['a_handover_isolated'])} 項強制（安全／隱私／無障礙）項目未解而被隔離（"
+                    f"{', '.join(x['id'] for x in rel['a_handover_isolated'])}），計算不含這些項目，名次不公開、不得發布為完整成果"
+                    if rel.get("a_handover_isolated") else "")
                  + f"；候選規則 {data['ruleset']['ruleset_id']} 未凍結") if dev else None,
         "sealed_at": now,
         "release": {"analysis_status": rel["analysis_status"], "product_validation_status": "not_validated",

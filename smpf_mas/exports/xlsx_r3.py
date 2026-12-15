@@ -94,6 +94,11 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
         if exc:
             rows.append(("A 排除的無效輸入（R-A2）", f"{len(exc)} 項，仍留在紀錄中、不進計算：" + "；".join(
                 f"{x['stage']} {x['id']}" for x in exc)))
+    iso = rel.get("a_handover_isolated") or []
+    if iso:  # engine 0.34.0 (R-A2): the diagnostic Quality House
+        rows.append(("診斷版（強制項目未解）", f"{len(iso)} 項強制（安全／隱私／無障礙）項目未解並被隔離，計算不含這些項目，"
+                                          "名次不公開、不是完整成果：" + "；".join(
+                                              f"{x['stage']} {x['id']}（{'、'.join(x.get('codes') or [])}）" for x in iso)))
     stop = rel.get("stop")
     if stop:
         rows.append(("停止紀錄", f"{stop.get('reason')}｜階段 {stop.get('stage')}｜{stop.get('detail') or ''}"

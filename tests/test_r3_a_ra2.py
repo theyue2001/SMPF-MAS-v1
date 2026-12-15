@@ -59,15 +59,58 @@ class RulesAndLimits(unittest.TestCase):
         cfg.pop("r3_ruleset")
         self.assertFalse(ra.enabled(cfg))
 
-    def test_r_a2_hands_over_t2_t3_t5_t6_but_never_t1_t4(self):
-        i = lambda c: {"issue_key": f"stage1:{c}:UR01", "code": c, "subject": "UR01"}  # noqa: E731
+    def test_r_a2_hands_over_t2_t3_t5_t6_and_isolates_t1_t4_that_name_an_item(self):
+        i = lambda c, subj="UR01": {"issue_key": f"stage1:{c}:{subj}", "code": c, "subject": subj}  # noqa: E731
+        valid = {"UR01", "UR02"}
         for c in ("EVIDENCE_DOES_NOT_SUPPORT", "R3_CORE_UNDETERMINED", "CLASSIFICATION_DOUBT", "COMPOUND_NEED"):
-            self.assertTrue(ra.decide([i(c)], RA2())["allowed"], c)
+            self.assertTrue(ra.decide([i(c)], RA2(), valid)["allowed"], c)
         for c in ("SCHEMA_INVALID", "SAFEGUARD_UNCLEAR", "R3_HARM_TAG_MISSING", "R3_SAFETY_REVIEW_PENDING",
-                  "R3_CONFLICT_HIGH", "NEW_CODE"):
-            self.assertFalse(ra.decide([i(c)], RA2())["allowed"], c)
-        self.assertFalse(ra.decide([i("EVIDENCE_DOES_NOT_SUPPORT"), i("SAFEGUARD_UNCLEAR")], RA2())["allowed"])
-        self.assertFalse(ra.decide([i("EVIDENCE_DOES_NOT_SUPPORT")], V2RA1())["allowed"])  # R-A1 unchanged
+                  "R3_CONFLICT_HIGH"):  # engine 0.34.0: isolated WITH the item they name
+            self.assertTrue(ra.decide([i(c)], RA2(), valid)["allowed"], c)
+            self.assertFalse(ra.decide([i(c, "stage1/needs")], RA2(), valid)["allowed"], c)  # names no item: stop
+            self.assertFalse(ra.decide([i(c)], RA2())["allowed"], c)  # no id list: nothing can be isolated
+        self.assertTrue(ra.decide([i("ROOF_HIGH_RISK", "roof:UR01~UR02")], RA2(), valid)["allowed"])
+        self.assertFalse(ra.decide([i("NEW_CODE")], RA2(), valid)["allowed"])  # unlisted codes still stop
+        self.assertFalse(ra.decide([i("R3_COUNT_CAP_EXCEEDED", "stage1/needs")], RA2(), valid)["allowed"])
+        self.assertFalse(ra.decide([i("EVIDENCE_DOES_NOT_SUPPORT")], V2RA1(), valid)["allowed"])  # R-A1 unchanged
+        self.assertFalse(ra.decide([i("SAFEGUARD_UNCLEAR")], V2RA1(), valid)["allowed"])
+
+    def test_isolated_ids_impact_and_dependency_check(self):
+        env2 = {"requirements": [
+            {"requirement_id": "DR01", "linked_need_ids": ["UR01"],
+             "relations": [{"need_id": "UR01", "strength": 9}, {"need_id": "UR02", "strength": 0}]},
+            {"requirement_id": "DR02", "relations": [{"need_id": "UR01", "strength": 3},
+                                                     {"need_id": "UR02", "strength": 5}]},
+            {"requirement_id": "DR03", "relations": [{"need_id": "UR01", "strength": 0},
+                                                     {"need_id": "UR02", "strength": 7}]}],
+            "roof": [{"requirement_a": "DR01", "requirement_b": "DR02"}]}
+        issues = [{"issue_key": "a", "code": "SAFEGUARD_UNCLEAR", "subject": "DR01"},
+                  {"issue_key": "b", "code": "ROOF_HIGH_RISK", "subject": "roof:DR01~DR02"},
+                  {"issue_key": "c", "code": "COMPOUND_NEED", "subject": "DR03"}]
+        tiers = {"a": "T4", "b": "T4", "c": "T6"}
+        iso = ra.isolated_ids("stage2", issues, tiers, env2)
+        self.assertEqual(iso, {"DR01": ["ROOF_HIGH_RISK", "SAFEGUARD_UNCLEAR"], "DR02": ["ROOF_HIGH_RISK"]})
+        rows = {r["id"]: r for r in ra.impact_of("stage2", iso, env2)}
+        self.assertEqual(rows["DR01"]["touches_urs"], ["UR01"])
+        self.assertEqual(rows["DR01"]["touches_pairs"], ["DR01~DR02"])
+        needs = [{"need_id": "UR01"}, {"need_id": "UR02"}]
+        core = {"UR01": True, "UR02": False}
+        ok = ra.dependency_check("stage2", env2, needs, {"DR01", "DR02"}, {"UR01": False, "UR02": False})
+        self.assertFalse(ok["ok"])  # one DR left: Min-Max needs two
+        self.assertEqual(ok["problems"][-1]["item"], "requirements")
+        bad = ra.dependency_check("stage2", env2, needs, {"DR01", "DR02"}, core)  # UR01 (core) loses every DR
+        self.assertFalse(bad["ok"])
+        self.assertIn(("stage2_calc", "UR01"), [(x["step"], x["item"]) for x in bad["problems"]])
+        env3 = dict(env2, requirements=env2["requirements"] + [{"requirement_id": "DR04", "relations": [
+            {"need_id": "UR01", "strength": 1}, {"need_id": "UR02", "strength": 1}]}])
+        good = ra.dependency_check("stage2", env3, needs, {"DR01"}, core)
+        self.assertEqual(good, {"ok": True, "problems": []})
+        gap = ra.dependency_check("stage2", {"requirements": [dict(r, relations=r["relations"][:1])
+                                                              for r in env3["requirements"]]},
+                                  needs, {"DR01"}, core)
+        self.assertTrue(any("incomplete" in x["fix"] for x in gap["problems"]))
+        self.assertFalse(ra.dependency_check("stage1", None, [], {"UR01"}, {"UR01": True})["ok"])  # a core UR
+        self.assertTrue(ra.dependency_check("stage1", None, [], {"UR01"}, {"UR01": False})["ok"])
 
     def test_only_t2_subjects_that_are_urs_or_drs_are_excluded(self):
         env1 = {"needs": [{"need_id": "UR01"}, {"need_id": "UR02"}, {"need_id": "UR03"}]}
@@ -156,10 +199,39 @@ class RA2Flows(HandoverFlows):
         exp = export_run(run.run_dir)
         self.assertTrue(exp["xlsx"] and exp["pdf"])
 
-    def test_t4_safety_issue_still_stops_even_under_r_a2(self):  # mandatory controls are never handed over
-        folder = self.folder()
+    def test_t4_on_a_ur_is_isolated_with_it_and_the_run_goes_on_to_a_diagnostic_export(self):
+        folder = self.folder_without_relations_to("UR01")
         run = self.new_a(folder, RA2())
-        res = self.drive_a(run, folder, edit=self_check_says("SAFEGUARD_UNCLEAR"))
+        res = self.drive_a(run, folder, edit=self_check_says("SAFEGUARD_UNCLEAR", subject="UR01"))
+        self.assertIn(res["status"], ("completed", "waiting_safety_review"), res)  # not stopped by the T4 issue
+        ho = self.events(run, "r3_a_handover")
+        self.assertEqual([e["status"] for e in ho], ["handover"])
+        h = run.state()["self_check"]["stage1"]["handover"]
+        self.assertEqual(h["excluded"], ["UR01"])
+        iso = h["isolated"]
+        self.assertEqual([(x["id"], x["codes"], x["safety_status"], x["kept_in_record"]) for x in iso],
+                         [("UR01", ["SAFEGUARD_UNCLEAR"], "unresolved_mandatory_limit", True)])
+        self.assertTrue(h["dependency"]["ok"] or h["dependency"]["problems"])
+        self.assertEqual(self.events(run, "r3_a_isolation")[0]["details"]["kept_in_record"], True)
+        v = run.ctx.memory.view("single_llm")
+        self.assertIn("UR01", [n["need_id"] for n in v.get("stage1/needs")["needs"]])  # still in the record
+        self.assertNotIn("UR01", v.get("stage2/qfd_calc")["need_ids"])
+        code, out = cli("r3-audit", run.run_dir)
+        self.assertEqual(out["schema_errors"], [])
+        rel = out["release"]
+        self.assertEqual([x["id"] for x in rel["a_handover_isolated"]], ["UR01"])
+        self.assertNotEqual(rel["analysis_status"], "complete")  # a mandatory item stays unresolved
+        self.assertFalse(rel["ranks_publishable"])
+        exp = export_run(run.run_dir)
+        self.assertTrue(exp["xlsx"] and exp["pdf"])
+        self.assertIn("診斷版", read_json(exp["x05"]["path"])["note"])
+
+    def test_t4_on_a_core_ur_blocks_with_a_record_when_the_remaining_steps_depend_on_it(self):
+        folder = self.folder_without_relations_to("UR01")
+        run = self.new_a(folder, RA2())
+        core_make = lambda files: [n.__setitem__("is_core", True) for n in files.get("structured_needs.json", [])]  # noqa: E731,F841
+        # a T4 issue about a subject that names no UR / DR cannot be isolated: the run stops, as before
+        res = self.drive_a(run, folder, edit=self_check_says("SAFEGUARD_UNCLEAR", subject="stage1/needs"))
         self.assertEqual(res["status"], "stopped", res)
         ho = self.events(run, "r3_a_handover")
         self.assertEqual([e["status"] for e in ho], ["stop"])

@@ -629,8 +629,9 @@ def ensure_export(ctx, run_dir, step: int, items: list[dict], now: str) -> dict 
     missing."""
     from pathlib import Path
 
-    from . import ENGINE_VERSION, scoring
+    from . import ENGINE_VERSION, r3_count_cap, scoring
     from .util import sha256_obj
+    r3_count_cap.guard_export(ctx.config, step, len(items))  # engine 0.34.0: the shared 10 / 20 cap, A and B1 alike
     v = ctx.memory.view(ACTOR)
     st = state(v, step, items)
     if st["complete"]:
