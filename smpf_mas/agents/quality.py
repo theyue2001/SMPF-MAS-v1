@@ -2015,18 +2015,21 @@ class QualityChecker(Agent):
                 if r["status"] == "block":
                     # engine 0.30.0 (O-P3-02): the chain decides, not the last record; a block is lifted only by a
                     # re-review that supersedes it, and a re-review that confirms it keeps the block
-                    issues.append(make_issue(g, "R3_SAFETY_REVIEW_BLOCK", "escalate", subj,
+                    issues.append(make_issue(g, "R3_SAFETY_REVIEW_BLOCK", "info", subj,
                                              f"the named reviewer {r['reviewer_id']} blocked {subj} (review "
                                              f"{r['review_id']})"
                                              + ("; confirmed by a re-review" if r.get("block_confirmed") else "")
-                                             + "; the release cannot be complete; a low rank never removes it; only "
-                                             "a re-review that supersedes the block lifts it", content=r))
+                                             + "; unresolved safety item: marked in the research output (engine 0.36.0), "
+                                             "it does not block it; a low rank never removes it; only a re-review that "
+                                             "supersedes the block lifts it", content=r))
                 elif r["status"] in ("pending", "stale"):
-                    issues.append(make_issue(g, "R3_SAFETY_REVIEW_PENDING", "blocked", subj,
+                    issues.append(make_issue(g, "R3_SAFETY_REVIEW_PENDING", "info", subj,
                                              f"{subj} has no current mandatory safety review"
                                              + (f" (the earlier DR text was blocked by review "
                                                 f"{r['prior_block_uncleared']['review_id']}: the new review answers that "
-                                                "block's reason)" if r.get("prior_block_uncleared") else ""),
+                                                "block's reason)" if r.get("prior_block_uncleared") else "")
+                                             + "; unresolved safety item: marked in the research output (engine 0.36.0), "
+                                             "not a passed review, and it does not block the output",
                                              content=r))
                 else:
                     issues.append(make_issue(g, "R3_SAFETY_REVIEW_RECORDED", "info", subj,

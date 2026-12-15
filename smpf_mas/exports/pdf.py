@@ -606,6 +606,57 @@ def _main_page(p: Painter, dr_ids: list, part: str):
             yy -= lead
     arrow_y = min(max(mid, out_mid - oh / 2 + 12 * f), out_mid + oh / 2 - 30 * f)
     p.arrow_right(x1, g["out_x"], arrow_y)
+    _unresolved_box(p, g, m, out_mid - oh / 2)
+
+
+RED_MARK = (0.75, 0.0, 0.0)
+
+
+def _unresolved_box(p, g, m, y_top):
+    """Engine 0.36.0 (RESEARCH-OUTPUT RULE, researcher direction 2026-12-15): the isolated items and the unresolved
+    safety items are shown ON the quality house, not only on a later page. Output only: the box reads the release record
+    and changes no number; nothing here is a review, a clearance or a deployment statement."""
+    rel = ((m.get("r3") or {}).get("release")) or {}
+    so = rel.get("safety_open") or {}
+    excl = [x.get("id") for x in rel.get("a_handover_excluded") or []]
+    if not (so.get("any") or so.get("invalidated_records") or excl):
+        return
+    f, fs, lead = g["f"], g["fs"], g["lead"]
+    lines = ["未解決與隔離項目（已標記）", ""]
+    if so.get("isolated"):
+        lines += ["隔離（不進有效計算與排序；原始分析紀錄保留）：" + "、".join(so["isolated"]), ""]
+    if excl:
+        lines += ["排除的無效輸入（不進有效計算與排序；原始分析紀錄保留）：" + "、".join(str(x) for x in excl), ""]
+    if so.get("reviews_pending"):
+        lines += ["強制覆核未完成（不是通過）：" + "、".join(so["reviews_pending"]), ""]
+    if so.get("reviews_blocked"):
+        lines += ["強制覆核結果為阻擋（未解決）：" + "、".join(so["reviews_blocked"]), ""]
+    if so.get("invalidated_records"):
+        lines += [f"{len(so['invalidated_records'])} 筆先前登錄的強制覆核已由更正紀錄標為無效，不算覆核（見附頁）", ""]
+    lines += ["研究用輸出：不代表已通過安全審查或具備部署資格"]
+    top = y_top - 14 * f
+    bottom = PAGE_MARGIN
+    wrapped = []
+    for i, line in enumerate(lines):
+        for wl in (p.wrap(line, g["out_w"] - 12, fs * 0.85) if line else [""]):
+            wrapped.append((i, wl))
+    room = int((top - bottom - 30 * f) / (lead * 0.95))
+    if len(wrapped) > room:
+        wrapped = wrapped[:max(room - 1, 0)] + [(len(lines), "…完整清單見 R3｜發布狀態頁")]
+    h = (len(wrapped) + 2) * lead * 0.95 + 22 * f
+    h = min(h, top - bottom)
+    y0 = top - h
+    p.box(g["out_x"], y0, g["out_w"], h, radius=6)
+    p.box(g["out_x"], top - 22 * f, g["out_w"], 22 * f, fill=GREY, radius=6)
+    p.text(g["out_x"] + g["out_w"] / 2, top - 15 * f, "Unresolved / Isolated", size=fs * 1.1, bold=True, align="center")
+    yy = top - 36 * f
+    for i, wl in wrapped:
+        if yy < y0 + lead / 2:
+            break
+        head = i < 1
+        p.text(g["out_x"] + g["out_w"] / 2, yy, wl, size=fs * (1.0 if head else 0.85), bold=head, align="center",
+               color=DARK if head else RED_MARK)
+        yy -= lead * 0.95
 
 
 def _section_table(p, g, dr_ids, y, left_title, right_title, rows, rh):

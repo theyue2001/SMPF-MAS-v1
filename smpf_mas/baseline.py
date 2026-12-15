@@ -152,17 +152,16 @@ class BaselineRun:
             self._checked("stage1/needs")
         elif step in ("stage1_selfcheck", "stage2_selfcheck"):  # engine 0.18.0 (R3 B6)
             self._self_check_loop(step.split("_")[0])
-        elif step == "r3_safety_review":  # engine 0.18.0 (R3 B6, A6): the shared mandatory safety review
+        elif step == "r3_safety_review":  # engine 0.18.0 (R3 B6, A6); 0.36.0: recorded, never waited for
             from . import safety_review
-            rows = safety_review.ready(ctx.memory.view("deterministic_calculator"), "A")  # raises SafetyReviewWaiting
-            blocked = [r for r in rows if r["status"] == "block"]
+            rows = safety_review.states(ctx.memory.view("deterministic_calculator"), "A")
+            open_ = safety_review.open_items(rows)
+            # RESEARCH-OUTPUT RULE (researcher direction 2026-12-15): the run does not wait for, or stop on, a mandatory
+            # review; unresolved items are listed in the check, the release record and the outputs, never hidden
             ctx.log.event("safety_review_check", stage="stage4", agent_id="deterministic_check",
-                          status="blocked" if blocked else "ok",
-                          details={"reviews": [{k: r[k] for k in ("requirement_id", "category", "status")} for r in rows]})
-            if blocked:
-                raise _Stop("stage4", "safety_review_block",
-                            "mandatory safety review outcome 'block' for " + ", ".join(
-                                f"{r['requirement_id']}:{r['category']}" for r in blocked))
+                          status="open_items_marked" if open_ else "ok",
+                          details={"reviews": [{k: r[k] for k in ("requirement_id", "category", "status")} for r in rows],
+                                   "release_effect": "none (research output, engine 0.36.0); not a passed review"})
         elif step == "stage2_importance":  # 0.10.1 (v0.10.7 G2-01 in B): k candidates in their own task
             ImportanceAssessor(ctx, AGENT).run()
         elif step == "r3_k_export":  # engine 0.16.0 (R3 B4, A3): the Step-5 list goes out; DRs form meanwhile

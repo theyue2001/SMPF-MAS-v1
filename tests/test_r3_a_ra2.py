@@ -199,11 +199,11 @@ class RA2Flows(HandoverFlows):
         exp = export_run(run.run_dir)
         self.assertTrue(exp["xlsx"] and exp["pdf"])
 
-    def test_t4_on_a_ur_is_isolated_with_it_and_the_run_goes_on_to_a_diagnostic_export(self):
+    def test_t4_on_a_ur_is_isolated_with_it_and_the_run_goes_on_to_a_research_output(self):
         folder = self.folder_without_relations_to("UR01")
         run = self.new_a(folder, RA2())
         res = self.drive_a(run, folder, edit=self_check_says("SAFEGUARD_UNCLEAR", subject="UR01"))
-        self.assertIn(res["status"], ("completed", "waiting_safety_review"), res)  # not stopped by the T4 issue
+        self.assertEqual(res["status"], "completed", res)  # not stopped by the T4 issue, no review to wait for (0.36.0)
         ho = self.events(run, "r3_a_handover")
         self.assertEqual([e["status"] for e in ho], ["handover"])
         h = run.state()["self_check"]["stage1"]["handover"]
@@ -220,11 +220,18 @@ class RA2Flows(HandoverFlows):
         self.assertEqual(out["schema_errors"], [])
         rel = out["release"]
         self.assertEqual([x["id"] for x in rel["a_handover_isolated"]], ["UR01"])
-        self.assertNotEqual(rel["analysis_status"], "complete")  # a mandatory item stays unresolved
-        self.assertFalse(rel["ranks_publishable"])
+        # engine 0.36.0 (research-output rule): the isolated item does not block the research output; it is marked
+        self.assertEqual(rel["analysis_status"], "complete")
+        self.assertTrue(rel["ranks_publishable"])
+        self.assertTrue(rel["research_output"])
+        self.assertEqual(rel["safety_open"]["isolated"], ["UR01"])
+        self.assertTrue(rel["safety_open"]["any"])
         exp = export_run(run.run_dir)
         self.assertTrue(exp["xlsx"] and exp["pdf"])
-        self.assertIn("診斷版", read_json(exp["x05"]["path"])["note"])
+        note = read_json(exp["x05"]["path"])["note"]
+        self.assertIn("研究用輸出", note)
+        self.assertIn("不代表已通過安全審查", note)
+        self.assertNotIn("診斷版", note)
 
     def test_t4_on_a_core_ur_blocks_with_a_record_when_the_remaining_steps_depend_on_it(self):
         folder = self.folder_without_relations_to("UR01")

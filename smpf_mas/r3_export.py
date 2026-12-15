@@ -529,7 +529,7 @@ def _review_chain_fields(r: dict) -> dict:
                         "outcome": h["outcome"], "supersedes_id": h.get("supersedes_id"),
                         "reviewer_id": h["reviewer_id"], "reviewer_role": h["reviewer_role"],
                         "dr_item_hash": h["dr_item_hash"], "change_basis": list(h.get("change_basis") or []),
-                        "recorded_at": h["recorded_at"]} for h in r["history"]]}
+                        "recorded_at": h["recorded_at"]} for h in r["history"] if not h.get("invalidated")]}
     if r.get("prior_block_uncleared"):
         out["prior_block_review_id"] = r["prior_block_uncleared"]["review_id"]
     return out
@@ -609,9 +609,18 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                     + (f"；已排除 {len(rel['a_handover_excluded'])} 項無效輸入（{', '.join(x['id'] for x in rel['a_handover_excluded'])}；"
                        "仍留在紀錄中，不進計算）" if rel.get("a_handover_excluded") else "")
                     if rel.get("a_handover_limitations") else "")
-                 + (f"；診斷版：{len(rel['a_handover_isolated'])} 項強制（安全／隱私／無障礙）項目未解而被隔離（"
-                    f"{', '.join(x['id'] for x in rel['a_handover_isolated'])}），計算不含這些項目，名次不公開、不得發布為完整成果"
+                 + ("；研究用輸出：未解決的安全項目已逐項標記，不代表已通過安全審查或具備部署資格"
+                    if (rel.get('safety_open') or {}).get('any') else "")
+                 + (f"；{len(rel['a_handover_isolated'])} 項強制（安全／隱私／無障礙）項目未解而被隔離（"
+                    f"{', '.join(x['id'] for x in rel['a_handover_isolated'])}），計算與排序不含這些項目，原始分析紀錄保留"
                     if rel.get("a_handover_isolated") else "")
+                 + (f"；{len((rel.get('safety_open') or {}).get('reviews_pending') or [])} 項強制覆核未完成（不是通過）"
+                    if (rel.get('safety_open') or {}).get('reviews_pending') else "")
+                 + (f"；{len((rel.get('safety_open') or {}).get('reviews_blocked') or [])} 項強制覆核結果為 block（未解決，不是通過）"
+                    if (rel.get('safety_open') or {}).get('reviews_blocked') else "")
+                 + (f"；{len((rel.get('safety_open') or {}).get('invalidated_records') or [])} 筆先前登錄的強制覆核已由追加更正紀錄標為無效、"
+                    "不算覆核（原紀錄保留：" + ", ".join(x['review_id'] for x in rel['safety_open']['invalidated_records']) + "）"
+                    if (rel.get('safety_open') or {}).get('invalidated_records') else "")
                  + f"；候選規則 {data['ruleset']['ruleset_id']} 未凍結") if dev else None,
         "sealed_at": now,
         "release": {"analysis_status": rel["analysis_status"], "product_validation_status": "not_validated",

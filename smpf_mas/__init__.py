@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.35.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.36.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -428,6 +428,16 @@ ENGINE_VERSION = "0.35.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # condition A (R-A2 + `r3_a_last_valid_version`) uses, at a stop of its self-revision, the
                           # LATEST stored version that meets the cap and the existing execution conditions. No formula,
                           # scale, weight, check item beyond the cap, threshold or revision count changed.
+                          # 0.36.0 (researcher's instruction of 2026-12-15, RESEARCH-OUTPUT RULE, A and B1 alike): the
+                          # system is an early design-decision support system and the quality house a research output, so
+                          # a mandatory safety review is RECORDED, never waited for: A and B1 no longer wait at it, and a
+                          # pending review, a `block` outcome or an isolated mandatory (T1 / T4) item no longer makes the
+                          # release `blocked` (release(): a finished run with a valid calculation is `complete`). Safety
+                          # identification, the named-review mechanism, self-revision, isolation and the unresolved-item
+                          # record stay; every unresolved safety item is marked in the PDF, the workbook and X05 and no
+                          # output says a review passed or the product is safety-verified. New append-only CORRECTION
+                          # records (`safety-review-invalidate`) mark an earlier review record invalid without rewriting
+                          # it. Formulas, scales, weights, check items, thresholds, caps and revision counts unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

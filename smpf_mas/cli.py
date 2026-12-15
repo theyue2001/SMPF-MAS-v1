@@ -837,6 +837,30 @@ def cmd_safety_review(args):
     return 0
 
 
+def cmd_safety_review_invalidate(args):
+    """Engine 0.36.0 (researcher direction 2026-12-15): append a CORRECTION record that marks earlier mandatory-review
+    records invalid (for example, records whose reviewer id, role and reason were template placeholders). The original
+    records are not rewritten or deleted; they stop counting as reviews. Works on a finished run."""
+    from . import safety_review
+    from .runs import open_run
+    from .util import now_iso
+    refuse_in_package_session("safety-review-invalidate")
+    _r3_run_or_exit(args.run_dir, "the shared mandatory safety review record belongs to rule revision R3 runs")
+    with run_lock(args.run_dir):
+        run = open_run(args.run_dir)
+        try:
+            try:
+                recs = safety_review.invalidate(run.ctx, list(args.review_id), args.reason, args.authority,
+                                                args.recorded_by, now_iso())
+            except safety_review.SafetyReviewError as exc:
+                raise SystemExit(f"refused: {exc}") from exc
+        finally:
+            run.ctx.memory.close()
+    _print({"corrections": [{k: r[k] for k in ("correction_id", "review_id", "requirement_id", "category")}
+                            for r in recs]})
+    return 0
+
+
 def cmd_dev_case_overlap(args):
     """Engine 0.25.0 (D09, item 12): read-only fingerprint comparison of a candidate case with the development-case
     registry. Reports overlaps; never decides eligibility."""
@@ -1329,6 +1353,15 @@ def build_parser():
     sr.add_argument("--original-blocker-notified", action="store_true",
                     help="0.30.0 (D-1): a different reviewer states the original blocker has been notified")
     sr.set_defaults(fn=cmd_safety_review)
+    si = sub.add_parser("safety-review-invalidate",
+                        help="0.36.0: append a correction record that marks earlier mandatory-review records invalid "
+                             "(nothing is rewritten or deleted; works on a finished run)")
+    si.add_argument("run_dir")
+    si.add_argument("--review-id", action="append", required=True, help="a recorded review_id (repeatable)")
+    si.add_argument("--reason", required=True)
+    si.add_argument("--authority", required=True, help="what the correction rests on (e.g. the researcher's instruction)")
+    si.add_argument("--recorded-by", required=True)
+    si.set_defaults(fn=cmd_safety_review_invalidate)
     rs = sub.add_parser("r3-stop", help="0.18.0 (R3 B6): the researcher stops a run that cannot be completed; the "
                                         "legal results stay, the release is partial or blocked (person only)")
     rs.add_argument("run_dir")

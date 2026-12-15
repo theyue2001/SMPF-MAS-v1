@@ -47,24 +47,35 @@ def row(run):
 
 class Rereview(P3Plumbing):
     # ------------------------------------------------------------------ fixtures
+    # Engine 0.36.0 (research-output rule): nothing waits for a mandatory review, so a review that is recorded is
+    # recorded while the run is OPEN - the Step-10 pause - and the run then goes on to complete (a finished run refuses
+    # any review, RR-13). The chain rules RR-01..RR-18 are unchanged; what changed is that a block no longer stops or
+    # holds the run: it is marked in the release record and the outputs.
     def b1_blocked(self, name, seed):
         folder = self.fresh(name)
         edit = v2edit(tag_dr02)
-        case, b1, st, _ = self.b1_v3(folder, self.seeds(seed), edit)
-        self.assertEqual((st["status"], st["phase"]), ("waiting_safety_review", "G4"))
+        case, b1, st = self.b1_v3_to_step10(folder, seed, edit)
+        self.assertEqual((st["status"], st["waiting_user_rating"]["step"]), ("waiting_user_rating", 10))
+        self.case, self.seed = case, seed
         rec(b1, "block", rationale="SYNTHETIC: night-time false trigger not handled")
         b1 = self.reopen(b1)
-        st = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual(st["status"], "awaiting_human")
+        self.assertEqual(row(b1)["status"], "block")
         return folder, edit, b1
 
-    def a_waiting(self, name, seed):
+    def a_open(self, name, seed):
         folder = self.fresh(name)
         edit = v2edit(tag_dr02)
         a = self.new_a3(folder)
-        res = self.drive_a3(a, folder, self.seeds(seed), edit)
-        self.assertEqual(res["status"], "waiting_safety_review")
+        res = self.a3_to_step10(a, folder, seed, edit)
+        self.assertEqual((res["status"], res["waiting_user_rating"]["step"]), ("waiting_user_rating", 10))
+        self.seed = seed
         return folder, edit, a
+
+    def finish(self, b1, folder, edit):
+        """B1 goes on from the Step-10 pause to the end; it never waits at G4 (engine 0.36.0)."""
+        st = self.finish_b1_v3(b1, self.case, folder, self.seed, edit)
+        self.assertEqual(st["status"], "completed", st)
+        return st
 
     def refused(self, run, code, outcome, *extra, **kw):
         with self.assertRaises(SystemExit) as cm:
@@ -98,28 +109,20 @@ class Rereview(P3Plumbing):
                                   "due": "before prototype"}]), encoding="utf-8")
         return str(p)
 
-    def test_02_block_pass_request_revision_can_no_longer_complete(self):
-        """The S3 section 2.1 exit: block -> ordinary pass -> request_revision -> complete. Fails on 0.29.2."""
+    def test_02_a_block_is_marked_never_cleared_and_never_stops_the_run(self):
+        """The S3 section 2.1 exit (block -> ordinary pass -> request_revision -> complete) is gone with the G4 wait:
+        the ordinary pass is still refused (RR-03), the block stays the effective state, and the run completes with the
+        block MARKED as unresolved in the release record (research output; it is not a pass and not a clearance)."""
         folder, edit, b1 = self.b1_blocked("rr02", 8111)
         self.refused(b1, "RR-03", "pass")
         b1 = self.reopen(b1)
-        req = b1.requests()[0]
-        b1.submit_decision(dict(request_id=req["request_id"], decision="request_revision", target_stage="stage2",
-                                issue_ids=[self.block_issue(b1)["issue_id"]], reviewer_id="rr02",
-                                reviewer_role="synthetic_test_reviewer", rationale="S3 probe route",
-                                channel="synthetic_script"))
-        st = self.pump_b1(b1, folder, edit=edit)
-        for _ in range(6):
-            if st["status"] != "waiting_user_rating":
-                break
-            fill_values(b1, {"DR01": 4, "DR02": 5, "DR03": 3})
-            st = self.pump_b1(b1, folder, edit=edit)
-        self.assertNotEqual(st["status"], "completed")
-        self.assertEqual(st["status"], "awaiting_human")
+        self.finish(b1, folder, edit)
         self.assertEqual(row(b1)["status"], "block")
-        self.assertTrue(any(i["code"] == "R3_SAFETY_REVIEW_BLOCK" and i["resolution"] == "open"
-                            for i in b1.requests()[0]["issues"]))
-        self.assertEqual(cli("r3-release", b1.run_dir)[1]["analysis_status"], "in_progress")
+        rel = cli("r3-release", b1.run_dir)[1]
+        self.assertEqual((rel["analysis_status"], rel["safety_open"]["reviews_blocked"]), ("complete", ["DR02:safety"]))
+        self.assertEqual([m["status"] for m in rel["mandatory_reviews"]], ["block"])
+        self.assertEqual([i["severity"] for q in b1.requests(only_open=False) for i in q["issues"]
+                          if i["code"] == "R3_SAFETY_REVIEW_BLOCK"] or ["info"], ["info"])  # a marking, not a stop
 
     def test_02b_a_stored_ordinary_pass_after_a_block_is_ineffective(self):
         """The chain, not the last record: even a record the refusal rules never saw (written straight into memory, as
@@ -138,26 +141,24 @@ class Rereview(P3Plumbing):
         hist = sr.history(view, "B1")
         self.assertFalse(next(h for h in hist if h["review_id"] == "SR-LEGACY-PASS")["effective_for_current_text"])
 
-    def test_03_a_stopped_a_run_refuses_any_review_and_the_release_agrees(self):
-        folder, edit, a = self.a_waiting("rr11", 8131)
+    def test_03_a_finished_run_refuses_any_review_and_the_release_marks_the_block(self):
+        folder, edit, a = self.a_open("rr11", 8131)
         rec(a, "block", rationale="SYNTHETIC: unmitigated")
         a = self.reopen(a)
-        rs = a.advance()
-        self.assertEqual((rs["status"], rs["stop"]["reason"]), ("stopped", "safety_review_block"))
+        self.assertEqual(self.drive_a3(a, folder, self.seeds(8131), edit)["status"], "completed")  # not stopped (0.36.0)
         a = self.reopen(a)
         before = cli("r3-release", a.run_dir)[1]
-        self.assertEqual(before["analysis_status"], "blocked")
+        self.assertEqual(before["analysis_status"], "complete")
+        self.assertEqual(before["safety_open"]["reviews_blocked"], ["DR02:safety"])
         self.refused(a, "RR-13", "pass")
         a = self.reopen(a)
         self.refused(a, "RR-13", "pass", "--record-type", "re_review", "--supersedes", row(a)["review_id"],
                      "--new-evidence-ref", "E1", "--addresses-block-reason", "x", "--original-blocker-notified",
                      rid="RV-02")
         a = self.reopen(a)
-        self.assertEqual(a.advance()["status"], "stopped")
-        a = self.reopen(a)
         after = cli("r3-release", a.run_dir)[1]
-        self.assertEqual(after["analysis_status"], "blocked")
-        self.assertEqual([m["status"] for m in after["mandatory_reviews"]], ["block"])  # no blocked / passed split
+        self.assertEqual(after["analysis_status"], "complete")
+        self.assertEqual([m["status"] for m in after["mandatory_reviews"]], ["block"])  # still marked, never a pass
         self.assertEqual(len(row(a)["history"]), 1)
 
     # ------------------------------------------------------------------ refusal rules on a blocked B1
@@ -192,7 +193,7 @@ class Rereview(P3Plumbing):
         self.assertEqual((r["status"], r["review_id"], len(r["history"])), ("block", blk, 1))  # nothing stored
 
     def test_05_stricter_block_after_pass_needs_the_pass_it_supersedes(self):
-        folder, edit, a = self.a_waiting("rr16", 8151)
+        folder, edit, a = self.a_open("rr16", 8151)
         rec(a, "pass", rid="RV-01")
         a = self.reopen(a)
         first = row(a)["review_id"]
@@ -203,15 +204,14 @@ class Rereview(P3Plumbing):
         r = row(a)
         self.assertEqual((r["status"], r["basis"], len(r["history"])), ("block", "review", 2))
         self.assertEqual(r["history"][1]["supersedes_id"], first)
-        self.assertEqual(a.advance()["status"], "stopped")  # variant 'stricter' needs no re-review
+        self.assertEqual(self.drive_a3(a, folder, self.seeds(8151), edit)["status"], "completed")  # 0.36.0: no stop
+        self.assertEqual(cli("r3-release", a.run_dir)[1]["safety_open"]["reviews_blocked"], ["DR02:safety"])
 
     # ------------------------------------------------------------------ positive paths on B1
-    def test_06_re_review_lifts_the_block_rechecks_g4_and_x05_keeps_the_history(self):
+    def test_06_re_review_lifts_the_block_and_x05_keeps_the_history(self):
         folder, edit, b1 = self.b1_blocked("rr06", 8161)
         blk = row(b1)["review_id"]
-        old_req = b1.requests()[0]["request_id"]
-        attempts_before = b1.state()["gate_attempts"]["G4"]
-        budget_before = {k: b1.state().get(k) for k in ("domain_retries", "gate_attempts")}
+        retries_before = b1.state().get("domain_retries")
         cl = rec(b1, "pass", "--record-type", "re_review", "--supersedes", blk, "--new-evidence-ref", "E1",
                  "--addresses-block-reason", "SYNTHETIC: each point of the block answered",
                  "--original-blocker-notified", rid="RV-02", rationale="SYNTHETIC: safeguard in place")[1]["recorded"]
@@ -219,25 +219,10 @@ class Rereview(P3Plumbing):
         b1 = self.reopen(b1)
         r = row(b1)
         self.assertEqual((r["status"], r["basis"], r["cleared_block"]["review_id"]), ("pass", "cleared_by_re_review", blk))
-        st = self.pump_b1(b1, folder, edit=edit)
-        for _ in range(6):
-            if st["status"] != "waiting_user_rating":
-                break
-            fill_values(b1, {"DR01": 4, "DR02": 5, "DR03": 3})
-            st = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual(st["status"], "completed")
-        # the old request is superseded (not accepted, not waived) and G4 was re-checked
-        old = b1.requests(only_open=False)
-        old = next(q for q in old if q["request_id"] == old_req)
-        self.assertEqual((old["status"], old["withdrawn"]["reason"], old["withdrawn"]["kind"]),
-                         ("withdrawn", "superseded_by_re_review", "safety_re_review"))
-        self.assertEqual(old["withdrawn"]["superseded_by_review_ids"], [cl["review_id"]])
+        self.finish(b1, folder, edit)
         ev = [e["event_type"] for e in _events(b1)]
-        self.assertIn("safety_re_review_revalidation", ev)
-        self.assertLess(ev.index("safety_re_review_revalidation"), len(ev) - 1 - ev[::-1].index("gate_revalidation"))
         self.assertIn("safety_review_cleared", ev)
-        self.assertTrue(b1.state()["gate_attempts"]["G4"] > attempts_before)
-        self.assertEqual(b1.state().get("domain_retries"), budget_before["domain_retries"])  # no budget used
+        self.assertEqual(b1.state().get("domain_retries"), retries_before)  # no budget used
         self.assertTrue(b1.ctx.log.verify()[0])
         # export: X05 history shows the block that was lifted, the re-review and the summary; old structure intact
         ex = export_run(b1.run_dir)
@@ -271,22 +256,16 @@ class Rereview(P3Plumbing):
         self.assertIn("R3 強制覆核：通過", cells)
         self.assertNotIn("待審查", cells)
 
-    def test_07_a_re_review_that_confirms_the_block_keeps_the_request(self):
+    def test_07_a_re_review_that_confirms_the_block_keeps_the_block(self):
         folder, edit, b1 = self.b1_blocked("rr07", 8171)
         blk = row(b1)["review_id"]
-        req_id = b1.requests()[0]["request_id"]
         rec(b1, "block", "--record-type", "re_review", "--supersedes", blk, "--addresses-block-reason",
             "SYNTHETIC: re-reviewed, the block stands", rationale="SYNTHETIC: still unsafe")
         b1 = self.reopen(b1)
         r = row(b1)
         self.assertEqual((r["status"], r["basis"], r["block_confirmed"], r["rereview_count"]),
                          ("block", "block_confirmed", True, 1))
-        st = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual(st["status"], "awaiting_human")
-        self.assertEqual([q["request_id"] for q in b1.requests()], [req_id])  # same request, not superseded
         self.assertTrue([e for e in _events(b1) if e["event_type"] == "safety_review_block_confirmed"])
-        self.assertTrue(any(i["code"] == "R3_SAFETY_REVIEW_BLOCK" and i["resolution"] == "open"
-                            for i in b1.requests()[0]["issues"]))
         # N = 2: the second re-review is allowed, the third is refused (RR-15), the history keeps all of them
         second = rec(b1, "block", "--record-type", "re_review", "--supersedes", row(b1)["review_id"],
                      "--addresses-block-reason", "SYNTHETIC: again", rationale="SYNTHETIC: still unsafe")[1]["recorded"]
@@ -302,6 +281,11 @@ class Rereview(P3Plumbing):
         # the superseded block is an old record: re-reviewing it again is refused (RR-02), the chain is a chain
         self.refused(b1, "RR-02", "block", "--record-type", "re_review", "--supersedes", blk,
                      "--addresses-block-reason", "SYNTHETIC: wrong target")
+        # a confirmed block does not hold the run (0.36.0): it completes with the block marked as unresolved
+        b1 = self.reopen(b1)
+        self.finish(b1, folder, edit)
+        rel = cli("r3-release", b1.run_dir)[1]
+        self.assertEqual((rel["analysis_status"], rel["safety_open"]["reviews_blocked"]), ("complete", ["DR02:safety"]))
 
     def test_08_append_only_and_verify_run_detects_an_overwritten_record(self):
         folder, edit, b1 = self.b1_blocked("rr15", 8181)
@@ -335,13 +319,7 @@ class Rereview(P3Plumbing):
         self.assertEqual(cl["record_kind"], "TEST_FIXTURE")
         self.assertIn("ENGINEERING TEST ONLY", cl["label"])
         b1 = self.reopen(b1)
-        st = self.pump_b1(b1, folder, edit=edit)
-        for _ in range(6):
-            if st["status"] != "waiting_user_rating":
-                break
-            fill_values(b1, {"DR01": 4, "DR02": 5, "DR03": 3})
-            st = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual(st["status"], "completed")
+        self.finish(b1, folder, edit)
         rel = cli("r3-release", b1.run_dir)[1]
         self.assertTrue(rel["contains_review_test_fixture"])
         self.assertTrue(any("ENGINEERING TEST ONLY" in r for r in rel["formal_eligibility"]["reasons"]))
@@ -357,69 +335,28 @@ class Rereview(P3Plumbing):
         self.assertIn("ENGINEERING TEST ONLY", pdf_text(ex["pdf"]))
 
 
-    def test_10_a_dr_text_revision_never_clears_a_block_silently(self):
+    def test_10_a_dr_text_change_never_clears_a_block_silently(self):
         """The researcher's direction (2026-12-04): a DR revision cannot silently clear a historical safety block. The
-        block is on the old text; the revised text is stale until it is reviewed AGAIN, that review must answer the
-        block's reason, and the block stays in the history that X05 and the exports show."""
-        from smpf_mas.reviewer import review_until_blocked
-        folder = self.fresh("rr10")
-        flag = {"revise": False}
-
-        def inner(task, out):
-            tag_dr02(task, out)
-            if flag["revise"] and task in ("translate_qfd", "revise_requirements", "self_revise_requirements"):
-                for r in out["requirements"]:
-                    if r["requirement_id"] == "DR02" and "SYNTHETIC revision" not in r["requirement_text"]:
-                        r["requirement_text"] += " (SYNTHETIC revision)"
-        edit = v2edit(inner)
-        case, b1, st, _ = self.b1_v3(folder, self.seeds(8201), edit)
-        rec(b1, "block", rationale="SYNTHETIC: night-time false trigger not handled")
-        b1 = self.reopen(b1)
-        st = self.pump_b1(b1, folder, edit=edit)
+        block is on the old text; revised text is stale until it is reviewed AGAIN. Under engine 0.36.0 no G4 request
+        offers a revision route any more, so the changed text is simulated by the DR item hash the engine compares
+        (the same input the engine reads); the stale pair is listed as unresolved, the block stays in the history."""
+        folder, edit, b1 = self.b1_blocked("rr10", 8201)
         blk = row(b1)
-        old_hash = blk["dr_item_hash"]
-        flag["revise"] = True
-        req = b1.requests()[0]
-        b1.submit_decision(dict(request_id=req["request_id"], decision="request_revision", target_stage="stage2",
-                                issue_ids=[self.block_issue(b1)["issue_id"]], reviewer_id="rr10",
-                                reviewer_role="synthetic_test_reviewer", rationale="revise the DR text",
-                                channel="synthetic_script"))
-        st = self.pump_b1(b1, folder, edit=edit)
-        for _ in range(12):
-            if st["status"] == "waiting_user_rating":
-                fill_values(b1, {"DR01": 4, "DR02": 5, "DR03": 3})
-            elif st["status"] == "awaiting_human" and st["phase"] != "G4":
-                review_until_blocked(b1, case, max_rounds=6)
-            else:
-                break
-            st = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual((st["status"], st["phase"]), ("waiting_safety_review", "G4"))
-        r = row(b1)
-        self.assertNotEqual(r["dr_item_hash"], old_hash)  # the text changed
+        self.finish(b1, folder, edit)
+        view = b1.ctx.memory.view("human")
+        changed = [{"requirement_id": "DR02", "category": "safety", "dr_item_hash": "hash-after-a-text-change",
+                    "note": None}]
+        with mock.patch.object(sr, "subjects", return_value=changed):
+            rows = sr.states(view, "B1")
+        r = rows[0]
+        self.assertNotEqual(r["dr_item_hash"], blk["dr_item_hash"])
         self.assertEqual(r["status"], "stale")  # not pass, not cleared: reviewed again first
         self.assertEqual(r["prior_block_uncleared"]["review_id"], blk["review_id"])
         self.assertEqual(r["history"][0]["review_id"], blk["review_id"])  # the block is still there
-        # a first review of the new text that ignores the old block is refused; one that answers it is accepted
-        self.refused(b1, "RR-06", "pass", "--original-blocker-notified", rid="RV-02")
-        b1 = self.reopen(b1)
-        ok = rec(b1, "pass", "--addresses-block-reason", "SYNTHETIC: the revised text removes the trigger",
-                 "--original-blocker-notified", rid="RV-02")[1]["recorded"]
-        self.assertEqual((ok["clears_block_of"]["review_id"], ok["change_basis"]), (blk["review_id"], ["dr_text_changed"]))
-        b1 = self.reopen(b1)
-        self.assertEqual((row(b1)["status"], row(b1)["basis"]), ("pass", "cleared_by_text_change"))
-        st = self.pump_b1(b1, folder, edit=edit)
-        for _ in range(6):
-            if st["status"] == "waiting_user_rating":
-                fill_values(b1, {"DR01": 4, "DR02": 5, "DR03": 3})
-                st = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual(st["status"], "completed")
-        doc = read_json(export_run(b1.run_dir)["x05"]["path"])
-        mr = doc["release"]["mandatory_reviews"][0]
-        self.assertEqual((mr["basis"], mr["cleared_block_review_id"]), ("cleared_by_text_change", blk["review_id"]))
-        self.assertEqual([(h["record_type"], h["outcome"], h["dr_item_hash"] == old_hash) for h in mr["history"]],
-                         [("review", "block", True), ("review", "pass", False)])
-        self.assertEqual(doc["release"]["mandatory_review_summary"]["cleared_blocks"], 1)
-        self.assertEqual(rx.x05_problems(doc) + rx.recompute_problems(doc), [])
+        from smpf_mas import r3_lifecycle as lc
+        rel = lc.release("B1", {"status": "completed"}, rows, {"evaluation_mode": "DEVELOPMENT"}, False, True)
+        self.assertEqual((rel["analysis_status"], rel["safety_open"]["reviews_pending"]), ("complete", ["DR02:safety"]))
+        self.assertTrue(rel["safety_open"]["any"])  # listed as unresolved; never a pass
 
 
 class RuleUnits(unittest.TestCase):

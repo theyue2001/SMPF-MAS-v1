@@ -1009,17 +1009,9 @@ class MASRun:
                 self._await_user_rating(st, waiting)
                 return
             st.pop("waiting_user_rating", None)
-        if gate == "G4" and rules_r3.is_r3(self.ctx.config):  # engine 0.18.0 (R3 B6, A6): the shared safety review
-            from . import safety_review
-            try:
-                safety_review.ready(self.ctx.memory.view("deterministic_calculator"), "B1")
-            except safety_review.SafetyReviewWaiting as waiting:
-                prev = st.get("waiting_safety_review") or {}
-                st["status"], st["waiting_safety_review"] = "waiting_safety_review", waiting.info
-                if prev.get("pending") != waiting.info.get("pending"):
-                    self.ctx.log.event("waiting_safety_review", gate_id="G4", agent_id="coordinator",
-                                       status="waiting_safety_review", details=waiting.info)
-                return
+        if gate == "G4" and rules_r3.is_r3(self.ctx.config):
+            # engine 0.18.0 (R3 B6, A6); 0.36.0 RESEARCH-OUTPUT RULE (researcher direction 2026-12-15): the shared
+            # mandatory safety review is recorded, never waited for; G4 lists the open items as info findings
             st.pop("waiting_safety_review", None)
         if gate == "G2":
             run_stage2_calc(self.ctx)

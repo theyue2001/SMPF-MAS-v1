@@ -10,7 +10,7 @@ from .. import consensus, rating_input
 from .. import r3_export as rx
 from ..r3_lifecycle import R3_STATUS_ZH
 from .xlsx_r3 import (ASSUMPTION_ZH, COVERAGE_ZH, MISSING, RATING_ZH, REVIEW_ZH, ROLE_ZH, STAGE_ZH,  # noqa: F401
-                      _ids, _v, review_suffix)
+                      _ids, _v, review_suffix, safety_open_text)
 
 RED = (0.75, 0.1, 0.1)
 
@@ -37,6 +37,9 @@ def r3_pages(p, data: dict) -> None:
                          if rel.get("simulated_mandatory_reviews") else "") + "）")
              if data["contains_simulated"] else "否"],
             ["阻擋／未完成原因", "；".join(rel["reasons"]) or "無"],
+            *([["研究用輸出聲明", rel["safety_notice"]]] if rel.get("safety_notice") else []),
+            *([["未解決安全項目與隔離項目（已標記，不阻擋研究用輸出）", {"v": safety_open_text(rel), "mark": "red"}]]
+              if safety_open_text(rel) else []),
             ["合法成果階段", "、".join(rel["legal_stages"]) or "無"],
             ["各階段", "；".join(f"Stage {s['stage']} {STAGE_ZH[s['status']]}" for s in data["stage_status"])],
             ["強制覆核", "；".join(f"{r['requirement_id']} {r['category']} {REVIEW_ZH.get(r['status'], r['status'])}"
@@ -47,9 +50,12 @@ def r3_pages(p, data: dict) -> None:
             *([["強制覆核歷程（只增不刪）", "；".join(
                 f"{r['requirement_id']} {r['category']}：" + " → ".join(
                     f"{h['review_id']} {h['record_type']} {REVIEW_ZH.get(h['outcome'], h['outcome'])}"
+                    + (f"（已由更正紀錄 {h.get('invalidation_id')} 標為無效，不算覆核）" if h.get("invalidated") else "")
                     + (f"（取代 {h['supersedes_id']}）" if h.get("supersedes_id") else "")
-                    for h in r["history"]) for r in rel["mandatory_reviews"] if len(r.get("history") or []) > 1)]]
-              if any(len(r.get("history") or []) > 1 for r in rel["mandatory_reviews"]) else []),
+                    for h in r["history"]) for r in rel["mandatory_reviews"]
+                if len(r.get("history") or []) > 1 or any(h.get("invalidated") for h in r.get("history") or []))]]
+              if any(len(r.get("history") or []) > 1 or any(h.get("invalidated") for h in r.get("history") or [])
+                     for r in rel["mandatory_reviews"]) else []),
             *([["ENGINEERING TEST ONLY", {"v": "強制覆核含工程測試紀錄（TEST_FIXTURE），不是任何人的覆核", "mark": "red"}]]
               if rel.get("contains_review_test_fixture") else []),
             ["排序政策", rx.POLICY_ZH],
@@ -67,8 +73,8 @@ def r3_pages(p, data: dict) -> None:
                 f"{x['stage']} {x['id']}" for x in exc)])
     iso = rel.get("a_handover_isolated") or []
     if iso:  # engine 0.34.0 (R-A2): the diagnostic Quality House
-        rows.append(["診斷版品質屋", {"v": f"{len(iso)} 項強制（安全／隱私／無障礙）項目未解並被隔離，計算不含這些項目；"
-                                          "名次不公開，不是完整成果：" + "；".join(
+        rows.append(["隔離的強制項目（R-A2，已標記）", {"v": f"{len(iso)} 項強制（安全／隱私／無障礙）項目未解並被隔離，計算與排序不含這些項目，"
+                                          "原始分析紀錄保留；研究用輸出不阻擋，也不代表已通過安全審查：" + "；".join(
                                               f"{x['stage']} {x['id']}（{'、'.join(x.get('codes') or [])}；影響 UR "
                                               f"{'、'.join(x.get('touches_urs') or []) or '—'}）" for x in iso),
                                      "mark": "red"}])

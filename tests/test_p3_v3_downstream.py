@@ -164,6 +164,63 @@ class P3Plumbing(Base):
     def seeds(base):
         return lambda run, step: fill_consensus(run, seed=base if step == 5 else base + 1)
 
+    # Engine 0.36.0 (research-output rule): nothing waits for a mandatory safety review any more, so the window in which a
+    # voluntary review can still be recorded (the run is not finished; RR-13 refuses it afterwards) is the Step-10 pause.
+    def a3_to_step10(self, run, folder, base, edit=None, max_rounds=40):
+        edit = edit or v2edit()
+        fill = self.seeds(base)
+        res = None
+        for _ in range(max_rounds):
+            res = run.advance()
+            if res["status"] == "waiting_user_rating":
+                step = res["waiting_user_rating"]["step"]
+                if step == 10:
+                    return res
+                fill(run, step)
+                continue
+            if res["status"] != "awaiting_agent":
+                break
+            for t in res["pending_agent_tasks"]:
+                pk = read_json(t["packet_path"])
+                submit_output(pk, json.dumps(answer(folder, pk, edit=edit), ensure_ascii=False), encoding="utf-8")
+        return res
+
+    def b1_v3_to_step10(self, folder, base, edit=None):
+        edit = edit or v2edit()
+        fill = self.seeds(base)
+        case, b1 = self.mas(folder, config=V3(), backend=ClaudeCodeTaskBackend())
+        st = self.pump_b1(b1, folder, edit=edit)
+        for _ in range(16):
+            if st["status"] == "waiting_user_rating":
+                step = st["waiting_user_rating"]["step"]
+                if step == 10:
+                    break
+                fill(b1, step)
+            elif st["status"] == "awaiting_human":
+                r = review_until_blocked(b1, case, max_rounds=6)
+                if r["state"]["status"] == "awaiting_human" and not r["trail"]:
+                    break
+            else:
+                break
+            st = self.pump_b1(b1, folder, edit=edit)
+        return case, b1, st
+
+    def finish_b1_v3(self, b1, case, folder, base, edit=None):
+        edit = edit or v2edit()
+        fill = self.seeds(base)
+        st = self.pump_b1(b1, folder, edit=edit)
+        for _ in range(16):
+            if st["status"] == "waiting_user_rating":
+                fill(b1, st["waiting_user_rating"]["step"])
+            elif st["status"] == "awaiting_human":
+                r = review_until_blocked(b1, case, max_rounds=6)
+                if r["state"]["status"] == "awaiting_human" and not r["trail"]:
+                    break
+            else:
+                break
+            st = self.pump_b1(b1, folder, edit=edit)
+        return st
+
     def complete_pair(self, folder, seed_a=7101, seed_b=7111, edit=None):
         a = self.new_a3(folder)
         ra = self.drive_a3(a, folder, self.seeds(seed_a), edit)
@@ -460,18 +517,39 @@ class P3(P3Plumbing):
         case, b1, st, _ = self.b1_v3(folder, self.seeds(7411), edit)
         return edit, a, ra, case, b1, st
 
-    def test_v07_mandatory_review_wait_refusals_block_and_test_record(self):
+    def test_v07_mandatory_review_recorded_never_waited_for_refusals_block_and_test_record(self):
+        """Engine 0.36.0 (research-output rule): the mandatory safety review is recorded, never waited for. A and B1
+        complete without it and export the research output with the pending review MARKED; a review recorded before the
+        run ends keeps its refusal rules; a block outcome is marked and never read as a pass; the TEST records here
+        are mechanism tests only (reviewer id TEST-NOT-A-PERSON), never anyone's review."""
         folder = self.folder()
-        edit, a, ra, case, b1, st = self._tagged_pair(folder)
-        want = [{"requirement_id": "DR02", "category": "safety", "status": "pending"}]
-        self.assertEqual((ra["status"], ra["waiting_safety_review"]["pending"]), ("waiting_safety_review", want))
-        self.assertEqual((st["status"], st["phase"], st["waiting_safety_review"]["pending"]),
-                         ("waiting_safety_review", "G4", want))
-        refusals = {}
+        edit = v2edit(tag_dr02)
+        # 1. no review at all: both conditions complete and export; the review is pending (marked, not passed)
+        a = self.new_a3(folder)
+        ra = self.drive_a3(a, folder, self.seeds(7401), edit)
+        case, b1, st, _ = self.b1_v3(folder, self.seeds(7411), edit)
+        self.assertEqual((ra["status"], st["status"]), ("completed", "completed"))
+        pending_export = {}
         for name, run in (("A", a), ("B1", b1)):
-            with self.assertRaises(ExportNotReady):
-                export_run(run.run_dir)  # no deliverable, no X05 seal while the review is pending
-
+            out = export_run(run.run_dir)
+            self.assertEqual((out["analysis_status"], out["ranks_publishable"]), ("complete", True))
+            doc = read_json(out["x05"]["path"])
+            self.assertEqual([m["status"] for m in doc["release"]["mandatory_reviews"]], ["pending"])
+            self.assertEqual(rx.x05_problems(doc) + rx.recompute_problems(doc), [])
+            self.assertIn("研究用輸出", doc["note"])
+            with self.assertRaises(SystemExit):  # a finished run refuses a late review (RR-13)
+                cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome",
+                    "pass", "--reviewer-id", "TEST-NOT-A-PERSON", "--reviewer-role", "safety_reviewer",
+                    "--rationale", "SYNTHETIC TEST RECORD")
+            pending_export[name] = doc["release"]["analysis_status"]
+        # 2. refusal rules still hold for a review recorded while the run is open (the Step-10 pause)
+        refusals = {}
+        folder_r = self.fresh("p3_v07_refusals")
+        a_r = self.new_a3(folder_r)
+        self.a3_to_step10(a_r, folder_r, 7421, edit)
+        case_r, b1_r, st_r = self.b1_v3_to_step10(folder_r, 7431, edit)
+        self.assertEqual(st_r["status"], "waiting_user_rating")
+        for name, run in (("A", a_r), ("B1", b1_r)):
             def attempt(label, *extra, role="safety_reviewer", req="DR02", cat="safety", outcome="pass",
                         rid="TEST-NOT-A-PERSON", rationale="SYNTHETIC TEST RECORD"):
                 with self.assertRaises(SystemExit):
@@ -484,83 +562,58 @@ class P3(P3Plumbing):
             attempt("simulated_role_without_authorization", role="simulated_safety_reviewer")
             attempt("authorization_on_a_person_role", "--simulated-authorization-text", "x")
             if name == "A":
-                a = run = self.reopen(a)
+                a_r = run = self.reopen(a_r)
             else:
-                b1 = run = self.reopen(b1)
-            self.assertEqual(run.advance()["status"], "waiting_safety_review")  # still waiting after every refusal
+                b1_r = run = self.reopen(b1_r)
+            self.assertEqual(run.advance()["status"], "waiting_user_rating")  # a refusal changes nothing
             self.assertTrue([e for e in _events(run) if e["event_type"] == "safety_review_refused"])
-        # block outcome: A stops with blocked release; B1 gets a non-waivable issue that an acceptance cannot clear
-        folder2 = self.fresh('p3_v07_block_a')
-        a3 = self.new_a3(folder2)
-        self.drive_a3(a3, folder2, self.seeds(7431), edit)
-        cli("safety-review", a3.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "block",
-            "--reviewer-id", "TEST-NOT-A-PERSON", "--reviewer-role", "safety_reviewer",
-            "--rationale", "SYNTHETIC TEST RECORD: block")
-        rs = a3.advance()
-        self.assertEqual((rs["status"], rs["stop"]["reason"]), ("stopped", "safety_review_block"))
-        rel = cli("r3-release", a3.run_dir)[1]
-        self.assertEqual(rel["analysis_status"], "blocked")
-        blocked = export_run(a3.run_dir)
-        self.assertFalse(blocked["ranks_publishable"])
-        cli("safety-review", b1.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "block",
-            "--reviewer-id", "TEST-NOT-A-PERSON", "--reviewer-role", "safety_reviewer",
-            "--rationale", "SYNTHETIC TEST RECORD: block")
-        b1 = self.reopen(b1)
-        st2 = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual(st2["status"], "awaiting_human")
-        blk = next(i for i in b1.requests()[0]["issues"] if i["code"] == "R3_SAFETY_REVIEW_BLOCK")
-        self.assertFalse(blk["waivable"])
-        rejected = None
-        for role in ("synthetic_test_reviewer", "simulated_researcher"):
-            req = b1.requests()[0]
-            try:
-                b1.submit_decision({"request_id": req["request_id"], "decision": "accept", "issue_ids": [blk["issue_id"]],
-                                    "reviewer_id": "p3", "reviewer_role": role, "rationale": "negative test",
-                                    "channel": "synthetic_script"})
-            except DecisionError as exc:
-                rejected = str(exc)[:160]
-            self.assertTrue(any(i["code"] == "R3_SAFETY_REVIEW_BLOCK" and i["resolution"] == "open"
-                                for i in b1.requests()[0]["issues"]), "an acceptance cleared a mandatory block")
-        self.assertEqual(cli("r3-release", b1.run_dir)[1]["analysis_status"], "in_progress")
-        # engine 0.30.0 (O-P3-02, RD-R3-REREVIEW-20261204): a later ORDINARY pass after the block is refused (RR-03):
-        # the block is lifted only by a re_review that supersedes it (tests/test_r3_safety_rereview.py)
-        with self.assertRaises(SystemExit) as refused_pass:
-            cli("safety-review", b1.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
+        # 3. block outcome: marked, never a pass; the run completes and the ranks are published
+        blocked = {}
+        for name, run in (("A", a_r), ("B1", b1_r)):
+            cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "block",
                 "--reviewer-id", "TEST-NOT-A-PERSON", "--reviewer-role", "safety_reviewer",
-                "--rationale", "SYNTHETIC TEST RECORD: pass after block")
-        self.assertIn("RR-03", str(refused_pass.exception))
-        b1 = self.reopen(b1)
-        st3 = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual(st3["status"], "awaiting_human")  # the block request stays open
-        # the pass path on a fresh A and B1 pair (the clean wait -> record -> complete path)
-        fa = self.fresh('p3_v07_pass_a')
+                "--rationale", "SYNTHETIC TEST RECORD: block")
+            # engine 0.30.0 (O-P3-02): a later ORDINARY pass after the block is refused (RR-03); only a re_review lifts it
+            with self.assertRaises(SystemExit) as refused_pass:
+                cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
+                    "--reviewer-id", "TEST-NOT-A-PERSON", "--reviewer-role", "safety_reviewer",
+                    "--rationale", "SYNTHETIC TEST RECORD: pass after block")
+            self.assertIn("RR-03", str(refused_pass.exception))
+        a_r = self.reopen(a_r)
+        b1_r = self.reopen(b1_r)
+        ra_r = self.drive_a3(a_r, folder_r, self.seeds(7421), edit)
+        st_r = self.finish_b1_v3(b1_r, case_r, folder_r, 7431, edit)
+        self.assertEqual((ra_r["status"], st_r["status"]), ("completed", "completed"))
+        for name, run in (("A", a_r), ("B1", b1_r)):
+            rel = cli("r3-release", run.run_dir)[1]
+            self.assertEqual((rel["analysis_status"], rel["safety_open"]["reviews_blocked"]), ("complete", ["DR02:safety"]))
+            out = export_run(run.run_dir)
+            self.assertTrue(out["ranks_publishable"])
+            doc = read_json(out["x05"]["path"])
+            self.assertEqual([m["status"] for m in doc["release"]["mandatory_reviews"]], ["blocked"])
+            self.assertIn("block（未解決，不是通過）", doc["note"])
+            blocked[name] = doc["release"]["analysis_status"]
+        # 4. the pass path: a review recorded before the end shows as passed
+        fa = self.fresh("p3_v07_pass_a")
         a4 = self.new_a3(fa)
-        self.drive_a3(a4, fa, self.seeds(7441), edit)
+        self.a3_to_step10(a4, fa, 7441, edit)
         cli("safety-review", a4.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
             "--reviewer-id", "TEST-NOT-A-PERSON", "--reviewer-role", "safety_reviewer",
             "--rationale", "SYNTHETIC TEST RECORD: pass")
-        self.assertEqual(a4.advance()["status"], "completed")
+        a4 = self.reopen(a4)
+        self.assertEqual(self.drive_a3(a4, fa, self.seeds(7441), edit)["status"], "completed")
         r4 = export_run(a4.run_dir)
         d4 = read_json(r4["x05"]["path"])
         revs = d4["release"]["mandatory_reviews"]
         self.assertEqual([(r["status"], r["reviewer_role"]) for r in revs], [("passed", "safety_reviewer")])
         self.assertEqual(d4["release"]["analysis_status"], "complete")
         self.assertEqual(rx.x05_problems(d4) + rx.recompute_problems(d4), [])
-        # B1 after block-then-pass: record the engine's actual behaviour honestly
-        b1_after = {"status": st3["status"], "phase": st3.get("phase")}
-        if st3["status"] == "awaiting_human":
-            rq = b1.requests()[0]
-            b1_after.update(allowed_decisions=rq["allowed_decisions"],
-                            open_issues=[(i["code"], i["resolution"], i["waivable"]) for i in rq["issues"]])
         ev("V07", "scripted engineering verification (TEST records, not a human review)", "pass",
-           pending_wait={"A": ra["status"], "B1": f"{st['status']}@{st['phase']}"},
-           refusals=refusals, export_blocked_while_pending=True,
-           a_block_release=rel["analysis_status"], a_block_ranks_publishable=blocked["ranks_publishable"],
-           b1_block_issue_waivable=blk["waivable"], b1_accept_attempt_error=rejected,
-           b1_release_while_blocked="in_progress", a_pass_release=d4["release"]["analysis_status"],
-           b1_after_block_then_pass=b1_after,
+           no_review_release=pending_export, refusals=refusals, block_release=blocked,
+           a_pass_release=d4["release"]["analysis_status"],
            disclosure="reviewer id TEST-NOT-A-PERSON, rationale SYNTHETIC TEST RECORD: mechanism test only")
-        b1.close()
+        for run in (b1, b1_r):
+            run.close()
 
     # ------------------------------------------------------------------ V08 X05 program rules / seal
     def test_v08_x05_program_rules_seal_and_reseal(self):

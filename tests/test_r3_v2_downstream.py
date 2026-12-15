@@ -201,10 +201,11 @@ class DownstreamEngineering(DownstreamV2):
             self.assertTrue(Path(rec["pdf"]).exists() and Path(rec["xlsx"]).exists())
         b1.close()
 
-    def test_v2_g4_mandatory_review_wait_and_record(self):
-        """G4 under v2: a mandatory (safety) tag makes A and B1 wait for the same named review record; the run
-        completes only after it. The record here is a TEST record on the synthetic engineering case (the test suite's
-        convention, as test_r3_b6), never anyone's review and never used on a development or formal case."""
+    def test_v2_g4_mandatory_review_is_recorded_never_waited_for(self):
+        """G4 under v2 (engine 0.36.0, research-output rule): a mandatory (safety) tag no longer makes A and B1 wait for
+        a named review. Both complete, the pending review is listed and marked, and the research output is exported.
+        A review recorded before the run ends (here a TEST record on the synthetic engineering case, the suite's
+        convention as test_r3_b6) shows as passed; nobody's review is simulated."""
         from tests.test_r3_b6 import cli, tag_dr02
         folder = self.folder()
         edit = v2edit(tag_dr02)
@@ -230,21 +231,21 @@ class DownstreamEngineering(DownstreamV2):
             else:
                 break
             st = self.pump_b1(b1, folder, edit=edit)
-        want = [{"requirement_id": "DR02", "category": "safety", "status": "pending"}]
-        self.assertEqual((res["status"], res["waiting_safety_review"]["pending"]), ("waiting_safety_review", want))
-        self.assertEqual((st["status"], st["phase"], st["waiting_safety_review"]["pending"]),
-                         ("waiting_safety_review", "G4", want))
+        self.assertEqual(res["status"], "completed", res)
+        self.assertEqual(st["status"], "completed", st)
         for run in (a, b1):
-            from smpf_mas.exports.model import ExportNotReady
-            with self.assertRaises(ExportNotReady):  # no deliverable and no X05 seal while the review is pending
-                export_run(run.run_dir)
-            cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
-                "--reviewer-id", "R-01", "--reviewer-role", "safety_reviewer", "--rationale", "synthetic test record")
-            self.assertEqual(run.advance()["status"], "completed")
-            doc = read_json(export_run(run.run_dir)["x05"]["path"])
+            out = export_run(run.run_dir)  # the research output is exported; nothing waits for the review
+            self.assertEqual((out["analysis_status"], out["ranks_publishable"]), ("complete", True))
+            doc = read_json(out["x05"]["path"])
             revs = doc["release"]["mandatory_reviews"]
-            self.assertEqual([(r["status"], r["reviewer_role"]) for r in revs], [("passed", "safety_reviewer")], revs)
+            self.assertEqual([(r["target_ids"], r["status"]) for r in revs], [(["DR02"], "pending")], revs)
             self.assertEqual(doc["release"]["analysis_status"], "complete")
+            self.assertIn("研究用輸出", doc["note"])
+            # a finished run refuses a late review record (RR-13): the pending item stays marked
+            with self.assertRaises(SystemExit):
+                cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome",
+                    "pass", "--reviewer-id", "R-01", "--reviewer-role", "safety_reviewer",
+                    "--rationale", "synthetic test record")
         b1.close()
 
     @unittest.skipUnless(web_ready(), "website engineering fixture: set SMPF_R3_WEB_FIXTURE=1 and "

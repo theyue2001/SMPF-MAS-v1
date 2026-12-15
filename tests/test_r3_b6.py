@@ -141,8 +141,23 @@ class ReleaseR10(unittest.TestCase):
                          ("complete", True, "not_validated"))
         self.assertFalse(rel["formal_eligibility"]["eligible"])
         self.assertIn("contains SIMULATED_USER_CONSENSUS values", rel["formal_eligibility"]["reasons"])
+        # engine 0.36.0 (research-output rule): a block / pending review is MARKED, it no longer blocks the release
         block = [dict(ok[0], status="block")]
-        self.assertEqual(lc.release("A", {"status": "completed"}, block, {}, False, True)["analysis_status"], "blocked")
+        rb = lc.release("A", {"status": "completed"}, block, {}, False, True)
+        self.assertEqual((rb["analysis_status"], rb["ranks_publishable"], rb["research_output"]), ("complete", True, True))
+        self.assertEqual(rb["safety_open"]["reviews_blocked"], ["DR02:safety"])
+        self.assertTrue(rb["safety_open"]["any"])
+        self.assertTrue(rb["safety_notice"])
+        pend = [dict(ok[0], status="pending")]
+        rp = lc.release("A", {"status": "completed"}, pend, {}, False, True)
+        self.assertEqual((rp["analysis_status"], rp["safety_open"]["reviews_pending"]), ("complete", ["DR02:safety"]))
+        clean = lc.release("A", {"status": "completed"}, ok, {}, False, True)
+        self.assertFalse(clean["safety_open"]["any"])
+        iso = lc.release("A", {"status": "completed", "a_isolated": [{"id": "UR04"}]}, ok, {}, False, True)
+        self.assertEqual((iso["analysis_status"], iso["safety_open"]["isolated"]), ("complete", ["UR04"]))
+        # the calculation-validity condition is unchanged: a failed independent verification still blocks
+        bad = lc.release("A", {"status": "completed"}, ok, {}, False, False)
+        self.assertEqual((bad["analysis_status"], bad["ranks_publishable"]), ("blocked", False))
         part = lc.release("B1", {"status": "stopped", "legal_stages": ["stage1"],
                                  "stop": {"reason": "no_consensus"}}, [], {}, False, None)
         self.assertEqual((part["analysis_status"], part["ranks_publishable"]), ("partial", False))
@@ -178,6 +193,36 @@ class Flows(TmpCase):
         for _ in range(max_rounds):
             res = run.advance()
             if res["status"] == "waiting_user_rating" and consensus:
+                fill_consensus(run, seed=960)
+                continue
+            if res["status"] != "awaiting_agent":
+                break
+            for t in res["pending_agent_tasks"]:
+                pk = read_json(t["packet_path"])
+                submit_output(pk, json.dumps(answer(folder, pk, edit=edit), ensure_ascii=False), encoding="utf-8")
+        return res
+
+    @staticmethod
+    def reopen(run):
+        """The CLI runs in another process in real use; the in-process object caches the log tail, so reopen it after
+        every CLI call that wrote to the run (a fixture matter, not an engine one)."""
+        from smpf_mas.runs import open_run
+        path = run.run_dir
+        try:
+            run.close()
+        except AttributeError:
+            run.ctx.memory.close()
+        return open_run(path)
+
+    def drive_a_to_step10(self, run, folder, edit=None, max_rounds=30):
+        """Run A to the Step-10 pause: the stage-2 tags exist and the run is not finished, so a voluntary safety review
+        can still be recorded (a finished run refuses it, RR-13). Engine 0.36.0: nothing waits for the review."""
+        res = None
+        for _ in range(max_rounds):
+            res = run.advance()
+            if res["status"] == "waiting_user_rating":
+                if res["waiting_user_rating"]["step"] == 10:
+                    return res
                 fill_consensus(run, seed=960)
                 continue
             if res["status"] != "awaiting_agent":
@@ -321,15 +366,28 @@ class ScopedReturnB1(Flows):
 
 
 class SharedSafetyReview(Flows):
-    def test_a_and_b1_wait_for_the_same_review_record(self):
+    """Engine 0.36.0 (RESEARCH-OUTPUT RULE, researcher direction 2026-12-15): the mandatory safety review is RECORDED,
+    never WAITED FOR. A and B1 complete without it; a pending review, a `block` outcome and an isolated item stay
+    marked in the release record and are never read as a pass."""
+
+    def test_a_completes_without_the_review_and_marks_it_pending(self):
         folder = self.folder()
         run = self.new_a(folder)
         res = self.drive_a(run, folder, edit=tag_dr02)
-        self.assertEqual((res["status"], res["phase"]), ("waiting_safety_review", "r3_safety_review"))
-        self.assertEqual(res["waiting_safety_review"]["pending"], [{"requirement_id": "DR02", "category": "safety",
-                                                                    "status": "pending"}])
-        na = runs.next_actions(run.run_dir)
-        self.assertIn("STOP", next(a for a in na["actions"] if a["type"] == "waiting_safety_review")["how"])
+        self.assertEqual(res["status"], "completed", res)  # no waiting_safety_review pause any more
+        self.assertFalse(self.events(run, "safety_review_wait"))
+        chk = self.events(run, "safety_review_check")
+        self.assertEqual(chk[-1]["status"], "open_items_marked")
+        rel = cli("r3-release", run.run_dir)[1]
+        self.assertEqual((rel["analysis_status"], rel["research_output"]), ("complete", True))
+        self.assertEqual(rel["safety_open"]["reviews_pending"], ["DR02:safety"])
+        self.assertEqual([m["status"] for m in rel["mandatory_reviews"]], ["pending"])
+
+    def test_a_voluntary_review_is_recorded_before_the_run_ends(self):
+        folder = self.folder()
+        run = self.new_a(folder)
+        res = self.drive_a_to_step10(run, folder, edit=tag_dr02)
+        self.assertEqual(res["status"], "waiting_user_rating", res)
         with self.assertRaises(SystemExit):  # a conditional pass without conditions
             cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome",
                 "conditional", "--reviewer-id", "R-01", "--reviewer-role", "safety_reviewer", "--rationale", "x")
@@ -339,10 +397,16 @@ class SharedSafetyReview(Flows):
         self.assertTrue(self.events(run, "safety_review_refused"))
         cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
             "--reviewer-id", "R-01", "--reviewer-role", "safety_reviewer", "--rationale", "無使用風險")
-        res = run.advance()
+        run = self.reopen(run)
+        res = self.drive_a(run, folder, edit=tag_dr02)
         self.assertEqual(res["status"], "completed")
-        self.assertEqual(cli("r3-release", run.run_dir)[1]["analysis_status"], "complete")
-        # B1: the same pause at G4, the same record type and command
+        rel = cli("r3-release", run.run_dir)[1]
+        self.assertEqual(rel["analysis_status"], "complete")
+        self.assertFalse(rel["safety_open"]["any"])
+        self.assertEqual([m["status"] for m in rel["mandatory_reviews"]], ["pass"])
+
+    def test_b1_completes_without_waiting_at_g4(self):
+        folder = self.folder()
         case, b1 = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
         st = self.pump_b1(b1, folder, edit=tag_dr02)
         for _ in range(8):
@@ -353,24 +417,57 @@ class SharedSafetyReview(Flows):
             else:
                 break
             st = self.pump_b1(b1, folder, edit=tag_dr02)
-        self.assertEqual((st["status"], st["phase"]), ("waiting_safety_review", "G4"))
-        cli("safety-review", b1.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "block",
-            "--reviewer-id", "R-01", "--reviewer-role", "safety_reviewer", "--rationale", "夜間誤觸風險未處置")
-        st = self.pump_b1(b1, folder, edit=tag_dr02)
-        self.assertEqual(st["status"], "awaiting_human")
-        blk = next(i for i in b1.requests()[0]["issues"] if i["code"] == "R3_SAFETY_REVIEW_BLOCK")
-        self.assertFalse(blk["waivable"])
-        self.assertEqual(cli("r3-release", b1.run_dir)[1]["analysis_status"], "in_progress")
+        self.assertEqual(st["status"], "completed", st)
+        self.assertNotIn("waiting_safety_review", st)
+        rel = cli("r3-release", b1.run_dir)[1]
+        self.assertEqual((rel["analysis_status"], rel["safety_open"]["reviews_pending"]), ("complete", ["DR02:safety"]))
+        # the G4 finding is a marking record, not an open decision for a person
+        for q in b1.requests(only_open=False):
+            for i in q["issues"]:
+                if i["code"] in ("R3_SAFETY_REVIEW_PENDING", "R3_SAFETY_REVIEW_BLOCK"):
+                    self.assertEqual(i["severity"], "info")
 
-    def test_a_block_outcome_stops_with_a_blocked_release(self):
+    def test_b1_block_outcome_is_marked_and_the_run_still_completes(self):
+        folder = self.folder()
+        case, b1 = self.mas(folder, config=r3cfg(), backend=ClaudeCodeTaskBackend())
+        st = self.pump_b1(b1, folder, edit=tag_dr02)
+        recorded = False
+        for _ in range(10):
+            if st["status"] == "waiting_user_rating":
+                if st["waiting_user_rating"]["step"] == 10 and not recorded:
+                    cli("safety-review", b1.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome",
+                        "block", "--reviewer-id", "R-01", "--reviewer-role", "safety_reviewer",
+                        "--rationale", "夜間誤觸風險未處置")
+                    recorded = True
+                    b1 = self.reopen(b1)
+                fill_consensus(b1, seed=970)
+            elif st["status"] == "awaiting_human":
+                review_until_blocked(b1, case, max_rounds=5)
+            else:
+                break
+            st = self.pump_b1(b1, folder, edit=tag_dr02)
+        self.assertTrue(recorded)
+        self.assertEqual(st["status"], "completed", st)
+        rel = cli("r3-release", b1.run_dir)[1]
+        self.assertEqual((rel["analysis_status"], rel["safety_open"]["reviews_blocked"]), ("complete", ["DR02:safety"]))
+        self.assertEqual([m["status"] for m in rel["mandatory_reviews"]], ["block"])  # never read as a pass
+
+    def test_a_block_outcome_is_marked_and_the_run_completes(self):
         folder = self.folder()
         run = self.new_a(folder)
-        self.drive_a(run, folder, edit=tag_dr02)
+        self.drive_a_to_step10(run, folder, edit=tag_dr02)
         cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "block",
             "--reviewer-id", "R-01", "--reviewer-role", "safety_reviewer", "--rationale", "未處置")
-        res = run.advance()
-        self.assertEqual((res["status"], res["stop"]["reason"]), ("stopped", "safety_review_block"))
-        self.assertEqual(cli("r3-release", run.run_dir)[1]["analysis_status"], "blocked")
+        run = self.reopen(run)
+        res = self.drive_a(run, folder, edit=tag_dr02)
+        self.assertEqual(res["status"], "completed", res)  # was: stopped / safety_review_block (engine 0.35.x)
+        rel = cli("r3-release", run.run_dir)[1]
+        self.assertEqual((rel["analysis_status"], rel["safety_open"]["reviews_blocked"]), ("complete", ["DR02:safety"]))
+        self.assertEqual([m["status"] for m in rel["mandatory_reviews"]], ["block"])
+        # a finished run refuses any further review (RR-13): the block is marked, not re-decided here
+        with self.assertRaises(SystemExit):
+            cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "pass",
+                "--reviewer-id", "R-02", "--reviewer-role", "safety_reviewer", "--rationale", "x")
 
 
 class SimulatedSafetyReview(Flows):
@@ -386,7 +483,7 @@ class SimulatedSafetyReview(Flows):
         from smpf_mas import r3_export
         folder = self.folder()
         run = self.new_a(folder)
-        self.assertEqual(self.drive_a(run, folder, edit=tag_dr02)["status"], "waiting_safety_review")
+        self.assertEqual(self.drive_a_to_step10(run, folder, edit=tag_dr02)["status"], "waiting_user_rating")
         with self.assertRaises(SystemExit):  # a simulated role without the researcher's authorization
             self.sr(run, "simulated_safety_reviewer")
         with self.assertRaises(SystemExit):  # an authorization on a person's role would mislabel it
@@ -396,7 +493,8 @@ class SimulatedSafetyReview(Flows):
         self.assertIn("SIMULATED_SAFETY_REVIEW", rec["label"])
         self.assertEqual(rec["simulated_authorization"], self.AUTH)
         self.assertTrue(self.events(run, "safety_review_recorded")[-1]["details"]["simulated_review"])
-        self.assertEqual(run.advance()["status"], "completed")
+        run = self.reopen(run)
+        self.assertEqual(self.drive_a(run, folder, edit=tag_dr02)["status"], "completed")
         rel = cli("r3-release", run.run_dir)[1]
         self.assertEqual((rel["analysis_status"], rel["simulated_mandatory_reviews"]), ("complete", 1))
         self.assertTrue(rel["mandatory_reviews"][0]["simulated"])
@@ -408,10 +506,11 @@ class SimulatedSafetyReview(Flows):
     def test_a_person_review_carries_no_simulated_label(self):
         folder = self.folder()
         run = self.new_a(folder)
-        self.drive_a(run, folder, edit=tag_dr02)
+        self.drive_a_to_step10(run, folder, edit=tag_dr02)
         rec = self.sr(run, "safety_reviewer")[1]["recorded"]
         self.assertNotIn("simulated_review", rec)
-        run.advance()
+        run = self.reopen(run)
+        self.drive_a(run, folder, edit=tag_dr02)
         rel = cli("r3-release", run.run_dir)[1]
         self.assertEqual(rel["simulated_mandatory_reviews"], 0)
         self.assertFalse(rel["mandatory_reviews"][0]["simulated"])
@@ -420,7 +519,7 @@ class SimulatedSafetyReview(Flows):
         from smpf_mas import safety_review
         folder = self.folder()
         run = self.new_a(folder)
-        self.drive_a(run, folder, edit=tag_dr02)
+        self.drive_a_to_step10(run, folder, edit=tag_dr02)
         run.ctx.config = dict(run.ctx.config, evaluation_mode="FORMAL")  # in memory only
         with self.assertRaises(safety_review.SafetyReviewError) as cm:
             safety_review.submit(run.ctx, "A", "DR02", "safety", "pass", "SIM-01", "simulated_safety_reviewer",

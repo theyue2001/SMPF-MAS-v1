@@ -29,6 +29,15 @@ append-only CHAIN, never "the last record wins":
   * at most N re-reviews per (DR, category) and DR text (default 2, config `safety_rereview_limit`);
   * nothing is overwritten or deleted: the superseded records stay in `history` and go to X05 and the exports.
 Refusal codes RR-01..RR-18 are listed in REFUSALS (RR-17, RR-18 implement decisions D-1 and D-7 of the approved spec).
+
+Engine 0.36.0 (researcher direction 2026-12-15, RESEARCH-OUTPUT RULE): the system is an early design-decision support
+system; the quality house is a research output, not a product deployment. A mandatory review is therefore RECORDED, never
+WAITED FOR: the runs no longer wait for it, and neither a pending review, a `block` outcome nor an isolated mandatory item
+stops, blocks or withholds the research PDF / Excel / ranking (release(); R10 keeps the calculation-validity condition).
+The tags, the named-review mechanism, the isolation and the unresolved-item record stay, and every unresolved safety item is
+marked in the outputs; no output says that a review passed when it did not (it is `pending`), and none says the product is
+safety-verified. Append-only CORRECTION records (`invalidate()`; CORRECTION_KEY) mark an earlier record invalid without
+rewriting it: the record stays in `history` (flagged `invalidated`) and in the log, but it no longer counts as a review.
 """
 from __future__ import annotations
 
@@ -39,6 +48,8 @@ SIMULATED_LABEL = ("SIMULATED_SAFETY_REVIEW: development test value, not a revie
                    "(RD-R3-SIMREVIEW-20261201)")
 
 REVIEW_KEY = "human/safety_reviews"
+CORRECTION_KEY = "human/safety_reviews/corrections"  # engine 0.36.0: append-only invalidation records (under the existing
+# human/safety_reviews write permission; no new permission)
 CATEGORIES = ("safety", "privacy", "accessibility", "regulatory")
 OUTCOMES = ("pass", "conditional", "block")
 OUTCOME_ZH = {"pass": "通過", "conditional": "附條件通過", "block": "阻擋"}
@@ -114,7 +125,24 @@ def subjects(view, condition: str) -> list[dict]:
 
 
 def reviews(view) -> list:
+    """Every stored record (raw, append-only), invalidated ones included."""
     return list((view.get(REVIEW_KEY) or {}).get("reviews") or [])
+
+
+def corrections(view) -> list:
+    """Engine 0.36.0: the append-only correction records (each marks one earlier review record invalid)."""
+    return list((view.get(CORRECTION_KEY) or {}).get("corrections") or [])
+
+
+def invalidated(view) -> dict:
+    """{review_id: correction} of the review records a correction marked invalid."""
+    return {c["review_id"]: c for c in corrections(view)}
+
+
+def effective_reviews(view) -> list:
+    """The records that count as reviews: the raw ones minus the invalidated ones."""
+    inv = invalidated(view)
+    return [r for r in reviews(view) if r["review_id"] not in inv]
 
 
 def kind_of(rec: dict) -> str:
@@ -182,17 +210,20 @@ def _pair_recs(recs: list, rid: str, cat: str) -> list:
 def history(view, condition: str | None = None) -> list[dict]:
     """Every record, in order, of every (DR, category) - superseded and ineffective ones included (append-only)."""
     out = []
-    recs = reviews(view)
+    inv = invalidated(view)
+    recs = [r for r in reviews(view) if r["review_id"] not in inv]
     cur = {}
     if condition:
         cur = {(s["requirement_id"], s["category"]): s["dr_item_hash"] for s in subjects(view, condition)}
-    for r in recs:
+    for r in reviews(view):
         pair = (r["requirement_id"], r["category"])
         why = None
-        if pair in cur:
+        if r["review_id"] in inv:
+            why = "invalidated by correction " + inv[r["review_id"]]["correction_id"]
+        elif pair in cur:
             w = _walk(_pair_recs(recs, *pair), cur[pair])
             why = dict(w["ignored"]).get(r["review_id"])
-        out.append({"review_id": r["review_id"], "requirement_id": r["requirement_id"], "category": r["category"],
+        out.append({"invalidated": r["review_id"] in inv, "review_id": r["review_id"], "requirement_id": r["requirement_id"], "category": r["category"],
                     "record_type": type_of(r), "record_kind": kind_of(r), "supersedes_id": r.get("supersedes_id"),
                     "outcome": r["outcome"], "reviewer_id": r["reviewer_id"], "reviewer_role": r["reviewer_role"],
                     "dr_item_hash": r["dr_item_hash"], "change_basis": list(r.get("change_basis") or []),
@@ -207,10 +238,13 @@ def states(view, condition: str) -> list[dict]:
     Engine 0.30.0: the status comes from the record CHAIN (see the module docstring), and the row carries the basis
     (`review`, `cleared_by_re_review`, `block_confirmed`, `cleared_by_text_change`), the full `history` of the
     pair and, for a stale row, the earlier block nothing has cleared (`prior_block_uncleared`)."""
-    recs = reviews(view)
+    inv = invalidated(view)
+    raw = reviews(view)
+    recs = [r for r in raw if r["review_id"] not in inv]  # engine 0.36.0: an invalidated record is not a review
     out = []
     for s in subjects(view, condition):
         mine = _pair_recs(recs, s["requirement_id"], s["category"])
+        mine_raw = _pair_recs(raw, s["requirement_id"], s["category"])
         w = _walk(mine, s["dr_item_hash"])
         last = w["eff"]
         prior = _prior_uncleared_block(mine, s["dr_item_hash"]) if last is None and mine else None
@@ -223,7 +257,8 @@ def states(view, condition: str) -> list[dict]:
                  "outcome": r["outcome"], "supersedes_id": r.get("supersedes_id"), "reviewer_id": r["reviewer_id"],
                  "reviewer_role": r["reviewer_role"], "dr_item_hash": r["dr_item_hash"],
                  "change_basis": list(r.get("change_basis") or []), "recorded_at": r["recorded_at"],
-                 "clears_block_of": r.get("clears_block_of")} for r in mine]
+                 "clears_block_of": r.get("clears_block_of"), "invalidated": r["review_id"] in inv,
+                 "invalidation_id": (inv.get(r["review_id"]) or {}).get("correction_id")} for r in mine_raw]
         out.append(dict(s, status=st, review_id=last["review_id"] if last else None,
                         reviewer_id=last["reviewer_id"] if last else None,
                         reviewer_role=last["reviewer_role"] if last else None,
@@ -254,6 +289,47 @@ def ready(view, condition: str) -> list[dict]:
                                                for r in pending],
                                    "how": "a named reviewer records the outcome with `python -m smpf_mas safety-review`"})
     return rows
+
+
+def open_items(rows: list) -> list[dict]:
+    """Engine 0.36.0: the mandatory-review rows that are NOT settled by a passing review: no current review (`pending`,
+    `stale`) or a `block` outcome. They are marked in every output and never block it."""
+    return [r for r in rows if r["status"] in ("pending", "stale", "block")]
+
+
+def invalidate(ctx, review_ids: list, reason: str, authority: str, recorded_by: str, now: str) -> list[dict]:
+    """Engine 0.36.0: append one CORRECTION record per review record, marking it invalid. The original record is never
+    rewritten or deleted (it stays in the store, in `history` flagged `invalidated`, and in the log); it just no longer
+    counts as a review. Allowed on a finished run (a correction is not a review). Refuses an unknown review_id and a
+    record that is already invalidated."""
+    import json
+    if not (reason or "").strip() or not (authority or "").strip() or not (recorded_by or "").strip():
+        raise SafetyReviewError("a correction needs the reason, the authority it rests on and who recorded it")
+    view = ctx.memory.view("human")
+    raw = {r["review_id"]: r for r in reviews(view)}
+    done = invalidated(view)
+    out = []
+    for rid in review_ids:
+        if rid not in raw:
+            raise SafetyReviewError(f"{rid} is not a recorded mandatory review of this run")
+        if rid in done:
+            raise SafetyReviewError(f"{rid} is already invalidated by {done[rid]['correction_id']}")
+    for rid in review_ids:
+        r = raw[rid]
+        rec = {"correction_id": new_id("SRC"), "correction_type": "invalidation", "review_id": rid,
+               "requirement_id": r["requirement_id"], "category": r["category"],
+               "original_record_sha256": sha256_text(json.dumps(r, ensure_ascii=False, sort_keys=True)),
+               "original_outcome": r["outcome"], "original_recorded_at": r["recorded_at"],
+               "reason": reason.strip(), "authority": authority.strip(), "recorded_by": recorded_by.strip(),
+               "recorded_at": now, "effect": "the record no longer counts as a review; it is kept unchanged"}
+        doc = dict(view.get(CORRECTION_KEY) or {"corrections": []})
+        doc["corrections"] = list(doc.get("corrections") or []) + [rec]
+        view.put(CORRECTION_KEY, doc)
+        ctx.log.event("safety_review_invalidated", agent_id="human", status="invalidated",
+                      details={k: rec[k] for k in ("correction_id", "review_id", "requirement_id", "category",
+                                                   "original_record_sha256", "original_outcome", "recorded_by")})
+        out.append(rec)
+    return out
 
 
 def is_reserved_test_id(reviewer_id: str) -> bool:
@@ -429,7 +505,7 @@ def submit(ctx, condition: str, requirement_id: str, category: str, outcome: str
                  (requirement_id, category)), None)
     case_meta = view.get("input/case_meta") or {}
     errs, derived = check_record(
-        subj=subj, recs=reviews(view), outcome=outcome, record_type=record_type, record_kind=record_kind,
+        subj=subj, recs=effective_reviews(view), outcome=outcome, record_type=record_type, record_kind=record_kind,
         reviewer_id=reviewer_id, reviewer_role=reviewer_role, rationale=rationale, conditions=list(conditions or []),
         supersedes_id=supersedes_id, change_basis=list(change_basis or []),
         new_evidence_refs=list(new_evidence_refs or []), design_change_ref=design_change_ref,

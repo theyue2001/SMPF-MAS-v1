@@ -383,7 +383,8 @@ class InProgressStageStatus(unittest.TestCase):
 
 
 class InProgressReleaseFlow(unittest.TestCase):
-    """A B1 run waiting for its G4 safety review: G1-G3 approved, the run in progress."""
+    """A B1 run still in progress (engine 0.36.0: it no longer waits at G4 for a safety review, so the in-progress
+    window is the Step-10 pause): release and export agree on the legal stages."""
 
     def test_release_and_export_agree_on_the_legal_stages(self):
         from tests.test_r3_b6 import Flows, tag_dr02  # noqa: F401  (imported here: a TestCase base)
@@ -402,23 +403,27 @@ class InProgressReleaseFlow(unittest.TestCase):
             st = f.pump_b1(b1, folder, edit=tag_dr02)
             for _ in range(8):
                 if st["status"] == "waiting_user_rating":
+                    if st["waiting_user_rating"]["step"] == 10:
+                        break
                     fill_consensus(b1, seed=970)
                 elif st["status"] == "awaiting_human":
                     review_until_blocked(b1, case, max_rounds=5)
                 else:
                     break
                 st = f.pump_b1(b1, folder, edit=tag_dr02)
-            self.assertEqual((st["status"], st["phase"]), ("waiting_safety_review", "G4"))
+            self.assertEqual(st["status"], "waiting_user_rating")
+            self.assertEqual(st["waiting_user_rating"]["step"], 10)
             run_dir = b1.run_dir
             b1.close()
             data = r3_export.gather(run_dir)
             rel = data["release"]
             self.assertEqual(rel["analysis_status"], "in_progress")
             self.assertFalse(rel["ranks_publishable"])
-            self.assertEqual(rel["legal_stages"], ["stage1", "stage2", "stage3"])
             self.assertEqual(rel["legal_stages"], data["legal_stages"])
-            self.assertEqual([s["status"] for s in data["stage_status"]],
-                             ["passed", "passed", "passed", "in_progress"])
+            self.assertTrue(set(rel["legal_stages"]) <= {"stage1", "stage2", "stage3"})
+            self.assertNotIn("passed", [s["status"] for s in data["stage_status"][len(rel["legal_stages"]):]])
+            self.assertEqual({s["status"] for s in data["stage_status"]} - {"passed", "in_progress", "not_reached"},
+                             set())
         finally:
             f.tearDown()
 

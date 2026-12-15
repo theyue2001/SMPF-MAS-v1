@@ -751,29 +751,41 @@ def registry_records(registry: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- R10 release status
+RESEARCH_OUTPUT_ZH = ("研究用輸出：本系統是早期設計決策支援系統，品質屋是供研究者與專家評估的研究產出，不代表產品已通過安全驗證"
+                      "或具備部署資格；未解決的安全問題與隔離項目已逐項標記，沒有任何項目被宣稱已通過安全審查")
+
+
+def safety_open_items(reviews: list, isolated: list | None) -> dict:
+    """Engine 0.36.0 (RESEARCH-OUTPUT RULE, researcher direction 2026-12-15): every unresolved safety item of a run.
+    They are MARKED in the release record and in every output; they never block the research output."""
+    pend = [f"{r['requirement_id']}:{r['category']}" for r in reviews if r["status"] in ("pending", "stale")]
+    blk = [f"{r['requirement_id']}:{r['category']}" for r in reviews if r["status"] == "block"]
+    iso = [str(x.get("id")) for x in isolated or []]
+    inval = [{"review_id": h["review_id"], "requirement_id": r["requirement_id"], "category": r["category"],
+              "correction_id": h.get("invalidation_id")}
+             for r in reviews for h in r.get("history") or [] if h.get("invalidated")]
+    return {"reviews_pending": pend, "reviews_blocked": blk, "isolated": iso, "invalidated_records": inval,
+            "any": bool(pend or blk or iso)}
+
+
 def release(condition: str, state: dict, reviews: list, config: dict | None, simulated: bool,
             calc_verified: bool | None) -> dict:
     """Release record of one run (R10). `state` = the run's status, phase, done steps and stop record; `reviews` =
-    safety_review.states(); analysis completeness, product validation and formal eligibility are kept apart."""
+    safety_review.states(); analysis completeness, product validation and formal eligibility are kept apart.
+
+    Engine 0.36.0 (RESEARCH-OUTPUT RULE, researcher direction 2026-12-15): a mandatory safety review, a `block` outcome
+    and an isolated mandatory (T1 / T4) item no longer block the research output. A finished run whose calculation is
+    not invalid is `complete`; the unresolved safety items are listed in `safety_open` and `safety_notice`, are marked
+    in the PDF, the workbook and X05, and never read as a passed review. The calculation-validity condition (an
+    independent verification that failed) is unchanged."""
     status = state.get("status")
     stop = state.get("stop") or {}
-    blocking = [r for r in reviews if r["status"] == "block"]
-    pending = [r for r in reviews if r["status"] in ("pending", "stale")]
+    safety_open = safety_open_items(reviews, state.get("a_isolated"))
     reasons = []
     if status == "completed":
-        if blocking:
-            analysis = "blocked"
-            reasons.append("mandatory safety review outcome 'block'")
-        elif pending:
-            analysis = "blocked"
-            reasons.append("mandatory safety review not completed")
-        elif calc_verified is False:
+        if calc_verified is False:
             analysis = "blocked"
             reasons.append("independent calculation verification failed")
-        elif state.get("a_isolated"):  # engine 0.34.0 (R-A2): an unresolved mandatory item stays a block, never complete
-            analysis = "blocked"
-            reasons.append("unresolved mandatory (T1 / T4) item(s) isolated by A: "
-                           + ", ".join(x["id"] for x in state["a_isolated"]) + " (diagnostic result only)")
         else:
             analysis = "complete"
     elif status == "stopped":
@@ -807,7 +819,10 @@ def release(condition: str, state: dict, reviews: list, config: dict | None, sim
                                                                                "cleared_by_text_change")),
                "confirmed_blocks": sum(1 for r in reviews if r.get("block_confirmed")),
                "test_fixture_records": test_n, "simulated_records": sim_n, "records_total": len(kinds)}
+    if safety_open["any"]:
+        formal.append("unresolved safety items are marked, not reviewed or cleared (research output; not safety-verified)")
     return {"condition": condition, "analysis_status": analysis, "reasons": reasons,
+            "research_output": True, "safety_open": safety_open, "safety_notice": RESEARCH_OUTPUT_ZH,
             "mandatory_review_summary": summary, "contains_review_test_fixture": bool(test_reviews),
             "simulated_mandatory_reviews": len(sim_reviews),
             "a_handover_limitations": list(state.get("a_handover") or []),  # engine 0.28.0 (R-A1); [] for B1

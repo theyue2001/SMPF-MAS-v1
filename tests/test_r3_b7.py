@@ -206,20 +206,46 @@ class PartialAndBlocked(Base):
         self.assertEqual(doc["stage_status"][0]["status"], "blocked")
         self.assertIn("未產生：第一階段沒有合法成果", workbook_text(out["xlsx"])[1])
 
-    def test_blocked_with_numbers_still_shows_no_rank(self):
-        """A completed every stage but the shared safety review blocks (R08): numbers exist, ranks are not shown."""
+    def test_a_block_outcome_is_marked_in_the_complete_research_output(self):
+        """Engine 0.36.0 (research-output rule): a block outcome no longer withholds the ranks. The run completes, the
+        complete quality house is exported, and the unresolved safety item is marked everywhere (never read as passed)."""
         from tests.test_r3_b6 import tag_dr02
         folder = self.folder()
         run = self.new_a(folder)
-        self.drive_a(run, folder, edit=tag_dr02)
+        self.drive_a_to_step10(run, folder, edit=tag_dr02)
         cli("safety-review", run.run_dir, "--requirement", "DR02", "--category", "safety", "--outcome", "block",
             "--reviewer-id", "R-01", "--reviewer-role", "safety_reviewer", "--rationale", "未處置")
-        run.advance()
-        doc, _ = self.check_no_ranks(export_run(run.run_dir), "blocked")
-        self.assertTrue(all(x["m_step12"] is not None for x in doc["scores"]))  # the values are kept, labelled
-        self.assertEqual([r["status"] for r in doc["release"]["mandatory_reviews"]], ["blocked"])
-        self.assertEqual(doc["release"]["mandatory_reviews"][0]["reviewer_role"], "safety_reviewer")
-        self.assertEqual(doc["stage_status"][3]["status"], "blocked")
+        run = self.reopen(run)
+        self.assertEqual(self.drive_a(run, folder, edit=tag_dr02)["status"], "completed")
+        res = export_run(run.run_dir)
+        self.assertEqual((res["status"], res["analysis_status"], res["ranks_publishable"]),
+                         ("DRAFT", "complete", True))  # a DEVELOPMENT run: the draft file names
+        self.assertEqual(res["export_check"]["status"], "pass", res["export_check"])
+        doc = self.x05(res)
+        self.assertEqual(rx.x05_problems(doc) + rx.recompute_problems(doc), [])
+        self.assertTrue(all(x["m_step12"] is not None and x["rank_step12_m"] is not None for x in doc["scores"]))
+        self.assertEqual([r["status"] for r in doc["release"]["mandatory_reviews"]], ["blocked"])  # not a pass
+        self.assertEqual(doc["release"]["analysis_status"], "complete")
+        self.assertIn("研究用輸出", doc["note"])
+        self.assertIn("不代表已通過安全審查", doc["note"])
+        _, xtext = workbook_text(res["xlsx"])
+        ptext = pdf_text(res["pdf"])
+        for text in (xtext, ptext):
+            self.assertIn("研究用輸出", text)
+            self.assertIn("未解決安全項目", text)
+            self.assertIn("DR02", text)
+
+    def test_a_pending_review_does_not_withhold_the_ranks_and_is_marked(self):
+        from tests.test_r3_b6 import tag_dr02
+        folder = self.folder()
+        run = self.new_a(folder)
+        self.assertEqual(self.drive_a(run, folder, edit=tag_dr02)["status"], "completed")
+        res = export_run(run.run_dir)
+        self.assertEqual((res["analysis_status"], res["ranks_publishable"]), ("complete", True))
+        doc = self.x05(res)
+        self.assertEqual([r["status"] for r in doc["release"]["mandatory_reviews"]], ["pending"])
+        self.assertIn("研究用輸出", doc["note"])
+        self.assertIn("未解決安全項目", pdf_text(res["pdf"]))
 
     def test_b1_partial_has_the_same_format_as_a(self):
         folder = self.folder()

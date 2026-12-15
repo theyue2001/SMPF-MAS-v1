@@ -76,13 +76,17 @@ class Integrated(P3Plumbing):
         a = BaselineRun.create(load_case(folder), ClaudeCodeTaskBackend(), cfg, self.runs)
         return a, self.drive_a3(a, folder, m2fill, edit or v2edit())
 
-    def b1_to_g4(self, folder, cfg, edit):
-        """B1 (scripted synthetic reviewer at the human gates) up to the mandatory-review wait of G4."""
+    def b1_to_step10(self, folder, cfg, edit):
+        """B1 (scripted synthetic reviewer at the human gates) up to the Step-10 pause. Engine 0.36.0: B1 no longer waits
+        at G4 for a mandatory review, so a review that is to be recorded (a voluntary one) is recorded in this window,
+        while the run is not finished (a finished run refuses it, RR-13)."""
         from smpf_mas.reviewer import review_until_blocked
         case, b1 = self.mas(folder, config=cfg, backend=ClaudeCodeTaskBackend())
         st = self.pump_b1(b1, folder, edit=edit)
         for _ in range(16):
             if st["status"] == "waiting_user_rating":
+                if st["waiting_user_rating"]["step"] == 10:
+                    break
                 m2fill(b1, st["waiting_user_rating"]["step"])
             elif st["status"] == "awaiting_human":
                 r = review_until_blocked(b1, case, max_rounds=6)
@@ -107,20 +111,17 @@ class Integrated(P3Plumbing):
         folder = self.fresh("int0300_b1")
         edit = v2edit(tag_dr02)
         cfg = equal_third_cfg(True, rlog=True)
-        case, b1, st = self.b1_to_g4(folder, cfg, edit)
-        self.assertEqual((st["status"], st["phase"]), ("waiting_safety_review", "G4"))
+        case, b1, st = self.b1_to_step10(folder, cfg, edit)
+        self.assertEqual((st["status"], st["waiting_user_rating"]["step"]), ("waiting_user_rating", 10))
         # (a) a block; an ordinary pass cannot lift it (RR-03); only a governed re-review does
         rec(b1, "block", rationale="SYNTHETIC: night-time false trigger not handled")
         b1 = self.reopen(b1)
-        st = self.pump_b1(b1, folder, edit=edit)
-        self.assertEqual(st["status"], "awaiting_human")
         blk = row(b1)["review_id"]
         with self.assertRaises(SystemExit) as cm:
             rec(b1, "pass", rid="RV-03", rationale="SYNTHETIC: ordinary pass over a block")
         self.assertIn("RR-03", str(cm.exception))
         b1 = self.reopen(b1)
         self.assertEqual(row(b1)["status"], "block")
-        self.assertNotEqual(self.finish_b1(b1, folder, edit)["status"], "completed")
         cl = rec(b1, "pass", "--record-type", "re_review", "--supersedes", blk, "--new-evidence-ref", "E1",
                  "--addresses-block-reason", "SYNTHETIC: each point answered", "--original-blocker-notified",
                  rid="RV-02", rationale="SYNTHETIC: safeguard in place")[1]["recorded"]
@@ -131,7 +132,7 @@ class Integrated(P3Plumbing):
         self.assertTrue(b1.ctx.log.verify()[0])
         # the revision_log channel was ON (packets tagged +RLOG1) and nothing broke; scripted agents wrote no log entries
         ev = [e["event_type"] for e in _events(b1)]
-        self.assertIn("safety_re_review_revalidation", ev)
+        self.assertIn("safety_review_cleared", ev)
         self.assertEqual(ev.count("revision_log_recorded"), 0)
         # export
         out = export_run(b1.run_dir)
@@ -243,7 +244,7 @@ class Integrated(P3Plumbing):
     def test_version_exchange_formats_and_unchanged_v3_identity(self):
         import smpf_mas
         from smpf_mas import r3_audit
-        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.35.0")  # 0.35.0: hard 10 / 20 generation limit (+CAP1), shared cap finding, A last valid version
+        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.36.0")  # 0.36.0: research-output rule (mandatory review recorded, never waited for) + correction records
         self.assertEqual(r3_audit.ruleset_record(V3())["ruleset_id"], "R3-CANDIDATE-RULES-v3")
         enums = json.dumps(get_schema("r3x05_sealed_results"))
         self.assertIn("R3-ext-0.2-draft", enums)   # ext-0.2 files are still accepted

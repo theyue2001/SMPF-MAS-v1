@@ -46,6 +46,22 @@ def review_suffix(r: dict) -> str:
     if r.get("basis") in BASIS_REVIEW_ZH:
         out += "（" + BASIS_REVIEW_ZH[r["basis"]] + "）"
     return out
+def safety_open_text(rel: dict) -> str | None:
+    """Engine 0.36.0 (RESEARCH-OUTPUT RULE): the unresolved safety items of a release, as one line; None when none."""
+    so = rel.get("safety_open") or {}
+    parts = []
+    if so.get("isolated"):
+        parts.append(f"隔離項目（排除於有效計算與排序之外，原始分析紀錄保留）：{'、'.join(so['isolated'])}")
+    if so.get("reviews_pending"):
+        parts.append(f"強制覆核未完成（不是通過）：{'、'.join(so['reviews_pending'])}")
+    if so.get("reviews_blocked"):
+        parts.append(f"覆核結果為阻擋（未解決）：{'、'.join(so['reviews_blocked'])}")
+    if so.get("invalidated_records"):
+        parts.append("已由追加更正紀錄標為無效、不算覆核的先前登錄："
+                     + "、".join(f"{x['review_id']}（{x['requirement_id']} {x['category']}）" for x in so["invalidated_records"]))
+    return "；".join(parts) or None
+
+
 RATING_ZH = {"confirmed": "已確認", "waiting_user_rating": "等待共識", "invalidated": "已失效（文字已實質變更）"}
 MISSING = "未產生"
 
@@ -79,6 +95,9 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
                       else consensus.SIMULATION_NOTICE_ZH) if data["ratings"]["simulated"] else "")
              if data["contains_simulated"] else "否"),
             ("阻擋／未完成原因", "；".join(rel["reasons"]) or "無"),
+            *([("研究用輸出聲明", rel["safety_notice"])] if rel.get("safety_notice") else []),
+            *([("未解決安全項目與隔離項目（已標記，不阻擋研究用輸出）", safety_open_text(rel))]
+              if safety_open_text(rel) else []),
             ("合法成果階段", "、".join(rel["legal_stages"]) or "無"),
             ("Run 狀態", data["run_status"]),
             ("規則修訂", "R3（手冊 v0.11 R3／實驗二 v0.5-R3）"),
@@ -96,9 +115,9 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
                 f"{x['stage']} {x['id']}" for x in exc)))
     iso = rel.get("a_handover_isolated") or []
     if iso:  # engine 0.34.0 (R-A2): the diagnostic Quality House
-        rows.append(("診斷版（強制項目未解）", f"{len(iso)} 項強制（安全／隱私／無障礙）項目未解並被隔離，計算不含這些項目，"
-                                          "名次不公開、不是完整成果：" + "；".join(
-                                              f"{x['stage']} {x['id']}（{'、'.join(x.get('codes') or [])}）" for x in iso)))
+        rows.append(("隔離的強制項目（R-A2，已標記）", f"{len(iso)} 項強制（安全／隱私／無障礙）項目未解並被隔離，計算與排序不含這些項目，"
+                                               "原始分析紀錄保留；研究用輸出不阻擋，也不代表已通過安全審查：" + "；".join(
+                                                   f"{x['stage']} {x['id']}（{'、'.join(x.get('codes') or [])}）" for x in iso)))
     stop = rel.get("stop")
     if stop:
         rows.append(("停止紀錄", f"{stop.get('reason')}｜階段 {stop.get('stage')}｜{stop.get('detail') or ''}"
@@ -106,6 +125,8 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
     for i, (k, v) in enumerate(rows, 3):
         row(ws, i, [k, v])
         if k in ("分析完整度", "名次可公開") and rel["analysis_status"] != "complete":
+            ws.cell(row=i, column=2).font = RED
+        if k.startswith("未解決安全項目") or k.startswith("隔離的強制項目"):
             ws.cell(row=i, column=2).font = RED
     i = len(rows) + 4
     header(ws, i, ["階段", "狀態", "最終版本 hash"])
@@ -138,9 +159,11 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
             i += 1
             row(ws, i, [f"{r['requirement_id']} {r['category']}", h["review_id"],
                         f"{TYPE_ZH.get(h['record_type'], h['record_type'])}／{KIND_ZH.get(h['record_kind'], h['record_kind'])}",
-                        REVIEW_ZH.get(h["outcome"], h["outcome"]), h.get("supersedes_id") or "—",
+                        REVIEW_ZH.get(h["outcome"], h["outcome"]) + ("（無效，不算覆核）" if h.get("invalidated") else ""),
+                        h.get("supersedes_id") or "—",
                         f"{h['reviewer_id']}／{h['reviewer_role']}", h["recorded_at"],
-                        "、".join(h.get("change_basis") or []) or "—"])
+                        ("已由更正紀錄 " + str(h.get("invalidation_id")) + " 標為無效；原紀錄保留，不算覆核"
+                         if h.get("invalidated") else "、".join(h.get("change_basis") or []) or "—")])
     widths(ws, [22, 70, 30, 18, 20, 26, 50, 30])
 
     ws = wb.create_sheet("排序政策", index + 1)
