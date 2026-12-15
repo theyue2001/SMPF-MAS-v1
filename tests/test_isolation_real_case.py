@@ -593,6 +593,14 @@ class Regression(unittest.TestCase):
         self.assertEqual(rca.load_approvals(), data["approvals"])
         for a in data["approvals"]:
             self.assertEqual(a.get("approver_role"), "researcher")
+            if a.get("approval_id") == "APR-DEV-AC-20261215-01":
+                # 0.33.0: the ONE researcher-instructed DEVELOPMENT release (RD-R3-DEV3-AC-RA2-20261215): a single
+                # condition (A), explicitly not formal, for the AI smart air-conditioner development case only.
+                self.assertEqual(a["case_id"], "DEV3_AC_INTERVIEW8_ZIP20261120")
+                self.assertEqual(a["scope"]["evaluation_mode"], "DEVELOPMENT")
+                self.assertIs(a["scope"]["not_formal"], True)
+                self.assertEqual(a["scope"]["conditions"], ["A"])
+                continue
             self.assertEqual((a.get("scope") or {}).get("evaluation_mode"), "FORMAL")
             self.assertNotIn(a.get("case_id"), ("TEST_G_INTERVIEW15", "TEST_G_INTERVIEW15_V2", "DEV2_AC_INTERVIEW8"))
         raw = p.read_text(encoding="utf-8")

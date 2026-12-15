@@ -57,9 +57,14 @@ def r3_pages(p, data: dict) -> None:
             ["候選規則", f"{data['ruleset']['ruleset_id']}（{data['ruleset']['status']}，研究者於 RG 測試後凍結）"]]
     lim = rel.get("a_handover_limitations") or []
     if lim:  # engine 0.28.0 (R-A1)
-        from ..r3_a_handover import BASIS_ZH
-        rows.append(["A 交棒限制（R-A1）", f"{len(lim)} 項；{BASIS_ZH}：" + "；".join(
+        from ..r3_a_handover import BASIS_RA2_ZH, BASIS_ZH, is_ra2_limitations
+        ra2 = is_ra2_limitations(lim)
+        rows.append([f"A 交棒限制（{'R-A2' if ra2 else 'R-A1'}）", f"{len(lim)} 項；{BASIS_RA2_ZH if ra2 else BASIS_ZH}：" + "；".join(
             f"{x['stage']} {x['code']}（{x['tier']}）{x.get('subject') or ''}" for x in lim)])
+        exc = rel.get("a_handover_excluded") or []
+        if exc:
+            rows.append(["A 排除的無效輸入（R-A2）", f"{len(exc)} 項，仍留在紀錄中、不進計算：" + "；".join(
+                f"{x['stage']} {x['id']}" for x in exc)])
     if rel.get("stop"):
         s = rel["stop"]
         rows.append(["停止紀錄", f"{s.get('reason')}｜階段 {s.get('stage')}｜{s.get('detail') or ''}"

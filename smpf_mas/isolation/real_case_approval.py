@@ -48,6 +48,7 @@ from ..util import ROOT, read_json
 
 SCHEMA = "smpf-restricted-real-case-approvals/1"
 APPROVALS_PATH = ROOT / "configs" / "isolation" / "restricted_real_case_approvals.v1.json"
+DEV_TRANSCRIPTION_KIND = "development_transcription_by_development_side"   # 0.33.0, development only
 DEV_REGISTRY_PATH = ROOT / "configs" / "development_case_registry.v1.json"
 INTAKE_ROOT = ROOT / "data" / "intake"
 OVERLAY_REL = "configs/case_descriptor_corrections.v1.json"
@@ -502,6 +503,13 @@ def authorize(case, case_dir, *, config_path, conditions=("A", "B1"), layout: di
                                   "the bundle carries neither intake_provenance nor derived_from; a FORMAL release "
                                   "then needs the approval's provenance {kind: researcher_confirmed_conversion, "
                                   "source_file_sha256}")
+    elif prov.get("kind") == DEV_TRANSCRIPTION_KIND and isinstance(prov.get("source_zip_sha256"), str) \
+            and _SHA.match(prov["source_zip_sha256"]):
+        # 0.33.0, DEVELOPMENT only (the formal branch above is unchanged): a development case the development side
+        # transcribed from the researcher's designated source. The approval's provenance names that kind honestly (it
+        # is NOT a researcher-confirmed conversion) and carries the source ZIP's SHA-256; the approval is still bound
+        # to the case file's SHA-256 and to the researcher's quoted instruction.
+        pass
     else:
         raise RealCaseRefused("RC_PROVENANCE_CHAIN", "provenance",
                               "the bundle carries neither intake_provenance nor derived_from")

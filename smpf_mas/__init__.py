@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.32.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.33.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -403,6 +403,14 @@ ENGINE_VERSION = "0.32.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # (field names + verbatim text of the research team's form) is read by the context analysis
                           # of A and B1 alike as context only, never as evidence; it enters the input hash only when
                           # registered, so cases without it keep their hash.
+                          # 0.33.0 condition A handover R-A2 (CANDIDATE, DEVELOPMENT; researcher's instruction of
+                          # 2026-12-15; opt-in `r3_a_handover: "R-A2"` with r3_ruleset v1 / v2 / v3; runs without it,
+                          # R-A1 runs and every B1 run are unchanged): stopping the self-revision (budget, S1, T02,
+                          # T03) hands over instead of ending the run when no T1 (schema) / T4 (safety) issue is open;
+                          # T2 / T3 / T5 / T6 issues stay recorded limitations; URs / DRs with an open T2 issue are
+                          # excluded from the calculations and listed. Limits are run parameters
+                          # (r3_candidate_params: budget_window_auto 4, budget_concern_auto 4, budget_gate 6,
+                          # budget_run 10); formulas, scales, weights and agent authority unchanged.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

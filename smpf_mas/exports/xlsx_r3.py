@@ -12,7 +12,7 @@ from openpyxl.styles import Font
 
 from .. import consensus, rating_input
 from .. import r3_export as rx
-from ..r3_a_handover import BASIS_ZH
+from ..r3_a_handover import BASIS_RA2_ZH, BASIS_ZH, is_ra2_limitations
 from ..r3_lifecycle import R3_STATUS_ZH
 from .xlsx import _header as header
 from .xlsx import _row as row
@@ -86,9 +86,14 @@ def front_sheets(wb, data: dict, index: int = 1) -> None:
                      f"{data['ruleset']['params_sha256'][:16]}…；研究者於 RG 測試後凍結）"),
             ("case_id／run_id／條件", f"{data['case_id']}／{data['run_id']}／{data['condition']}")]
     lim = rel.get("a_handover_limitations") or []
-    if lim:  # engine 0.28.0 (R-A1)
-        rows.append(("A 交棒限制（R-A1）", f"{len(lim)} 項；" + BASIS_ZH + "：" + "；".join(
-            f"{x['stage']} {x['code']}（{x['tier']}）{x.get('subject') or ''}" for x in lim)))
+    if lim:  # engine 0.28.0 (R-A1); 0.33.0 (R-A2)
+        ra2 = is_ra2_limitations(lim)
+        rows.append((f"A 交棒限制（{'R-A2' if ra2 else 'R-A1'}）", f"{len(lim)} 項；" + (BASIS_RA2_ZH if ra2 else BASIS_ZH)
+                     + "：" + "；".join(f"{x['stage']} {x['code']}（{x['tier']}）{x.get('subject') or ''}" for x in lim)))
+        exc = rel.get("a_handover_excluded") or []
+        if exc:
+            rows.append(("A 排除的無效輸入（R-A2）", f"{len(exc)} 項，仍留在紀錄中、不進計算：" + "；".join(
+                f"{x['stage']} {x['id']}" for x in exc)))
     stop = rel.get("stop")
     if stop:
         rows.append(("停止紀錄", f"{stop.get('reason')}｜階段 {stop.get('stage')}｜{stop.get('detail') or ''}"

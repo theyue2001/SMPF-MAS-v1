@@ -184,7 +184,7 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                          "write": ("exchange/consensus", "stage3/soc"), "retrieve": ()},
     "single_llm": {"read": ("input/", "stage1/", "stage2/", "stage3/", "stage4/", "human/weights", "human/method_decision",
                             "human/importance", "rules/"),
-                   "write": ("stage1/context_analysis", "stage1/needs", "stage2/requirements",
+                   "write": ("stage1/context_analysis", "stage1/needs", "stage1/exclusions", "stage2/requirements",
                              "stage2/qfd_calc", "stage2/importance", "stage3/soc", "stage3/soc_calc", "stage4/prioritization",
                              "stage4/final_selection",
                              # engine 0.18.0 (R3 B6): A's own self-check records (A rule step 3)

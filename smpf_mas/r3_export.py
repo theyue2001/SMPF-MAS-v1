@@ -78,8 +78,9 @@ def release_for(run, base: bool) -> dict:
     state = {"status": st["status"], "stop": st.get("stop"), "legal_stages": st.get("legal_stages"),
              "error": st.get("error"), "failed_stage": st.get("failed_stage")}
     if base:  # engine 0.28.0 (R-A1): the limitations A handed over with
-        from .r3_a_handover import run_limitations
+        from .r3_a_handover import run_exclusions, run_limitations
         state["a_handover"] = run_limitations(st.get("self_check"))
+        state["a_excluded"] = run_exclusions(st.get("self_check"))  # engine 0.33.0 (R-A2)
     if st["status"] == "completed":
         state["legal_stages"] = list(STAGES)
     elif st["status"] not in r3_lifecycle.TERMINAL and state["legal_stages"] is None:
@@ -544,6 +545,8 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                    now: str | None = None) -> dict:
     from . import consensus
     rel = data["release"]
+    ra2_ = any(str(x.get("basis") or "").startswith("candidate handover rule R-A2")
+               for x in rel.get("a_handover_limitations") or [])  # engine 0.33.0
     if rel["analysis_status"] not in ("complete", "partial", "blocked"):
         raise SealRefused(f"the run is {data['run_status']}: X05 seals a finished analysis only "
                           "(complete, partial or blocked; R10)")
@@ -600,8 +603,11 @@ def sealed_results(data: dict, deliverables: list | None = None, export_id: str 
                     if rel.get("simulated_mandatory_reviews") else "")
                  + ("；ENGINEERING TEST ONLY：強制覆核含工程測試紀錄（TEST_FIXTURE），不是任何人的覆核"
                     if rel.get("contains_review_test_fixture") else "")
-                 + (f"；A 依事前登記的交棒規則 R-A1 帶著 {len(rel['a_handover_limitations'])} 項未解限制交棒（A 自判，"
-                    "未經獨立檢核，未經人接受；見 issue_records）" if rel.get("a_handover_limitations") else "")
+                 + (f"；A 依{'候選' if ra2_ else '事前登記的'}交棒規則 {'R-A2' if ra2_ else 'R-A1'} 帶著 "
+                    f"{len(rel['a_handover_limitations'])} 項未解限制交棒（A 自判，未經獨立檢核，未經人接受；見 issue_records）"
+                    + (f"；已排除 {len(rel['a_handover_excluded'])} 項無效輸入（{', '.join(x['id'] for x in rel['a_handover_excluded'])}；"
+                       "仍留在紀錄中，不進計算）" if rel.get("a_handover_excluded") else "")
+                    if rel.get("a_handover_limitations") else "")
                  + f"；候選規則 {data['ruleset']['ruleset_id']} 未凍結") if dev else None,
         "sealed_at": now,
         "release": {"analysis_status": rel["analysis_status"], "product_validation_status": "not_validated",

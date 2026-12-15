@@ -511,6 +511,9 @@ class QFDTranslator(Agent):
         if self.agent_id == "single_llm":  # condition A: no gates, reads its own stage-1 output
             env = self.mem.get("stage1/needs") or {"needs": []}
             needs = [n for n in env["needs"] if n.get("status") != "abstain"]
+            gone = set(((self.mem.get("stage1/exclusions") or {}).get("excluded_need_ids")) or [])
+            if gone:  # engine 0.33.0 (R-A2): URs A handed over as invalid (open T2 issue) leave every calculation
+                needs = [n for n in needs if n.get("need_id") not in gone]
             # engine 0.10.1: under handbook v0.10.7 / v0.10.8 the URs travel with the same structure as B's G1 hand-off
             return with_sub_aspects(env, needs) if rules_v0107.is_v0107(self.ctx.config) else needs
         return approved_needs(self.mem)

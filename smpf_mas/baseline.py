@@ -179,7 +179,8 @@ class BaselineRun:
             indep = rating_input.is_independent(ctx.config)
             if indep:  # G2-equivalent rating-input validation, the same function B1's gate runs (0.31.0)
                 self._rating_input_stop(5, k, [n["need_id"] for n in needs2])
-            c2 = calc.compute_qfd(needs2, env2["requirements"], [], k, [], ai_importance=[], decimal_inputs=indep)
+            c2 = calc.compute_qfd(needs2, env2["requirements"], [], k, self._excluded_drs(), ai_importance=[],
+                                  decimal_inputs=indep)  # 0.33.0 (R-A2): the DRs A handed over as invalid leave the set
             v.put("stage2/qfd_calc", c2)
             ctx.log.event("calculation", stage="stage2", status=c2["status"], model_version="deterministic:smpf_scoring",
                           error=c2["error"], details={"step": "8-9", "k_source": "user_consensus"})
@@ -527,17 +528,24 @@ class BaselineRun:
                     sc["phase"] = "done"
                     break
                 from . import r3_a_handover
-                if dec["decision"] == "BUDGET" and r3_a_handover.enabled(ctx.config):  # engine 0.28.0 (R-A1)
+                if dec["decision"] in r3_a_handover.handover_decisions(ctx.config) and \
+                        r3_a_handover.enabled(ctx.config):  # engine 0.28.0 (R-A1); 0.33.0 (R-A2): every stop
                     ho = r3_a_handover.decide(issues, ctx.config)
+                    rule = r3_a_handover.rule_id(ctx.config)
                     ctx.log.event("r3_a_handover", stage=stage, agent_id="revision_control",
                                   status="handover" if ho["allowed"] else "stop",
-                                  details={"rule": r3_a_handover.RULE_ID, "round": sc["round"], "version": ver,
-                                           "tiers": ho["tiers"], "blocking": ho["blocking"],
-                                           "budget_reason": dec["reason"]})
+                                  details={"rule": rule, "round": sc["round"], "version": ver,
+                                           "trigger": dec["decision"], "tiers": ho["tiers"],
+                                           "blocking": ho["blocking"], "budget_reason": dec["reason"]})
                     if ho["allowed"]:
-                        sc["handover"] = {"rule": r3_a_handover.RULE_ID, "round": sc["round"], "version": ver,
-                                          "budget_reason": dec["reason"],
-                                          "limitations": r3_a_handover.limitations(issues, ho["tiers"])}
+                        excl = r3_a_handover.excluded_ids(stage, issues, ho["tiers"], env) \
+                            if r3_a_handover.is_ra2(ctx.config) else []
+                        sc["handover"] = {"rule": rule, "round": sc["round"], "version": ver,
+                                          "trigger": dec["decision"], "budget_reason": dec["reason"],
+                                          "limitations": r3_a_handover.limitations(issues, ho["tiers"], ctx.config),
+                                          "excluded": excl}
+                        if excl:
+                            self._record_exclusions(stage, excl, rule, dec["reason"])
                         sc["phase"] = "done"
                         break
                 if dec["decision"] in r3_lifecycle.STOP_OF:
@@ -568,6 +576,23 @@ class BaselineRun:
             else:
                 agent.store(stage, new, result, sc["round"])
             sc["phase"] = "check"
+
+    def _record_exclusions(self, stage: str, excluded: list, rule: str, reason: str) -> None:
+        """Engine 0.33.0 (R-A2): the invalid inputs A hands over with are listed, never hidden and never counted.
+        Stage-1 URs go to the shared-memory key `stage1/exclusions` (A's need list reads it); stage-2 DRs stay in the
+        handover record and leave the QFD set at stage2_calc. The excluded item itself stays in its stage output."""
+        ctx = self.ctx
+        if stage == "stage1":
+            self.v.put("stage1/exclusions", {"excluded_need_ids": list(excluded), "rule": rule,
+                                              "basis": "open evidence-fidelity (T2) issue at the stop of the "
+                                                       "self-revision; A's own judgement, not independently checked"})
+        ctx.log.event("r3_a_exclusion", stage=stage, agent_id="revision_control", status="excluded",
+                      details={"rule": rule, "excluded_ids": list(excluded), "reason": reason[:300],
+                               "kept_in_record": True})
+
+    def _excluded_drs(self) -> list:
+        h = ((((self._st or {}).get("self_check") or {}).get("stage2") or {}).get("handover") or {})
+        return sorted(h.get("excluded") or [])
 
     def _simulated_soc(self):
         try:

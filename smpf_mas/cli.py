@@ -973,7 +973,9 @@ def cmd_isolation(args):
     if args.iso_cmd == "build":
         _print(iso.build(args.case, out_root=args.out, config_path=args.config, model_id=args.model_id,
                          build_id=args.build_id, audit_base=args.audit_base, formal=args.formal,
-                         approval_id=getattr(args, "approval_id", None)))
+                         approval_id=getattr(args, "approval_id", None),
+                         conditions=tuple(c.strip() for c in (getattr(args, "conditions", None) or "A,B1").split(",")
+                                          if c.strip())))
         return 0
     if args.iso_cmd == "verify":
         res = iso.verify_package(args.package)
@@ -1389,6 +1391,9 @@ def build_parser():
                     help="refused for every synthetic case and for every real case without a valid FORMAL release: a "
                          "signed FORMAL --config plus a committed FORMAL approval entry (--approval-id); the "
                          "researcher's sign-off of the manifest is still required afterwards")
+    ib.add_argument("--conditions", default="A,B1",
+                    help="0.33.0: the conditions to package, e.g. A for a single-condition development test "
+                         "(default A,B1: the pair, unchanged)")
     ib.add_argument("--approval-id", default=None,
                     help="a REAL case only: the researcher's approval in configs/isolation/"
                          "restricted_real_case_approvals.v1.json (the file ships empty; without a valid approval a "
