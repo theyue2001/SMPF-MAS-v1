@@ -263,6 +263,14 @@ class RA2Flows(HandoverFlows):
         self.assertTrue(all(x["rating_status"] == "approved" and x["score_source"] == "independent_participant_mean"
                             for x in doc["r3_audit"]["rating_records"]))
         json.dumps(doc["release"])
+        code, out = cli("r3-audit", run.run_dir)  # engine 0.34.1: the audit schema knows the independent-mean fields
+        self.assertEqual(out["schema_errors"], [])
+
+    def test_audit_schema_rating_records_match_the_sealed_results_schema(self):
+        from smpf_mas.schema import get_schema
+        audit = get_schema("r3x05_r3_audit")["properties"]["rating_records"]["items"]
+        sealed = get_schema("r3x05_sealed_results")["properties"]["r3_audit"]["properties"]["rating_records"]["items"]
+        self.assertEqual(audit, sealed)
 
 
 if __name__ == "__main__":
