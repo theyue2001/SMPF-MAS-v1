@@ -601,6 +601,17 @@ class Regression(unittest.TestCase):
                 self.assertIs(a["scope"]["not_formal"], True)
                 self.assertEqual(a["scope"]["conditions"], ["A"])
                 continue
+            if a.get("approval_id") == "APR-DEV-AC-20261215-02":
+                # 0.37.0 preparation: the researcher-instructed DEVELOPMENT release of the SAME case for condition B1
+                # only (RD-R3-DEV3-AC-B1-20261215): explicitly not formal; same bundle / input hash as the A entry.
+                a1 = [x for x in data["approvals"] if x.get("approval_id") == "APR-DEV-AC-20261215-01"][0]
+                self.assertEqual(a["case_id"], "DEV3_AC_INTERVIEW8_ZIPR2")
+                self.assertEqual(a["scope"]["evaluation_mode"], "DEVELOPMENT")
+                self.assertIs(a["scope"]["not_formal"], True)
+                self.assertEqual(a["scope"]["conditions"], ["B1"])
+                self.assertEqual((a["bundle_sha256"], a["input_hash_expected"]),
+                                 (a1["bundle_sha256"], a1["input_hash_expected"]))
+                continue
             self.assertEqual((a.get("scope") or {}).get("evaluation_mode"), "FORMAL")
             self.assertNotIn(a.get("case_id"), ("TEST_G_INTERVIEW15", "TEST_G_INTERVIEW15_V2", "DEV2_AC_INTERVIEW8"))
         raw = p.read_text(encoding="utf-8")
