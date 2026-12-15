@@ -23,6 +23,7 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+from . import qh_view as qv
 from .model import CATEGORY_ZH, LEVEL_ZH, METHOD_ZH, ROOF_SYMBOL, consensus_dims, human_reviewed_dims, simulated_dims
 from .review import (REVIEW_STATE_ZH, STATEMENT_SENS, dr_trace_rows, findings_text, ranking_rows, roof_summary,
                      top_k_overlap, ur_trace_rows)
@@ -322,6 +323,55 @@ def soc_rows(m) -> int:
     return 7 + (1 if (m or {}).get("soc", {}).get("rating_provenance") is not None else 0)
 
 
+BANNER_SIZE, BANNER_LEAD = 8, 10
+SOC_RATING_LEGEND_LONG = "Rating source（U＝獨立評分平均，非共識；S＝SIMULATED_PARTICIPANT_RATINGS 模擬；—＝等待評分）"
+
+
+def _final_label(m) -> str:
+    final = m["final"]
+    label = (f"Final Design Requirement Ranking (by {METHOD_ZH[final['method']]})" if final
+             else "Final Ranking：未決定（待設計團隊選擇方法）")
+    if m.get("r3") and final:  # engine 0.19.0 (R3 B7, D01): pre-registered, M primary and final
+        label = f"Primary & Final Ranking 主要且最終排序（{METHOD_ZH[final['method']]}；研究者預登錄排序政策）"
+    elif m.get("v0107") or (m.get("ranking_policy") or {}).get("enforced"):  # M primary, P sensitivity (v0.10.7+/formal)
+        label = (f"Primary Ranking 主要排序（{METHOD_ZH[final['method']]}；P＝敏感度分析）" if final
+                 else "Primary Ranking 主要排序：待設計團隊核准（M 為主要、P 為敏感度分析）")
+    return label
+
+
+def _soc_labels(m) -> list:
+    """Row labels of the SOC section, in drawing order (also used to size the page)."""
+    avg = "（五人平均）" if (m.get("r3") or {}).get("ratings", {}).get("independent_mean") else ""
+    labs = [f"Comprehensibility (1–7 rating){avg}", f"Manageability (1–7 rating){avg}", f"Meaningfulness (1–7 rating){avg}",
+            "Comprehensibility (normalized)", "Manageability (normalized)", "Meaningfulness (normalized)",
+            "Weighted SOC Support Value (SOC_j)"]
+    if m["soc"].get("rating_provenance") is not None:
+        labs.insert(3, SOC_RATING_LEGEND_LONG)
+    return labs
+
+
+def _joint_labels(m) -> list:
+    final = m["final"]
+    if not m.get("r3"):
+        return ["Multiplicative Joint Appraisal (M_j)［名次］", "Weighted-Addition Score (P_j)［名次］", _final_label(m)]
+    labs = ["Multiplicative Joint Appraisal (M_j)［名次］（主要排序：M_j = Q_j × S_j）",
+            "Weighted-Addition Score (P_j)［名次］（補充敏感度分析，非主要排序）"]
+    if final and final["method"] == "multiplicative_step12":
+        labs.append("Final-ranking score: QFD × SOC multiplicative (Q_j × S_j) 最終排序所依乘法式分數")
+    labs.append(_final_label(m))
+    return labs
+
+
+def _ur_lines(p, what_w, fs, u, iso_ur) -> list:
+    """The lines of one UR row: its text, its two-layer classification and, for an excluded UR, the reason."""
+    lines = [(ln, "t") for ln in p.wrap(f"{u['need_id']} {u['text']}", what_w - 4, fs)]
+    if p.m.get("r3"):  # engine 0.37.0: the two-layer classification of every UR (R3 runs; earlier layouts unchanged)
+        lines += [(ln, "c") for ln in p.wrap("分類：" + qv.class_text(u), what_w - 4, fs * 0.82)]
+    if u["need_id"] in iso_ur:
+        lines += [(ln, "r") for ln in p.wrap(iso_ur[u["need_id"]], what_w - 4, fs * 0.82)]
+    return lines
+
+
 def _layout(p: Painter, f: float, n: int):
     """Geometry for scale f; returns dict or None if it does not fit."""
     W, H, m = p.W, p.H, p.m
@@ -339,9 +389,12 @@ def _layout(p: Painter, f: float, n: int):
     g["dx1"] = g["dx0"] + g["colw"] * n
     if g["colw"] < 30 * f:
         return None
-    row_hs = [max(15 * f, len(p.wrap(f"{u['need_id']} {u['text']}", g["what_w"] - 4, g["fs"])) * g["lead"] + 5)
-              for u in m["needs"]]
+    iso_ur = qv.isolated_ids(m)["ur"]
+    g["ur_lines"] = [_ur_lines(p, g["what_w"], g["fs"], u, iso_ur) for u in m["needs"]]
+    row_hs = [max(15 * f, len(ls) * g["lead"] + 5) for ls in g["ur_lines"]]
     g["row_hs"] = row_hs
+    g["banner"] = [wl for line in qv.banner_lines(m) for wl in p.wrap(line, p.W - 40, BANNER_SIZE)]
+    g["banner_h"] = len(g["banner"]) * BANNER_LEAD + 16
     g["roof_h"] = max(min(130 * f, max(40 * f, g["colw"] * n * 0.32)), ROOF_LEGEND_LINES * g["lead"])
     # 0.6.0 handbook v0.10.7: the HOWs axis shows "DR ID + core name" (written vertically); without names (runs
     # before v0.10.7) the header keeps its single-line ID height
@@ -351,9 +404,13 @@ def _layout(p: Painter, f: float, n: int):
         size = g["fs"] * 0.85
         longest = max(p.sw(f"{rid} {nm}", size) for rid, nm in names.items())
         g["hh2"] = max(16 * f, min(longest + 10 * f, 130 * f))
-    need = (62 + g["roof_h"] + 18 + 18 * f + g["hh2"] + sum(row_hs) + 3 * 16 * f + 22   # section 1
-            + 20 * f + 30 * f + soc_rows(m) * 15 * f + 22                     # section 2
-            + 20 * f + 30 * f + 3 * 17 * f + 30)                              # section 3 + footer
+    lab_w = g["dx0"] - g["tx"]
+
+    def hsum(labels, rh):
+        return sum(max(rh, len(p.wrap(lb, lab_w - 24 * f, g["fs"])) * g["lead"] + 4) for lb in labels)
+    need = (62 + g["banner_h"] + g["roof_h"] + 18 + 18 * f + g["hh2"] + sum(row_hs) + 3 * 16 * f + 22   # section 1
+            + 20 * f + 30 * f + hsum(_soc_labels(m), 15 * f) + 22             # section 2
+            + 20 * f + 30 * f + hsum(_joint_labels(m), 17 * f) + 30)          # section 3 + footer
     return g if need <= H else None
 
 
@@ -373,7 +430,13 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     p.text(p.W / 2, p.H - 62, sub, size=9, align="center")
     x0, x1, tx, dx0, colw = g["x0"], g["x1"], g["tx"], g["dx0"], g["colw"]
     cx = [dx0 + colw * (i + 0.5) for i in range(n)]
-    top = p.H - 70
+    iso = qv.isolated_ids(m)
+    iso_ur, iso_dr = set(iso["ur"]), set(iso["dr"])
+    g["iso_dr"] = iso_dr
+    for k, ln in enumerate(g["banner"]):
+        p.text(p.W / 2, p.H - 84 - k * BANNER_LEAD, ln, size=BANNER_SIZE, align="center",
+               color=RED_MARK if ln.startswith("評分性質：SIMULATED") else DARK)
+    top = p.H - 70 - g["banner_h"]
     main_top = top
     # ---------------- roof
     base = top - 18 - g["roof_h"]
@@ -433,6 +496,12 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     p.text(dx0 + 20 * f, y - hh1 / 2 - fs * 0.35, hows, size=fs, bold=True)
     names = m.get("core_names") or {}
     for i, rid in enumerate(dr_ids):
+        if rid in iso_dr:  # isolated / excluded DR: grey column, drawn but never an axis label of the calculation
+            p.box(dx0 + colw * i, y - hh1 - hh2, colw, hh2, fill=qv.ISO_GREY)
+            cn = qv.dr_core_name(m, rid)
+            p.vlabel(cx[i], y - hh1 - hh2 + 4 * f, f"{rid} {cn}（隔離）" if cn else f"{rid}（隔離）", hh2 - 8 * f, colw,
+                     fs * 0.85)
+            continue
         p.box(dx0 + colw * i, y - hh1 - hh2, colw, hh2, fill=LIGHT)
         if names:  # 0.6.0 handbook v0.10.7: never only "DR01"
             label = f"{rid} {names.get(rid) or '（未命名）'}"
@@ -443,25 +512,30 @@ def _main_page(p: Painter, dr_ids: list, part: str):
             p.axis_labels.append({"requirement_id": rid, "label": rid, "drawn": rid})
     y -= hh1 + hh2
     s1_top = y
-    for idx, (u, rh) in enumerate(zip(m["needs"], g["row_hs"]), 1):
-        p.box(tx, y - rh, g["no_w"], rh)
+    for idx, (u, rh, ulines) in enumerate(zip(m["needs"], g["row_hs"], g["ur_lines"]), 1):
+        u_iso = u["need_id"] in iso_ur
+        gf = qv.ISO_GREY if u_iso else None
+        p.box(tx, y - rh, g["no_w"], rh, fill=gf)
         p.text(tx + g["no_w"] / 2, y - rh / 2 - fs * 0.35, idx, size=fs, align="center")
-        p.box(tx + g["no_w"], y - rh, g["what_w"], rh)
-        for k, line in enumerate(p.wrap(f"{u['need_id']} {u['text']}", g["what_w"] - 4, fs)):
-            p.text(tx + g["no_w"] + 2, y - 3 - lead * (k + 1) + 2 * f, line, size=fs)
-        p.box(tx + g["no_w"] + g["what_w"], y - rh, g["k_w"], rh)
-        p.text(tx + g["no_w"] + g["what_w"] + g["k_w"] / 2, y - rh / 2 - fs * 0.35, fmt(u["k"]), size=fs,
-               align="center")
+        p.box(tx + g["no_w"], y - rh, g["what_w"], rh, fill=gf)
+        for k, (line, kind) in enumerate(ulines):
+            p.text(tx + g["no_w"] + 2, y - 3 - lead * (k + 1) + 2 * f, line, size=fs if kind == "t" else fs * 0.82,
+                   color=RED_MARK if kind == "r" else DARK)
+        p.box(tx + g["no_w"] + g["what_w"], y - rh, g["k_w"], rh, fill=gf)
+        p.text(tx + g["no_w"] + g["what_w"] + g["k_w"] / 2, y - rh / 2 - fs * 0.35,
+               "—" if u_iso else qv.fmt1(u["k"]), size=fs, align="center")
         for i, rid in enumerate(dr_ids):
-            p.box(dx0 + colw * i, y - rh, colw, rh)
+            p.box(dx0 + colw * i, y - rh, colw, rh, fill=qv.ISO_GREY if (u_iso or rid in iso_dr) else None)
             val = m["relations"].get(f"{u['need_id']}|{rid}")
-            p.text(cx[i], y - rh / 2 - fs * 0.35, "" if val is None else val, size=fs, align="center")
+            p.text(cx[i], y - rh / 2 - fs * 0.35, "—" if (u_iso or rid in iso_dr) else ("" if val is None else val),
+                   size=fs, align="center")
         y -= rh
     p.step(dx0 + width - 34 * f, s1_top + hh2 + hh1 / 2, "7", 5.5 * f)
     p.text(dx0 + width - 26 * f, s1_top + hh2 + hh1 / 2 - fs * 0.35, "r_ij", size=fs * 0.9)
-    rows1 = [("8", "QFD Requirement Importance (h_j)", {r: fmt(m["h"][r]) for r in dr_ids}),
-             ("9", "Normalized QFD Importance (h_j,norm)", {r: fmt(m["q"][r]) for r in dr_ids}),
-             ("", "QFD-Only Ranking (comparison) 比較用", {r: fmt(m["qfd_only_rank"][r]) for r in dr_ids})]
+    rows1 = [("8", "QFD Requirement Importance (h_j)", {r: fmt(m["h"][r]) for r in dr_ids if r in m["h"]}),
+             ("9", "Normalized QFD Importance (h_j,norm)", {r: fmt(m["q"][r]) for r in dr_ids if r in m["q"]}),
+             ("", "QFD-Only Ranking (comparison) 比較用",
+              {r: fmt(m["qfd_only_rank"][r]) for r in dr_ids if r in m["qfd_only_rank"]})]
     rh = 16 * f
     lab_w = g["no_w"] + g["what_w"] + g["k_w"]
     for stp, lab, vals in rows1:
@@ -470,8 +544,8 @@ def _main_page(p: Painter, dr_ids: list, part: str):
             p.step(tx + 10 * f, y - rh / 2, stp, 5.5 * f)
         p.text(tx + 20 * f, y - rh / 2 - fs * 0.35, lab, size=fs)
         for i, rid in enumerate(dr_ids):
-            p.box(dx0 + colw * i, y - rh, colw, rh)
-            p.text(cx[i], y - rh / 2 - fs * 0.35, vals[rid], size=fs, align="center")
+            p.box(dx0 + colw * i, y - rh, colw, rh, fill=qv.ISO_GREY if rid in iso_dr else None)
+            p.text(cx[i], y - rh / 2 - fs * 0.35, vals.get(rid, "—"), size=fs, align="center")
         y -= rh
     s1_bottom = y
     # need structuring box
@@ -484,10 +558,12 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     lv = "｜".join(f"{LEVEL_ZH[l]} {sum(v for (a, _), v in cnt.items() if a == l)}" for l in LEVELS)
     ct = "｜".join(f"{CATEGORY_ZH[c_]} {sum(v for (_, b), v in cnt.items() if b == c_)}" for c_ in CATS)
     dd = m.get("dedup") or {}
+    cnts = qv.counts(m)
     blocks = [("2", "Classify user experience\nVisceral / Behavioral / Reflective\n" + lv),
               ("3", "Classify design aspect\nForm / Function / Use / Emotion\n" + ct),
               ("4", "Review overlap and duplicate needs\n"
-                    f"UR {len(m['needs'])}；合併 {len(dd.get('merges', []))}／拆分 {len(dd.get('splits', []))}"
+                    f"UR 原始 {cnts['ur_raw']}／有效 {cnts['ur_valid']}；DR 原始 {cnts['dr_raw']}／有效 {cnts['dr_valid']}\n"
+                    f"合併 {len(dd.get('merges', []))}／拆分 {len(dd.get('splits', []))}"
                     + ("" if dd.get("performed") else "\n（代理未提供紀錄；G1 人工確認）"))]
     yy = btop - 24 * f
     for stp, txt in blocks:
@@ -506,13 +582,16 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     p.text((x0 + x1) / 2, y - band / 2 - fs * 0.4, "SOC-Based Evaluation of Design Requirements｜SOC 心理支持價值評估",
            size=fs * 1.15, bold=True, align="center")
     y -= band + 6 * f
-    rows2 = [("10", "Comprehensibility (1–7 rating)", {r: m["soc"]["ratings"][r]["comprehensibility"] for r in dr_ids}),
-             ("", "Manageability (1–7 rating)", {r: m["soc"]["ratings"][r]["manageability"] for r in dr_ids}),
-             ("", "Meaningfulness (1–7 rating)", {r: m["soc"]["ratings"][r]["meaningfulness"] for r in dr_ids}),
-             ("", "Comprehensibility (normalized)", {r: fmt(m["soc"]["normalized"]["comprehensibility"][r]) for r in dr_ids}),
-             ("", "Manageability (normalized)", {r: fmt(m["soc"]["normalized"]["manageability"][r]) for r in dr_ids}),
-             ("", "Meaningfulness (normalized)", {r: fmt(m["soc"]["normalized"]["meaningfulness"][r]) for r in dr_ids}),
-             ("11", "Weighted SOC Support Value (SOC_j)", {r: fmt(m["soc"]["s"][r]) for r in dr_ids})]
+    valid = [r for r in dr_ids if r not in iso_dr]
+    avg_tag = "（五人平均）" if (m.get("r3") or {}).get("ratings", {}).get("independent_mean") else ""
+    rows2 = [("10", f"Comprehensibility (1–7 rating){avg_tag}",
+              {r: qv.fmt1(m["soc"]["ratings"][r]["comprehensibility"]) for r in valid}),
+             ("", f"Manageability (1–7 rating){avg_tag}", {r: qv.fmt1(m["soc"]["ratings"][r]["manageability"]) for r in valid}),
+             ("", f"Meaningfulness (1–7 rating){avg_tag}", {r: qv.fmt1(m["soc"]["ratings"][r]["meaningfulness"]) for r in valid}),
+             ("", "Comprehensibility (normalized)", {r: fmt(m["soc"]["normalized"]["comprehensibility"][r]) for r in valid}),
+             ("", "Manageability (normalized)", {r: fmt(m["soc"]["normalized"]["manageability"][r]) for r in valid}),
+             ("", "Meaningfulness (normalized)", {r: fmt(m["soc"]["normalized"]["meaningfulness"][r]) for r in valid}),
+             ("11", "Weighted SOC Support Value (SOC_j)", {r: fmt(m["soc"]["s"][r]) for r in valid})]
     prov = m["soc"].get("rating_provenance")
     if prov is not None:  # 0.4.4 P1: which ratings a person gave (H) — the rest are agent candidates
         def _src(r):
@@ -523,7 +602,7 @@ def _main_page(p: Painter, dr_ids: list, part: str):
                   if m.get("r3") and m["r3"]["ratings"].get("independent_mean") else
                   "Rating source（U＝使用者共識 R09；S＝SIMULATED_USER_CONSENSUS 模擬；—＝等待共識）" if m.get("r3") else
                   "Rating source（H＝人工審查 P1；S＝SIMULATED 模擬值；—＝代理候選）")
-        rows2.insert(3, ("", legend, {r: _src(r) for r in dr_ids}))
+        rows2.insert(3, ("", legend, {r: _src(r) for r in valid}))
     y2 = _section_table(p, g, dr_ids, y, "Requirement-Level SOC Appraisal", "Aligned to Design Requirements (HOWs)",
                         rows2, 15 * f)
     w = m["soc"]["weights"]
@@ -539,18 +618,13 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     y -= band + 6 * f
     rk = {r["requirement_id"]: r for r in m["rankings"]}
     final = m["final"]
-    final_label = (f"Final Design Requirement Ranking (by {METHOD_ZH[final['method']]})" if final
-                   else "Final Ranking：未決定（待設計團隊選擇方法）")
-    if m.get("r3") and final:  # engine 0.19.0 (R3 B7, D01): pre-registered, M primary and final
-        final_label = f"Primary & Final Ranking 主要且最終排序（{METHOD_ZH[final['method']]}；研究者預登錄排序政策）"
-    elif m.get("v0107") or (m.get("ranking_policy") or {}).get("enforced"):  # M primary, P sensitivity (v0.10.7+/formal)
-        final_label = (f"Primary Ranking 主要排序（{METHOD_ZH[final['method']]}；P＝敏感度分析）" if final
-                       else "Primary Ranking 主要排序：待設計團隊核准（M 為主要、P 為敏感度分析）")
-    rows3 = [("12", "Multiplicative Joint Appraisal (M_j)［名次］",
-              {r: f"{fmt(rk[r]['step12_multiplicative_joint_strength'])} [{rk[r]['multiplicative_rank']}]" for r in dr_ids}),
-             ("13", "Weighted-Addition Score (P_j)［名次］",
-              {r: f"{fmt(rk[r]['step13_weighted_additive_score'])} [{rk[r]['weighted_additive_rank']}]" for r in dr_ids}),
-             ("", final_label, {r: (_final_cell(final, r) if final else "—") for r in dr_ids})]
+    final_label = _final_label(m)
+    jl = _joint_labels(m)
+    rows3 = [("12", jl[0], {r: f"{fmt(rk[r]['step12_multiplicative_joint_strength'])} [{rk[r]['multiplicative_rank']}]" for r in valid}),
+             ("13", jl[1], {r: f"{fmt(rk[r]['step13_weighted_additive_score'])} [{rk[r]['weighted_additive_rank']}]" for r in valid})]
+    if final and final["method"] == "multiplicative_step12" and m.get("r3"):  # the score that ranks the final row, not SOC_j
+        rows3.append(("", jl[2], {r: fmt(rk[r]["step12_multiplicative_joint_strength"]) for r in valid}))
+    rows3.append(("", final_label, {r: (_final_cell(final, r) if final else "—") for r in valid}))
     y3 = _section_table(p, g, dr_ids, y, "Requirement-Level Joint Results", "", rows3, 17 * f)
     ab = m["integration_weights"]
     _weights_box(p, g, y, y3, "QFD–SOC Weights (α, β)", "13", "",
@@ -578,8 +652,16 @@ def _main_page(p: Painter, dr_ids: list, part: str):
     tail = []
     if final:
         out_lines += [f"方法：{METHOD_ZH[final['method']]}"]
-        ranked = [f"{final['rank'][rid]}. {rid}  SOC {fmt(m['soc']['s'][rid], 2)}"
-                  + ("（並列）" if final["tied"].get(rid) else "") for rid in final["ordered"]]
+        if m.get("r3"):  # engine 0.37.0: the Output shows the multiplicative QFD x SOC score, never the SOC score
+            mkey = ("step12_multiplicative_joint_strength" if final["method"] == "multiplicative_step12"
+                    else "step13_weighted_additive_score")
+            letter = "M" if final["method"] == "multiplicative_step12" else "P"
+            out_lines += ["分數：" + ("QFD×SOC 乘法式 M" if letter == "M" else "加權加法式 P")]
+            ranked = [f"{final['rank'][rid]}. {rid}  {letter} {fmt(rk[rid][mkey], 3)}"
+                      + ("（並列）" if final["tied"].get(rid) else "") for rid in final["ordered"]]
+        else:
+            ranked = [f"{final['rank'][rid]}. {rid}  SOC {fmt(m['soc']['s'][rid], 2)}"
+                      + ("（並列）" if final["tied"].get(rid) else "") for rid in final["ordered"]]
         tail = (["", f"排序政策登錄 {m['decision']['decision_id']}", f"登錄：{m['decision']['approved_by_role']}"]
                 if m.get("r3") else
                 ["", f"決策 {m['decision']['decision_id']} v{m['decision']['decision_version']}",
@@ -670,8 +752,9 @@ def _section_table(p, g, dr_ids, y, left_title, right_title, rows, rh):
     p.box(dx0, y - hh, colw * n, hh, fill=LIGHT)
     p.text(dx0 + colw * n / 2, y - hh / 2 - fs * 0.35, right_title, size=fs, bold=True, align="center")
     y -= hh
+    iso_dr = g.get("iso_dr") or set()
     for i, rid in enumerate(dr_ids):
-        p.box(dx0 + colw * i, y - hh, colw, hh, fill=LIGHT)
+        p.box(dx0 + colw * i, y - hh, colw, hh, fill=qv.ISO_GREY if rid in iso_dr else LIGHT)
         p.text(dx0 + colw * (i + 0.5), y - hh / 2 - fs * 0.35, rid, size=fs, bold=True, align="center")
     p.box(tx, y - hh, lab_w, hh, fill=LIGHT)
     p.text(tx + lab_w / 2, y - hh / 2 - fs * 0.35, "Appraisal Item", size=fs, align="center")
@@ -685,8 +768,9 @@ def _section_table(p, g, dr_ids, y, left_title, right_title, rows, rh):
         for k, line in enumerate(lines):
             p.text(tx + 20 * f, y - h / 2 - fs * 0.35 + (len(lines) - 1) * g["lead"] / 2 - k * g["lead"], line, size=fs)
         for i, rid in enumerate(dr_ids):
-            p.box(dx0 + colw * i, y - h, colw, h)
-            p.text(dx0 + colw * (i + 0.5), y - h / 2 - fs * 0.35, vals[rid], size=fs * (0.9 if len(str(vals[rid])) > 8 else 1),
+            v = vals.get(rid, "—")
+            p.box(dx0 + colw * i, y - h, colw, h, fill=qv.ISO_GREY if rid in iso_dr else None)
+            p.text(dx0 + colw * (i + 0.5), y - h / 2 - fs * 0.35, v, size=fs * (0.9 if len(str(v)) > 8 else 1),
                    align="center")
         y -= h
     return y
@@ -706,7 +790,7 @@ def _weights_box(p, g, y_top, y_bottom, title, step, subtitle, items, foot):
     for lab, val in items:
         p.text(bx + 8 * f, yy, lab, size=fs * 0.9)
         p.box(bx + bw - 36 * f, yy - 4 * f, 30 * f, 13 * f)
-        p.text(bx + bw - 21 * f, yy, fmt(val, 2), size=fs * 0.9, align="center")
+        p.text(bx + bw - 21 * f, yy, qv.weight_text(val), size=fs * 0.9, align="center")
         yy -= 16 * f
     p.text(bx + bw / 2, yy - 2 * f, foot, size=fs * 0.85, align="center")
 
@@ -783,7 +867,7 @@ def _appendix(p: Painter):
     title = "附頁 B｜需求分類、證據追溯與屋頂相關"
     p.frame(title)
     rows = [[u["need_id"], u["text"], LEVEL_ZH[u["experience_level"]], CATEGORY_ZH[u["design_category"]],
-             ", ".join(u["secondary_levels"] + u["secondary_categories"]) or "—", u["k"],
+             ", ".join(u["secondary_levels"] + u["secondary_categories"]) or "—", qv.fmt1(u["k"]),
              f"{u['k_provenance']}：{u['k_source']}"
              + (f"（{u['k_score_source']}）" if u.get("k_score_source") in ("ai_estimate", "human_reviewed") else ""),
              ", ".join(u["evidence_ids"])] for u in m["needs"]]
@@ -820,7 +904,7 @@ def _appendix(p: Painter):
 
 def write_pdf(model: dict, path) -> dict:
     font, bold = register_fonts()
-    dr_ids = model["dr_ids"]
+    dr_ids = qv.display_dr_ids(model)  # valid DRs plus the isolated / excluded ones (grey columns), in ID order
     for size in (landscape(A3), landscape(A2), landscape(A1)):
         probe = Painter(os.devnull, size, model, font, bold)
         if any(_layout(probe, f, len(dr_ids)) for f in SCALES):

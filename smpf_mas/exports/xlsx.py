@@ -458,9 +458,28 @@ def write_xlsx(model: dict, path) -> None:
         from .xlsx_r3 import r3_sheets, r3_wording
         r3_sheets(wb, model["r3"], front=0)
         r3_wording(wb)
+    if model.get("r3"):  # engine 0.37.0: the integrated quality house sheet and the one-decimal display (R3 runs only)
+        from .xlsx_qh import integrated_sheet
+        integrated_sheet(wb, model)
+        _display_formats(wb, model)
     wb.properties.title = f"SMPF_Results {ids['case_id']} {ids['run_id']}"
     wb.properties.subject = model["analysis"]["label_zh"] if quality else model["status"]
     wb.save(path)
+
+
+def _display_formats(wb, model) -> None:
+    """Engine 0.37.0: importance k and the SOC mean ratings are DISPLAYED with one decimal. Only the number format
+    changes; the stored values (and every formula that reads them) keep their full precision."""
+    if "使用者需求UR" in wb.sheetnames:
+        for row in wb["使用者需求UR"].iter_rows(min_row=2, min_col=7, max_col=7):
+            row[0].number_format = "0.0"
+    if "QFD矩陣" in wb.sheetnames:
+        for row in wb["QFD矩陣"].iter_rows(min_row=2, max_row=1 + len(model["needs"]), min_col=3, max_col=3):
+            row[0].number_format = "0.0"
+    if "SOC" in wb.sheetnames:
+        for row in wb["SOC"].iter_rows(min_row=6, max_row=5 + len(model["dr_ids"]), min_col=2, max_col=4):
+            for c in row:
+                c.number_format = "0.0"
 
 
 def _effective_wording(wb) -> None:
