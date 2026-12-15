@@ -5,7 +5,7 @@ Run it yourself in a terminal; Claude's editing permission for these files is de
 
   dry run (changes nothing, shows what would change):
       /opt/miniconda3/bin/python3 docs/manual_patch_20261215/apply_manual_update.py --root /Users/adat/SMPF-MAS-v1
-  apply (makes a .bak-20261215 copy of each file first):
+  apply (copies each file to ~/SMPF_manual_backup_20261215/ first, outside the repository):
       /opt/miniconda3/bin/python3 docs/manual_patch_20261215/apply_manual_update.py --root /Users/adat/SMPF-MAS-v1 --apply
 
 Safe by design: every old text must appear exactly once in its file or the script stops before changing anything; a file that already
@@ -84,8 +84,11 @@ def main() -> int:
     for rel in sorted(texts):
         p = root / rel
         if texts[rel] != p.read_text(encoding="utf-8"):
-            shutil.copy2(p, p.with_name(p.name + ".bak-20261215"))
+            bak = Path.home() / "SMPF_manual_backup_20261215" / root.name / rel  # outside the repository: keeps the checkout clean
+            bak.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, bak)
             p.write_text(texts[rel], encoding="utf-8")
+            print("backup:", bak)
             print("written:", rel)
     return 0
 
