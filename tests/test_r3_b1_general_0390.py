@@ -102,6 +102,12 @@ class KindTable(unittest.TestCase):
         ev["evidence_ids"] = ["E007"]
         self.assertIsNone(self.kind("EVIDENCE_NEEDS_HUMAN_REVIEW", cfg2(), subject="E007", others=[ev]))
 
+    def test_an_unplaced_evidence_item_stays_with_a_person_while_a_core_or_cap_blocker_is_open(self):
+        for blocker in ("R3_COUNT_CAP_EXCEEDED", "R3_COUNT_CAP_ESSENTIAL_LOST", "R3_CORE_UNDETERMINED", "R3_CORE_NEED_MISSING"):
+            other = issue(blocker, "return", False, subject="UR09")
+            self.assertIsNone(self.kind("EVIDENCE_NEEDS_HUMAN_REVIEW", cfg2(), subject="E007", others=[other]), blocker)
+        self.assertEqual(self.kind("EVIDENCE_NEEDS_HUMAN_REVIEW", cfg2(), subject="E007"), "direct")
+
     def test_a_general_finding_or_another_flag_on_the_same_item_is_not_major(self):
         minor = issue("SEMANTIC_QC_COMPOUND_NEED", subject="UR01")
         self.assertEqual(self.kind("NEED_NEEDS_REVIEW", cfg2(), others=[minor]), "direct")

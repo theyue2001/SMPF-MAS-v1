@@ -30,7 +30,8 @@ stops treating an agent's own uncertainty as a reason to ask a person by itself:
 
   4. NEEDS-REVIEW FLAGS (`*_NEEDS_REVIEW`, EVIDENCE_NEEDS_HUMAN_REVIEW) are judged by the independent semantic QC on the
      actual content, not by the flag: when the QC completed its full review of the CURRENT output and no major issue is
-     open on the same UR / DR / evidence, the flag is carried forward (recorded, never accepted by a person). Without a
+     open on the same UR / DR / evidence (for an evidence item also: no cap / core-need blocker open at the gate), the
+     flag is carried forward (recorded, never accepted by a person). Without a
      completed QC review, or with a related major issue open, the flag keeps its old route (a person decides).
   5. REPORTED CONFLICTS (AGENT_REPORTED_CONFLICT; a medium conflict) go through the existing multi-agent path first (returned
      to the domain agent, re-checked by the independent QC, within the existing budgets). When that path stops, the
@@ -133,6 +134,8 @@ def kind(issue: dict, open_: list, config: dict | None, gate: str, judged: bool 
     if level(config) >= 2 and (code == CONFLICT_CODE or is_flag(code)):
         if related_major(issue, open_):
             return None  # a major issue is open on the same item: a person decides, as before
+        if code == FLAG_EVIDENCE and any(i.get("code") in CAP_BLOCKERS and i.get("resolution") == "open" for i in open_):
+            return None  # an evidence item the agent could not place, while a core need / cap loss is open: a person decides
         if code == CONFLICT_CODE:
             # the agent's own conflict kind is the one existing signal of a major evidence contradiction
             return None if conflict_kind(issue) == "evidence_contradiction" else "revisable"
