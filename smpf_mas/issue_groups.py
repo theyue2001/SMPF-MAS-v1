@@ -27,7 +27,18 @@ UR_RX = re.compile(r"\bUR\d+\b")
 
 def issue_refs(issue: dict) -> dict:
     refs = qc_rounds.subject_refs(issue.get("subject"))
-    return {"drs": set(refs["drs"]), "urs": set(refs["urs"]), "evidence": set(issue.get("evidence_ids") or [])}
+    out = {"drs": set(refs["drs"]), "urs": set(refs["urs"]), "evidence": set(issue.get("evidence_ids") or [])}
+    if issue.get("code") == "AGENT_REPORTED_CONFLICT":
+        # engine 0.39.0 (presentation only): a reported conflict's subject is the reporting agent; the items and the
+        # evidence it concerns are in its own header '[kind] subjects | E1,E2 | description'
+        m = re.match(r"\s*\[\w+\]\s*(.*?)\s*\|\s*(.*?)\s*\|", str(issue.get("message") or ""))
+        if m:
+            for part in m.group(1).split("+"):
+                r = qc_rounds.subject_refs(part.strip())
+                out["drs"] |= set(r["drs"])
+                out["urs"] |= set(r["urs"])
+            out["evidence"] |= {x.strip() for x in m.group(2).split(",") if x.strip()}
+    return out
 
 
 def group_issues(issues: list[dict]) -> list[dict]:

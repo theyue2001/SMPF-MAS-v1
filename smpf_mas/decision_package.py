@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 
-from . import authority, issue_groups
+from . import authority, issue_groups, r3_b1_general
 
 PACKAGE_VERSION = "decision_package.v1"
 OPTION_IDS = ("keep_and_record", "revise", "researcher_only")
@@ -110,6 +110,71 @@ def _l3_observations(l3_issues: list[dict]) -> list[dict]:
     return obs
 
 
+def _flagged_by(code: str, subject: str | None) -> str:
+    """Who raised an issue (for reading only: the raw issues stay as they are, each with its own id)."""
+    if code.startswith("SEMANTIC_QC_"):
+        return "quality_checker (independent semantic QC)"
+    if code == r3_b1_general.CONFLICT_CODE:
+        return f"{subject} (reported conflict)"
+    if r3_b1_general.is_flag(code):
+        return "domain agent (its own flag)"
+    return "engine check (deterministic)"
+
+
+def _suggest(level: str, members: list[dict]) -> dict:
+    """A non-binding pointer to one of the existing options. Never pre-selected, never applied, never 'accept' for an
+    issue that cannot be accepted; the researcher's own rationale is still required (expand_reply)."""
+    def every(oid):
+        return all(m["options_available"].get(oid, {}).get("available") for m in members)
+
+    major = [m for m in members if not m["waivable"] or m["severity"] in ("return", "blocked")
+             or not r3_b1_general.is_minor_code(m["code"])
+             or (m["code"] == r3_b1_general.CONFLICT_CODE and r3_b1_general.conflict_kind(m) == "evidence_contradiction")]
+    if level == "L3":
+        oid, why = "researcher_only", "researcher-only issue (authority table): decided one by one by the researcher"
+    elif major and every("revise"):
+        oid, why = "revise", ("the group holds an evidence-support, evidence-fidelity, evidence-contradiction, core, safety "
+                              "or non-waivable issue: it is not kept as a limitation; revise it through the existing "
+                              "path (for a conflict: the targeted adjudication, where the researcher rules on it)")
+    elif not major and every("keep_and_record"):
+        oid, why = "keep_and_record", ("only general findings, agent flags or reported conflicts, with no major issue open "
+                                       "on the same items: recording them as limitations is the same route B1-GEN2 takes "
+                                       "without asking; a revision remains possible")
+    elif every("revise"):
+        oid, why = "revise", "accept is not available for every member; revise through the existing path"
+    else:
+        oid, why = "researcher_only", "no common option for every member; decide issue by issue"
+    return {"option_id": oid, "reason": why, "binding": False, "preselected": False,
+            "note": "a pointer for reading; the decision, its rationale and the issue ids are the researcher's own"}
+
+
+def _brief(g: dict, members: list[dict], report: dict, qc_records: list[dict], level: str) -> dict:
+    """Presentation-only handling summary of one group: the items, the evidence, why each issue is open, what the
+    agents / QC already did, and a non-binding suggested path (T2 / 0.39.0)."""
+    refs = set(g["urs"]) | set(g["drs"]) | set(g["evidence_ids"])
+    carried = [i for i in report.get("issues") or [] if i.get("resolution") == "carried_forward"
+               and refs & r3_b1_general.refs_of(i)]
+    routing = (report.get("summary") or {}).get("r3_b1_general_routing") or {}
+    done = [r for r in qc_records if r.get("gate_id") in (None, report.get("gate_id"))
+            and r.get("status") == "completed"]
+    return {
+        "items": {"urs": list(g["urs"]), "drs": list(g["drs"])},
+        "evidence_ids": list(g["evidence_ids"]),
+        "reasons": [{"issue_id": m["issue_id"], "code": m["code"], "raised_by": _flagged_by(m["code"], m["subject"]),
+                     "basis": m["basis"]} for m in members],
+        "agent_handling": {
+            "semantic_qc_reviews_completed": len(done),
+            "gate_attempt": report.get("attempt"),
+            "returned_to_domain_agent": routing.get("returned") or [],
+            "related_carried_forward": [{"issue_id": i["issue_id"], "code": i["code"], "subject": i["subject"]}
+                                        for i in carried],
+            "budget_at_check": routing.get("budget"), "stop_reasons": routing.get("stop_reasons") or [],
+            "note": "carried_forward = recorded as an unresolved limitation by the system; nobody accepted it"},
+        "suggested_decision": _suggest(level, members),
+        "raw_judgements_kept": "every issue above keeps its own id, code, message and evidence ids in `members`",
+    }
+
+
 def build_package(report: dict, qc_records: list[dict] | None, prior_decisions: list[dict] | None,
                   waivers: dict | None, *, allowed_decisions: list | None = None, table: dict | None = None) -> dict:
     """Review package for one gate report (pure; inputs are copied, never changed)."""
@@ -171,6 +236,8 @@ def build_package(report: dict, qc_records: list[dict] | None, prior_decisions: 
                 "requires_confirmation": any(m["requires_confirmation"] for m in members),
                 "note": None if human else "mechanical: handled by the existing return / re-run / recompute path; no research decision",
             })
+            if human:
+                groups[-1]["brief"] = _brief(groups[-1], members, report, qc_records, level)
 
     l3 = [m for g in groups if g["level"] == "L3" for m in g["members"]]
     return {

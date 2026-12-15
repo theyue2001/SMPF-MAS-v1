@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.38.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.39.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -446,6 +446,15 @@ ENGINE_VERSION = "0.38.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # (resolution `carried_forward`, never accepted by a person) instead of opening a person's
                           # request. Evidence-fidelity, core, safety, non-waivable issues, agent flags and conflicts keep
                           # their severity. Budgets, rounds, check items, thresholds, formulas, caps, roles, gates unchanged.
+                          # 0.39.0 (researcher's final B1 governance revision of 2026-12-15, DEVELOPMENT, opt-in
+                          # `r3_b1_general_routing: "B1-GEN2"` = GEN1 + two items): an agent's needs_review /
+                          # EVIDENCE_NEEDS_HUMAN_REVIEW flag is judged by the independent semantic QC on the content
+                          # (carried forward when the QC completed its review of the current output and no major issue is
+                          # open on the same UR / DR / evidence); a reported conflict goes through the existing agent
+                          # path first and is carried forward with its evidence when that path stops, unless a major issue
+                          # is open on the same item. The human decision package (presentation only) gains a per-group
+                          # brief: items, evidence, reasons, what the agents already did and a non-binding suggested
+                          # path, never pre-selected. No budget, round, check item, threshold, formula, role or gate added.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
