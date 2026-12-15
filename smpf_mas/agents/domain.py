@@ -273,6 +273,12 @@ class NeedStructurer(Agent):
         if rules_v0108.is_v0108(self.ctx.config):  # 0.10.0: evidence audit statuses; no UR count limit
             out["handbook_v0108"] = {"evidence_statuses": list(rules_v0108.EVIDENCE_STATUSES), "ur_limit": None,
                                      "audit_every_evidence_id": [e["evidence_id"] for e in usable]}
+            from .. import r3_count_cap  # engine 0.35.0: a configured cap IS the UR limit (the first version obeys it)
+            if r3_count_cap.configured(self.ctx.config):
+                out["handbook_v0108"]["ur_limit"] = r3_count_cap.cap_of(self.ctx.config, "max_ur")
+        from .. import r3_count_cap as _cap  # engine 0.35.0: stage-1 generation AND self-revision carry the shared cap
+        if _cap.configured(self.ctx.config):
+            out["count_cap"] = _cap.packet_input(self.ctx.config)
         from .. import r3_audit, rules_r3
         if rules_r3.is_r3(self.ctx.config):  # 0.17.0 (R3 B5): the R01 roles and R06 core bases, both conditions alike
             out["r3"] = {"evidence_roles": list(r3_audit.ROLES), "support_roles": list(r3_audit.SUPPORT_ROLES),
@@ -1204,6 +1210,9 @@ class SelfCheck(Agent):
             r3 = qt.r3_inputs()
             if r3 is not None:
                 inputs["r3"] = r3
+            from .. import r3_count_cap  # engine 0.35.0: the self-revision of stage 2 carries the shared cap too
+            if r3_count_cap.configured(self.ctx.config):
+                inputs["count_cap"] = r3_count_cap.packet_input(self.ctx.config)
         from .. import r3_lifecycle
         inputs.update(previous_output=contract_form(env), issues=issues, revision_scope=r3_lifecycle.packet_scope(scope))
         result = self.invoke(task, SELF_STAGE_KEY[stage], inputs, round_no + 1, [])
@@ -1218,6 +1227,22 @@ class SelfCheck(Agent):
             new["revision_log"] = result.payload["revision_log"]
         new["r3_revision_scope"] = scope
         return new, result
+
+    def restore(self, stage: str, env: dict, from_version: int, round_no: int) -> int:
+        """Engine 0.35.0 (R-A2 last valid version): an earlier stored version becomes the stage output again, as a NEW
+        stored version with the same content (nothing is rewritten, nothing is invented); the engine's log event
+        `r3_a_version_fallback` says which version it is."""
+        key = SELF_STAGE_KEY[stage]
+        items = env.get("needs") if stage == "stage1" else env.get("requirements")
+        ids = sorted({e for x in items or [] for e in x.get("evidence_ids", [])})
+        version = self.mem.put(key, env, evidence_ids=ids)
+        self.record_run(key, env.get("status", "proposed"), ids, model_version="n/a (engine restore)",
+                        prompt_version="n/a", uncertainties=env.get("uncertainties") or [],
+                        conflicts=env.get("conflicts") or [], output_ref=f"{key}@v{version}", attempt=round_no + 1,
+                        provenance=None,
+                        revision_note=f"engine restored the content of v{from_version}: the latest version meeting the "
+                                      "count cap and the execution conditions (R-A2, no agent output)")
+        return version
 
     def store(self, stage: str, new: dict, result, round_no: int) -> int:
         key = SELF_STAGE_KEY[stage]

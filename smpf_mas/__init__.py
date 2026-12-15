@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.34.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.35.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -421,6 +421,13 @@ ENGINE_VERSION = "0.34.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # 0.34.1: the `r3-audit` schema of `rating_records` now accepts the independent-mean fields
                           # (approved_score, score_source, aggregation, rating_status approved / insufficient_responses)
                           # exactly as the sealed-results schema already did; no calculation or release change.
+                          # 0.35.0 (researcher's instruction of 2026-12-15, DEVELOPMENT, opt-in): the shared 10 UR / 20 DR
+                          # `count_cap` is a HARD limit at the FIRST generation (packet tag +CAP1, A and B1 alike; a
+                          # revision merges, edits or replaces), the same count control is a shared G1 / G2 finding
+                          # (R3_COUNT_CAP_EXCEEDED, non-waivable, so B1 no longer meets an uncaught export refusal), and
+                          # condition A (R-A2 + `r3_a_last_valid_version`) uses, at a stop of its self-revision, the
+                          # LATEST stored version that meets the cap and the existing execution conditions. No formula,
+                          # scale, weight, check item beyond the cap, threshold or revision count changed.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

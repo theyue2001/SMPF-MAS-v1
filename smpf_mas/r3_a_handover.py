@@ -59,6 +59,12 @@ def is_ra2(config: dict | None) -> bool:
     return (config or {}).get(CONFIG_KEY) == RULE_ID_2 and r3_gov.is_v1(config)
 
 
+def version_rule(config: dict | None) -> bool:
+    """Engine 0.35.0: at a stop of the self-revision A uses the latest version that meets the cap and the existing
+    execution conditions (config `r3_a_last_valid_version: true`, with R-A2)."""
+    return is_ra2(config) and (config or {}).get("r3_a_last_valid_version") is True
+
+
 def handover_decisions(config: dict | None) -> tuple:
     """The D04 decisions at which A may hand over instead of stopping: R-A1 the budget only; R-A2 every stop of the
     self-revision (budget, S1 semantic cycle, T02 stagnation, T03 content cycle)."""

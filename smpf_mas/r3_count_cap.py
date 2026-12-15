@@ -1,4 +1,4 @@
-"""Engine 0.34.0: the shared question-list cap (researcher's instruction of 2026-12-15, DEVELOPMENT; opt-in).
+"""Engine 0.34.0 / 0.35.0: the shared question-list cap (researcher's instruction of 2026-12-15, DEVELOPMENT; opt-in).
 
 Config key `count_cap: {"max_ur": 10, "max_dr": 20}`. Absent = no cap (every earlier run is unchanged). The cap is a
 shared resource limit counted by program, never by an agent, for condition A and B1 alike:
@@ -13,6 +13,11 @@ and Evidence IDs through the existing R02 / R03 checks (no new check item). If t
 trade-off lost a core need (stage 1) or a required safety assumption (stage 2), the run stops BEFORE the list is
 exported. The export functions of Step 5 and Step 10 (shared by A and B1) refuse an over-cap list, so no list that
 exceeds the cap can reach the raters.
+
+Engine 0.35.0 (researcher's instruction of 2026-12-15, "common generation rule"): the cap is told to the agents as a HARD
+limit at the FIRST generation (packet tag `+CAP1`, `inputs.count_cap`, `handbook_v0108.ur_limit`), so that the initial
+version is already within it; a revision merges, edits or replaces existing items. Nothing else changes: no new check
+item, formula or threshold beyond the two cap codes above.
 """
 from __future__ import annotations
 
@@ -141,6 +146,21 @@ def packet_input(config: dict | None) -> dict | None:
     c = caps(config)
     if not c:
         return None
-    return dict(c, rule="shared by condition A and B1; counted by program over the active (not excluded) items; "
-                        "merge same-meaning items or trade off with evidence (reason + Evidence IDs); never drop a "
-                        "core need or a required safety requirement to meet it")
+    return dict(c, rule="HARD LIMIT shared by condition A and B1, counted by program over the active (not excluded) "
+                        "items. Generate the FIRST version within it: choose, merge and de-duplicate from the original "
+                        "user research evidence and the case design goal yourself. When you revise, change, merge or "
+                        "replace the items you already have; never add items beyond the limit. The formal output may "
+                        "never exceed it. Keep every original Evidence ID, and record each merge and each item not "
+                        "carried (with its reason and Evidence IDs) in the existing candidate / sub-aspect records. "
+                        "Never drop a core need or a required safety requirement to meet the limit.")
+
+
+def enabled_tag(config: dict | None) -> bool:
+    """Engine 0.35.0: the packets of a run with a `count_cap` carry the rule tag `+CAP1` (agent rule section
+    prompts/rules_r3_cap1.md); every other run keeps its packets byte for byte."""
+    return configured(config)
+
+
+def keys_have_cap_issue(keys) -> bool:
+    """True when one of the open issue keys ("stage:CODE:subject") of a stored round is a cap issue."""
+    return any(str(k).split(":")[1:2] and str(k).split(":")[1] in CODES for k in keys or [])

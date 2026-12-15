@@ -367,8 +367,9 @@ class BaselineRun:
             items = env.get("needs" if stage == "stage1" else "requirements") or []
             n_active = len([x for x in items if isinstance(x, dict) and x.get("status") != "abstain"])
             ver1 = v.latest_version(key)
-            out += r3_count_cap.hard_issues(stage, env, n_active, v.get(key, 1) if ver1 and ver1 > 1 else None,
-                                            ctx.config)
+            have = {i["issue_key"] for i in out}  # engine 0.35.0: the shared findings carry the "exceeded" issue already
+            out += [i for i in r3_count_cap.hard_issues(stage, env, n_active, v.get(key, 1) if ver1 and ver1 > 1
+                                                        else None, ctx.config) if i["issue_key"] not in have]
         return out
 
     def _v1_d04(self, stage: str, env: dict, issues: list, sc: dict) -> dict:
@@ -547,6 +548,21 @@ class BaselineRun:
                     break
                 from . import r3_a_handover, r3_count_cap
                 cap_open = [i for i in issues if i["code"] in r3_count_cap.CODES]
+                fb = self._last_valid_version(stage, sc, env, issues, cap_open) \
+                    if dec["decision"] in r3_a_handover.handover_decisions(ctx.config) \
+                    and r3_a_handover.version_rule(ctx.config) else None  # engine 0.35.0
+                if fb:  # the stop leaves A with the LATEST version that meets the cap and the execution conditions
+                    new_ver = agent.restore(stage, fb["env"], fb["version"], sc["round"])
+                    ctx.log.event("r3_a_version_fallback", stage=stage, agent_id="revision_control", status="restored",
+                                  details={"trigger": dec["decision"], "round": sc["round"], "from_version": ver,
+                                           "restored_content_of_version": fb["version"], "stored_as_version": new_ver,
+                                           "reason": fb["reason"], "open_issues_of_restored_version":
+                                           [i["issue_key"] for i in fb["issues"]][:40]})
+                    sc["version_fallback"] = {"trigger": dec["decision"], "round": sc["round"], "from_version": ver,
+                                              "restored_content_of_version": fb["version"],
+                                              "stored_as_version": new_ver, "reason": fb["reason"]}
+                    env, ver = v.get(key) or {}, v.latest_version(key)
+                    issues, cap_open = fb["issues"], []
                 if cap_open and dec["decision"] != "continue":  # engine 0.34.0: over the shared cap, never handed over
                     detail = "; ".join(f"{i['code']}: {i['message'][:240]}" for i in cap_open)
                     ctx.log.event("r3_count_cap_stop", stage=stage, agent_id="deterministic_check", status="stopped",
@@ -619,6 +635,48 @@ class BaselineRun:
             else:
                 agent.store(stage, new, result, sc["round"])
             sc["phase"] = "check"
+
+    def _version_acceptable(self, stage: str, env: dict, issues: list, cap_open: list) -> tuple:
+        """Engine 0.35.0: (ok, why) - a version is usable for the later steps when it is within the shared cap and the
+        existing execution conditions hold: nothing the stop cannot hand over, and an isolation (if any) whose
+        dependency check passes. All program-decided; A's judgement plays no part."""
+        from . import r3_a_handover
+        if cap_open:
+            return False, "over the shared count cap"
+        ho = r3_a_handover.decide(issues, self.ctx.config, r3_a_handover.valid_ids_of(stage, env))
+        if not ho["allowed"]:
+            return False, "an issue the stop cannot hand over: " + ", ".join(ho["blocking"][:4])
+        iso = r3_a_handover.isolated_ids(stage, issues, ho["tiers"], env)
+        if iso:
+            t2 = r3_a_handover.excluded_ids(stage, issues, ho["tiers"], env)
+            dep = self._isolation_record(stage, env, iso, set(t2) | set(iso), ho["tiers"])["dependency"]
+            if not dep["ok"]:
+                return False, "the isolation of " + ", ".join(sorted(iso)) + " breaks the remaining steps"
+        return True, ""
+
+    def _last_valid_version(self, stage: str, sc: dict, env: dict, issues: list, cap_open: list):
+        """Engine 0.35.0 (R-A2, `r3_a_last_valid_version`): None when the current version is usable (or none is);
+        else {version, env, issues, reason} of the LATEST earlier stored version that meets the shared cap and the
+        existing execution conditions."""
+        from . import r3_count_cap
+        from .agents.domain import SELF_STAGE_KEY
+        ok, why = self._version_acceptable(stage, env, issues, cap_open)
+        if ok:
+            return None
+        key = SELF_STAGE_KEY[stage]
+        seen = {sc["history"][-1]["version"]}
+        for h in reversed(sc["history"][:-1]):
+            if h["version"] in seen:
+                continue
+            seen.add(h["version"])
+            issues_h = [dict(sc["issues"][k], issue_key=k) for k in h["open"] if k in sc["issues"]]
+            env_h = self.v.get(key, h["version"]) or {}
+            cap_h = [i for i in issues_h if i["code"] in r3_count_cap.CODES]
+            ok_h, _ = self._version_acceptable(stage, env_h, issues_h, cap_h)
+            if ok_h:
+                return {"version": h["version"], "env": env_h, "issues": issues_h,
+                        "reason": f"the stopped version failed: {why}"}
+        return None
 
     def _isolation_record(self, stage: str, env: dict, iso: dict, gone: set, tiers: dict) -> dict:
         """Engine 0.34.0 (R-A2): what the isolated T1 / T4 items touch and whether the remaining steps can run (program

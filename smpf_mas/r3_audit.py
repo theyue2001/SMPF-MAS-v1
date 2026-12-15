@@ -424,7 +424,8 @@ def g1_findings(env: dict, active: list, offered: dict, config: dict | None, cor
     """(code, severity, subject, message, waivable, content, evidence_ids) for R01-R03 and the R06 core status.
     Engine 0.27.0 (v2, C4): `clarifications` = the researcher's recorded criterion clarifications (B1 only).
     Engine 0.29.2 (ENG-P3-01): `excluded` = URs a person explicitly excluded; their evidence links stay as history."""
-    return _tag_v1(_g1_findings(env, active, offered, config, core_criteria, clarifications, excluded), config)
+    return _tag_v1(_g1_findings(env, active, offered, config, core_criteria, clarifications, excluded), config) \
+        + _cap_finding("stage1", len(active), config)
 
 
 def _g1_findings(env: dict, active: list, offered: dict, config: dict | None, core_criteria=None,
@@ -666,7 +667,17 @@ def g2_findings(env: dict, needs: dict, act: set, excluded: set, offered: dict, 
     `needs` = approved URs by id, `act` = active DR ids, `cores` = core_map of the stage-1 output that was approved.
     Engine 0.26.0: in an `r3_ruleset: v1` run R05 is the C-10 assumption-level classification (r3_gov); `blocks` =
     {DR: assumption IDs} a researcher constraint forces into category 4 (B1 only), `condition` = A or B1."""
-    return _tag_v1(_g2_findings(env, needs, act, excluded, offered, config, cores, blocks, condition), config)
+    return _tag_v1(_g2_findings(env, needs, act, excluded, offered, config, cores, blocks, condition), config) \
+        + _cap_finding("stage2", len(act), config)
+
+
+def _cap_finding(stage: str, n_active: int, config: dict | None) -> list:
+    """Engine 0.35.0: the shared 10 / 20 count control as one shared finding (condition A and B1 alike; empty without the
+    config key `count_cap`). Non-waivable: no person's accept lifts an over-cap list (the Step-5 / Step-10 export would
+    refuse it anyway)."""
+    from . import r3_count_cap
+    issue = r3_count_cap.exceeded_issue(stage, n_active, config)
+    return [(issue["code"], issue["severity"], issue["subject"], issue["message"], False, None, [])] if issue else []
 
 
 def _g2_findings(env, needs, act, excluded, offered, config, cores, blocks, condition) -> list:
@@ -1023,5 +1034,6 @@ assert not (PERSON_CONFIRMABLE & _r3v2.NOT_CONFIRMABLE)
 # engine 0.29.0 (R3-CANDIDATE-RULES-v3, r3_v3.py): P-4's R3_COUNTEREVIDENCE_REMOVED only occurs in a v3 run
 from . import r3_v3 as _r3v3  # noqa: E402
 NON_WAIVABLE = NON_WAIVABLE | _r3v3.NON_WAIVABLE
+NON_WAIVABLE = NON_WAIVABLE | frozenset({"R3_COUNT_CAP_EXCEEDED", "R3_COUNT_CAP_ESSENTIAL_LOST"})  # engine 0.35.0
 RULE_OF_CODE.update(_r3v3.RULE_OF_CODE)
 assert not (PERSON_CONFIRMABLE & _r3v3.NOT_CONFIRMABLE)

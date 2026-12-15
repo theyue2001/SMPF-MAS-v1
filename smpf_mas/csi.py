@@ -174,7 +174,9 @@ def packet_rules(config: dict | None) -> str:
     packets of every other run stay byte-identical)."""
     label = _packet_rules_base(config)
     from .rating_input import is_independent
-    return f"{label}+IND1" if is_independent(config) else label
+    label = f"{label}+IND1" if is_independent(config) else label
+    from . import r3_count_cap  # engine 0.35.0: a run with the shared count cap adds +CAP1 (hard 10 / 20 at generation)
+    return f"{label}+CAP1" if r3_count_cap.enabled_tag(config) else label
 
 
 def _packet_rules_base(config: dict | None) -> str:

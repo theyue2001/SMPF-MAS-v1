@@ -304,6 +304,18 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "consensus and every statement that there is no size guide for the number of URs or DRs; no "
                          "formula, scale, weight, ranking or permission changes.\n" + extra)
             label = f"{label}+ind1"
+    if cap1_packet(rules_version):  # engine 0.35.0: the shared 10 / 20 cap as a HARD limit at generation, both conditions
+        extra = _rules_section(task, "rules_r3_cap1.md")
+        if stage_task == "self_check":
+            own = re.search(r"^## self_check\n(.*?)(?=^## |\Z)", (PKG / "prompts" / "rules_r3_cap1.md").read_text(
+                encoding="utf-8"), flags=re.S | re.M)
+            extra = "\n\n".join(x for x in (extra, own.group(1).strip() if own else "") if x)
+        if extra:
+            parts.append("# CAP1: the shared count limit (researcher instruction 2026-12-15). It REPLACES every statement "
+                         "above that there is no limit on the number of URs or DRs, and every statement that about 10 "
+                         "URs / about 20 DRs are only planning targets and never a limit; no formula, scale, weight, "
+                         "ranking, check item or threshold changes.\n" + extra)
+            label = f"{label}+cap1"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -418,6 +430,11 @@ def gov3_packet(rules_version: str | None) -> bool:
 def ind1_packet(rules_version: str | None) -> bool:
     """Engine 0.31.0: a packet of a run with independent participant ratings (config `rating_input_mode`), both conditions."""
     return bool(rules_version) and "+IND1" in rules_version
+
+
+def cap1_packet(rules_version: str | None) -> bool:
+    """Engine 0.35.0: a packet of a run with the shared `count_cap` (hard UR / DR limit at generation), both conditions."""
+    return bool(rules_version) and "+CAP1" in rules_version
 
 
 def rlog1_packet(rules_version: str | None) -> bool:
