@@ -9,7 +9,7 @@
 | `r3_b1_general_routing` | `B1-GEN5` | 只 B1 | 含 GEN4 全部；G2 修訂範圍＝整份輸出（不再有 R3_REVISION_OUT_OF_SCOPE／R3_SCOPE_EXPANSION_REQUEST）；代理判斷差異（AGENT_REPORTED_CONFLICT）不被同一 DR 的 QFD 紀錄項拖去真人。 |
 | `r3_stage_budget` | `BUD1` | 只 B1 | G1 6／G2 6／G3 2／G4 0，全流程 14，階段獨立、不轉移；舊 10／12 上限不再擋；不提供延長；QC 不耗修訂預算；每階段最後版本必補一次 QC（修訂因預算／停滯隔離而結束、且該版沒有完成的語意檢核時），每版只補一次。 |
 
-程式：`smpf_mas/r3_qfd_rule.py`、`r3_stage_budget.py`、`prompts/rules_r3_qfd1.md`、`rules_r3_gen5.md`；修改處見 commit。測試：`tests/test_r3_qfd1_bud1_0420.py`（45 項）＋全回歸 2117 項 OK。
+程式：`smpf_mas/r3_qfd_rule.py`、`r3_stage_budget.py`、`prompts/rules_r3_qfd1.md`、`rules_r3_gen5.md`；修改處見 commit。測試：`tests/test_r3_qfd1_bud1_0420.py`（50 項）＋全回歸 OK（數字見交付報告 04）。
 
 ## 還沒做／要研究者做
 1. 手冊（受保護資料夾，Claude 不能寫）：`docs/r3_qfd1_bud1_proposed/` 三份提案＋`apply_qfd1_bud1_manual.sh`，由研究者在自己的終端機執行並提交。

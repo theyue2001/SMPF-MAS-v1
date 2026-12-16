@@ -351,16 +351,17 @@ class FinalQcDecision(unittest.TestCase):
         def _review_subject(self, gate, entry):
             return ("ref-%s" % entry.get("version"), None)
 
-    def run(self, cfg=None, cond="B1"):
+    def fake_run(self, cfg=None, cond="B1"):
         r = FakeRun(cfg or dict(b1_new(), semantic_qc=True))
         r.ctx.condition_id = cond
         return r
 
     def entry(self, version=3, payload=None):
-        return {"version": version, "payload": payload or {"needs": [{"need_id": "UR01"}], "requirements": [{"requirement_id": "DR01"}]}}
+        return {"version": version, "payload": {"needs": [{"need_id": "UR01"}], "requirements": [{"requirement_id": "DR01"}]}
+                if payload is None else payload}
 
     def need(self, mem, gate="G1", cfg=None, st=None, cond="B1"):
-        return r3_stage_budget.final_qc_needed(self.run(cfg, cond), st if st is not None else {}, gate, self.QC(mem))
+        return r3_stage_budget.final_qc_needed(self.fake_run(cfg, cond), st if st is not None else {}, gate, self.QC(mem))
 
     def test_requested_for_the_current_version_without_a_completed_review(self):
         n = self.need(self.Mem(self.entry()))
@@ -375,10 +376,10 @@ class FinalQcDecision(unittest.TestCase):
 
     def test_not_requested_without_bud1_without_semantic_qc_for_a_or_when_nothing_exists(self):
         self.assertIsNone(self.need(self.Mem(self.entry()), cfg=dict(b1_gen4(), semantic_qc=True)))
-        self.assertIsNone(self.need(self.Mem(self.entry()), cfg=b1_new()))  # no semantic_qc in the config
+        self.assertIsNone(self.need(self.Mem(self.entry()), cfg=dict(b1_new(), semantic_qc=False)))  # semantic QC switched off in the config
         self.assertIsNone(self.need(self.Mem(self.entry()), cond="A"))
         self.assertIsNone(self.need(self.Mem(None)))
-        self.assertIsNone(self.need(self.Mem(self.entry(payload={}))))
+        self.assertIsNone(self.need(self.Mem(self.entry(payload={"status": "abstain"}))))  # an empty (abstain) output has nothing to review
         self.assertIsNone(self.need(self.Mem(self.entry()), gate="G4"))  # G4 has no semantic review
 
     def test_a_new_version_gets_its_own_final_review_and_the_budget_counters_do_not_move(self):
