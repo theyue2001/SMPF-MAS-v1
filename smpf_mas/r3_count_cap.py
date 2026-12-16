@@ -68,6 +68,13 @@ def exceeded_issue(stage: str, n: int, config: dict | None) -> dict | None:
     if cap is None or n <= cap:
         return None
     key = STAGE_KEY[stage]
+    from . import r3_need_rule
+    if stage == "stage1" and r3_need_rule.enabled(config):  # engine 0.41.0 (COV1): the agent selects; no forced merge
+        return {"code": CODE_EXCEEDED, "severity": "return", "subject": key, "evidence_ids": [],
+                "message": (f"{LABEL[which]} count is {n}; the cap shared by condition A and B1 is {cap} per case. Select "
+                            f"at most {cap} valid, distinct needs yourself by evidence clarity, research relevance, "
+                            "coverage and independence. Keep every other valid need as a candidate (`not_carried`) with "
+                            "its full text, Evidence IDs and reason; do not merge different needs only to meet the cap")}
     return {"code": CODE_EXCEEDED, "severity": "return", "subject": key, "evidence_ids": [],
             "message": (f"{LABEL[which]} count is {n}; the cap shared by condition A and B1 is {cap} per case. Reduce it "
                         "without losing a core need" + (" or a required safety assumption" if stage == "stage2" else "")
@@ -81,12 +88,15 @@ def _core_ids(env1: dict | None) -> set:
     return {u for u, c in r3_audit.core_map(env1).items() if c is not False}
 
 
-def lost_essentials(stage: str, base: dict | None, env: dict | None) -> list:
+def lost_essentials(stage: str, base: dict | None, env: dict | None, config: dict | None = None) -> list:
     """What an over-cap reduction lost: stage 1 - a core (or core-undetermined) UR of the base version whose evidence is
     no longer cited by any core active UR of the new version; stage 2 - a harm assumption of the base version that
     no DR of the new version carries. Program-computed from the stored outputs."""
     if not isinstance(base, dict) or not isinstance(env, dict):
         return []
+    from . import r3_need_rule
+    if stage == "stage1" and r3_need_rule.enabled(config):
+        return []  # engine 0.41.0 (COV1): no core need exists; the agent selects, the rest stays a candidate record
     if stage == "stage1":
         def active(e):
             return [n for n in e.get("needs") or [] if isinstance(n, dict) and n.get("status") != "abstain"]
@@ -133,7 +143,7 @@ def hard_issues(stage: str, env: dict, n_active: int, base: dict | None, config:
         n_base = len([n for n in (base.get("needs") if stage == "stage1" else base.get("requirements")) or []
                       if isinstance(n, dict) and n.get("status") != "abstain"])
         if n_base > cap:  # a cap-driven reduction happened (or is under way): the essentials must have survived
-            lost = lost_essentials(stage, base, env)
+            lost = lost_essentials(stage, base, env, config)
             if lost:
                 out.append(lost_issue(stage, lost))
     for i in out:
@@ -146,6 +156,16 @@ def packet_input(config: dict | None) -> dict | None:
     c = caps(config)
     if not c:
         return None
+    from . import r3_need_rule
+    if r3_need_rule.enabled(config):  # engine 0.41.0 (COV1)
+        return dict(c, rule="HARD LIMIT shared by condition A and B1, counted by program over the active (not excluded) "
+                            "items. Stage 1: select at most the UR limit yourself from the valid, distinct needs by "
+                            "evidence clarity, research relevance, coverage and independence; keep every other valid need "
+                            "in `candidate_needs` (`not_carried`) with its full text, Evidence IDs and reason; never "
+                            "merge different needs only to meet the limit. Stage 2: generate the FIRST version within "
+                            "the limit, merge only same-meaning DRs, and keep a required safety requirement. When you "
+                            "revise, change, merge or replace the items you already have; never add items beyond the "
+                            "limit. Keep every original Evidence ID.")
     return dict(c, rule="HARD LIMIT shared by condition A and B1, counted by program over the active (not excluded) "
                         "items. Generate the FIRST version within it: choose, merge and de-duplicate from the original "
                         "user research evidence and the case design goal yourself. When you revise, change, merge or "

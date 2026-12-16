@@ -121,6 +121,40 @@ def _ret_concerns(stage: str, ret: list) -> list:
     return sorted({r3_gov.concern(stage, i["code"], i["subject"]) for i in ret})
 
 
+def t02_stuck(hist: list, p: dict) -> set:
+    """D04 T02 / S3 (spec 2.5): the concerns open over `stagnation_rounds` consecutive automatic rounds when the latest
+    round made no substantive progress."""
+    win = []
+    for h in reversed(hist):
+        win.insert(0, h)
+        if h.get("origin") not in r3_gov.AUTO_ORIGINS:
+            break
+    n = p["stagnation_rounds"]
+    if len(win) >= n + 1 and not r3_gov.progressed(hist, p):
+        stuck = set(win[-(n + 1)]["concerns"])
+        for h in win[-n:]:
+            stuck &= set(h["concerns"])
+        return stuck
+    return set()
+
+
+def stalled_concerns(run, st: dict, gate: str) -> set:
+    """Engine 0.41.0 (B1-GEN4, researcher's instruction of 2026-12-16): a concern that stagnated (T02) is stalled on its
+    own; it keeps its handling and its blocking state, is not revised again while it stays open, and does not stop the
+    revision of concerns that do not depend on it. Sticky: recorded at the version it stalled and dropped only when the
+    concern is no longer open. The global stops (budgets, hard ceilings, content cycle T03, S1 / S2) are not affected."""
+    hist = _gov(st, gate)["history"]
+    sticky = st.setdefault("gov_stalled", {}).setdefault(gate, {})
+    if not hist:
+        return set()
+    for c in t02_stuck(hist, _params(run)):
+        sticky.setdefault(c, hist[-1].get("version"))
+    open_now = set(hist[-1].get("concerns") or [])
+    for c in [c for c in sticky if c not in open_now]:
+        sticky.pop(c)
+    return set(sticky)
+
+
 def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool, dict]:
     """Before an automatic return (spec 2.4, 2.5): budgets, S1 / S2, the S3 stagnation (T02) and the content cycle
     (T03). False = stop the automatic revision; governance escalates to a person."""
@@ -164,18 +198,13 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
             reasons.append(f"budget: {b['gate_total']} revision rounds at {gate} (limit {b['gate_cap']})")
         if total >= run_cap:
             reasons.append(f"budget: {total} revision rounds in the run (limit {run_cap})")
-        win = []
-        for h in reversed(hist):
-            win.insert(0, h)
-            if h.get("origin") not in r3_gov.AUTO_ORIGINS:
-                break
         n = p["stagnation_rounds"]
-        if len(win) >= n + 1 and not r3_gov.progressed(hist, p):
-            stuck = set(win[-(n + 1)]["concerns"])
-            for h in win[-n:]:
-                stuck &= set(h["concerns"])
-            if stuck:
-                reasons.append(f"T02 (S3): {sorted(stuck)[:5]} open over {n} rounds without substantive progress")
+        stuck = t02_stuck(hist, p)
+        if r3_b1_general.level(run.ctx.config) >= 4:  # engine 0.41.0 (B1-GEN4): a stalled concern stops only its own revision
+            stalled = stalled_concerns(run, st, gate)
+            stuck = (stuck | stalled) & set(rc)  # still being returned although stalled: the global stop applies
+        if stuck:
+            reasons.append(f"T02 (S3): {sorted(stuck)[:5]} open over {n} rounds without substantive progress")
         if p["cycle_detection"] and len(hist) >= 3 and hist[-1]["content_sha"] in \
                 {h["content_sha"] for h in hist[:-2]} and hist[-1]["content_sha"] != hist[-2]["content_sha"]:
             reasons.append("T03: the content returns to an earlier version")
@@ -183,6 +212,8 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
         reasons.append(f"hard ceiling: gate {b['gate_total']}/{p['budget_gate_max']}, run {total}/{p['budget_run_max']}")
     info = {"budget": {k: v for k, v in b.items() if k != "state_entries"}, "triggers": trig, "reasons": reasons,
             "return_concerns": rc}
+    if r3_b1_general.level(run.ctx.config) >= 4:
+        info["stalled_concerns"] = sorted((st.get("gov_stalled") or {}).get(gate) or {})
     if not reasons:
         st.setdefault("gov_pending", {})[gate] = {"origin": "adjudication_impl" if impl_only else "auto_return",
                                                   "ref": impl[0] if impl_only else None, "scope_concerns": rc}
@@ -421,7 +452,7 @@ def person_plan(run, st: dict, req: dict, dec: dict, open_ids: dict) -> dict:
             raise GovRefusal("adjudication.pair must be a DR pair with an open R08 high issue in this request")
         ap1 = current_approval(qc.mem, "G1")
         env1 = qc.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {}
-        pre = r3_gov.prefill(env2, pair, needs, core_map(env1))
+        pre = r3_gov.prefill(env2, pair, needs, core_map(env1, run.ctx.config))
         allr = dict(human.get(r3_gov.ADJ_KEY) or {})
         earlier = sum(1 for a in allr.values() if a.get("pair") == pair)
         probs = r3_gov.validate_adjudication(adj, pre, offered, cons, auth["simulated"], p, earlier)
@@ -493,7 +524,7 @@ def _v2_plan(run, plan: dict, req: dict, dec: dict, pay: dict, auth: dict, open_
         stage_env = env1 if gate == "G1" else (qc.mem.get_entry("stage2/requirements") or {}).get("payload") or {}
         ap1 = current_approval(qc.mem, "G1")
         g1env = qc.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else env1
-        recs, dprobs = r3_v2.validate_scope_declines(pay, gate, req, open_ids, stage_env, core_map(g1env),
+        recs, dprobs = r3_v2.validate_scope_declines(pay, gate, req, open_ids, stage_env, core_map(g1env, run.ctx.config),
                                                      set(active), auth)
         if dprobs:
             raise GovRefusal("scope decline refused: " + "; ".join(dprobs[:6]))

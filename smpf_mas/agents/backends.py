@@ -316,6 +316,19 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "URs / about 20 DRs are only planning targets and never a limit; no formula, scale, weight, "
                          "ranking, check item or threshold changes.\n" + extra)
             label = f"{label}+cap1"
+    if cov1_packet(rules_version):  # engine 0.41.0: requirement coverage check instead of a core-need judgement, both conditions
+        extra = _rules_section(task, "rules_r3_cov1.md")
+        if stage_task == "self_check":
+            own = re.search(r"^## self_check\n(.*?)(?=^## |\Z)", (PKG / "prompts" / "rules_r3_cov1.md").read_text(
+                encoding="utf-8"), flags=re.S | re.M)
+            extra = "\n\n".join(x for x in (extra, own.group(1).strip() if own else "") if x)
+        if extra:
+            parts.append("# COV1: requirement coverage check (researcher instruction 2026-12-16). It REPLACES every "
+                         "statement above about a core need (R06 core status, `core_need`, registered core-need "
+                         "criteria, never dropping a core need) and about merging or trading off needs to meet the UR "
+                         "limit; no formula, scale, weight, ranking, check item, threshold or mandatory safety control "
+                         "changes.\n" + extra)
+            label = f"{label}+cov1"
     if gen2_packet(rules_version):  # engine 0.39.1: B1-GEN2 terms of an evidence contradiction (B1 prompts only)
         extra = _rules_section(stage_task, "rules_r3_gen2.md")  # the stage task itself: A's self_check never maps onto the QC section
         if extra:
@@ -323,6 +336,14 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "the existing `conflicts` rule above and take precedence where they differ; no field, check "
                          "item, threshold, budget, formula, scale, weight, ranking or permission changes.\n" + extra)
             label = f"{label}+gen2"
+    if gen4_packet(rules_version):  # engine 0.41.0: B1-GEN4 revision authority of the domain agent (B1 prompts only)
+        extra = _rules_section(stage_task, "rules_r3_gen4.md")
+        if extra:
+            parts.append("# GEN4: revision authority of the domain agent (researcher instruction 2026-12-16). It "
+                         "extends what you may change in a revision (the revision scope rule above) and takes "
+                         "precedence where it differs; no field, check item, threshold, budget, formula, scale, weight, "
+                         "ranking or permission to change the research scope changes.\n" + extra)
+            label = f"{label}+gen4"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -442,6 +463,16 @@ def ind1_packet(rules_version: str | None) -> bool:
 def cap1_packet(rules_version: str | None) -> bool:
     """Engine 0.35.0: a packet of a run with the shared `count_cap` (hard UR / DR limit at generation), both conditions."""
     return bool(rules_version) and "+CAP1" in rules_version
+
+
+def cov1_packet(rules_version: str | None) -> bool:
+    """Engine 0.41.0: a packet of a run with `r3_need_rule: "COV1"` (coverage check, no core judgement), both conditions."""
+    return bool(rules_version) and "+COV1" in rules_version
+
+
+def gen4_packet(rules_version: str | None) -> bool:
+    """Engine 0.41.0: a packet of a run configured with `r3_b1_general_routing: "B1-GEN4"` (B1 only)."""
+    return bool(rules_version) and "+GEN4" in rules_version
 
 
 def gen2_packet(rules_version: str | None) -> bool:
@@ -572,14 +603,14 @@ def _gate_keys(item: dict, keys: tuple, on: bool) -> None:
 
 
 def _v0107_props(envelope: str, keys: tuple, csi: bool = False, v0108: bool = False, r3: bool = False,
-                 gov: bool = False, gov2: bool = False) -> dict:
+                 gov: bool = False, gov2: bool = False, cov1: bool = False) -> dict:
     """v0.10.7 envelope sections for a subagent's output contract, taken from the engine schema. The optional
     CSI-0.1 fields are part of the contract only for a CSI run, the v0.10.8 fields only for a v0.10.8 run, the R3
     fields (engine 0.17.0) only for an R3 run (packets of other runs stay identical)."""
     props = get_schema(envelope)["properties"]
     out = {k: copy.deepcopy(props[k]) for k in keys}
     if out.get("ur_details"):
-        _gate_keys(out["ur_details"]["items"], R3_UR_DETAIL_KEYS, r3)
+        _gate_keys(out["ur_details"]["items"], R3_UR_DETAIL_KEYS, r3 and not cov1)  # 0.41.0 (COV1): no core_need
         # engine 0.27.0 (v2, R-8 / C2 / C4): the UR text map, the clarified core basis - only in v2 packets
         item = out["ur_details"]["items"]
         _gate_keys(item, ("r3_text_map",), gov2)
@@ -672,7 +703,7 @@ def llm_output_schema(task: str, rules_version: str = "v0.10") -> dict:
             keys = ("candidate_needs", "ur_details", "limit_note") + (("evidence_audit",) if v0108 else ()) \
                 + (R3_STAGE1_KEYS if r3 else ())
             for k, v in _v0107_props("stage1_output", keys, v0108=v0108, r3=r3,
-                                     gov2=gov2_packet(rules_version)).items():
+                                     gov2=gov2_packet(rules_version), cov1=cov1_packet(rules_version)).items():
                 sch["properties"][k] = v
                 sch["required"].append(k)
         if task == "self_revise_needs":  # engine 0.18.0 (R3 B6): A's own revision of its stage-1 output

@@ -272,7 +272,8 @@ def init_run(case: CaseInput, condition_id: str, backend, config: dict, runs_dir
     intake.put("input/evidence", evidence, evidence_ids=[e["evidence_id"] for e in evidence])
     intake.put("input/contexts", case.contexts)
     intake.put("input/need_clues", case.need_clues)
-    if case.core_need_criteria:  # 0.21.0 (C-1b): only a case with a registration gets the entry
+    from . import r3_need_rule
+    if case.core_need_criteria and not r3_need_rule.enabled(cfg):  # 0.21.0 (C-1b); 0.41.0 (COV1): no core judgement, so no criteria
         intake.put("input/core_need_criteria", case.core_need_criteria)
     if case.case_background:  # 0.32.0 (R5): the common structured background, context only, A and B1 alike
         intake.put("input/case_background", case.case_background)

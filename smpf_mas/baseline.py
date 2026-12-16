@@ -339,7 +339,7 @@ class BaselineRun:
             needs = {n["need_id"]: n for n in QFDTranslator(ctx, AGENT)._needs()}
             act = {r["requirement_id"] for r in env.get("requirements") or []}
             found = r3_audit.g2_findings(env, needs, act, set(), self._offered(), ctx.config,
-                                         r3_audit.core_map(v.get("stage1/needs")), condition="A")
+                                         r3_audit.core_map(v.get("stage1/needs"), ctx.config), condition="A")
             from . import r3_lifecycle  # 0.21.0 (C-2b): nobody confirms a downgrade in A, so it stays an open issue
             found += r3_lifecycle.downgrade_findings("stage2", env, v.get, ctx.config)
             sc_ = env.get("r3_revision_scope")
@@ -477,9 +477,9 @@ class BaselineRun:
         rest, exits = r3_v2.apply_exits(found, env, v.get, ctx.config, assess, set(self._offered()), [],
                                         list(rec.get("findings") or []), list(sc.get("redesign_exits") or []))
         if v3:  # engine 0.29.0 (P-2, P-4): the same items A's self-check answered
-            items = r3_v3.g2_items(env, v.get, ctx.config, r3_audit.core_map(v.get("stage1/needs")),
+            items = r3_v3.g2_items(env, v.get, ctx.config, r3_audit.core_map(v.get("stage1/needs"), ctx.config),
                                    self._reviewed(stage))
-            for c, sev, subj, m, _w, ct, e in r3_gov.tagged(r3_v3.g2_extra_findings(items, assess, env), ctx.config):
+            for c, sev, subj, m, _w, ct, e in r3_gov.tagged(r3_v3.g2_extra_findings(items, assess, env, ctx.config), ctx.config):
                 own.append({"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e),
                             "source": "shared_validation", "issue_key": f"{stage}:{c}:{subj}",
                             **({"detail": ct} if isinstance(ct, dict) else {})})
@@ -681,7 +681,7 @@ class BaselineRun:
         """Engine 0.34.0 (R-A2): what the isolated T1 / T4 items touch and whether the remaining steps can run (program
         computed from the stored outputs; A's judgement plays no part)."""
         from . import r3_a_handover, r3_audit
-        core = r3_audit.core_map(self.v.get("stage1/needs"))
+        core = r3_audit.core_map(self.v.get("stage1/needs"), self.ctx.config)
         needs = QFDTranslator(self.ctx, AGENT)._needs() if stage == "stage2" else []
         dep = r3_a_handover.dependency_check(stage, env, needs, gone, core)
         return {"isolated": [dict(row, codes=iso[row["id"]], safety_status="unresolved_mandatory_limit",

@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.40.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.41.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -473,6 +473,21 @@ ENGINE_VERSION = "0.40.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # a complete full review; the consecutive-round window (limit 2) restarts after a round that
                           # closed an actionable issue. No budget, cap, check item, threshold, formula, role, gate, agent
                           # or prompt changed; a config without the value behaves as 0.39.1.
+                          # 0.41.0 (researcher's confirmed rules of 2026-12-16, DEVELOPMENT, opt-in; replay of the 25 open items
+                          # of the recorded 0.40.0 B1 G1 gate): (1) common method rule `r3_need_rule: "COV1"`, A and B1
+                          # alike: the core-need judgement is withdrawn (no core status, no registered criteria applied or
+                          # sent, no `core_need` in the agent contract, no R3_CORE_* finding, no stage-1 essential-loss
+                          # check of the cap) and a requirement coverage check on the existing records takes its place;
+                          # over the UR cap the agent selects at most max_ur by evidence clarity, research relevance,
+                          # coverage and independence and keeps every other valid need as a candidate record; a candidate
+                          # left out is an info record and never asks a person; the hard cap and every safety control are
+                          # unchanged. Packet tag +COV1 (prompts/rules_r3_cov1.md). (2) B1 governance
+                          # `r3_b1_general_routing: "B1-GEN4"` = GEN3 + a stalled (T02) concern is isolated, sticky and keeps
+                          # its blocking state while unrelated issues continue within the existing budget (budgets, hard
+                          # ceilings, T03 and S1 / S2 still stop everything), and the stage-1 revision scope of the domain
+                          # agent is the whole output, so a general adjustment is not a scope-expansion request. Packet tag
+                          # +GEN4 (prompts/rules_r3_gen4.md). No agent, formula, scale, weight, budget, check item, threshold,
+                          # gate or role added or changed; a config without the values behaves as 0.40.0.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

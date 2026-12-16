@@ -258,10 +258,11 @@ def candidate_ids_by_need(env: dict) -> dict:
 
 
 def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None = UR_LIMIT,
-                subaspect_extra=()) -> list:
+                subaspect_extra=(), not_carried_info: bool = False) -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for the v0.10.7 G1 rules.
     ur_limit None (handbook v0.10.8, RD-V0108-20261121): no UR count limit at all.
-    subaspect_extra (0.27.1, ENG-B13-01): extra sub-aspect fields of this run (r3_v2.subaspect_extra)."""
+    subaspect_extra (0.27.1, ENG-B13-01): extra sub-aspect fields of this run (r3_v2.subaspect_extra).
+    not_carried_info (0.41.0, COV1): a candidate left out of the formal URs is a recorded decision (info), not a question."""
     f = []
     n_active = len(active)
     if ur_limit is not None and n_active > ur_limit:
@@ -349,7 +350,12 @@ def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None
             continue
         for t in targets:
             formed.setdefault(t, []).append(c)
-        if disp == "not_carried":
+        if disp == "not_carried" and not_carried_info:
+            f.append(("CANDIDATE_NOT_CARRIED", "info", subj,
+                      f"candidate {subj} is kept as a candidate record, not carried into a formal UR (COV1: the agent "
+                      f"selected at most the UR limit; full text, Evidence IDs and reason stay in the record): "
+                      f"{(c.get('reason') or '').strip() or '(no reason)'}", False, c, _ids(c.get("evidence_ids"))))
+        elif disp == "not_carried":
             f.append(("CANDIDATE_NOT_CARRIED", "escalate", subj,
                       f"candidate {subj} was not carried into any formal UR: {(c.get('reason') or '').strip() or '(no reason)'} "
                       "— v0.10.7 forbids dropping a need for low frequency, an unapproved k or the UR limit; a person "

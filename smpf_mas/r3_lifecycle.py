@@ -250,6 +250,13 @@ def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config
     stage output itself (`whole_output_by`); an unrecognised subject authorises nothing (`unresolved_subjects`); the
     open expansion requests of `open_issues` not decided here stay pending (`pending_expansion_requests`)."""
     allowed, whole, unresolved = _resolve(stage, issues, base_env)
+    from . import r3_b1_general
+    if stage == "stage1" and r3_b1_general.enabled(config) and r3_b1_general.level(config) >= 4:
+        # engine 0.41.0 (B1-GEN4, researcher's instruction of 2026-12-16): the domain agent may add, delete, replace,
+        # split and merge needs and correct evidence links anywhere in its own stage-1 output; every change is still
+        # evidence-bound, re-checked by the independent QC and logged. The research scope, the method and a person's
+        # decision are outside it (they are not items of the output).
+        whole = sorted(set(whole) | {"B1-GEN4:agent_revision_authority"})
     p = r3_audit.params(config)
     dep = dependencies(stage, allowed, base_env) if p["scope_dependency_authorised"] and not whole else set()
     inside = "ALL" if whole else allowed | dep

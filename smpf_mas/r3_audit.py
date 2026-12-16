@@ -215,6 +215,8 @@ def params(config: dict | None) -> dict:
     if r3_v2.is_v2(config):  # engine 0.27.0: R3-CANDIDATE-RULES-v2
         p.update(copy.deepcopy(r3_v2.V2_PARAMS))
     p.update(copy.deepcopy((config or {}).get("r3_candidate_params") or {}))
+    from . import r3_need_rule  # engine 0.41.0 (COV1): no core status blocks or asks a person
+    p.update(r3_need_rule.core_override(config))
     return p
 
 
@@ -410,8 +412,12 @@ def ur_evidence_counts(needs: list, links: list, evidence: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- stage 1 (G1 / A after stage 1)
-def core_map(env1: dict | None) -> dict:
-    """{need_id: True / False / None (undetermined)} from the stage-1 R3 core-need records; absent = None."""
+def core_map(env1: dict | None, config: dict | None = None) -> dict:
+    """{need_id: True / False / None (undetermined)} from the stage-1 R3 core-need records; absent = None.
+    Engine 0.41.0 (COV1): no core judgement exists, every UR reads as False (not core) for the coverage rules."""
+    from . import r3_need_rule
+    if r3_need_rule.enabled(config):
+        return {n.get("need_id"): False for n in (env1 or {}).get("needs") or [] if isinstance(n, dict)}
     out = {}
     for d in (env1 or {}).get("ur_details") or []:
         if isinstance(d, dict) and isinstance(d.get("core_need"), dict):
@@ -487,7 +493,10 @@ def _g1_findings(env: dict, active: list, offered: dict, config: dict | None, co
     # R06: core status per UR (judged where the UR is formed; A checks itself, B1's QC confirms)
     details = {d.get("need_id"): d for d in env.get("ur_details") or [] if isinstance(d, dict)}
     from . import r3_v2
+    from . import r3_need_rule
     for nid in sorted(act):
+        if r3_need_rule.enabled(config):
+            break  # engine 0.41.0 (COV1): the core status is not judged; the coverage check uses the other records
         cn = (details.get(nid) or {}).get("core_need")
         if r3_v2.is_v2(config) and isinstance(cn, dict) and cn.get("basis") == r3_v2.CORE_CLARIFIED:
             prob = r3_v2.core_problem_v2(cn, registered_criteria(core_criteria, config), clarifications or [])
@@ -904,7 +913,7 @@ def build(env1: dict | None, env2: dict | None, evidence: dict, config: dict | N
                               "rationale": x.get("rationale") or "",
                               "source_locator": (evidence.get(x.get("evidence_id")) or {}).get("source_locator") or ""})
     p = params(config)
-    cores = core_map(env1)
+    cores = core_map(env1, config)
     dr_det = {d.get("requirement_id"): d for d in env2.get("dr_details") or [] if isinstance(d, dict)}
     tags: dict = {}
     for t in env2.get("mandatory_review_tags") or []:

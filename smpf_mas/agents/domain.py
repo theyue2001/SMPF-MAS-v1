@@ -285,6 +285,9 @@ class NeedStructurer(Agent):
                          "core_bases": list(r3_audit.CORE_BASES) + [r3_audit.CORE_NOT, r3_audit.CORE_UNDETERMINED],
                          "candidate_dispositions": list(r3_audit.CANDIDATE_DISPOSITIONS_R3),
                          "candidate_ruleset": r3_audit.ruleset_id(self.ctx.config)}
+            from .. import r3_need_rule
+            if r3_need_rule.enabled(self.ctx.config):  # engine 0.41.0 (COV1): no core judgement, no core bases sent
+                out["r3"].pop("core_bases", None)
             crit = r3_audit.registered_criteria(view.get("input/core_need_criteria"), self.ctx.config)
             if crit:  # 0.21.0 (C-1b): core status only by the researcher's registered criteria, A and B1 alike
                 out["r3"]["core_need_criteria"] = crit
@@ -549,8 +552,10 @@ class QFDTranslator(Agent):
         else:
             ap = current_approval(self.mem, "G1")
             env = self.mem.get(ap["needs_ref"]["key"], ap["needs_ref"]["version"]) if ap else {}
-        cores = r3_audit.core_map(env)
-        return {"core_needs": [{"need_id": n["need_id"], "is_core": cores.get(n["need_id"])} for n in self._needs()],
+        cores = r3_audit.core_map(env, self.ctx.config)
+        from .. import r3_need_rule
+        return {**({} if r3_need_rule.enabled(self.ctx.config) else
+                   {"core_needs": [{"need_id": n["need_id"], "is_core": cores.get(n["need_id"])} for n in self._needs()]}),
                 "evidence_roles": list(r3_audit.ROLES), "support_roles": list(r3_audit.SUPPORT_ROLES),
                 "assumption_classes": list(r3_audit.ASSUMPTION_CLASSES),
                 "material_bases": list(r3_audit.MATERIAL_BASES),
@@ -1128,7 +1133,7 @@ class SelfCheck(Agent):
                                       reviewed)
             return r3_v2.g1_items(env, act, self.mem.get("input/core_need_criteria"))
         if v3:
-            return r3_v3.g2_items(env, self.mem.get, self.ctx.config, r3_audit.core_map(self.mem.get("stage1/needs")),
+            return r3_v3.g2_items(env, self.mem.get, self.ctx.config, r3_audit.core_map(self.mem.get("stage1/needs"), self.ctx.config),
                                   reviewed)
         return r3_v2.redesign_items(env, r3_v2.lowered_after_return(env, self.mem.get, self.ctx.config))
 
@@ -1157,7 +1162,8 @@ class SelfCheck(Agent):
                 inputs["r3_v2"]["note"] += ("; R3-CANDIDATE-RULES-v3: also prior_claim_assessments, "
                                             "inference_assessments, coverage_effect_assessments and "
                                             "counterevidence_removal_assessments by item_id")
-            crit = self.mem.get("input/core_need_criteria") or []
+            from .. import r3_need_rule
+            crit = [] if r3_need_rule.enabled(self.ctx.config) else self.mem.get("input/core_need_criteria") or []
             if stage == "stage1" and crit:
                 inputs["r3_v2"]["core_need_criteria"] = crit
         result = self.invoke("self_check", key, inputs, round_no + 1, [])

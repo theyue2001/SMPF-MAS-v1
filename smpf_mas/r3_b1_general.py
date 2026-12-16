@@ -80,7 +80,8 @@ from .util import now_iso
 RULE_ID = "B1-GEN1"
 RULE_ID_2 = "B1-GEN2"  # engine 0.39.0: GEN1 + needs-review flags judged by the QC + reported conflicts via the agent path
 RULE_ID_3 = "B1-GEN3"  # engine 0.40.0: GEN2 + structural relations, support findings revised first, QC judgement across an impact review, window by progress
-RULES = (RULE_ID, RULE_ID_2, RULE_ID_3)
+RULE_ID_4 = "B1-GEN4"  # engine 0.41.0: GEN3 + stalled concerns isolated (T02), the domain agent's revision authority
+RULES = (RULE_ID, RULE_ID_2, RULE_ID_3, RULE_ID_4)
 CONFIG_KEY = "r3_b1_general_routing"
 CARRIED = "carried_forward"
 GATES = ("G1", "G2")
@@ -101,9 +102,9 @@ BASIS_ZH = "B1-GEN1／GEN2：一般品質問題或代理旗標，由獨立品質
 
 
 def level(config: dict | None) -> int:
-    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, 2 = B1-GEN2, 3 = B1-GEN3."""
+    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, 2 = B1-GEN2, 3 = B1-GEN3, 4 = B1-GEN4."""
     v = (config or {}).get(CONFIG_KEY)
-    return 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
+    return 4 if v == RULE_ID_4 else 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
 
 
 def enabled(config: dict | None) -> bool:
@@ -115,6 +116,12 @@ def enabled_tag(config: dict | None) -> bool:
     """Engine 0.39.1: only a B1-GEN2 config gives its packets the rule tag `+GEN2` (agent rule section
     prompts/rules_r3_gen2.md, the terms of an evidence contradiction); every other config keeps its packets byte for byte."""
     return enabled(config) and level(config) >= 2
+
+
+def enabled_tag4(config: dict | None) -> bool:
+    """Engine 0.41.0: only a B1-GEN4 config gives its packets the rule tag `+GEN4` (prompts/rules_r3_gen4.md, the revision
+    authority of the domain agent); every other config keeps its packets byte for byte."""
+    return enabled(config) and level(config) >= 4
 
 
 def is_flag(code: str | None) -> bool:
@@ -213,7 +220,7 @@ def qc_judged(qc, gate: str, config: dict | None) -> bool:
 
 
 def _rule_of(lvl: int) -> str:
-    return RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
+    return RULE_ID_4 if lvl >= 4 else RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
 
 
 def _prefix(issue: dict, how: str, lvl: int) -> str:
@@ -498,6 +505,18 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
     ver = (qc.mem.get_entry(r3_lifecycle.STAGE_KEYS[r3_gov_flow.STAGE_OF[gate]]) or {}).get("version")
     if ver is not None:
         st.setdefault("gov_progress", {}).setdefault(gate, {})[str(ver)] = actionable_keys(issues)
+    stalled, no_retry, stalled_converted = set(), set(), []
+    if lvl >= 4:  # engine 0.41.0 (B1-GEN4): a stalled concern keeps its blocking state and is not revised again
+        from . import r3_gov
+        stalled = r3_gov_flow.stalled_concerns(run, st, gate)
+        stage_ = r3_gov_flow.STAGE_OF[gate]
+        no_retry = {i["issue_id"] for i in open_ if r3_gov.concern(stage_, i["code"], i["subject"]) in stalled}
+        for i in open_:
+            if i["issue_id"] in no_retry and i["severity"] == "return":
+                i["severity"] = "escalate"  # stays blocking (non-waivable): it goes to a person, not back to the agent
+                i["message"] = (f"[{rule}: stalled - open over the T02 rounds without progress; kept as a blocking issue "
+                                f"and not revised again; the other issues continue] {i['message']}")
+                stalled_converted.append(i)
 
     def classify(pending: set) -> dict:
         return {i["issue_id"]: classify3(i, open_, cfg, gate, judged or i["issue_id"] in carried_state, needs, pending)
@@ -505,10 +524,12 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
 
     ret_sev = [i for i in open_ if i["severity"] == "return"]
     first = classify(set())  # code-based classes do not depend on `pending`
-    code_ret = [i for i in open_ if first[i["issue_id"]] in ("revise_first", "revisable")]
+    code_ret = [i for i in open_ if first[i["issue_id"]] in ("revise_first", "revisable")
+                and i["issue_id"] not in no_retry]
     pend_try = {i["issue_id"] for i in ret_sev + code_ret}
     kinds = classify(pend_try)
-    cand_ret = ret_sev + [i for i in open_ if kinds[i["issue_id"]] in ("revise_first", "revisable")]
+    cand_ret = ret_sev + [i for i in open_ if kinds[i["issue_id"]] in ("revise_first", "revisable")
+                          and i["issue_id"] not in no_retry]
     ok, info = (False, None)
     if cand_ret:
         ok, info = r3_gov_flow.auto_return(run, st, gate, report, cand_ret)
@@ -525,7 +546,7 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
         if k == "wait":
             waiting.append(i)
         elif k in ("revise_first", "revisable"):
-            if ok:
+            if ok and i["issue_id"] not in no_retry:
                 promoted.append(i)
             elif k == "revisable":
                 carry_new.append(i)
@@ -549,13 +570,15 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
         i["resolution"] = CARRIED
         if not i["message"].startswith("[B1-GEN"):
             i["message"] = f"{_prefix(i, 'carry', lvl)} {i['message']}"
-    if not (promoted or sticky or carry_new or waiting or held or reopened):
+    if not (promoted or sticky or carry_new or waiting or held or reopened or stalled_converted):
         return report
     before = report["decision"]
     report["decision"] = decision_of(issues)
     summ = dict(report.get("summary") or {})
     summ["r3_b1_general_routing"] = {
         "rule": rule, "basis": BASIS_3, "basis_zh": BASIS_ZH,
+        "stalled_concerns": sorted(stalled),
+        "stalled_kept_blocking": sorted(i["issue_id"] for i in stalled_converted),
         "returned": sorted(i["issue_id"] for i in promoted),
         "carried_forward": sorted(i["issue_id"] for i in sticky + carry_new),
         "carried_reasons": {iid: carried_state[iid].get("reason") for iid in sorted(carried_state)
@@ -578,6 +601,8 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
                                "returned": [(i["code"], i["subject"]) for i in promoted],
                                "carried_forward": [(i["code"], i["subject"]) for i in sticky + carry_new],
                                "waiting": [(i["code"], i["subject"]) for i in waiting],
+                               "stalled_concerns": sorted(stalled),
+                               "stalled_kept_blocking": [(i["code"], i["subject"]) for i in stalled_converted],
                                "held_for_a_person": [(i["code"], i["subject"]) for i in held],
                                "reopened_for_a_person": reopened,
                                "stop_reasons": (info or {}).get("reasons"), "accepted_by_person": False})

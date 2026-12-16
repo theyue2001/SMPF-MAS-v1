@@ -359,7 +359,7 @@ def coverage_items(env: dict, get, config: dict | None, cores: dict | None, revi
     return items
 
 
-def coverage_findings(items: list, assessments: dict | None, env: dict) -> list:
+def coverage_findings(items: list, assessments: dict | None, env: dict, config: dict | None = None) -> list:
     """P-2: a core UR recorded full whose supporting DRs shrank or lowered their fulfilment, judged partial or not yet
     judged -> R3_COVERAGE_CORE_PARTIAL (escalate, as the existing R06 rule). D2 items act through E6 alone."""
     by = by_item(assessments)
@@ -373,7 +373,10 @@ def coverage_findings(items: list, assessments: dict | None, env: dict) -> list:
             continue
         c = cov.get(it["need_id"]) or {}
         why = "judged partial" if x else "not confirmed by the checker"
-        out.append(_finding("R3_COVERAGE_CORE_PARTIAL", "escalate", it["need_id"], f"{it['need_id']} (core) is recorded "
+        from . import r3_need_rule  # engine 0.41.0 (COV1): no core UR; the agent records the real coverage, no person
+        cov1 = r3_need_rule.enabled(config)
+        out.append(_finding("R3_COVERAGE_CORE_PARTIAL", "return" if cov1 else "escalate", it["need_id"],
+                            f"{it['need_id']} ({'need' if cov1 else 'core'}) is recorded "
                             f"full, but its supporting DRs changed since the earlier version ({', '.join(it['triggers'])})"
                             f" and the coverage is {why} ({str((x or {}).get('reason') or '')[:200]}). Record it "
                             "partial with its gap and improvement, or restore the coverage (P-2)", waivable=True,
@@ -543,5 +546,5 @@ def g1_extra_findings(items: list, assessments: dict | None) -> list:
     return inference_findings(items, assessments) + counter_findings(items, assessments)
 
 
-def g2_extra_findings(items: list, assessments: dict | None, env: dict) -> list:
-    return coverage_findings(items, assessments, env) + counter_findings(items, assessments)
+def g2_extra_findings(items: list, assessments: dict | None, env: dict, config: dict | None = None) -> list:
+    return coverage_findings(items, assessments, env, config) + counter_findings(items, assessments)

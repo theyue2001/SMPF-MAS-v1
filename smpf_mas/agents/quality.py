@@ -672,7 +672,8 @@ class QualityChecker(Agent):
     def _v3_cores(self) -> dict:
         from .. import r3_audit
         ap1 = current_approval(self.mem, "G1")
-        return r3_audit.core_map(self.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {})
+        return r3_audit.core_map(self.mem.get(ap1["needs_ref"]["key"], ap1["needs_ref"]["version"]) if ap1 else {},
+                                 self.ctx.config)
 
     def _v3_reviewed(self, gate: str):
         """Engine 0.29.1 (ENG-B15-02): the versions an independent QC of this gate completed (P-2 / P-4 baseline)."""
@@ -706,7 +707,8 @@ class QualityChecker(Agent):
             out["note"] += ("; R3-CANDIDATE-RULES-v3: also prior_claim_assessments, inference_assessments, "
                             "coverage_effect_assessments and counterevidence_removal_assessments by item_id")
         if gate == "G1":
-            crit = self.mem.get("input/core_need_criteria") or []
+            from .. import r3_need_rule
+            crit = [] if r3_need_rule.enabled(self.ctx.config) else self.mem.get("input/core_need_criteria") or []
             if crit:
                 out["core_need_criteria"] = crit
             clar = self._v2_decisions("human/criterion_clarifications")
@@ -737,7 +739,8 @@ class QualityChecker(Agent):
         usable, _ = self.usable_evidence()
         offered = {e["evidence_id"]: e for e in usable}
         act = {n.get("need_id") for n in active}
-        crit = self.mem.get("input/core_need_criteria") or []
+        from .. import r3_need_rule
+        crit = [] if r3_need_rule.enabled(self.ctx.config) else self.mem.get("input/core_need_criteria") or []
         clar = self._v2_decisions("human/criterion_clarifications")
         auths = [a for a in self._v2_decisions("human/design_inference_authorizations")
                  if a.get("status", "active") == "active"]
@@ -782,7 +785,7 @@ class QualityChecker(Agent):
         if self._v3():  # engine 0.29.0 (P-2, P-4)
             from .. import r3_gov, r3_v3
             items = r3_v3.g2_items(env, self.mem.get, self.ctx.config, self._v3_cores(), self._v3_reviewed("G2"))
-            found = list(found) + r3_gov.tagged(r3_v3.g2_extra_findings(items, assessments, env), self.ctx.config)
+            found = list(found) + r3_gov.tagged(r3_v3.g2_extra_findings(items, assessments, env, self.ctx.config), self.ctx.config)
         sc = env.get("r3_revision_scope")
         base, bver = None, None
         if isinstance(sc, dict) and isinstance(sc.get("base_ref"), dict):
@@ -1321,10 +1324,11 @@ class QualityChecker(Agent):
         if rules_v0107.is_v0107(self.ctx.config):  # 0.6.0 handbook v0.10.7 G1-01 / G1-02 / G1-04
             all_ids = {n.get("need_id") for n in env.get("needs", [])}
             v0108 = rules_v0108.is_v0108(self.ctx.config)  # 0.10.0: no UR count limit under handbook v0.10.8
-            from .. import r3_v2
+            from .. import r3_need_rule, r3_v2
             for code, sev, subj, msg, waiv, content, eids in rules_v0107.g1_findings(
                     env, active, all_ids, ur_limit=None if v0108 else rules_v0107.UR_LIMIT,
-                    subaspect_extra=r3_v2.subaspect_extra(self.ctx.config)):
+                    subaspect_extra=r3_v2.subaspect_extra(self.ctx.config),
+                    not_carried_info=r3_need_rule.enabled(self.ctx.config)):
                 if code == limit_review.LIMIT_CODE:
                     mode = "sandbox" if self.ctx.sandbox is not None else (
                         "tier" if limit_policy.tier(pid, len(active)) == "review" else None)
@@ -1583,7 +1587,7 @@ class QualityChecker(Agent):
                 v1_cons = r3_gov.active(self.mem.get(r3_gov.KEY) or {}, excluded) \
                     if r3_gov.is_v1(self.ctx.config) else []
                 found = r3_audit.g2_findings(env, needs, act, excluded, offered, self.ctx.config,
-                                             r3_audit.core_map(env1),
+                                             r3_audit.core_map(env1, self.ctx.config),
                                              blocks=r3_gov.material_blocks(v1_cons, env) if v1_cons else None,
                                              condition="B1") + self._r3_scope("stage2", env)
                 v2_summary = None
@@ -1591,7 +1595,7 @@ class QualityChecker(Agent):
                     found, v2_summary = self._v2_g2(env, found, v1_cons, offered)
                 if r3_gov.is_v1(self.ctx.config):  # engine 0.26.0: C-9 constraints, lock, C-11 adjudications
                     found, gov_summary = self._v1_g2(env, found, v1_cons, needs, excluded, offered,
-                                                     r3_audit.core_map(env1))
+                                                     r3_audit.core_map(env1, self.ctx.config))
                     if v2_summary is not None:
                         gov_summary.update(v2_summary)
                 for code, sev, subj, msg, waiv, content, eids in found:
