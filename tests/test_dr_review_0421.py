@@ -299,6 +299,23 @@ class G2ReportWithTags(TmpCase):
         self.assertFalse(any(m["settled"] for c in central["dr_cards"] for m in c["mandatory"]))
         self.assertEqual(run.ctx.memory.view("human").get("human/decisions") or [], [])
 
+    def test_the_dr_review_command_writes_reports_outside_the_run_and_changes_nothing_in_it(self):
+        import argparse
+        import tempfile
+        from smpf_mas import cli
+        run, req = self.to_g2()
+        before = state_digest(run.run_dir)
+        out = Path(tempfile.mkdtemp(prefix="smpf_drrev_out_"))
+        rc = cli.cmd_dr_review(argparse.Namespace(run_dir=str(run.run_dir), out=str(out)))
+        self.assertEqual(rc, 0)
+        md = next(out.glob("G2_dr_review_*.md")).read_text(encoding="utf-8")
+        js = json.loads(next(out.glob("G2_dr_review_*.json")).read_text(encoding="utf-8"))
+        self.assertIn("DR 卡片：DR01", md)
+        self.assertTrue(js["invariants"]["every_open_issue_once"])
+        after = state_digest(run.run_dir)
+        for k in ("run.json", "log", "tables"):
+            self.assertEqual(before[k], after[k], k)
+
     def test_a_decision_on_one_issue_does_not_touch_the_others_of_the_same_dr(self):
         run, req = self.to_g2()
         _, central = dr_review.render_for_view(run.ctx.memory.view("human"), req, None, run.ctx.config)
