@@ -425,7 +425,9 @@ class ManualSync0421(unittest.TestCase):
 
     def test_the_build_script_expects_this_engine_and_the_new_modules(self):
         text = (ROOT / "docs" / "b1_gen5_prep_20261216" / "build_b1_gen5_package.sh").read_text(encoding="utf-8")
-        for must in ("EXPECT_ENGINE=0.42.1", "smpf_mas/dr_review.py", "apply_dr_review_manual.sh", "ISO-DEV3-AC-B1-20261216G",
+        for must in ("5587272c89c59e1bce79fec542190e00bad26a8d6e5c507bfe8cf7445aff0246",  # the same input as package F
+                     "8f542eeea631e8a921b539ade16aad0e75b54b294530aa6eb437b4d31b7dcf0c", 'evidence_count"] == 69',
+                     "EXPECT_ENGINE=0.42.1", "smpf_mas/dr_review.py", "apply_dr_review_manual.sh", "ISO-DEV3-AC-B1-20261216G",
                      "an A package was built", "no run started"):
             self.assertIn(must, text)
 
