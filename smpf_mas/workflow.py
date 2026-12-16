@@ -999,6 +999,26 @@ class MASRun:
             return False
         return qc.probe(gate)["decision"] == "return_to_domain_agent"
 
+    @staticmethod
+    def _final_qc_pending(st: dict, qc, gate: str) -> bool:
+        """Engine 0.42.0 (BUD1): the revision of this gate stopped on the current version, which has no completed semantic
+        review yet; the review runs once before the gate decides again (it never starts a revision)."""
+        from . import r3_stage_budget
+        entry = qc.mem.get_entry(QualityChecker.SEMANTIC_KEYS[gate])
+        return bool(entry) and r3_stage_budget.final_qc_key(gate, entry.get("version")) in \
+            (st.get(r3_stage_budget.FINAL_QC_KEY) or {})
+
+    def _request_final_qc(self, st: dict, need: dict, reasons: list) -> None:
+        """Engine 0.42.0 (BUD1): record and start the one final review of the last version of a stage."""
+        from . import r3_stage_budget
+        st.setdefault(r3_stage_budget.FINAL_QC_KEY, {})[need["key"]] = {"requested_at": now_iso(),
+                                                                         "stop_reasons": list(reasons)[:6]}
+        st["phase"] = need["gate"]
+        self.ctx.log.event("final_qc_requested", gate_id=need["gate"], agent_id="coordinator", status="running",
+                           details={"version": need["version"], "stop_reasons": list(reasons)[:6],
+                                    "rule": "BUD1: the last version of a stage always gets its quality check; the check "
+                                            "never counts as, nor starts, a content revision round"})
+
     def _run_gate(self, gate: str, st: dict) -> None:
         qc = QualityChecker(self.ctx)
         if gate == "G2" and rules_r3.is_r3(self.ctx.config):  # engine 0.16.0 (R3 B4): Step 8 waits for consensus k
@@ -1020,7 +1040,8 @@ class MASRun:
             run_stage3_calc(self.ctx)
         if gate in QualityChecker.SEMANTIC_KEYS and self.ctx.config.get("semantic_qc") \
                 and (not self._returns_without_qc(qc, gate) or qc.v2_declines_pending(gate)
-                     or qc.p4_judgement_pending(gate)):  # ENG-S2-01: only with r3_revision_log RLOG1
+                     or qc.p4_judgement_pending(gate)  # ENG-S2-01: only with r3_revision_log RLOG1
+                     or self._final_qc_pending(st, qc, gate)):  # engine 0.42.0 (BUD1): the last version is always reviewed
             # engine 0.27.0 (v2): a researcher's scope decline waits for the independent QC revalidation, so the QC
             # runs even when the deterministic check would return the output (the budget may forbid that return)
             # an output the deterministic check returns to its domain agent cannot pass this attempt; its
@@ -1055,6 +1076,15 @@ class MASRun:
         if r3_b1_general.applies(self, gate):  # engine 0.38.0 (B1-GEN1): general findings are revised, else carried forward
             report = r3_b1_general.route(self, st, gate, report, qc)
         decision = report["decision"]
+        if decision not in ("pass", "return_to_domain_agent") and gate in QualityChecker.SEMANTIC_KEYS:
+            # engine 0.42.0 (BUD1): the gate would now ask a person (or stop) on a version whose required semantic review
+            # was skipped (the deterministic check had returned it earlier, or the stalled concerns turned the return into a
+            # block): the last version of a stage is reviewed once first. It never starts a revision.
+            from . import r3_stage_budget
+            need = r3_stage_budget.final_qc_needed(self, st, gate, qc)
+            if need:
+                self._request_final_qc(st, need, [f"BUD1: {gate} decision {decision} on a version without a completed review"])
+                return
         self._l1_audit(qc, gate, st, report)
         if decision == "pass":
             tr = st.get("targeted_revision") or {}
@@ -1095,8 +1125,16 @@ class MASRun:
             self.coord.open_request(st, gate, report, retries_exhausted=True)
             return
         if decision == "return_to_domain_agent":
-            if st["domain_retries"][gate] < int(self.ctx.config.get("max_domain_retries", 2)):
+            from . import r3_gov_flow, r3_stage_budget
+            bud = r3_stage_budget.applies(self, gate)  # engine 0.42.0 (BUD1): G3 2 rounds, G4 none, counted in the run
+            limit = r3_stage_budget.cap_of(self.ctx.config, gate) if bud else int(self.ctx.config.get("max_domain_retries", 2))
+            if bud:
+                if r3_gov_flow.run_total(st) >= r3_stage_budget.RUN_CAP:
+                    limit = 0  # never above the run limit
+            if st["domain_retries"][gate] < limit:
                 st["domain_retries"][gate] += 1
+                if bud:
+                    r3_stage_budget.note_return(st, gate)
                 st["revision_notes"][STAGE_OF[gate]] = [f"{i['code']} {i['subject']}: {i['message']}"
                                                         for i in report["issues"]
                                                         if i["severity"] == "return" and i["resolution"] == "open"]
@@ -1114,6 +1152,12 @@ class MASRun:
                                             "notes": st["revision_notes"][STAGE_OF[gate]],
                                             **({"rerun_agents": plan} if plan else {})})
                 return
+            if bud:
+                need = r3_stage_budget.final_qc_needed(self, st, gate, qc)
+                if need:  # the last version of the stage is reviewed before the gate decides again
+                    self._request_final_qc(st, need, [f"BUD1: {gate} revision allowance used "
+                                                      f"({st['domain_retries'][gate]}/{limit})"])
+                    return
             self.coord.open_request(st, gate, report, retries_exhausted=True)
             return
         if self._auto_retry_semantic_qc(qc, gate, st, report):
@@ -1135,6 +1179,11 @@ class MASRun:
                                status="continue" if ok else "stop", details={"version": ver, **info,
                                                                              "rule": "D04 v1 (C-8)"})
             if not ok:
+                from . import r3_stage_budget  # engine 0.42.0 (BUD1): review the last version first, then decide again
+                need = r3_stage_budget.final_qc_needed(self, st, gate, qc)
+                if need:
+                    self._request_final_qc(st, need, info["reasons"])
+                    return True
                 for i in ret:
                     i["message"] += f" (C-8 stop: {'; '.join(info['reasons'])[:300]})"
                 st.setdefault("d04_stops", []).append({"gate": gate, "at": now_iso(), "decision": "v1_stop",

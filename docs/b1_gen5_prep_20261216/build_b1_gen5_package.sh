@@ -1,0 +1,74 @@
+#!/bin/bash
+# B1 GEN5 + QFD1 + BUD1 development package (engine 0.42.0) - THE RESEARCHER RUNS THIS IN THEIR OWN TERMINAL.
+# Why a script for the researcher: building a package copies the real case bundle, and Claude Code's evidence-read
+# guard (INC-20261204-01) refuses any command that names the protected bundle path. Nothing is run by Claude Code.
+# It builds ONE new B1 package next to the old one (the old packages and their runs stay as they
+# are), verifies it and runs the preflight. It does not start any run and reads/prints no evidence text.
+# The line "PACKAGE READY" is printed only when EVERY step below succeeded; any failure stops the script with a
+# "PACKAGE NOT READY" line and a non-zero exit status.
+set -uo pipefail
+REPO=/Users/adat/SMPF-MAS-v1-ra2
+PY=/opt/miniconda3/bin/python3
+BUILD_ID=ISO-DEV3-AC-B1-20261216G
+CONFIG=configs/r3_dev_b1_ac_gen5_20261216.json
+APPROVAL=APR-DEV-AC-20261215-02
+EXPECT_ENGINE=0.42.0
+LIVE_MANUAL="02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md"
+TEMPLATE="configs/isolation/templates/B1/多代理系統操作規則.md"
+LIVE_COMMON="02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md"
+TPL_COMMON_A="configs/isolation/templates/A/共同分析規則/01_兩組共同分析規則.md"
+TPL_COMMON_B="configs/isolation/templates/B1/共同分析規則/01_兩組共同分析規則.md"
+fail() { echo "PACKAGE NOT READY: $1"; exit 1; }
+cd "$REPO" || fail "repository not found"
+test "$(git rev-parse --abbrev-ref HEAD)" = "dev/g2-budget-0420-20261216" || fail "wrong branch"
+test -z "$(git status --porcelain)" || fail "working tree is not clean: commit first so BUILD_RECORD names the exact code"
+test ! -e "$HOME/SMPF_R3_ISOLATION_DEV/$BUILD_ID" || fail "$BUILD_ID already exists - it is never overwritten"
+cmp -s "$LIVE_MANUAL" "$TEMPLATE" || fail "the live B1 manual and the package template differ: apply the manual update (docs/r3_qfd1_bud1_proposed/apply_qfd1_bud1_manual.sh) and commit it first"
+cmp -s "$LIVE_COMMON" "$TPL_COMMON_B" || fail "the live common rules and the B1 package template differ: apply the manual update first"
+cmp -s "$TPL_COMMON_A" "$TPL_COMMON_B" || fail "the A and B1 common-rule templates differ"
+ENGINE="$($PY -c 'import smpf_mas;print(smpf_mas.ENGINE_VERSION)')" || fail "engine does not import"
+COMMIT="$(git rev-parse HEAD)"
+echo "engine: $ENGINE  commit: ${COMMIT:0:7}"
+test "$ENGINE" = "$EXPECT_ENGINE" || fail "engine is $ENGINE, this package is for $EXPECT_ENGINE"
+"$PY" - <<'PYEOF' || fail "the config does not enable COV1 + QFD1 + B1-GEN5 + BUD1 or differs from the B1-GEN4 config by more than the three keys / label"
+import json
+a = json.load(open("configs/r3_dev_b1_ac_gen5_20261216.json", encoding="utf-8"))
+b = json.load(open("configs/r3_dev_b1_ac_gen4_20261216.json", encoding="utf-8"))
+assert a.get("r3_b1_general_routing") == "B1-GEN5" and a.get("r3_need_rule") == "COV1"
+assert a.get("r3_qfd_rule") == "QFD1" and a.get("r3_stage_budget") == "BUD1"
+diff = {k for k in set(a) | set(b) if a.get(k) != b.get(k)}
+assert diff <= {"config_id", "description", "r3_b1_general_routing", "r3_qfd_rule", "r3_stage_budget"}, sorted(diff)
+print("config check: COV1 + QFD1 + B1-GEN5 + BUD1 enabled; differs from the B1-GEN4 config only in", sorted(diff))
+PYEOF
+"$PY" -m smpf_mas isolation build \
+  --case "/Users/adat/SMPF-MAS-v1/data/intake/DEV3_AC_INTERVIEW8_bundle_20261215.json" \
+  --config "$CONFIG" \
+  --model-id claude-sonnet-5-5 \
+  --build-id "$BUILD_ID" \
+  --conditions B1 \
+  --approval-id "$APPROVAL" || fail "isolation build failed"
+PKG="$HOME/SMPF_R3_ISOLATION_DEV/$BUILD_ID/B_SMPF_MAS"
+test -d "$PKG" || fail "package folder missing after build"
+"$PY" -m smpf_mas isolation verify "$PKG" || fail "isolation verify failed"
+"$PY" -m smpf_mas isolation preflight "$PKG" || fail "isolation preflight failed (see its checks above; nothing was started)"
+BUILD_ID="$BUILD_ID" PKG="$PKG" COMMIT="$COMMIT" EXPECT_ENGINE="$EXPECT_ENGINE" CONFIG="$CONFIG" "$PY" - <<'PYEOF' || fail "the built package does not match the expected engine, commit, config, rule code or prompts"
+import hashlib, json, os, pathlib
+pkg = pathlib.Path(os.environ["PKG"])
+sha = lambda p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+repo = pathlib.Path(".")
+rec = json.load(open(pkg.parent / "BUILD_RECORD.json", encoding="utf-8"))
+assert rec["engine_version"] == os.environ["EXPECT_ENGINE"], rec["engine_version"]
+assert rec["source"]["commit"] == os.environ["COMMIT"] and not rec["source"]["dirty"], rec["source"]
+cfg = os.environ["CONFIG"]
+assert sha(pkg / cfg) == sha(repo / cfg), "package config differs from the repository config"
+_c = json.load(open(pkg / cfg, encoding="utf-8"))
+assert _c["r3_b1_general_routing"] == "B1-GEN5" and _c["r3_need_rule"] == "COV1" and _c["r3_qfd_rule"] == "QFD1" and _c["r3_stage_budget"] == "BUD1"
+for rel in ("smpf_mas/prompts/rules_r3_gen2.md", "smpf_mas/prompts/rules_r3_cov1.md", "smpf_mas/prompts/rules_r3_gen4.md", "smpf_mas/prompts/rules_r3_qfd1.md", "smpf_mas/prompts/rules_r3_gen5.md", "smpf_mas/r3_need_rule.py", "smpf_mas/r3_qfd_rule.py", "smpf_mas/r3_stage_budget.py", "smpf_mas/workflow.py", "smpf_mas/r3_gov.py", "smpf_mas/r3_b1_general.py", "smpf_mas/r3_audit.py", "smpf_mas/r3_count_cap.py", "smpf_mas/agents/backends.py", "smpf_mas/agents/quality.py", "smpf_mas/agents/domain.py", "smpf_mas/r3_gov_flow.py", "smpf_mas/r3_lifecycle.py", "smpf_mas/__init__.py"):
+    assert sha(pkg / rel) == sha(repo / rel), rel
+assert sha(pkg / "多代理系統操作規則.md") == sha(repo / "configs/isolation/templates/B1/多代理系統操作規則.md"), "manual"
+assert sha(pkg / "共同分析規則/01_兩組共同分析規則.md") == sha(repo / "configs/isolation/templates/B1/共同分析規則/01_兩組共同分析規則.md"), "common rules"
+assert sorted(p.name for p in pkg.parent.iterdir() if p.is_dir()) == ["B_SMPF_MAS"], "an A package was built"
+print("package check: engine", rec["engine_version"], "commit", rec["source"]["commit"][:7],
+      "- config COV1 + QFD1 + B1-GEN5 + BUD1, prompt sections, rule code, B1 manual and common rules identical to the repository")
+PYEOF
+echo "PACKAGE READY: $PKG  (no run started; the full case is run only after the researcher confirms)"

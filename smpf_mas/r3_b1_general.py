@@ -81,7 +81,8 @@ RULE_ID = "B1-GEN1"
 RULE_ID_2 = "B1-GEN2"  # engine 0.39.0: GEN1 + needs-review flags judged by the QC + reported conflicts via the agent path
 RULE_ID_3 = "B1-GEN3"  # engine 0.40.0: GEN2 + structural relations, support findings revised first, QC judgement across an impact review, window by progress
 RULE_ID_4 = "B1-GEN4"  # engine 0.41.0: GEN3 + stalled concerns isolated (T02), the domain agent's revision authority
-RULES = (RULE_ID, RULE_ID_2, RULE_ID_3, RULE_ID_4)
+RULE_ID_5 = "B1-GEN5"  # engine 0.42.0: GEN4 + the domain agent's revision authority also in stage 2 (G2)
+RULES = (RULE_ID, RULE_ID_2, RULE_ID_3, RULE_ID_4, RULE_ID_5)
 CONFIG_KEY = "r3_b1_general_routing"
 CARRIED = "carried_forward"
 GATES = ("G1", "G2")
@@ -93,6 +94,10 @@ CAP_DIRECT = "CANDIDATE_NOT_CARRIED"
 CAP_BLOCKERS = frozenset({"R3_COUNT_CAP_EXCEEDED", "R3_COUNT_CAP_ESSENTIAL_LOST", "R3_CORE_UNDETERMINED",
                           "R3_CORE_NEED_MISSING"})
 CONFLICT_CODE = "AGENT_REPORTED_CONFLICT"
+# engine 0.42.0 (B1-GEN5): open stage-2 issues that are a person's own named step or a recorded risk / assumption of a DR - none
+# is a statement about evidence fidelity, so none holds a differing agent judgement back from the multi-agent path
+G2_PERSON_STEPS = frozenset({"R3_TAGGED_ASSUMPTION_CONFIRM", "DR_TECHNICAL_ASSUMPTION_UNVERIFIED",
+                             "NEGATIVE_IMPACT_REVIEW", "RELATION_ZERO_REVIEW", "ROOF_NEEDS_REVIEW"})
 FLAG_EVIDENCE = "EVIDENCE_NEEDS_HUMAN_REVIEW"
 _REF_RX = re.compile(r"\b(?:UR|DR)\d+\b|\bE\d{3,}\b")
 BASIS = ("B1-GEN1 / B1-GEN2: a general finding or an agent flag, judged by the independent QC on the content; revised "
@@ -102,9 +107,9 @@ BASIS_ZH = "B1-GEN1／GEN2：一般品質問題或代理旗標，由獨立品質
 
 
 def level(config: dict | None) -> int:
-    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, 2 = B1-GEN2, 3 = B1-GEN3, 4 = B1-GEN4."""
+    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, 2 = B1-GEN2, 3 = B1-GEN3, 4 = B1-GEN4, 5 = B1-GEN5."""
     v = (config or {}).get(CONFIG_KEY)
-    return 4 if v == RULE_ID_4 else 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
+    return 5 if v == RULE_ID_5 else 4 if v == RULE_ID_4 else 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
 
 
 def enabled(config: dict | None) -> bool:
@@ -122,6 +127,12 @@ def enabled_tag4(config: dict | None) -> bool:
     """Engine 0.41.0: only a B1-GEN4 config gives its packets the rule tag `+GEN4` (prompts/rules_r3_gen4.md, the revision
     authority of the domain agent); every other config keeps its packets byte for byte."""
     return enabled(config) and level(config) >= 4
+
+
+def enabled_tag5(config: dict | None) -> bool:
+    """Engine 0.42.0: only a B1-GEN5 config gives its packets the rule tag `+GEN5` (prompts/rules_r3_gen5.md, the revision
+    authority of the domain agent in stage 2); every other config keeps its packets byte for byte."""
+    return enabled(config) and level(config) >= 5
 
 
 def is_flag(code: str | None) -> bool:
@@ -220,7 +231,7 @@ def qc_judged(qc, gate: str, config: dict | None) -> bool:
 
 
 def _rule_of(lvl: int) -> str:
-    return RULE_ID_4 if lvl >= 4 else RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
+    return RULE_ID_5 if lvl >= 5 else RULE_ID_4 if lvl >= 4 else RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
 
 
 def _prefix(issue: dict, how: str, lvl: int) -> str:
@@ -416,6 +427,10 @@ def classify3(issue: dict, open_: list, config: dict | None, gate: str, judged: 
         return None  # the reporting agent's own signal of a major evidence contradiction
     mine = refs3(issue)
     related = [i for i in open_ if i is not issue and _fidelity_major(i) and mine & refs3(i)]
+    if code == CONFLICT_CODE and level(config) >= 5:
+        # engine 0.42.0 (B1-GEN5): a differing judgement between agents goes through the multi-agent path first; a named
+        # confirmation of a safeguard (R3_TAGGED_ASSUMPTION_CONFIRM) is a separate person step that does not depend on it
+        related = [i for i in related if i.get("code") not in G2_PERSON_STEPS]
     hard = []  # item decisions (core / scope / count cap) are never being returned: they hold the issue for a person
     if is_flag(code):  # an agent flag also concerns the decision taken on its own item / evidence
         for b in open_:

@@ -251,6 +251,12 @@ def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config
     open expansion requests of `open_issues` not decided here stay pending (`pending_expansion_requests`)."""
     allowed, whole, unresolved = _resolve(stage, issues, base_env)
     from . import r3_b1_general
+    if stage == "stage2" and r3_b1_general.enabled(config) and r3_b1_general.level(config) >= 5:
+        # engine 0.42.0 (B1-GEN5, researcher's instruction of 2026-12-16): the QFD translator may add, delete, replace,
+        # split and merge design requirements and revise the relation matrix and the roof anywhere in its own stage-2
+        # output; every change is still evidence-bound, re-checked by the independent QC and logged. The approved URs
+        # (G1), the research scope, the method, the formulas and a person's decision are not items of this output.
+        whole = sorted(set(whole) | {"B1-GEN5:agent_revision_authority"})
     if stage == "stage1" and r3_b1_general.enabled(config) and r3_b1_general.level(config) >= 4:
         # engine 0.41.0 (B1-GEN4, researcher's instruction of 2026-12-16): the domain agent may add, delete, replace,
         # split and merge needs and correct evidence links anywhere in its own stage-1 output; every change is still

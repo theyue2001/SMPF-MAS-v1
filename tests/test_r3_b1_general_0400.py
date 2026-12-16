@@ -306,7 +306,8 @@ class ManualSync(unittest.TestCase):
     def test_each_live_manual_is_in_a_recorded_state(self):
         for rel, (old, new, name) in self.STATES.items():
             gen4 = {self.R3: "465e42940349e6146f8e1b197dfbc887e7c00cd4082f7313373b5bef020c469d", self.HI: "bba6568f2ede6379a4acb27a0b04b484d968c46808a9ecf4e56062aa15ef4020"}[rel]  # 0.41.0: COV1+GEN4 manuals (docs/r3_cov1_gen4_proposed)
-            self.assertIn(_sha(ROOT / rel), (old, new, gen4), f"{rel} is in no recorded state")
+            gen5 = {self.R3: "1618acbeee940b5f8d2ac971e6a3bf06182dc361db2c6a37f1d468db8621927f", self.HI: "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5"}[rel]  # 0.42.0: QFD1+GEN5+BUD1 manuals (docs/r3_qfd1_bud1_proposed)
+            self.assertIn(_sha(ROOT / rel), (old, new, gen4, gen5), f"{rel} is in no recorded state")
 
     def test_the_prepared_text_only_adds_and_the_b1_template_carries_it_while_a_is_untouched(self):
         old = (ROOT / self.R3).read_text(encoding="utf-8") if _sha(ROOT / self.R3) == self.STATES[self.R3][0] else None
@@ -318,7 +319,8 @@ class ManualSync(unittest.TestCase):
         tpl = ROOT / "configs" / "isolation" / "templates"
         gen4 = ROOT / "docs" / "r3_cov1_gen4_proposed" / self.STATES[self.R3][2]  # 0.41.0: the template follows the newest text
         self.assertIn((tpl / "B1" / "多代理系統操作規則.md").read_bytes(),
-                      ((self.PROP / self.STATES[self.R3][2]).read_bytes(), gen4.read_bytes()))
+                      ((self.PROP / self.STATES[self.R3][2]).read_bytes(), gen4.read_bytes(),
+                       (ROOT / "docs" / "r3_qfd1_bud1_proposed" / self.STATES[self.R3][2]).read_bytes()))  # 0.42.0
         self.assertFalse(any("GEN3" in p.read_text(encoding="utf-8") for p in (tpl / "A").rglob("*.md")))
         for must in ("不增加預算", "階段 6、全流程 10", "不標為未解決限制", "10／20" if False else "窗口（上限 2 不變）"):
             self.assertIn(must, new)

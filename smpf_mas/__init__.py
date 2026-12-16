@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.41.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.42.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -488,6 +488,20 @@ ENGINE_VERSION = "0.41.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # agent is the whole output, so a general adjustment is not a scope-expansion request. Packet tag
                           # +GEN4 (prompts/rules_r3_gen4.md). No agent, formula, scale, weight, budget, check item, threshold,
                           # gate or role added or changed; a config without the values behaves as 0.40.0.
+                          # 0.42.0 (researcher's confirmed rules of 2026-12-16, DEVELOPMENT, opt-in; root cause of the
+                          # 0.41.0 B1 run stopped at G2 with 49 open issues): (1) common method rule `r3_qfd_rule: "QFD1"`,
+                          # A and B1 alike: an uncertain roof correlation, a zero rating, an ordinary negative effect and an
+                          # unverified general technical assumption are records, not questions for a person (a DR under a
+                          # mandatory review tag keeps every review); over the DR cap the agent selects at most max_dr and
+                          # records every other valid DR (NOT_CARRIED_DR). Packet tag +QFD1 (prompts/rules_r3_qfd1.md).
+                          # (2) B1 only: `r3_b1_general_routing: "B1-GEN5"` = GEN4 + the QFD translator's revision authority
+                          # in stage 2 (revision scope ALL; approved URs, scope, formulas and a person's decision stay out
+                          # of it), packet tag +GEN5; `r3_stage_budget: "BUD1"` = independent revision allowance per gate
+                          # (G1 6, G2 6, G3 2, G4 0; run 14; no transfer, no extension) and the last version of a stage
+                          # always gets its semantic quality check once, outside the revision budget (the 0.41.0 gate skipped
+                          # the check of a version it was about to return and then stopped on budget without it). No agent,
+                          # formula, scale, weight, check item, threshold, gate or role added; a config without the values
+                          # behaves as 0.41.0.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

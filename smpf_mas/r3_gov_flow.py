@@ -33,8 +33,9 @@ def _gov(st: dict, gate: str) -> dict:
 
 
 def run_total(st: dict) -> int:
+    from . import r3_stage_budget  # engine 0.42.0 (BUD1): G3 / G4 content revision rounds count in the run total
     return sum(len([h for h in g.get("history") or [] if h.get("origin") != "initial"])
-               for g in (st.get("gov") or {}).values())
+               for g in (st.get("gov") or {}).values()) + r3_stage_budget.extra_run_rounds(st)
 
 
 def _subjects(env: dict) -> list:
@@ -164,7 +165,7 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
     hist = gov["history"]
     ext = gov.get("extension")
     total = run_total(st)
-    b = r3_gov.budget(hist, p, ext, total)
+    b = r3_gov.budget(hist, p, ext, total, gate)
     from . import r3_b1_general
     if r3_b1_general.level(run.ctx.config) >= 3:  # engine 0.40.0 (B1-GEN3 item 10): the window counts rounds without progress
         b = dict(b, window_auto_raw=b["window_auto"],
@@ -208,8 +209,8 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
         if p["cycle_detection"] and len(hist) >= 3 and hist[-1]["content_sha"] in \
                 {h["content_sha"] for h in hist[:-2]} and hist[-1]["content_sha"] != hist[-2]["content_sha"]:
             reasons.append("T03: the content returns to an earlier version")
-    if b["gate_total"] >= p["budget_gate_max"] or total >= p["budget_run_max"]:
-        reasons.append(f"hard ceiling: gate {b['gate_total']}/{p['budget_gate_max']}, run {total}/{p['budget_run_max']}")
+    if b["gate_total"] >= b["gate_max"] or total >= p["budget_run_max"]:
+        reasons.append(f"hard ceiling: gate {b['gate_total']}/{b['gate_max']}, run {total}/{p['budget_run_max']}")
     info = {"budget": {k: v for k, v in b.items() if k != "state_entries"}, "triggers": trig, "reasons": reasons,
             "return_concerns": rc}
     if r3_b1_general.level(run.ctx.config) >= 4:
@@ -387,6 +388,10 @@ def person_plan(run, st: dict, req: dict, dec: dict, open_ids: dict) -> dict:
         ext = pay.get("budget_extension")
         cur_ext = gov.get("extension")
         if ext is not None:
+            from . import r3_stage_budget
+            if r3_stage_budget.enabled(run.ctx.config):  # engine 0.42.0 (BUD1): the gate allowance is its hard ceiling
+                raise GovRefusal("BUD1: each gate has its own fixed revision allowance (G1 6, G2 6, G3 2, G4 0; run 14); "
+                                 "a budget extension is not offered")
             if cur_ext:
                 raise GovRefusal(f"{gate} already had its one budget extension ({cur_ext.get('request_id')})")
             if auth["rank"] < 3 or auth["simulated"]:
@@ -401,7 +406,7 @@ def person_plan(run, st: dict, req: dict, dec: dict, open_ids: dict) -> dict:
                                  "note": ext["note"].strip(), "request_id": req["request_id"], "at": now_iso()}
         eff_ext = plan["extension"] or cur_ext
         hist = gov["history"]
-        b = r3_gov.budget(hist, p, eff_ext, run_total(st))
+        b = r3_gov.budget(hist, p, eff_ext, run_total(st), gate)
         run_cap = min(p["budget_run"] + int((eff_ext or {}).get("rounds") or 0), p["budget_run_max"])
         named_issues = [open_ids[i] for i in dec.get("issue_ids") or [] if i in open_ids] or \
             [i for i in req.get("issues") or [] if i.get("severity") != "info"]
@@ -617,7 +622,7 @@ def request_info(run, st: dict, gate: str) -> dict:
     p = _params(run)
     gov = _gov(st, gate)
     hist = gov["history"]
-    b = r3_gov.budget(hist, p, gov.get("extension"), run_total(st))
+    b = r3_gov.budget(hist, p, gov.get("extension"), run_total(st), gate)
     return {"ruleset_id": r3_gov.ruleset_label(run.ctx.config), "budget": b,
             "history": [{k: h.get(k) for k in ("version", "origin", "ref", "named_concerns", "concerns", "changes",
                                                "triggers", "new_information")} for h in hist[-12:]]}

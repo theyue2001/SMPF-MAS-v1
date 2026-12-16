@@ -217,6 +217,8 @@ def params(config: dict | None) -> dict:
     p.update(copy.deepcopy((config or {}).get("r3_candidate_params") or {}))
     from . import r3_need_rule  # engine 0.41.0 (COV1): no core status blocks or asks a person
     p.update(r3_need_rule.core_override(config))
+    from . import r3_stage_budget  # engine 0.42.0 (BUD1): independent revision budget per gate, run limit 14
+    p.update(r3_stage_budget.param_override(config))
     return p
 
 

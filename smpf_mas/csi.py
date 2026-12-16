@@ -181,7 +181,10 @@ def packet_rules(config: dict | None) -> str:
     label = f"{label}+COV1" if r3_need_rule.enabled_tag(config) else label
     from . import r3_b1_general  # engine 0.39.1: a B1-GEN2 config adds +GEN2 (evidence-contradiction terms; B1 prompts only)
     label = f"{label}+GEN2" if r3_b1_general.enabled_tag(config) else label
-    return f"{label}+GEN4" if r3_b1_general.enabled_tag4(config) else label
+    label = f"{label}+GEN4" if r3_b1_general.enabled_tag4(config) else label
+    from . import r3_qfd_rule  # engine 0.42.0: a QFD1 config adds +QFD1 (stage-2 uncertainty / zero / assumption / DR-limit rule)
+    label = f"{label}+QFD1" if r3_qfd_rule.enabled_tag(config) else label
+    return f"{label}+GEN5" if r3_b1_general.enabled_tag5(config) else label
 
 
 def _packet_rules_base(config: dict | None) -> str:

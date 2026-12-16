@@ -419,7 +419,10 @@ class ManualSync(unittest.TestCase):
             new = _sha(self.PROP / name)
             self.assertIn(old, script)
             self.assertIn(new, script)
-            self.assertIn(_sha(ROOT / rel), (old, new), f"{rel} is in no recorded state")
+            later = {"02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md": "1618acbeee940b5f8d2ac971e6a3bf06182dc361db2c6a37f1d468db8621927f",  # 0.42.0: QFD1+GEN5+BUD1 manuals
+                     "05_Workflow_and_Stage_Gates/02_人工介入與狀態回復.md": "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5",
+                     "02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md": "15dd47351550829c72ffef7be02458c8a12033fa940f178494c7e664ef6e93e7"}[rel]
+            self.assertIn(_sha(ROOT / rel), (old, new, later), f"{rel} is in no recorded state")
 
     def test_the_prepared_texts_state_the_rule_without_adding_anything_to_a_unrelated_part(self):
         common = (self.PROP / "兩組共同分析規則_R3.md").read_text(encoding="utf-8")
@@ -441,7 +444,8 @@ class ManualSync(unittest.TestCase):
         a = tpl / "A" / "共同分析規則" / "01_兩組共同分析規則.md"
         b = tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md"
         self.assertEqual(a.read_bytes(), b.read_bytes())
-        self.assertIn(_sha(a), (self.FILES["02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md"][0], _sha(self.PROP / "兩組共同分析規則_R3.md")))
+        self.assertIn(_sha(a), (self.FILES["02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md"][0], _sha(self.PROP / "兩組共同分析規則_R3.md"),
+                                "15dd47351550829c72ffef7be02458c8a12033fa940f178494c7e664ef6e93e7"))  # 0.42.0 common text (docs/r3_qfd1_bud1_proposed)
         for p in (tpl / "A").rglob("*.md"):
             self.assertNotIn("GEN4", p.read_text(encoding="utf-8"), str(p))
 
@@ -484,7 +488,7 @@ class PackageBuild(unittest.TestCase):
             self.assertEqual((root / rel).read_bytes(), (ROOT / rel).read_bytes(), rel)
         c = json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))
         self.assertEqual((c[g.CONFIG_KEY], c[r3_need_rule.CONFIG_KEY]), ("B1-GEN4", "COV1"))
-        self.assertIn('ENGINE_VERSION = "0.41.0"', (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8"))
+        self.assertIn('ENGINE_VERSION = "0.42.0"', (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8"))
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN4").iterdir() if p.is_dir()), ["B_SMPF_MAS"])
 
 

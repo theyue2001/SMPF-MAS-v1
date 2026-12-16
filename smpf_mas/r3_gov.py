@@ -1172,7 +1172,8 @@ PERSON_ORIGINS = ("person_return",)
 EXEMPT_ORIGINS = ("adjudication_impl", "evidence_round")
 
 
-def budget(history: list, p: dict, extension: dict | None = None, run_total: int | None = None) -> dict:
+def budget(history: list, p: dict, extension: dict | None = None, run_total: int | None = None,
+           gate: str | None = None) -> dict:
     """Counters of one gate's version history (spec 2.4; history entries: version, origin, scope_keys,
     named_concerns, concerns, states, changes) and the limits that apply now."""
     entries = [h for h in history if h.get("origin") != "initial"]
@@ -1200,8 +1201,12 @@ def budget(history: list, p: dict, extension: dict | None = None, run_total: int
             prev_states[s] = st
     ext = int((extension or {}).get("rounds") or 0)
     gate_cap = min(p["budget_gate"] + ext, p["budget_gate_max"])
+    gate_max = p["budget_gate_max"]
+    stage_caps = p.get("stage_caps")  # engine 0.42.0 (BUD1): each gate has its own allowance, also its hard ceiling
+    if stage_caps and gate in stage_caps:
+        gate_cap = gate_max = stage_caps[gate]
     total = run_total if run_total is not None else len(entries)
-    return {"gate_total": len(entries), "gate_cap": gate_cap, "gate_max": p["budget_gate_max"],
+    return {"gate_total": len(entries), "gate_cap": gate_cap, "gate_max": gate_max,
             "run_total": total, "run_cap": p["budget_run"], "run_max": p["budget_run_max"],
             "window_auto": window, "window_cap": p["budget_window_auto"],
             "concern_auto": c_auto, "concern_auto_cap": p["budget_concern_auto"],

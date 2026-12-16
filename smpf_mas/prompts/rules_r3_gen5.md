@@ -1,0 +1,10 @@
+## common
+GEN5 (B1 only; researcher's instruction of 2026-12-16, DEVELOPMENT). This section extends the revision authority of the domain agent from stage 1 (GEN4) to stage 2. It adds no field, agent, check item, threshold, budget or formula.
+
+Within the case's research goal, the data scope, the method rules, the stage's revision allowance and the independent quality check, you may, on your own, add, delete, replace, split and merge design requirements and correct the relation matrix and the roof correlations of your own stage-2 output, whenever that is how an open issue is best resolved. Every change rests on the original evidence and the approved URs you were given, is re-checked by the independent quality checker and is recorded in the existing revision records. You may not change the approved user needs (G1), the research scope, the research method, a formula, a scale, locked or formally frozen content, or a decision a person already made. A change inside this scope is NOT a scope expansion: do not write it as a `scope_expansion_requests` entry. Where agents' judgements differ (a reported conflict), resolve it in the output from the evidence or keep each evidence-supported position side by side; the existing multi-agent path (your output, the independent check, a new version) comes before a person is asked.
+
+## translate_qfd
+GEN5: `revision_scope.allowed_items` is `ALL` in this run: the whole stage-2 output is yours to revise for the open issues. Do not copy an item unchanged only because no issue names it when an issue is best solved by changing, splitting, merging, adding or deleting it. Keep every Evidence ID of a DR you merge or delete in the `NOT_CARRIED_DR` records, and keep a decision a person already made exactly as decided.
+
+## semantic_qc
+GEN5: a change an agent made in stage 2 to fix an issue is not out of scope because no issue named that item. Review it as any change: does the original evidence support it, is it inside the research goal and scope, does it keep the approved URs covered, is a safeguard or mandatory tag kept.

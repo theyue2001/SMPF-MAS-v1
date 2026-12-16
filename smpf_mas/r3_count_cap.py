@@ -75,6 +75,15 @@ def exceeded_issue(stage: str, n: int, config: dict | None) -> dict | None:
                             f"at most {cap} valid, distinct needs yourself by evidence clarity, research relevance, "
                             "coverage and independence. Keep every other valid need as a candidate (`not_carried`) with "
                             "its full text, Evidence IDs and reason; do not merge different needs only to meet the cap")}
+    from . import r3_qfd_rule
+    if stage == "stage2" and r3_qfd_rule.enabled(config):  # engine 0.42.0 (QFD1): the agent selects; no forced merge
+        return {"code": CODE_EXCEEDED, "severity": "return", "subject": key, "evidence_ids": [],
+                "message": (f"{LABEL[which]} count is {n}; the cap shared by condition A and B1 is {cap} per case. Select "
+                            f"at most {cap} valid, distinct design requirements yourself by evidence support, "
+                            "reasonableness of the translation from the user needs, coverage and independence. Record "
+                            "every other valid DR as a `NOT_CARRIED_DR | title | Evidence IDs | reason` line in "
+                            "`uncertainties`; do not merge different design requirements only to meet the cap, and "
+                            "never select away a required safety requirement")}
     return {"code": CODE_EXCEEDED, "severity": "return", "subject": key, "evidence_ids": [],
             "message": (f"{LABEL[which]} count is {n}; the cap shared by condition A and B1 is {cap} per case. Reduce it "
                         "without losing a core need" + (" or a required safety assumption" if stage == "stage2" else "")
@@ -156,6 +165,21 @@ def packet_input(config: dict | None) -> dict | None:
     c = caps(config)
     if not c:
         return None
+    from . import r3_need_rule, r3_qfd_rule
+    if r3_qfd_rule.enabled(config):  # engine 0.42.0 (QFD1): stage-2 selection over the DR limit
+        out = _packet_input_base(c, config)
+        out["rule"] = out["rule"].replace(
+            "Stage 2: generate the FIRST version within the limit, merge only same-meaning DRs, and keep a required "
+            "safety requirement.",
+            "Stage 2: generate the FIRST version within the limit; when more valid, distinct DRs exist, select at most "
+            "the DR limit yourself by evidence support, reasonableness of the translation, coverage and independence, "
+            "and record every other valid DR as a `NOT_CARRIED_DR | title | Evidence IDs | reason` line in "
+            "`uncertainties`; never merge different DRs only to meet the limit, and keep a required safety requirement.")
+        return out
+    return _packet_input_base(c, config)
+
+
+def _packet_input_base(c: dict, config: dict | None) -> dict:
     from . import r3_need_rule
     if r3_need_rule.enabled(config):  # engine 0.41.0 (COV1)
         return dict(c, rule="HARD LIMIT shared by condition A and B1, counted by program over the active (not excluded) "

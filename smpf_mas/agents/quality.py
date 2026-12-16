@@ -1664,9 +1664,14 @@ class QualityChecker(Agent):
                                          "h_j / Min–Max active DR set differs from gate DR set"))
             if st == "ok" and set(calc["h"]) != set(calc["q"]):
                 issues.append(make_issue(g, "ACTIVE_SET_MISMATCH", "blocked", "qfd_calc", "h and Q sets differ"))
+        from .. import r3_qfd_rule  # engine 0.42.0 (QFD1, A and B1 alike): uncertainty / zero / negative / assumption records
+        qfd1_changed = r3_qfd_rule.apply(issues, env, self.ctx.config)
         summ = {"active_requirement_ids": active_ids, "excluded": sorted(excluded),
                 "calc_status": calc.get("status") if calc else None,
                 "importance": self._importance_summary(needs)}
+        if r3_qfd_rule.enabled(self.ctx.config):
+            summ["r3_qfd1"] = {"rule": r3_qfd_rule.RULE_ID, "recorded_not_asked": [list(x) for x in qfd1_changed],
+                               "not_carried_dr_records": len(r3_qfd_rule.not_carried(env))}
         if csi_impact is not None:
             summ["dr_change_impact"] = csi_impact
         if rules_r3.is_r3(self.ctx.config):

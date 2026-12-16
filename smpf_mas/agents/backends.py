@@ -344,6 +344,27 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "precedence where it differs; no field, check item, threshold, budget, formula, scale, weight, "
                          "ranking or permission to change the research scope changes.\n" + extra)
             label = f"{label}+gen4"
+    if qfd1_packet(rules_version):  # engine 0.42.0: QFD1 stage-2 rule, both conditions
+        extra = _rules_section(task, "rules_r3_qfd1.md")
+        if stage_task == "self_check":
+            own = re.search(r"^## self_check\n(.*?)(?=^## |\Z)", (PKG / "prompts" / "rules_r3_qfd1.md").read_text(
+                encoding="utf-8"), flags=re.S | re.M)
+            extra = "\n\n".join(x for x in (extra, own.group(1).strip() if own else "") if x)
+        if extra:
+            parts.append("# QFD1: stage-2 rule (researcher instruction 2026-12-16). It clarifies how roof uncertainty, "
+                         "zero ratings, negative effects, design assumptions and the DR limit are handled and takes "
+                         "precedence where it differs from the statements above; no formula, scale, weight, ranking, "
+                         "check item, threshold or mandatory safety / privacy / accessibility / regulatory control "
+                         "changes.\n" + extra)
+            label = f"{label}+qfd1"
+    if gen5_packet(rules_version):  # engine 0.42.0: B1-GEN5 revision authority of the domain agent in stage 2 (B1 prompts only)
+        extra = _rules_section(stage_task, "rules_r3_gen5.md")
+        if extra:
+            parts.append("# GEN5: revision authority of the domain agent in stage 2 (researcher instruction 2026-12-16). "
+                         "It extends what you may change in a revision (the revision scope rule above) and takes "
+                         "precedence where it differs; no field, check item, threshold, budget, formula, scale, weight, "
+                         "ranking or permission to change the approved user needs or the research scope changes.\n" + extra)
+            label = f"{label}+gen5"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -468,6 +489,16 @@ def cap1_packet(rules_version: str | None) -> bool:
 def cov1_packet(rules_version: str | None) -> bool:
     """Engine 0.41.0: a packet of a run with `r3_need_rule: "COV1"` (coverage check, no core judgement), both conditions."""
     return bool(rules_version) and "+COV1" in rules_version
+
+
+def qfd1_packet(rules_version: str | None) -> bool:
+    """Engine 0.42.0: a packet of a run with `r3_qfd_rule: "QFD1"` (stage-2 uncertainty / zero / assumption / DR-limit rule), both conditions."""
+    return bool(rules_version) and "+QFD1" in rules_version
+
+
+def gen5_packet(rules_version: str | None) -> bool:
+    """Engine 0.42.0: a packet of a run configured with `r3_b1_general_routing: "B1-GEN5"` (B1 only)."""
+    return bool(rules_version) and "+GEN5" in rules_version
 
 
 def gen4_packet(rules_version: str | None) -> bool:
