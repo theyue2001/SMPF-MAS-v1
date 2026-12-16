@@ -44,7 +44,8 @@ class PromptScope(unittest.TestCase):
             self.assertNotIn("GEN2", csi.packet_rules(c))
         for f in ROOT.glob("configs/*.json"):
             c = json.loads(f.read_text(encoding="utf-8"))
-            self.assertEqual("GEN2" in csi.packet_rules(c), c.get(g.CONFIG_KEY) == g.RULE_ID_2, f.name)
+            # 0.40.0: B1-GEN3 includes the GEN2 prompt section (same text; the tag names the section)
+            self.assertEqual("GEN2" in csi.packet_rules(c), c.get(g.CONFIG_KEY) in (g.RULE_ID_2, g.RULE_ID_3), f.name)
 
     def test_the_tag_adds_the_section_to_the_three_b1_agents_tasks_and_changes_nothing_else(self):
         base_rules, new_rules = csi.packet_rules(V3()), csi.packet_rules(cfg2())
@@ -267,8 +268,9 @@ class ManualSync(unittest.TestCase):
 
     def test_the_b1_package_template_carries_the_revised_text_and_the_shared_texts_are_untouched(self):
         tpl = ROOT / "configs" / "isolation" / "templates"
-        self.assertEqual((tpl / "B1" / "多代理系統操作規則.md").read_bytes(),
-                         (self.PROP / self.STATES[self.R3][2]).read_bytes())
+        gen3 = ROOT / "docs" / "r3_b1_gen3_proposed" / self.STATES[self.R3][2]  # 0.40.0: the template follows the newest text
+        self.assertIn((tpl / "B1" / "多代理系統操作規則.md").read_bytes(),
+                      ((self.PROP / self.STATES[self.R3][2]).read_bytes(), gen3.read_bytes()))
         self.assertEqual((tpl / "A" / "共同分析規則" / "01_兩組共同分析規則.md").read_bytes(),
                          (tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md").read_bytes())
         self.assertFalse(any("GEN2" in p.read_text(encoding="utf-8") for p in (tpl / "A").rglob("*.md")))
@@ -316,7 +318,7 @@ class PackageBuild(unittest.TestCase):
         self.assertEqual((root / "configs" / self.cfg_path.name).read_bytes(), self.cfg_path.read_bytes())
         self.assertEqual(json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))[g.CONFIG_KEY], g.RULE_ID_2)
         init = (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8")
-        self.assertIn('ENGINE_VERSION = "0.39.1"', init)
+        self.assertIn('ENGINE_VERSION = "0.40.0"', init)  # 0.40.0 (B1-GEN3) is the current engine; 0.39.1's changes remain
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN2").iterdir() if p.is_dir()), ["B_SMPF_MAS"])  # no A package
 
 

@@ -131,6 +131,10 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
     ext = gov.get("extension")
     total = run_total(st)
     b = r3_gov.budget(hist, p, ext, total)
+    from . import r3_b1_general
+    if r3_b1_general.level(run.ctx.config) >= 3:  # engine 0.40.0 (B1-GEN3 item 10): the window counts rounds without progress
+        b = dict(b, window_auto_raw=b["window_auto"],
+                 window_auto=r3_b1_general.window_without_progress(st, gate, hist, r3_gov.AUTO_ORIGINS))
     run_cap = min(p["budget_run"] + int((ext or {}).get("rounds") or 0), p["budget_run_max"])
     reasons = []
     trig = (hist[-1].get("triggers") if hist else None) or []

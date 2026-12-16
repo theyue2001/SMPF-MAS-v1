@@ -42,6 +42,34 @@ stops treating an agent's own uncertainty as a reason to ask a person by itself:
 A MAJOR issue is every open, non-info issue that is not itself general (items 1-5): evidence support, evidence
 fidelity, core / missing needs, safety / privacy / accessibility, count-cap loss, non-waivable and schema issues. Items
 1-5 are classified by code only; nothing is reclassified at run time to avoid a check.
+
+Engine 0.40.0 (rule B1-GEN3 = B1-GEN2 + the five items below; researcher's root-cause instruction of 2026-12-16,
+DEVELOPMENT, opt-in; config value `"B1-GEN3"`). The replay of the 0.39.1 G1 record (36 open items at a window stop with
+the budgets 2/6 and 2/10 unused) showed how GEN2's own conditions let one major issue pull unrelated items to a person.
+GEN3 changes how a relation is decided and where an evidence-support finding goes first; it adds no budget, round, check
+item, threshold, formula, role, gate or agent, and every non-waivable / core / safety / fidelity block stays:
+
+  6. RELATION IS STRUCTURAL. Two issues are related only through the items and evidence they name in their own structured
+     fields (subject, evidence ids, a conflict's `[kind] items | evidence | text` header) - never through ids that happen
+     to appear in free text. A core-undetermined or scope-expansion issue (R3_CORE_UNDETERMINED,
+     R3_SCOPE_EXPANSION_REQUEST) concerns one item: it holds back only the candidates / evidence flags that item cites
+     (its own evidence ids and the candidates merged into it), not every candidate and every evidence flag of the gate.
+     Count-cap blockers and R3_CORE_NEED_MISSING still hold back all of them (the record does not say which item).
+  7. EVIDENCE-SUPPORT FINDINGS GO TO THE DOMAIN AGENT FIRST (SEMANTIC_QC_EVIDENCE_DOES_NOT_SUPPORT, _UNSUPPORTED_NEED,
+     _RESEARCHER_INFERENCE_AS_USER_VOICE): returned with the QC's reason inside the existing budget; when that budget
+     stops the revision they stay what they were - a blocking `escalate` issue for a person. They are never carried
+     forward, never waived, never downgraded to a general finding.
+  8. A flag / conflict related to an issue that is being returned this round WAITS (stays open, not asked of a person);
+     one related to a major issue that is NOT being returned stays with a person; an unrelated one is judged by the QC
+     as in GEN2. A conflict is major only by its own kind (evidence_contradiction) or through a related evidence-fidelity
+     issue; a core / scope question on the same item does not turn a difference of users into a contradiction.
+  9. THE QC JUDGEMENT STANDS ACROSS AN IMPACT REVIEW. A completed impact-scope review whose base is a complete full review
+     of the same output (Q-3) counts as the QC's judgement of the current output (GEN2 required a full review of the
+     current version, which an impact review never is - so every flag was reopened from the second revision on).
+ 10. THE CONSECUTIVE-ROUND WINDOW COUNTS ROUNDS WITHOUT PROGRESS. A round that closed at least one issue the agents can act
+     on (return, evidence-support, general, non-waivable) restarts the window count. The window limit itself (2), the
+     concern / gate / run budgets (6 / 10), the state-entry cap, S1 / S2 / S3 and T03 are unchanged; a round that closes
+     nothing still counts, so a run that does not progress stops at the same window as before.
 """
 from __future__ import annotations
 
@@ -51,7 +79,8 @@ from .util import now_iso
 
 RULE_ID = "B1-GEN1"
 RULE_ID_2 = "B1-GEN2"  # engine 0.39.0: GEN1 + needs-review flags judged by the QC + reported conflicts via the agent path
-RULES = (RULE_ID, RULE_ID_2)
+RULE_ID_3 = "B1-GEN3"  # engine 0.40.0: GEN2 + structural relations, support findings revised first, QC judgement across an impact review, window by progress
+RULES = (RULE_ID, RULE_ID_2, RULE_ID_3)
 CONFIG_KEY = "r3_b1_general_routing"
 CARRIED = "carried_forward"
 GATES = ("G1", "G2")
@@ -72,9 +101,9 @@ BASIS_ZH = "B1-GEN1／GEN2：一般品質問題或代理旗標，由獨立品質
 
 
 def level(config: dict | None) -> int:
-    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, 2 = B1-GEN2."""
+    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, 2 = B1-GEN2, 3 = B1-GEN3."""
     v = (config or {}).get(CONFIG_KEY)
-    return 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
+    return 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
 
 
 def enabled(config: dict | None) -> bool:
@@ -183,9 +212,17 @@ def qc_judged(qc, gate: str, config: dict | None) -> bool:
     return rec.get("subject_ref") == ref and rec.get("status") == "completed" and bool(qc.qualifies_for_approval(rec))
 
 
+def _rule_of(lvl: int) -> str:
+    return RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
+
+
 def _prefix(issue: dict, how: str, lvl: int) -> str:
-    rule = RULE_ID_2 if lvl >= 2 else RULE_ID
+    rule = _rule_of(lvl)
     if how == "return":
+        if issue.get("code") in REVISE_FIRST:
+            return (f"[{rule}: an evidence-support finding goes to the domain agent first - re-compare the cited "
+                    "evidence, narrow the need to what it supports, or restructure it; if it is still unsupported after "
+                    "the revision it stays a blocking issue for a person]")
         if issue.get("code") == CONFLICT_CODE:
             return (f"[{rule}: a reported conflict goes through the agent path first - resolve it from the evidence, or "
                     "keep each evidence-supported position side by side in the output; do not drop either]")
@@ -204,7 +241,9 @@ def route(run, st: dict, gate: str, report: dict, qc) -> dict:
     from .schema import validate_named
     cfg = run.ctx.config
     lvl = level(cfg)
-    rule = RULE_ID_2 if lvl >= 2 else RULE_ID
+    if lvl >= 3:
+        return route3(run, st, gate, report, qc)
+    rule = _rule_of(lvl)
     issues = report["issues"]
     open_ = [i for i in issues if i["resolution"] == "open"]
     judged = qc_judged(qc, gate, cfg) if lvl >= 2 and not any(
@@ -272,6 +311,274 @@ def route(run, st: dict, gate: str, report: dict, qc) -> dict:
                       details={"rule": rule, "report_ref": f"gate/{gate}/report@v{v}", "decision_before": before,
                                "returned": [(i["code"], i["subject"]) for i in promoted],
                                "carried_forward": [(i["code"], i["subject"]) for i in carry + new_carry],
+                               "reopened_for_a_person": reopened,
+                               "stop_reasons": (info or {}).get("reasons"), "accepted_by_person": False})
+    return report
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# engine 0.40.0: B1-GEN3 (structural relations, evidence-support findings revised first, QC judgement across an impact
+# review, window counted by progress). Nothing below runs for a config whose value is not "B1-GEN3".
+# ---------------------------------------------------------------------------------------------------------------
+REVISE_FIRST = frozenset({"SEMANTIC_QC_EVIDENCE_DOES_NOT_SUPPORT", "SEMANTIC_QC_UNSUPPORTED_NEED",
+                          "SEMANTIC_QC_RESEARCHER_INFERENCE_AS_USER_VOICE"})
+SCOPED_BLOCKERS = frozenset({"R3_CORE_UNDETERMINED", "R3_SCOPE_EXPANSION_REQUEST"})  # one item, named in the subject
+GLOBAL_BLOCKERS = frozenset({"R3_COUNT_CAP_EXCEEDED", "R3_COUNT_CAP_ESSENTIAL_LOST", "R3_CORE_NEED_MISSING"})
+ITEM_DECISIONS = SCOPED_BLOCKERS | GLOBAL_BLOCKERS  # a decision about an item, not a statement about evidence fidelity
+_ITEM_RX = re.compile(r"\b(?:UR|DR|C)\d+\b|\bE\d{3,}\b")
+_HEADER_RX = re.compile(r"\s*\[\w+\]\s*(.*?)\s*\|\s*(.*?)\s*\|")
+BASIS_3 = ("B1-GEN3: relation decided on the structured items and evidence of each issue; an evidence-support finding is "
+           "revised by the domain agent first and stays a person's issue if the revision stops; the QC judgement of the "
+           "current output stands across an impact review; carried forward = recorded, never accepted by a person")
+
+
+def refs3(issue: dict) -> set:
+    """Items (UR / DR / candidate) and evidence ids an issue names in its OWN structured fields: its subject, its
+    evidence_ids and, for a reported conflict, the items and evidence of its header. Free text is never scanned."""
+    out = set(issue.get("evidence_ids") or [])
+    out.update(_ITEM_RX.findall(str(issue.get("subject") or "")))
+    if issue.get("code") == CONFLICT_CODE:
+        m = _HEADER_RX.match(str(issue.get("message") or ""))
+        if m:
+            out.update(_ITEM_RX.findall(m.group(1)))
+            out.update(_ITEM_RX.findall(m.group(2)))
+    return out
+
+
+def expansion(refs: set, needs: dict | None) -> set | None:
+    """`refs` plus what the items in it cite: a need's evidence ids, a candidate's evidence ids and the needs it was merged
+    into, the candidates merged into a need. None when the stage output is not available (then the caller must treat the
+    relation as unknown)."""
+    if not isinstance(needs, dict):
+        return None
+    out = set(refs)
+    cands = [c for c in needs.get("candidate_needs") or [] if isinstance(c, dict)]
+    for n in needs.get("needs") or []:
+        if isinstance(n, dict) and n.get("need_id") in refs:
+            out.update(n.get("evidence_ids") or [])
+            out.update(c.get("candidate_id") for c in cands if n.get("need_id") in (c.get("formal_need_ids") or []))
+    for c in cands:
+        if c.get("candidate_id") in refs:
+            out.update(c.get("evidence_ids") or [])
+            out.update(c.get("formal_need_ids") or [])
+    out.discard(None)
+    return out
+
+
+def _fidelity_major(i: dict) -> bool:
+    """An open, non-info issue that is neither general nor a decision about an item (evidence support / fidelity, safety,
+    privacy, accessibility, schema, non-waivable checks)."""
+    return (i.get("resolution") == "open" and i.get("severity") != "info" and not is_minor_code(i.get("code"))
+            and i.get("code") not in ITEM_DECISIONS)
+
+
+def _blocked_by_item_decision(issue: dict, open_: list, needs: dict | None) -> bool:
+    """True when an open count-cap blocker (all items) or a core / scope issue on the issue's own item is open."""
+    blockers = [i for i in open_ if i.get("resolution") == "open" and i.get("code") in ITEM_DECISIONS]
+    mine = refs3(issue)
+    for b in blockers:
+        if b["code"] in GLOBAL_BLOCKERS:
+            return True
+        theirs = expansion(refs3(b), needs)
+        if theirs is None or (mine | (expansion(mine, needs) or set())) & theirs:
+            return True  # the same item or evidence, or the relation cannot be decided from the record: a person
+    return False
+
+
+def classify3(issue: dict, open_: list, config: dict | None, gate: str, judged: bool, needs: dict | None,
+              pending: set) -> str | None:
+    """GEN3 class of one open issue: 'revise_first', 'revisable', 'direct', 'wait' or None (not routed: a person / the
+    existing path). `pending` = issue ids that are being returned to a domain agent in this round."""
+    if issue.get("resolution") != "open" or issue.get("severity") != "escalate" or not issue.get("waivable"):
+        return None
+    code = issue.get("code")
+    if code in REVISE_FIRST:
+        return "revise_first"
+    if code in GENERAL_REVISABLE:
+        return "revisable"
+    if code == OTHER_CODE:
+        from . import r3_v3
+        return "revisable" if r3_v3.is_v3(config) else None
+    if code == CAP_DIRECT:
+        if gate != "G1" or not _cap_on(config) or _blocked_by_item_decision(issue, open_, needs):
+            return None
+        return "direct"
+    if code != CONFLICT_CODE and not is_flag(code):
+        return None
+    if code == CONFLICT_CODE and conflict_kind(issue) == "evidence_contradiction":
+        return None  # the reporting agent's own signal of a major evidence contradiction
+    mine = refs3(issue)
+    related = [i for i in open_ if i is not issue and _fidelity_major(i) and mine & refs3(i)]
+    hard = []  # item decisions (core / scope / count cap) are never being returned: they hold the issue for a person
+    if is_flag(code):  # an agent flag also concerns the decision taken on its own item / evidence
+        for b in open_:
+            if b is issue or b.get("resolution") != "open" or b.get("code") not in ITEM_DECISIONS:
+                continue
+            if b["code"] in GLOBAL_BLOCKERS:
+                if code == FLAG_EVIDENCE:  # the record does not say which item: as in GEN2
+                    hard.append(b)
+                continue
+            theirs = expansion(refs3(b), needs)
+            if (theirs is None and (code == FLAG_EVIDENCE or mine & refs3(b))) or (theirs is not None and mine & theirs):
+                hard.append(b)
+    if hard or any(i.get("issue_id") not in pending for i in related):
+        return None  # a major issue that is not being revised stays with a person, together with this one
+    if related:
+        return "wait"  # the related issue is being returned now: judge this one after the revision
+    if code == CONFLICT_CODE:
+        return "revisable" if issue.get("subject") != "context_analyst" else ("direct" if judged else None)
+    return "direct" if judged else None
+
+
+def qc_judged3(qc, gate: str, config: dict | None) -> bool:
+    """The independent QC judged the CURRENT output: a completed full-scope review of it (GEN2), or a completed impact
+    review whose base is a complete full review of the same output (Q-3: items not re-reviewed are unchanged from that
+    base, the changed and affected ones were re-reviewed, the coverage is complete)."""
+    if qc_judged(qc, gate, config):
+        return True
+    key = qc.SEMANTIC_KEYS.get(gate)
+    if not key or not (config or {}).get("semantic_qc"):
+        return False
+    entry = qc.mem.get_entry(key)
+    rec = qc.mem.get(f"gate/{gate}/semantic_qc")
+    if entry is None or not rec:
+        return False
+    if rec.get("subject_ref") != qc._review_subject(gate, entry)[0] or rec.get("status") != "completed" \
+            or rec.get("scope") != "impact" or (rec.get("coverage") or {}).get("complete") is not True:
+        return False
+    base = ((rec.get("change_impact") or {}).get("base_ref"))
+    return bool(base) and any(r.get("subject_ref") == base and qc.qualifies_for_approval(r) for r in qc._qc_records(gate))
+
+
+def actionable_keys(issues: list) -> list:
+    """Open issues the agents can act on: returned, evidence-support, general and non-waivable ones (by code and severity
+    only; the agents' own flags, conflicts and candidates left out are labels, not progress)."""
+    out = set()
+    for i in issues:
+        if i.get("resolution") != "open" or i.get("severity") == "info":
+            continue
+        if i.get("severity") == "return" or i.get("code") in REVISE_FIRST or i.get("code") in GENERAL_REVISABLE \
+                or i.get("code") == OTHER_CODE or not i.get("waivable"):
+            out.add(f"{i['code']}|{i['subject']}")
+    return sorted(out)
+
+
+def window_without_progress(st: dict, gate: str, history: list, auto_origins: tuple) -> int:
+    """Consecutive automatic rounds at the end of the gate history that did not close an actionable issue (a round that did
+    restarts the count). Missing records count as no progress: never more lenient than the plain window."""
+    keys = (st.get("gov_progress") or {}).get(gate) or {}
+    entries = [h for h in history if h.get("origin") != "initial"]
+    n = 0
+    for h in reversed(entries):
+        if h.get("origin") not in auto_origins:
+            break
+        idx = history.index(h)
+        prev = history[idx - 1] if idx else None
+        cur_k, prev_k = keys.get(str(h.get("version"))), keys.get(str((prev or {}).get("version")))
+        if cur_k is not None and prev_k is not None and set(prev_k) - set(cur_k):
+            break  # this round closed something: the window restarts after it
+        n += 1
+    return n
+
+
+def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
+    """B1-GEN3 routing of a fresh G1 / G2 report (see the module docstring, items 6-10)."""
+    from . import r3_gov_flow
+    from .schema import validate_named
+    cfg = run.ctx.config
+    lvl = level(cfg)
+    rule = _rule_of(lvl)
+    issues = report["issues"]
+    open_ = [i for i in issues if i["resolution"] == "open"]
+    entry = qc.mem.get_entry("stage1/needs") if gate == "G1" else None
+    needs = (entry or {}).get("payload") if entry else None
+    judged = qc_judged3(qc, gate, cfg) and not any(i.get("code") == "SEMANTIC_QC_NOT_PERFORMED" for i in open_)
+    carried_state = st.setdefault("gov_carried", {}).setdefault(gate, {})
+    from . import r3_lifecycle
+    ver = (qc.mem.get_entry(r3_lifecycle.STAGE_KEYS[r3_gov_flow.STAGE_OF[gate]]) or {}).get("version")
+    if ver is not None:
+        st.setdefault("gov_progress", {}).setdefault(gate, {})[str(ver)] = actionable_keys(issues)
+
+    def classify(pending: set) -> dict:
+        return {i["issue_id"]: classify3(i, open_, cfg, gate, judged or i["issue_id"] in carried_state, needs, pending)
+                for i in open_}
+
+    ret_sev = [i for i in open_ if i["severity"] == "return"]
+    first = classify(set())  # code-based classes do not depend on `pending`
+    code_ret = [i for i in open_ if first[i["issue_id"]] in ("revise_first", "revisable")]
+    pend_try = {i["issue_id"] for i in ret_sev + code_ret}
+    kinds = classify(pend_try)
+    cand_ret = ret_sev + [i for i in open_ if kinds[i["issue_id"]] in ("revise_first", "revisable")]
+    ok, info = (False, None)
+    if cand_ret:
+        ok, info = r3_gov_flow.auto_return(run, st, gate, report, cand_ret)
+    if not ok:  # the revision stops here: nothing is being returned any more, relations are judged as they stand
+        kinds = classify(set())
+    reopened = sorted(iid for iid, k in kinds.items() if not k and iid in carried_state)
+    for iid in reopened:
+        carried_state.pop(iid)
+    sticky = [i for i in open_ if kinds[i["issue_id"]] and i["issue_id"] in carried_state]
+    fresh = [i for i in open_ if kinds[i["issue_id"]] and i["issue_id"] not in carried_state]
+    promoted, carry_new, waiting, held = [], [], [], []
+    for i in fresh:
+        k = kinds[i["issue_id"]]
+        if k == "wait":
+            waiting.append(i)
+        elif k in ("revise_first", "revisable"):
+            if ok:
+                promoted.append(i)
+            elif k == "revisable":
+                carry_new.append(i)
+            else:
+                held.append(i)  # an evidence-support finding the revision did not settle: stays a person's issue
+        else:
+            carry_new.append(i)
+    for i in promoted:
+        i["severity"] = "return"
+        i["message"] = f"{_prefix(i, 'return', lvl)} {i['message']}"
+    why = {}
+    for i in carry_new:
+        k = kinds[i["issue_id"]]
+        why[i["issue_id"]] = ("budget stop" if k == "revisable" else
+                              "judged by the independent QC, no related major issue" if is_flag(i["code"])
+                              or i["code"] == CONFLICT_CODE else "count cap")
+        carried_state[i["issue_id"]] = {"code": i["code"], "subject": i["subject"], "at": now_iso(),
+                                        "attempt": report.get("attempt"), "basis": BASIS_3, "reason": why[i["issue_id"]],
+                                        "rule": rule}
+    for i in sticky + carry_new:
+        i["resolution"] = CARRIED
+        if not i["message"].startswith("[B1-GEN"):
+            i["message"] = f"{_prefix(i, 'carry', lvl)} {i['message']}"
+    if not (promoted or sticky or carry_new or waiting or held or reopened):
+        return report
+    before = report["decision"]
+    report["decision"] = decision_of(issues)
+    summ = dict(report.get("summary") or {})
+    summ["r3_b1_general_routing"] = {
+        "rule": rule, "basis": BASIS_3, "basis_zh": BASIS_ZH,
+        "returned": sorted(i["issue_id"] for i in promoted),
+        "carried_forward": sorted(i["issue_id"] for i in sticky + carry_new),
+        "carried_reasons": {iid: carried_state[iid].get("reason") for iid in sorted(carried_state)
+                            if iid in {i["issue_id"] for i in sticky + carry_new}},
+        "waiting_for_related_revision": sorted(i["issue_id"] for i in waiting),
+        "support_findings_held_for_a_person": sorted(i["issue_id"] for i in held),
+        "reopened_for_a_person": reopened,
+        "semantic_qc_judged_current_output": judged,
+        "decision_before": before, "decision_after": report["decision"],
+        "budget": (info or {}).get("budget"), "stop_reasons": (info or {}).get("reasons"),
+        "accepted_by_person": False}
+    report["summary"] = summ
+    errs = validate_named("gate_report", report)
+    if errs:
+        raise ValueError(f"gate report invalid after {rule}: {errs}")
+    v = qc.mem.put(f"gate/{gate}/report", report)
+    run.ctx.log.event("r3_b1_general_carry" if (sticky or carry_new) else "r3_b1_general_return", gate_id=gate,
+                      agent_id="coordinator", status=report["decision"],
+                      details={"rule": rule, "report_ref": f"gate/{gate}/report@v{v}", "decision_before": before,
+                               "returned": [(i["code"], i["subject"]) for i in promoted],
+                               "carried_forward": [(i["code"], i["subject"]) for i in sticky + carry_new],
+                               "waiting": [(i["code"], i["subject"]) for i in waiting],
+                               "held_for_a_person": [(i["code"], i["subject"]) for i in held],
                                "reopened_for_a_person": reopened,
                                "stop_reasons": (info or {}).get("reasons"), "accepted_by_person": False})
     return report

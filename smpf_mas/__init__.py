@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.39.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.40.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -463,6 +463,16 @@ ENGINE_VERSION = "0.39.1"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # a comparable object, matter, time and conditions that cannot both hold). Prompt text only: no
                           # field, check item, threshold, budget, formula or routing code changed; every other config keeps
                           # its packets byte for byte.
+                          # 0.40.0 (researcher's root-cause instruction of 2026-12-16, DEVELOPMENT, opt-in
+                          # `r3_b1_general_routing: "B1-GEN3"` = GEN2 + five items; replay of the recorded 0.39.1 G1 gate):
+                          # a relation between two issues is decided on their own structured items and evidence (a core /
+                          # scope question holds back only what its item cites; count-cap blockers still hold back all);
+                          # an evidence-support finding goes to the domain agent first and stays a person's blocking issue
+                          # when the existing budget stops the revision; a flag / conflict related to an issue being
+                          # revised waits for that revision; the QC judgement stands across an impact review whose base is
+                          # a complete full review; the consecutive-round window (limit 2) restarts after a round that
+                          # closed an actionable issue. No budget, cap, check item, threshold, formula, role, gate, agent
+                          # or prompt changed; a config without the value behaves as 0.39.1.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"
