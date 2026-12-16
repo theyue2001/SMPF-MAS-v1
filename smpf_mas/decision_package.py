@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 
-from . import authority, issue_groups, r3_b1_general
+from . import authority, dr_review, issue_groups, r3_b1_general
 
 PACKAGE_VERSION = "decision_package.v1"
 OPTION_IDS = ("keep_and_record", "revise", "researcher_only")
@@ -240,10 +240,19 @@ def build_package(report: dict, qc_records: list[dict] | None, prior_decisions: 
                 groups[-1]["brief"] = _brief(groups[-1], members, report, qc_records, level)
 
     l3 = [m for g in groups if g["level"] == "L3" for m in g["members"]]
+    # engine 0.42.1: an index of the same members by owner DR (reading aid for the central DR review; adds no decision,
+    # changes no group, and every issue still appears once, in its group, with its own options)
+    dr_index: dict = {}
+    for g in groups:
+        for m in g["members"]:
+            owner, _ = dr_review.owner_of(m)
+            dr_index.setdefault(owner or "-", []).append({"issue_id": m["issue_id"], "group_id": g["group_id"],
+                                                          "level": g["level"]})
     return {
         "package_version": PACKAGE_VERSION, "authority_table_version": table["version"],
         "gate": gate, "attempt": report.get("attempt"), "report_decision": report.get("decision"),
         "groups": groups,
+        "dr_index": {k: dr_index[k] for k in sorted(dr_index)},
         "excluded": excluded,
         "l3_observations": _l3_observations(l3),
         "qc_context": [{"review_run": r.get("review_run"), "scope": r.get("scope"), "status": r.get("status"),

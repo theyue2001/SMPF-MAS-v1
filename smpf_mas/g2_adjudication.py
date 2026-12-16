@@ -223,6 +223,10 @@ def render_report(run, request: dict) -> tuple[str, dict]:
     from . import issue_groups
     glines, groups_json = issue_groups.render_groups(v, request, env, heading="##")
     L += [glines[0].replace("## ", "## 1A. ", 1)] + glines[1:]
+    # ---- engine 0.42.1: the same open issues, one card per DR with its mandatory-review rows (presentation only)
+    from . import dr_review
+    dlines, dcentral = dr_review.render_for_view(v, request, env, run.ctx.config, heading="##")
+    L += [dlines[0].replace("## ", "## 1B. ", 1)] + dlines[1:]
     # ---- UR / k_i
     L += ["## 2. UR 與重要度 k_i", "",
           "「匯入重要度紀錄」是以需求線索（CL）登錄的分數，與 UR 的對映規則未定。"
@@ -383,6 +387,7 @@ def render_report(run, request: dict) -> tuple[str, dict]:
             "conflicts": [{"issue_id": c["issue_id"], "decision": None, "rationale": ""} for c in groups["conflict"]],
             "other_issues": [{"issue_id": i["issue_id"], "decision": None, "rationale": ""} for i in groups["other"]]},
         "item_groups": groups_json,
+        "dr_central": dr_review.worksheet_summary(dcentral),
         "allowed_decisions": request["allowed_decisions"]}
     return "\n".join(L), template
 

@@ -493,7 +493,8 @@ class ManualSync(unittest.TestCase):
             old, new = _sha(self.PREV / name), _sha(self.PROP / name)
             self.assertIn(old, script)
             self.assertIn(new, script)
-            self.assertIn(_sha(ROOT / rel), (old, new), f"{rel} is in no recorded state")
+            latest = ROOT / "docs" / "r3_dr_review_0421_proposed" / name  # 0.42.1 supersedes the 0.42.0 apply step
+            self.assertIn(_sha(ROOT / rel), (old, new, _sha(latest)), f"{rel} is in no recorded state")
         self.assertIn("dev/g2-budget-0420-20261216", script)
 
     def test_the_common_text_is_for_a_and_b1_alike_and_the_b1_text_adds_only(self):
@@ -519,7 +520,8 @@ class ManualSync(unittest.TestCase):
         a = tpl / "A" / "共同分析規則" / "01_兩組共同分析規則.md"
         b = tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md"
         self.assertEqual(a.read_bytes(), b.read_bytes())
-        self.assertIn(_sha(a), (_sha(self.PREV / "兩組共同分析規則_R3.md"), _sha(self.PROP / "兩組共同分析規則_R3.md")))
+        self.assertIn(_sha(a), (_sha(self.PREV / "兩組共同分析規則_R3.md"), _sha(self.PROP / "兩組共同分析規則_R3.md"),
+                                _sha(ROOT / "docs" / "r3_dr_review_0421_proposed" / "兩組共同分析規則_R3.md")))
         for p in (tpl / "A").rglob("*.md"):
             t = p.read_text(encoding="utf-8")
             for term in ("GEN4", "GEN5", "BUD1"):
@@ -527,7 +529,7 @@ class ManualSync(unittest.TestCase):
 
     def test_the_build_script_pins_the_new_config_the_engine_and_never_builds_an_a_package(self):
         text = (ROOT / "docs" / "b1_gen5_prep_20261216" / "build_b1_gen5_package.sh").read_text(encoding="utf-8")
-        for must in ("ISO-DEV3-AC-B1-20261216G", "r3_dev_b1_ac_gen5_20261216.json", "EXPECT_ENGINE=0.42.0", "--conditions B1",
+        for must in ("ISO-DEV3-AC-B1-20261216G", "r3_dev_b1_ac_gen5_20261216.json", "EXPECT_ENGINE=0.42.1", "--conditions B1",
                      "B1-GEN5", "BUD1", "QFD1", "an A package was built", "no run started", "dev/g2-budget-0420-20261216"):
             self.assertIn(must, text)
 

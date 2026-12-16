@@ -420,9 +420,12 @@ class ManualSync(unittest.TestCase):
             self.assertIn(old, script)
             self.assertIn(new, script)
             later = {"02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md": "1618acbeee940b5f8d2ac971e6a3bf06182dc361db2c6a37f1d468db8621927f",  # 0.42.0: QFD1+GEN5+BUD1 manuals
-                     "05_Workflow_and_Stage_Gates/02_人工介入與狀態回復.md": "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5",
+                     "05_Workflow_and_Stage_Gates/02_人工介入與狀態回復.md": "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5",  # (0.42.1 states below)
                      "02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md": "15dd47351550829c72ffef7be02458c8a12033fa940f178494c7e664ef6e93e7"}[rel]
-            self.assertIn(_sha(ROOT / rel), (old, new, later), f"{rel} is in no recorded state")
+            latest = {"02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md": "f0683e11441e83d4dcf79c8816d58652d422fc8b15a43dd85aa1bf80d9862c33",  # 0.42.1: + central DR review presentation
+                      "05_Workflow_and_Stage_Gates/02_人工介入與狀態回復.md": "8961fc38bd48ad38b32693ab34b693705cfbd652c387ef6e79010f2c08db01fe",
+                      "02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md": later}[rel]
+            self.assertIn(_sha(ROOT / rel), (old, new, later, latest), f"{rel} is in no recorded state")
 
     def test_the_prepared_texts_state_the_rule_without_adding_anything_to_a_unrelated_part(self):
         common = (self.PROP / "兩組共同分析規則_R3.md").read_text(encoding="utf-8")
@@ -488,7 +491,7 @@ class PackageBuild(unittest.TestCase):
             self.assertEqual((root / rel).read_bytes(), (ROOT / rel).read_bytes(), rel)
         c = json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))
         self.assertEqual((c[g.CONFIG_KEY], c[r3_need_rule.CONFIG_KEY]), ("B1-GEN4", "COV1"))
-        self.assertIn('ENGINE_VERSION = "0.42.0"', (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8"))
+        self.assertIn('ENGINE_VERSION = "0.42.1"', (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8"))
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN4").iterdir() if p.is_dir()), ["B_SMPF_MAS"])
 
 

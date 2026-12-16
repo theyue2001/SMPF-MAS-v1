@@ -644,6 +644,37 @@ def cmd_issue_groups(args):
     return 0
 
 
+def cmd_dr_review(args):
+    """Read-only (engine 0.42.1): the open issues of every open request as one card per DR, with the mandatory-review
+    rows copied from the run's own records. Presentation only: no decision, waiver or record is written to the run."""
+    from . import dr_review
+    run = MASRun.open(args.run_dir)
+    try:
+        v = run.ctx.memory.view("human")
+        rendered = []
+        for r in run.requests():
+            lines, central = dr_review.render_for_view(v, r, None, run.ctx.config, heading="##")
+            head = [f"# {r['gate_id']} 以 DR 為單位的集中審查 — {run.ctx.case_id}", "",
+                    f"- 請求：`{r['request_id']}`（{r.get('kind')}，第 {r.get('gate_attempt')} 次檢核）；"
+                    f"可用裁決：{'、'.join(f'`{d}`' for d in r.get('allowed_decisions') or [])}",
+                    "- 唯讀：不提議、不豁免、不核准任何項目，也不改任何強制覆核紀錄。", ""]
+            rendered.append((r, "\n".join(head + lines) + "\n", dr_review.worksheet_summary(central)))
+    finally:
+        run.close()
+    out = Path(args.out) if args.out else Path(args.run_dir) / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for req, md, js in rendered:
+        stem = f"{req['gate_id']}_dr_review_{req['request_id']}"
+        (out / f"{stem}.md").write_text(md, encoding="utf-8")
+        (out / f"{stem}.json").write_text(json.dumps(js, ensure_ascii=False, indent=2), encoding="utf-8")
+        written.append({"request_id": req["request_id"], "dr_cards": len(js["dr_cards"]),
+                        "every_open_issue_once": js["invariants"]["every_open_issue_once"],
+                        "report": str(out / f"{stem}.md")})
+    _print(written)
+    return 0
+
+
 def cmd_claim_run(args):
     from . import control, runguard
     if control.enabled(args.run_dir):  # 0.13.0: the control-plane lease replaces the opt-in run_owner.json
@@ -1305,6 +1336,10 @@ def build_parser():
     ig.add_argument("run_dir")
     ig.add_argument("--out", help="output directory (default <run_dir>/reports)")
     ig.set_defaults(fn=cmd_issue_groups)
+    dv = sub.add_parser("dr-review", help="open issues as one card per DR with its mandatory-review rows (read-only)")
+    dv.add_argument("run_dir")
+    dv.add_argument("--out", help="output directory (default <run_dir>/reports)")
+    dv.set_defaults(fn=cmd_dr_review)
     qx = sub.add_parser("qc-consistency", help="QC consistency + first-pass detection; sqlite read-only, "
                                                "adds no access rows (safe on a live run)")
     qx.add_argument("run_dir")

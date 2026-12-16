@@ -258,10 +258,12 @@ class ManualSync(unittest.TestCase):
             got = _sha(ROOT / rel)
             later = {self.R3: ("62fe610da061b734b033dd9ec79ba2eadb1e8daadee43031f39414ca31fd34a2",   # B1-GEN3 (0.40.0)
                                "465e42940349e6146f8e1b197dfbc887e7c00cd4082f7313373b5bef020c469d",  # COV1+GEN4 (0.41.0)
-                               "1618acbeee940b5f8d2ac971e6a3bf06182dc361db2c6a37f1d468db8621927f"),  # QFD1+GEN5+BUD1 (0.42.0)
+                               "1618acbeee940b5f8d2ac971e6a3bf06182dc361db2c6a37f1d468db8621927f",  # QFD1+GEN5+BUD1 (0.42.0)
+                               "f0683e11441e83d4dcf79c8816d58652d422fc8b15a43dd85aa1bf80d9862c33"),  # + central DR review (0.42.1)
                      self.HI: ("a1dbf170b5aeb4b89773509a2e1e277d1ae9e2f75b0f20376228562484e1588c",
                                "bba6568f2ede6379a4acb27a0b04b484d968c46808a9ecf4e56062aa15ef4020",
-                               "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5")}[rel]
+                               "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5",
+                               "8961fc38bd48ad38b32693ab34b693705cfbd652c387ef6e79010f2c08db01fe")}[rel]
             self.assertIn(got, (old, new) + later, f"{rel} is in no recorded state ({got})")
         prepared = (self.PROP / self.STATES[self.R3][2]).read_text(encoding="utf-8")
         block = re.search(r"B1 條件式人類介入（B1-GEN2.*?(?=B1 補充記憶查詢保持啟用)", prepared, flags=re.S).group(0)
@@ -278,7 +280,8 @@ class ManualSync(unittest.TestCase):
         self.assertIn((tpl / "B1" / "多代理系統操作規則.md").read_bytes(),
                       ((self.PROP / self.STATES[self.R3][2]).read_bytes(), gen3.read_bytes(),
                        (ROOT / "docs" / "r3_cov1_gen4_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.41.0: COV1+GEN4 text
-                       (ROOT / "docs" / "r3_qfd1_bud1_proposed" / self.STATES[self.R3][2]).read_bytes()))  # 0.42.0
+                       (ROOT / "docs" / "r3_qfd1_bud1_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.42.0
+                       (ROOT / "docs" / "r3_dr_review_0421_proposed" / self.STATES[self.R3][2]).read_bytes()))  # 0.42.1
         self.assertEqual((tpl / "A" / "共同分析規則" / "01_兩組共同分析規則.md").read_bytes(),
                          (tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md").read_bytes())
         self.assertFalse(any("GEN2" in p.read_text(encoding="utf-8") for p in (tpl / "A").rglob("*.md")))
@@ -326,7 +329,7 @@ class PackageBuild(unittest.TestCase):
         self.assertEqual((root / "configs" / self.cfg_path.name).read_bytes(), self.cfg_path.read_bytes())
         self.assertEqual(json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))[g.CONFIG_KEY], g.RULE_ID_2)
         init = (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8")
-        self.assertIn('ENGINE_VERSION = "0.42.0"', init)  # 0.42.0 (QFD1 + GEN5 + BUD1) is the current engine; earlier changes remain
+        self.assertIn('ENGINE_VERSION = "0.42.1"', init)  # 0.42.1 (central DR review presentation; 0.42.0 QFD1 + GEN5 + BUD1) is the current engine; earlier changes remain
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN2").iterdir() if p.is_dir()), ["B_SMPF_MAS"])  # no A package
 
 

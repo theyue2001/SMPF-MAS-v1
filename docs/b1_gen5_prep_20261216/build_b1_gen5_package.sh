@@ -1,5 +1,5 @@
 #!/bin/bash
-# B1 GEN5 + QFD1 + BUD1 development package (engine 0.42.0) - THE RESEARCHER RUNS THIS IN THEIR OWN TERMINAL.
+# B1 GEN5 + QFD1 + BUD1 + central DR review development package (engine 0.42.1) - THE RESEARCHER RUNS THIS IN THEIR OWN TERMINAL.
 # Why a script for the researcher: building a package copies the real case bundle, and Claude Code's evidence-read
 # guard (INC-20261204-01) refuses any command that names the protected bundle path. Nothing is run by Claude Code.
 # It builds ONE new B1 package next to the old one (the old packages and their runs stay as they
@@ -12,7 +12,7 @@ PY=/opt/miniconda3/bin/python3
 BUILD_ID=ISO-DEV3-AC-B1-20261216G
 CONFIG=configs/r3_dev_b1_ac_gen5_20261216.json
 APPROVAL=APR-DEV-AC-20261215-02
-EXPECT_ENGINE=0.42.0
+EXPECT_ENGINE=0.42.1
 LIVE_MANUAL="02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md"
 TEMPLATE="configs/isolation/templates/B1/多代理系統操作規則.md"
 LIVE_COMMON="02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md"
@@ -23,7 +23,7 @@ cd "$REPO" || fail "repository not found"
 test "$(git rev-parse --abbrev-ref HEAD)" = "dev/g2-budget-0420-20261216" || fail "wrong branch"
 test -z "$(git status --porcelain)" || fail "working tree is not clean: commit first so BUILD_RECORD names the exact code"
 test ! -e "$HOME/SMPF_R3_ISOLATION_DEV/$BUILD_ID" || fail "$BUILD_ID already exists - it is never overwritten"
-cmp -s "$LIVE_MANUAL" "$TEMPLATE" || fail "the live B1 manual and the package template differ: apply the manual update (docs/r3_qfd1_bud1_proposed/apply_qfd1_bud1_manual.sh) and commit it first"
+cmp -s "$LIVE_MANUAL" "$TEMPLATE" || fail "the live B1 manual and the package template differ: apply the manual update (docs/r3_dr_review_0421_proposed/apply_dr_review_manual.sh) and commit it first"
 cmp -s "$LIVE_COMMON" "$TPL_COMMON_B" || fail "the live common rules and the B1 package template differ: apply the manual update first"
 cmp -s "$TPL_COMMON_A" "$TPL_COMMON_B" || fail "the A and B1 common-rule templates differ"
 ENGINE="$($PY -c 'import smpf_mas;print(smpf_mas.ENGINE_VERSION)')" || fail "engine does not import"
@@ -63,7 +63,7 @@ cfg = os.environ["CONFIG"]
 assert sha(pkg / cfg) == sha(repo / cfg), "package config differs from the repository config"
 _c = json.load(open(pkg / cfg, encoding="utf-8"))
 assert _c["r3_b1_general_routing"] == "B1-GEN5" and _c["r3_need_rule"] == "COV1" and _c["r3_qfd_rule"] == "QFD1" and _c["r3_stage_budget"] == "BUD1"
-for rel in ("smpf_mas/prompts/rules_r3_gen2.md", "smpf_mas/prompts/rules_r3_cov1.md", "smpf_mas/prompts/rules_r3_gen4.md", "smpf_mas/prompts/rules_r3_qfd1.md", "smpf_mas/prompts/rules_r3_gen5.md", "smpf_mas/r3_need_rule.py", "smpf_mas/r3_qfd_rule.py", "smpf_mas/r3_stage_budget.py", "smpf_mas/workflow.py", "smpf_mas/r3_gov.py", "smpf_mas/r3_b1_general.py", "smpf_mas/r3_audit.py", "smpf_mas/r3_count_cap.py", "smpf_mas/agents/backends.py", "smpf_mas/agents/quality.py", "smpf_mas/agents/domain.py", "smpf_mas/r3_gov_flow.py", "smpf_mas/r3_lifecycle.py", "smpf_mas/__init__.py"):
+for rel in ("smpf_mas/prompts/rules_r3_gen2.md", "smpf_mas/prompts/rules_r3_cov1.md", "smpf_mas/prompts/rules_r3_gen4.md", "smpf_mas/prompts/rules_r3_qfd1.md", "smpf_mas/prompts/rules_r3_gen5.md", "smpf_mas/r3_need_rule.py", "smpf_mas/r3_qfd_rule.py", "smpf_mas/r3_stage_budget.py", "smpf_mas/dr_review.py", "smpf_mas/g2_adjudication.py", "smpf_mas/decision_package.py", "smpf_mas/cli.py", "smpf_mas/workflow.py", "smpf_mas/r3_gov.py", "smpf_mas/r3_b1_general.py", "smpf_mas/r3_audit.py", "smpf_mas/r3_count_cap.py", "smpf_mas/agents/backends.py", "smpf_mas/agents/quality.py", "smpf_mas/agents/domain.py", "smpf_mas/r3_gov_flow.py", "smpf_mas/r3_lifecycle.py", "smpf_mas/__init__.py"):
     assert sha(pkg / rel) == sha(repo / rel), rel
 assert sha(pkg / "多代理系統操作規則.md") == sha(repo / "configs/isolation/templates/B1/多代理系統操作規則.md"), "manual"
 assert sha(pkg / "共同分析規則/01_兩組共同分析規則.md") == sha(repo / "configs/isolation/templates/B1/共同分析規則/01_兩組共同分析規則.md"), "common rules"
