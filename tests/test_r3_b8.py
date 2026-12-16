@@ -29,6 +29,9 @@ def sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+CLAUDE_MD_8DEAC22_SHA = "d8e866afda125824992e9a40ad25efacd90cf3eefa40034b82ec4b8938004e72"
+
+
 class Pins(unittest.TestCase):
     def test_pins_are_intact_and_cover_every_runtime_read_the_manual_revises(self):
         pins = read_json(util.PKG / "spec_pins" / "PINS.json")
@@ -210,8 +213,17 @@ class ApplyScript(unittest.TestCase):
             self.assertIn(keep, md)
         for gone in ("由設計團隊選擇最終方法", "補充性記憶查詢消融", "正式四案"):
             self.assertNotIn(gone, md)
-        cur = (ROOT / "CLAUDE.md").read_bytes()  # before the person applies it: the version the proposal replaces
-        self.assertTrue(sha(cur) == _load_apply().EXPECTED_CLAUDE_SHA or cur == md.encode("utf-8"))
+        cur = (ROOT / "CLAUDE.md").read_bytes()
+        # The states CLAUDE.md legitimately had, in order (history kept; engine 0.39.1 pin repair, researcher instruction
+        # of 2026-12-16): the version the proposal replaces, the proposal as applied (02da3f8), and the researcher's
+        # later manual alignment to engine 0.37.0 (8deac22), which changed only the first heading line.
+        states = {_load_apply().EXPECTED_CLAUDE_SHA: "before the B8 apply (v0.10 + 2026-11-24 development section)",
+                  sha(md.encode("utf-8")): "B8 proposal as applied (02da3f8)",
+                  CLAUDE_MD_8DEAC22_SHA: "manuals aligned to engine 0.37.0 (8deac22): first heading line only"}
+        self.assertIn(sha(cur), states, "CLAUDE.md is in none of its recorded states: record the new state with its commit")
+        if sha(cur) == CLAUDE_MD_8DEAC22_SHA:  # the later state must differ from the proposal in the first line only
+            self.assertEqual(cur.decode("utf-8").splitlines()[1:], md.splitlines()[1:])
+            self.assertIn("R3 rule set frozen 2026-12-09", cur.decode("utf-8").splitlines()[0])
 
 
 class Wording(unittest.TestCase):

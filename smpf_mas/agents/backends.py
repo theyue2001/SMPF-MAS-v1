@@ -316,6 +316,13 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "URs / about 20 DRs are only planning targets and never a limit; no formula, scale, weight, "
                          "ranking, check item or threshold changes.\n" + extra)
             label = f"{label}+cap1"
+    if gen2_packet(rules_version):  # engine 0.39.1: B1-GEN2 terms of an evidence contradiction (B1 prompts only)
+        extra = _rules_section(stage_task, "rules_r3_gen2.md")  # the stage task itself: A's self_check never maps onto the QC section
+        if extra:
+            parts.append("# GEN2: terms of an evidence contradiction (researcher instruction 2026-12-16). They clarify "
+                         "the existing `conflicts` rule above and take precedence where they differ; no field, check "
+                         "item, threshold, budget, formula, scale, weight, ranking or permission changes.\n" + extra)
+            label = f"{label}+gen2"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -435,6 +442,11 @@ def ind1_packet(rules_version: str | None) -> bool:
 def cap1_packet(rules_version: str | None) -> bool:
     """Engine 0.35.0: a packet of a run with the shared `count_cap` (hard UR / DR limit at generation), both conditions."""
     return bool(rules_version) and "+CAP1" in rules_version
+
+
+def gen2_packet(rules_version: str | None) -> bool:
+    """Engine 0.39.1: a packet of a run configured with `r3_b1_general_routing: "B1-GEN2"` (B1 only; A's packets never carry it)."""
+    return bool(rules_version) and "+GEN2" in rules_version
 
 
 def rlog1_packet(rules_version: str | None) -> bool:

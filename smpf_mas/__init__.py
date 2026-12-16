@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.39.0"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
+ENGINE_VERSION = "0.39.1"  # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
                           # 0.3.1 prompt v3: UR = user need (WHAT), DR only in Stage 2 (SOP 01/02);
                           # semantic-QC code SOLUTION_AS_NEED
@@ -455,6 +455,14 @@ ENGINE_VERSION = "0.39.0"  # 0.3.0 acceptance fixes: approval supersession, stru
                           # is open on the same item. The human decision package (presentation only) gains a per-group
                           # brief: items, evidence, reasons, what the agents already did and a non-binding suggested
                           # path, never pre-selected. No budget, round, check item, threshold, formula, role or gate added.
+                          # 0.39.1 (researcher's supplement of 2026-12-16, DEVELOPMENT, B1-GEN2 configs only): the packets of
+                          # a B1-GEN2 config carry the rule tag +GEN2 (prompts/rules_r3_gen2.md) for the context analyst,
+                          # the need structurer and the quality checker: the terms of an "evidence contradiction" (a
+                          # difference of users, of situations, an apparent contradiction the evidence resolves, a
+                          # difference of readings and missing support are NOT one; a real one is a pair of statements about
+                          # a comparable object, matter, time and conditions that cannot both hold). Prompt text only: no
+                          # field, check item, threshold, budget, formula or routing code changed; every other config keeps
+                          # its packets byte for byte.
 SPEC_PACKAGE_VERSION = "v0.10"
 FORMULA_VERSION = "0.7"  # prioritization_output.schema.json const
 METHOD_VERSION = "SMPF-MAS spec v0.10 / formula 0.7"

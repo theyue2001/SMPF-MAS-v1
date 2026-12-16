@@ -82,6 +82,12 @@ def enabled(config: dict | None) -> bool:
     return level(config) > 0 and r3_gov.is_v1(config)
 
 
+def enabled_tag(config: dict | None) -> bool:
+    """Engine 0.39.1: only a B1-GEN2 config gives its packets the rule tag `+GEN2` (agent rule section
+    prompts/rules_r3_gen2.md, the terms of an evidence contradiction); every other config keeps its packets byte for byte."""
+    return enabled(config) and level(config) >= 2
+
+
 def is_flag(code: str | None) -> bool:
     return bool(code) and (code.endswith("_NEEDS_REVIEW") or code == FLAG_EVIDENCE)
 
