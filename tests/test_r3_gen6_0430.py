@@ -617,7 +617,7 @@ class PackageBuild(unittest.TestCase):
     def test_the_package_verifies_and_carries_keys_prompts_and_the_engine(self):
         root = self.tmp / "pk" / "ISO-UT-GEN6" / "B_SMPF_MAS"
         self.assertTrue(self.iso.verify_package(root)["ok"])
-        self.assertEqual(self.rec["engine_version"], "0.44.0")
+        self.assertEqual(self.rec["engine_version"], "0.44.1")
         for rel in ("smpf_mas/prompts/rules_r3_gen6.md", "smpf_mas/prompts/rules_r3_rlog1.md", "smpf_mas/prompts/rules_r3_cov1.md",
                     "smpf_mas/r3_b1_general.py", "smpf_mas/r3_revlog.py", "smpf_mas/r3_v2.py", "smpf_mas/rules_v0107.py",
                     "smpf_mas/agents/backends.py", "smpf_mas/agents/quality.py", "smpf_mas/__init__.py"):

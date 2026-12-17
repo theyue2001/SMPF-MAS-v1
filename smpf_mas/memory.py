@@ -105,7 +105,10 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
     "system_intake": {"read": ("input/",), "write": ("input/", "rules/"), "retrieve": ()},
     "context_analyst": {"read": ("input/evidence", "input/contexts", "input/case_meta", "rules/",
                                  "input/case_background"),  # 0.32.0 (R5): common context, not evidence
-                        "write": ("stage1/context_analysis",), "retrieve": ()},
+                        "write": ("stage1/context_analysis",), "retrieve": (),
+                        # engine 0.44.0 (researcher decision 2026-12-17): ONLY the analyst's own immediately preceding output of
+                        # this key, in this case, and only through get_previous_own (a controlled rollback). `read` stays denied.
+                        "read_previous": ("stage1/context_analysis",)},
     "need_structurer": {"read": ("input/evidence", "input/contexts", "input/need_clues", "input/case_meta",
                                  "input/core_need_criteria",  # 0.21.0 (C-1b)
                                  "stage1/context_analysis", "rules/",
@@ -305,6 +308,20 @@ class SharedMemory:
                     "" if entry else "not found")
         return entry
 
+    def get_previous_own(self, actor: str, case_id: str, stage: str):
+        """Engine 0.44.0: the actor's own immediately preceding output of `stage` (the latest stored version, written by the same
+        actor) in this case - the one read a controlled context-analysis rollback allows. No other key, no older version, no
+        other writer's output; a plain read of the key stays denied. Every call is audited."""
+        self._bind(case_id)
+        if not _allowed(actor, stage, "read_previous"):
+            self._deny(actor, "read_previous", stage)
+        entry = self._fetch(stage, None)
+        if entry is not None and entry["writer"] != actor:
+            self._deny(actor, "read_previous", stage)
+        self._audit(actor, "read_previous", stage, entry["version"] if entry else None, True,
+                    "" if entry else "not found")
+        return entry
+
     def latest_version(self, actor: str, stage: str):
         if not _allowed(actor, stage, "read"):
             self._deny(actor, "read", stage)
@@ -369,6 +386,9 @@ class MemoryView:
 
     def get_entry(self, stage, version=None):
         return self.mem.get_entry(self.actor, self.case_id, stage, version)
+
+    def get_previous_own(self, stage):
+        return self.mem.get_previous_own(self.actor, self.case_id, stage)
 
     def latest_version(self, stage):
         return self.mem.latest_version(self.actor, stage)

@@ -217,6 +217,7 @@ class ContextAnalyst(Agent):
             gaps.append(f"{len(groups['UNSPECIFIED'])} usable evidence item(s) carry no context_id")
         uncertainties, conflicts, risks, summaries = [], [], [], {}
         result = None
+        previous_read = None
         if usable:
             inputs = {"case_title": meta.get("title"), "contexts": contexts,
                       "context_groups": [{"context_id": cid, "evidence_ids": [e["evidence_id"] for e in items]}
@@ -229,6 +230,15 @@ class ContextAnalyst(Agent):
                     "use": "Research-team background for understanding the situation only. It is NOT evidence: it has "
                            "no Evidence ID and must never be cited as support for a need, a design requirement or a "
                            "rating. Evidence is the interview answers listed under 'evidence'."}
+            from .. import r3_b1_general
+            if notes and r3_b1_general.rollback_enabled(self.ctx.config):
+                # engine 0.44.0 (researcher decision 2026-12-17): during a controlled rollback the analyst gets ONLY its own
+                # immediately preceding output of this task in this case (memory.get_previous_own; a plain read stays denied)
+                prev_entry = self.mem.get_previous_own(self.KEY)
+                if prev_entry is not None:
+                    previous_read = prev_entry["version"]
+                    inputs["previous_output"] = {"version": prev_entry["version"],
+                                                 **{k: v for k, v in prev_entry["payload"].items() if k != "case_id"}}
             result = self.invoke("context_analysis", self.KEY, inputs, attempt, notes or [])
             if isinstance(result.payload, dict):
                 u, c = self._envelope_lists(result.payload, result.provenance)
@@ -264,14 +274,15 @@ class ContextAnalyst(Agent):
                         revision_note="; ".join(notes or []) or None)
         from .. import r3_b1_general
         if notes and version > 1 and r3_b1_general.rollback_enabled(self.ctx.config):
-            # engine 0.44.0 (B1-GEN7): a controlled re-execution. The agent has no read right on its own earlier output
-            # (permissions are unchanged), so the revision notes carry the issues; the evidence ids and context ids of the
-            # new version are built by the engine from the case evidence, exactly as in the first version, and the earlier
-            # versions stay in memory (append-only).
+            # engine 0.44.0 (B1-GEN7): a controlled re-execution. The analyst reads only its own immediately preceding output
+            # (get_previous_own) and the revision notes carry the issues; the evidence ids and context ids of the new version
+            # are built by the engine from the case evidence, exactly as in the first version, and the earlier versions stay
+            # in memory (append-only).
             self.ctx.log.event("context_analysis_rollback", stage="stage1", agent_id=self.AGENT_ID, status="re-executed",
                                details={"rule": "B1-GEN7", "from_version": version - 1, "to_version": version,
                                         "attempt": attempt, "issue_notes": len(notes),
                                         "evidence_ids": "engine-built from the case evidence",
+                                        "previous_output_read": previous_read,
                                         "earlier_versions_kept": True})
         return version
 

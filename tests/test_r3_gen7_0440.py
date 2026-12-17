@@ -645,7 +645,7 @@ class Unchanged(unittest.TestCase):
 
     def test_engine_version(self):
         import smpf_mas
-        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.44.0")
+        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.44.1")
 
 
 import hashlib
@@ -684,7 +684,7 @@ class ManualSync(unittest.TestCase):
         blk = man[man.index("(16) B1-GEN7"):man.index("B1 補充記憶查詢保持啟用")]
         self.assertEqual(man.replace(blk, ""), old)
         for must in ("低度", "中度", "高度", "一次比較輪", "治理代理只依結構化訊號", "不修改任何領域分析", "G1 6、G2 6、G3 2、G4 0",
-                     "情境分析代理受控回退", "不改變任何代理的記憶權限", "A 組不適用", "不放行"):
+                     "情境分析代理受控回退", "其餘代理的存取限制與階層決策權不變", "A 組不適用", "不放行"):
             self.assertIn(must, blk)
         hi = (self.PROP / "人工介入與狀態回復.md").read_text(encoding="utf-8")
         prev_hi = (self.PREV / "人工介入與狀態回復.md").read_text(encoding="utf-8")
@@ -748,7 +748,7 @@ class ManualSync(unittest.TestCase):
 
     def test_the_build_and_finish_scripts_pin_the_new_package_the_engine_and_the_same_input(self):
         build = (ROOT / "docs" / "b1_gen7_prep_20261217" / "build_b1_gen7_package.sh").read_text(encoding="utf-8")
-        for must in ("ISO-DEV3-AC-B1-20261217I", "r3_dev_b1_ac_gen7_20261217.json", "EXPECT_ENGINE=0.44.0", "--conditions B1",
+        for must in ("ISO-DEV3-AC-B1-20261217I", "r3_dev_b1_ac_gen7_20261217.json", "EXPECT_ENGINE=0.44.1", "--conditions B1",
                      "B1-GEN7", "IDS1", "RLOG1", "rules_r3_gen7.md", "rules_r3_ids1.md", "r3_idstab.py", "apply_gen7_manual.sh",
                      "dev/gen7-0440-20261217",
                      "5587272c89c59e1bce79fec542190e00bad26a8d6e5c507bfe8cf7445aff0246",  # the same input as packages F, G and H
@@ -800,7 +800,7 @@ class PackageBuild(unittest.TestCase):
     def test_the_package_verifies_and_carries_keys_prompts_and_the_engine(self):
         root = self.tmp / "pk" / "ISO-UT-GEN7" / "B_SMPF_MAS"
         self.assertTrue(self.iso.verify_package(root)["ok"])
-        self.assertEqual(self.rec["engine_version"], "0.44.0")
+        self.assertEqual(self.rec["engine_version"], "0.44.1")
         for rel in ("smpf_mas/prompts/rules_r3_gen7.md", "smpf_mas/prompts/rules_r3_ids1.md", "smpf_mas/prompts/rules_r3_gen6.md",
                     "smpf_mas/prompts/rules_r3_rlog1.md", "smpf_mas/prompts/rules_r3_cov1.md", "smpf_mas/r3_idstab.py",
                     "smpf_mas/r3_b1_general.py", "smpf_mas/r3_revlog.py", "smpf_mas/r3_v2.py", "smpf_mas/rules_v0107.py",

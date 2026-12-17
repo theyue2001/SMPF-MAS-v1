@@ -48,8 +48,10 @@ LINK_BROKEN = "R3_ID_LINK_BROKEN"
 SET_CHANGED = "R3_ID_EVIDENCE_SET_CHANGED"
 DROPPED = "R3_ID_DROPPED"
 LOGGED = "R3_ID_REVISION_LOGGED"
-RETURN_CODES = (DUPLICATE, REASSIGNED, RENUMBERED, EVIDENCE_UNKNOWN, LINK_BROKEN)
-INFO_CODES = (SET_CHANGED, DROPPED, LOGGED)
+TRACE_BROKEN = "R3_ID_TRACE_BROKEN"      # engine 0.44.0 (G4): a link of the final trace does not hold
+TRACE_CHECKED = "R3_ID_TRACE_CHECKED"    # engine 0.44.0 (G4): the counts of the chain that was checked (info)
+RETURN_CODES = (DUPLICATE, REASSIGNED, RENUMBERED, EVIDENCE_UNKNOWN, LINK_BROKEN, TRACE_BROKEN)
+INFO_CODES = (SET_CHANGED, DROPPED, LOGGED, TRACE_CHECKED)
 CODES = RETURN_CODES + INFO_CODES
 CARRY_SHARE = 0.5  # a never-used id that carries at least this share of a vanished id's evidence continues it
 _EV = re.compile(r"\bE\d{3,}\b")
@@ -244,6 +246,129 @@ def soc_findings(soc_env: dict | None, active_drs: set) -> list:
             out.append(_f(LINK_BROKEN, "return", rid, f"a SOC assessment names {rid}, which is not an approved DR: the trace "
                           "DR - SOC is broken", {"id": rid}))
     return out
+
+
+def g4_trace(needs: list, reqs: list, calc2: dict | None, calc3: dict | None, pri: dict | None,
+             known_evidence: set | None) -> list:
+    """Engine 0.44.0 (G4): the deterministic end-to-end trace Evidence ID - UR - DR - QFD relation - SOC evaluation - final
+    prioritization, over the approved URs (`needs`), the approved DRs (`reqs`), the QFD calculation (`calc2`), the SOC calculation
+    (`calc3`) and the prioritization (`pri`). It reads ids, evidence ids and the recorded relation strengths only: no wording, no
+    recomputation of any formula (the independent calculation verification does that) and no LLM. Every break is a return finding
+    (R3_ID_TRACE_BROKEN, or the stage 1 / 2 code that names the same break); the counts of the chain come back as one info finding."""
+    out = []
+    urs = {n.get("need_id"): _ids(n.get("evidence_ids")) for n in needs or [] if isinstance(n, dict)}
+    drs = {r.get("requirement_id"): r for r in reqs or [] if isinstance(r, dict)}
+    known = known_evidence if known_evidence else None
+    for owner, ev in [(i, e) for i, e in urs.items()] + [(i, _ids(r.get("evidence_ids"))) for i, r in drs.items()]:
+        bad = sorted(e for e in ev if known is not None and e not in known)
+        if bad:
+            out.append(_f(EVIDENCE_UNKNOWN, "return", owner, f"{owner} cites {bad}, which are not Evidence IDs of this case",
+                          {"id": owner, "unknown": bad}, bad))
+    cells = {}
+    for i, r in sorted(drs.items(), key=lambda kv: str(kv[0])):
+        linked = _ids(r.get("linked_need_ids"))
+        rel = {}
+        for x in r.get("relations") or []:
+            if isinstance(x, dict) and x.get("need_id") is not None:
+                rel[str(x["need_id"])] = x.get("strength")
+        bad = sorted((linked | set(rel)) - set(urs))
+        if bad:
+            out.append(_f(TRACE_BROKEN, "return", i, f"{i} is linked or related to {bad}, which are not approved URs "
+                          "(UR - DR trace)", {"id": i, "link": "UR-DR", "unknown_urs": bad}))
+        cells[i] = rel
+    c2 = calc2 if isinstance(calc2, dict) else {}
+    act2 = [x for x in c2.get("active_requirement_ids") or []]
+    for i in sorted(set(act2) - set(drs), key=str):
+        out.append(_f(TRACE_BROKEN, "return", i, f"the QFD calculation uses {i}, which is not an approved DR "
+                      "(DR - QFD trace)", {"id": i, "link": "DR-QFD"}))
+    for row in c2.get("relations_used") or []:
+        if not isinstance(row, dict):
+            continue
+        n, d, v = row.get("need_id"), row.get("requirement_id"), row.get("strength")
+        if n not in urs or d not in drs:
+            out.append(_f(TRACE_BROKEN, "return", str(d), f"the QFD relation {n} x {d} names an id that is not an approved UR / "
+                          "DR (UR - DR - QFD trace)", {"id": d, "link": "QFD-relation", "need_id": n}))
+        elif cells.get(d, {}).get(n) != v:
+            out.append(_f(TRACE_BROKEN, "return", str(d), f"the QFD relation {n} x {d} ({v}) differs from the approved DR's own "
+                          f"relation row ({cells.get(d, {}).get(n)})", {"id": d, "link": "QFD-relation", "need_id": n}))
+    for n in sorted(set(c2.get("need_ids") or []) - set(urs), key=str):
+        out.append(_f(TRACE_BROKEN, "return", str(n), f"the QFD calculation uses {n}, which is not an approved UR",
+                      {"id": n, "link": "UR-QFD"}))
+    c3 = calc3 if isinstance(calc3, dict) else {}
+    soc_ids = set((c3.get("s") or {})) | set((c3.get("ratings") or {}))
+    for i in sorted(soc_ids - set(drs), key=str):
+        out.append(_f(TRACE_BROKEN, "return", i, f"the SOC calculation evaluates {i}, which is not an approved DR "
+                      "(DR - SOC trace)", {"id": i, "link": "DR-SOC"}))
+    for i in sorted(set(c3.get("active_requirement_ids") or []) - set(act2), key=str):
+        out.append(_f(TRACE_BROKEN, "return", i, f"{i} is evaluated in SOC but is not in the QFD calculation (QFD - SOC trace)",
+                      {"id": i, "link": "QFD-SOC"}))
+    rows = [r for r in (pri or {}).get("requirements") or [] if isinstance(r, dict)]
+    seen: dict = {}
+    for r in rows:
+        seen[r.get("requirement_id")] = seen.get(r.get("requirement_id"), 0) + 1
+    for i, c in sorted(seen.items(), key=lambda kv: str(kv[0])):
+        if c > 1:
+            out.append(_f(DUPLICATE, "return", str(i), f"{i} appears {c} times in the final prioritization", {"id": i}))
+        if i not in drs:
+            out.append(_f(TRACE_BROKEN, "return", str(i), f"the prioritization ranks {i}, which is not an approved DR "
+                          "(DR - prioritization trace)", {"id": i, "link": "DR-prioritization"}))
+        elif soc_ids and i not in soc_ids:
+            out.append(_f(TRACE_BROKEN, "return", str(i), f"the prioritization ranks {i}, which has no SOC evaluation "
+                          "(SOC - prioritization trace)", {"id": i, "link": "SOC-prioritization"}))
+    for i in sorted(set(c2.get("q") or {}) - set(seen), key=str):
+        out.append(_f(TRACE_BROKEN, "return", str(i), f"{i} has a QFD value but is missing from the final prioritization",
+                      {"id": i, "link": "QFD-prioritization"}))
+    n_rel = len(c2.get("relations_used") or [])
+    out.append(_f(TRACE_CHECKED, "info", "stage4", f"trace checked: {len(urs)} URs, {len(drs)} DRs, {n_rel} QFD relations, "
+                  f"{len(soc_ids)} SOC evaluations, {len(seen)} prioritized DRs", {
+                      "urs": len(urs), "drs": len(drs), "relations": n_rel, "soc": len(soc_ids), "ranked": len(seen)}))
+    return out
+
+
+def context_impact(prev: dict | None, new: dict | None, needs: list, evidence: list) -> dict:
+    """Engine 0.44.0: after a controlled context-analysis re-execution, is the downstream need output materially affected?
+    Deterministic and structural (no wording is read, no threshold): `needs` = the current URs, `evidence` = the case evidence
+    (each item's context_id). A UR relies on the contexts of the evidence it cites. The need structurer is re-executed only when
+    (a) a context a UR relies on gained / lost evidence or disappeared, (b) an Evidence ID a UR cites is newly excluded, or
+    (c) a conflict / data gap that names a cited Evidence ID or a relied-on context was ADDED (a removed one is only
+    counted: the revision resolved it), or the context status changed. A reworded summary alone is reported (`reworded`) but does not by itself re-run the needs: the independent
+    QC inspects the revised context output against the needs and returns any need it no longer supports through the normal route."""
+    prev, new = prev if isinstance(prev, dict) else {}, new if isinstance(new, dict) else {}
+    ctx_of = {e.get("evidence_id"): e.get("context_id") or "UNSPECIFIED" for e in evidence or [] if isinstance(e, dict)}
+    cited = set()
+    for n in needs or []:
+        if isinstance(n, dict) and n.get("status") != "abstain":
+            cited |= _ids(n.get("evidence_ids"))
+    relied = {ctx_of[e] for e in cited if e in ctx_of}
+
+    def groups(env):
+        return {c.get("context_id"): (set(c.get("evidence_ids") or []), c.get("summary"))
+                for c in env.get("context_summaries") or [] if isinstance(c, dict)}
+    a, b = groups(prev), groups(new)
+    reasons, reworded = [], []
+    for cid in sorted(relied, key=str):
+        if cid not in b or cid not in a or a[cid][0] != b[cid][0]:
+            reasons.append({"reason": "context_evidence_changed", "context_id": cid})
+        elif a[cid][1] != b[cid][1]:
+            reworded.append(cid)
+    def _excl(env):
+        return {x.get("evidence_id") if isinstance(x, dict) else x for x in env.get("excluded_evidence") or []}
+    for e in sorted((_excl(new) - _excl(prev)) & cited):
+        reasons.append({"reason": "cited_evidence_excluded", "evidence_id": e})
+    def _keys(env, field):
+        import json
+        return {json.dumps(x, sort_keys=True, ensure_ascii=False) for x in env.get(field) or []}
+    resolved = 0
+    for field in ("conflicts", "data_gaps"):
+        resolved += len(_keys(prev, field) - _keys(new, field))   # an entry the revision removed: reported, never a reason
+        for t in sorted(_keys(new, field) - _keys(prev, field)):
+            hit = (_ev_in(t) & cited) | {c for c in relied if c != "UNSPECIFIED" and c in t}
+            if hit:
+                reasons.append({"reason": f"{field}_added", "touches": sorted(hit)})
+    if prev.get("status") != new.get("status"):
+        reasons.append({"reason": "context_status_changed", "from": prev.get("status"), "to": new.get("status")})
+    return {"material": bool(reasons), "reasons": reasons, "reworded_contexts": reworded,
+            "relied_contexts": sorted(relied, key=str), "removed_entries": resolved}
 
 
 def registry_input(config: dict | None, mem, key: str, stage: str) -> list | None:

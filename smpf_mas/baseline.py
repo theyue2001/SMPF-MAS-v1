@@ -742,10 +742,24 @@ class BaselineRun:
                                      simulated_drs=set() if sim_doc is None else set(sim_doc["requirement_ids"]))
             rob["prioritization_ref"] = ver["prioritization_ref"]
             dc.put("stage4/robustness", rob)
+        from . import r3_idstab  # engine 0.44.0 (IDS1, G4): the same deterministic trace as B1's G4 check, on A's own outputs
+        trace = []
+        if r3_idstab.enabled(ctx.config):
+            _needs = [n for n in (v.get("stage1/needs") or {}).get("needs") or [] if isinstance(n, dict)
+                      and n.get("status") != "abstain"]
+            _reqs = [r for r in (v.get("stage2/requirements") or {}).get("requirements") or [] if isinstance(r, dict)]
+            trace = r3_idstab.g4_trace(_needs, _reqs, c2, c3, pri, {e.get("evidence_id") for e in v.get("input/evidence") or []
+                                                                  if isinstance(e, dict)})
+            ctx.log.event("id_trace_checked", stage="stage4", agent_id="deterministic_check",
+                          status="broken" if any(f[1] == "return" for f in trace) else "ok",
+                          details={"rule": "IDS1", "findings": r3_idstab.summarize(trace), "changes_nothing": True})
         ctx.log.event("calculation", stage="stage4", status=ver["status"], model_version="deterministic:verify_calc",
                       details={"step": "12-13 verification + robustness", "mismatches": len(ver["mismatches"]),
                                "rank_mismatches": len(ver["rank_mismatches"]), "robustness": rob is not None,
                                "changes_nothing": True})
+        broken = [f for f in trace if f[1] == "return"]
+        if broken:
+            raise _Fail("stage4", f"IDS1 trace: {len(broken)} broken link(s) {[(f[0], f[2]) for f in broken[:4]]}")
         if ver["status"] != "verified":
             raise _Fail("stage4", f"independent calculation verification: {ver['status']} "
                                   f"{ver['mismatches'][:3]} {ver['rank_mismatches'][:3]} {ver.get('notes')}")

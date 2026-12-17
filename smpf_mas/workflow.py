@@ -963,11 +963,23 @@ class MASRun:
                 self._execution_failed(st, stage, attempt, failure)
                 return False
             done.append(cls.AGENT_ID)
+            if cls is ContextAnalyst and stage == "stage1" and only and not tr and NeedStructurer not in agents:
+                impact = self._context_downstream_impact(attempt)
+                if impact and impact["material"]:  # engine 0.44.0: the need structurer re-runs only when it is materially affected
+                    agents.append(NeedStructurer)
+                    only.append(NeedStructurer.AGENT_ID)  # kept in the run state, so a resume after the task packet still runs it
+                    notes = list(notes) + [
+                        "[engine] the context analysis was revised; downstream effect (structural, no wording read): "
+                        + "; ".join(sorted({r["reason"] + (":" + str(r.get("context_id") or r.get("evidence_id") or "")
+                                                          if (r.get("context_id") or r.get("evidence_id")) else "")
+                                            for r in impact["reasons"]}))]
+                    st["revision_notes"][stage] = notes  # persisted with the retry list: a resume reads the same notes
         if waiting:
             self._await_agent(st, AgentTaskPending.combine(waiting))
             return False
         from . import r3_b1_general
         if stage == "stage1" and only and list(only) == [ContextAnalyst.AGENT_ID] and not tr \
+                and NeedStructurer.AGENT_ID not in done \
                 and r3_b1_general.rollback_enabled(self.ctx.config) and self.ctx.config.get("semantic_qc"):
             # engine 0.44.0 (B1-GEN7): only the context analysis was re-executed; the needs are unchanged, so the independent
             # QC is asked to inspect the revised context output (a new full review of this version) before G1 decides again
@@ -984,6 +996,31 @@ class MASRun:
         st["stage_progress"][stage] = []
         st["history"].append({"at": now_iso(), "event": f"{stage} run", "attempt": attempt})
         return True
+
+    def _context_downstream_impact(self, attempt: int) -> dict | None:
+        """Engine 0.44.0 (researcher decision 2026-12-17): after a controlled context-analysis re-execution, decide - from ids and
+        structure only, without an LLM - whether the current needs are materially affected (r3_idstab.context_impact). The
+        decision is logged either way. None when the rollback rule is off or there is no earlier context version."""
+        from . import r3_b1_general, r3_idstab
+        if not r3_b1_general.rollback_enabled(self.ctx.config):
+            return None
+        mem = QualityChecker(self.ctx).mem
+        latest = mem.latest_version("stage1/context_analysis") or 0
+        if latest < 2:
+            return None
+        prev, new = mem.get("stage1/context_analysis", latest - 1), mem.get("stage1/context_analysis", latest)
+        needs = (mem.get("stage1/needs") or {}).get("needs") or []
+        impact = r3_idstab.context_impact(prev, new, needs, mem.get("input/evidence") or [])
+        self.ctx.log.event("context_downstream_impact", stage="stage1", agent_id="coordinator", status="re-execute"
+                           if impact["material"] else "unchanged",
+                           details={"rule": "B1-GEN7", "attempt": attempt, "from_version": latest - 1, "to_version": latest,
+                                    "needs_materially_affected": impact["material"], "reasons": impact["reasons"],
+                                    "reworded_contexts": impact["reworded_contexts"],
+                                    "relied_contexts": impact["relied_contexts"],
+                                    "need_structurer_re_executed": impact["material"],
+                                    "basis": "structural: evidence mapping, exclusion, conflict / gap and status changes of the "
+                                             "contexts the needs rely on; wording is judged by the independent QC"})
+        return impact
 
     @staticmethod
     def _retry_agent_plan(gate: str, report: dict, config: dict | None = None) -> list | None:

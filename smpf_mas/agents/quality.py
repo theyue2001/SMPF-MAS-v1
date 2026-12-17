@@ -2044,6 +2044,14 @@ class QualityChecker(Agent):
         if pri["integration_weights"] != ab["weights"]:
             issues.append(make_issue(g, "INTEGRITY_MISMATCH", "blocked", "integration_weights",
                                      "weights used differ from the approval record"))
+        from .. import r3_idstab  # engine 0.44.0 (IDS1, G4): the deterministic Evidence - UR - DR - QFD - SOC - prioritization trace
+        if r3_idstab.enabled(self.ctx.config):
+            for code, sev, subj, msg, waiv, content, eids in r3_idstab.g4_trace(
+                    approved_needs(self.mem), approved_requirements(self.mem)[0], calc2, calc3, pri,
+                    {e.get("evidence_id") for e in self.mem.get("input/evidence") or [] if isinstance(e, dict)}):
+                # a stage-4 break cannot be regenerated (G4 has no revision budget): it blocks, like an integrity mismatch
+                issues.append(make_issue(g, code, "blocked" if sev == "return" else sev, subj, msg, waivable=False,
+                                         content=content, evidence_ids=eids))
         tags = self.mem.get(ap2["requirements_ref"]["key"], ap2["requirements_ref"]["version"]).get(
             "mandatory_review_tags", [])
         tags = [t for t in tags if t["requirement_id"] in set(calc2["q"])]

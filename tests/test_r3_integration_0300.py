@@ -244,7 +244,7 @@ class Integrated(P3Plumbing):
     def test_version_exchange_formats_and_unchanged_v3_identity(self):
         import smpf_mas
         from smpf_mas import r3_audit
-        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.44.0")  # 0.43.0: G1 governance root-cause fixes (GEN6, RLOG1 for B1, shared out_of_scope / duplicate / COV1 text); 0.42.1: central DR review presentation; 0.42.0: QFD1 + B1-GEN5 + BUD1 (opt-in); 0.41.0: COV1 need rule (A+B1) + B1-GEN4 (opt-in); 0.40.0: B1-GEN3 root-cause routing (opt-in); 0.39.1: +GEN2 prompt terms; 0.39.0: B1-GEN2 flags + conflicts (opt-in); 0.38.0: B1-GEN1 general routing (opt-in); 0.37.0: UR/DR wording rule + research-output quality-house revision (0.36.0: research-output rule)
+        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.44.1")  # 0.43.0: G1 governance root-cause fixes (GEN6, RLOG1 for B1, shared out_of_scope / duplicate / COV1 text); 0.42.1: central DR review presentation; 0.42.0: QFD1 + B1-GEN5 + BUD1 (opt-in); 0.41.0: COV1 need rule (A+B1) + B1-GEN4 (opt-in); 0.40.0: B1-GEN3 root-cause routing (opt-in); 0.39.1: +GEN2 prompt terms; 0.39.0: B1-GEN2 flags + conflicts (opt-in); 0.38.0: B1-GEN1 general routing (opt-in); 0.37.0: UR/DR wording rule + research-output quality-house revision (0.36.0: research-output rule)
         self.assertEqual(r3_audit.ruleset_record(V3())["ruleset_id"], "R3-CANDIDATE-RULES-v3")
         enums = json.dumps(get_schema("r3x05_sealed_results"))
         self.assertIn("R3-ext-0.2-draft", enums)   # ext-0.2 files are still accepted

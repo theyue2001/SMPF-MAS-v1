@@ -1,10 +1,10 @@
 #!/bin/bash
-# Engine 0.44.0 - ONE command for the researcher's own terminal: apply the manual update, commit it, build the B1 package.
+# Engine 0.44.1 - ONE command for the researcher's own terminal: apply the manual update, commit it, build the B1 package.
 #   1. applies docs/r3_gen7_proposed (refuses unless each live manual is a recorded version; backs up first)
 #   2. commits exactly the six manual / template files and the backup the apply step made, on the branch (nothing is pushed, nothing is merged)
 #   3. runs build_b1_gen7_package.sh (builds ISO-DEV3-AC-B1-20261217I, verifies it, runs the preflight; starts NO run)
 # Every step stops the script on failure. Claude Code does not run this (protected folders + the evidence-read guard).
-# Run it only after the researcher has reviewed and approved the engine 0.44.0 report.
+# Run it only after the researcher has reviewed and approved the engine 0.44.1 report.
 set -euo pipefail
 REPO=/Users/adat/SMPF-MAS-v1-ra2
 cd "$REPO"
@@ -16,7 +16,7 @@ git add "02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md" "02_SMPF_Met
   "configs/isolation/templates/B1/多代理系統操作規則.md" \
   "configs/isolation/templates/A/共同分析規則/01_兩組共同分析規則.md" \
   "configs/isolation/templates/B1/共同分析規則/01_兩組共同分析規則.md" backups/gen7_manual_*
-git commit -q -m "Manuals for engine 0.44.0: IDS1 identifier stability (A and B1), B1-GEN7 conflict levels and context-analysis rollback (B1) (researcher-applied)
+git commit -q -m "Manuals for engine 0.44.1: IDS1 identifier stability (A and B1), B1-GEN7 conflict levels and context-analysis rollback (B1) (researcher-applied)
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 echo "manuals committed: $(git rev-parse --short HEAD)"
