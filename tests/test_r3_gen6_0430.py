@@ -28,6 +28,7 @@ from tests.test_r3_b1_general_0390 import conflict_obj, needs_edit
 from tests.test_r3_b1_general_0400 import Routing as Routing0400
 from tests.test_r3_b1_general_0400 import capped, mk
 from tests.test_r3_v3 import V3
+from tests import manual_states as ms
 
 ROOT = Path(__file__).resolve().parents[1]
 CAP = {"max_ur": 10, "max_dr": 20}
@@ -490,8 +491,8 @@ class ManualSync(unittest.TestCase):
         for rel, name in self.FILES.items():
             self.assertIn(_sha(self.PREV / name), script)
             self.assertIn(_sha(self.PROP / name), script)
-            self.assertIn(_sha(ROOT / rel), {_sha(self.PREV / name), _sha(self.PROP / name)} | set(
-                x for x in script.replace('"', " ").split() if len(x) == 64), rel)
+            # the apply script's pins plus any later recorded state (docs/r3_gen*_proposed, up to 0.45.0)
+            self.assertIn(_sha(ROOT / rel), {_sha(self.PREV / name), _sha(self.PROP / name)} | ms.recorded_hashes(), rel)
         self.assertIn("dev/gen6-0430-20261217", script)
 
     def test_the_prepared_texts_say_what_the_code_does_and_the_common_text_has_no_b1_only_governance(self):
@@ -617,7 +618,7 @@ class PackageBuild(unittest.TestCase):
     def test_the_package_verifies_and_carries_keys_prompts_and_the_engine(self):
         root = self.tmp / "pk" / "ISO-UT-GEN6" / "B_SMPF_MAS"
         self.assertTrue(self.iso.verify_package(root)["ok"])
-        self.assertEqual(self.rec["engine_version"], "0.44.1")
+        self.assertEqual(self.rec["engine_version"], "0.45.0")
         for rel in ("smpf_mas/prompts/rules_r3_gen6.md", "smpf_mas/prompts/rules_r3_rlog1.md", "smpf_mas/prompts/rules_r3_cov1.md",
                     "smpf_mas/r3_b1_general.py", "smpf_mas/r3_revlog.py", "smpf_mas/r3_v2.py", "smpf_mas/rules_v0107.py",
                     "smpf_mas/agents/backends.py", "smpf_mas/agents/quality.py", "smpf_mas/__init__.py"):

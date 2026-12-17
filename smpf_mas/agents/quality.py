@@ -478,6 +478,14 @@ class QualityChecker(Agent):
         if not scope:
             return []
         ref = scope["base_ref"]
+        if scope.get("justified_additions"):  # engine 0.45.0 (GOV-03): an evidence-bound addition is allowed, and logged
+            added = r3_lifecycle.justified_additions(stage, self.mem.get(ref["key"], ref["version"]), env)
+            if added:
+                self.ctx.log.event("r3_justified_addition", gate_id={"stage1": "G1", "stage2": "G2"}.get(stage),
+                                   agent_id=self.AGENT_ID, status="adopted",
+                                   details={"stage": stage, "items": sorted(added),
+                                            "evidence_ids": {k: v["evidence_ids"] for k, v in added.items()},
+                                            "rule": "GOV-03 (B1-GEN8)"})
         return (r3_lifecycle.scope_findings(stage, self.mem.get(ref["key"], ref["version"]), env, scope)
                 + r3_lifecycle.downgrade_findings(stage, env, self.mem.get, self.ctx.config))  # 0.21.0 (C-2b)
 

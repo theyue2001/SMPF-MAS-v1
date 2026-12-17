@@ -178,7 +178,10 @@ ACL: dict[str, dict[str, tuple[str, ...]]] = {
                                        # and design-inference authorisations (C4) and scope-expansion declines; no
                                        # agent's permission changes
                                        "human/criterion_clarifications", "human/design_inference_authorizations",
-                                       "human/scope_declines"),
+                                       "human/scope_declines",
+                                       # engine 0.45.0 (GOV-05): the researcher's localized-rollback decision and its
+                                       # recovery allowance (append-only versions; applied on a recovery branch only)
+                                       "human/rollback"),
               "retrieve": ()},
     # engine 0.16.0 (R3 B4): exports pending ratings (X01 / X03) and assembles stage3/soc from the confirmed user
     # consensus - the SOC evaluator's R3 import role, deterministic and identical for conditions A and B1

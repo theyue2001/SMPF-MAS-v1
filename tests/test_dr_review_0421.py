@@ -16,6 +16,7 @@ from smpf_mas.workflow import MASRun
 from smpf_mas import g2_adjudication as g2
 
 from tests.helpers import SYN, TmpCase, submit_output
+from tests import manual_states as ms
 from tests.test_g2_report import CLUE, CLUE_RATING, G2Driver, state_digest
 from tests.test_phase3_claude_code import fixture_answer
 
@@ -363,9 +364,10 @@ class ManualSync0421(unittest.TestCase):
         self.assertIn("does NOT commit", script)
 
     def test_each_live_manual_is_in_a_recorded_state(self):
+        # any later recorded state (0.43.0 ... 0.45.0, docs/r3_gen*_proposed) is valid too; a text in none of them still fails
+        recorded = ms.recorded_hashes() | {_sha(self.OLDER / n) for n in self.FILES.values()} | {_sha(self.PREV / n) for n in self.FILES.values()} | {_sha(self.PROP / n) for n in self.FILES.values()}
         for rel, name in self.FILES.items():
-            newest = ROOT / "docs" / "r3_gen6_proposed" / name  # 0.43.0 supersedes the 0.42.1 apply step
-            self.assertIn(_sha(ROOT / rel), {_sha(self.OLDER / name), _sha(self.PREV / name), _sha(self.PROP / name), _sha(newest)}, rel)
+            self.assertIn(_sha(ROOT / rel), recorded, rel)
 
     def test_the_new_b1_text_only_adds_the_presentation_rule_and_the_common_text_is_unchanged(self):
         self.assertEqual(_sha(self.PROP / "兩組共同分析規則_R3.md"), _sha(self.PREV / "兩組共同分析規則_R3.md"))
@@ -476,7 +478,7 @@ class PackageBuild0421(unittest.TestCase):
     def test_the_package_verifies_and_carries_the_engine_and_the_presentation_module(self):
         root = self.tmp / "pk" / "ISO-UT-DRREV" / "B_SMPF_MAS"
         self.assertTrue(self.iso.verify_package(root)["ok"])
-        self.assertEqual(self.rec["engine_version"], "0.44.1")  # the current engine (0.42.1 added the presentation)
+        self.assertEqual(self.rec["engine_version"], "0.45.0")  # the current engine (0.42.1 added the presentation)
         for rel in ("smpf_mas/dr_review.py", "smpf_mas/g2_adjudication.py", "smpf_mas/decision_package.py", "smpf_mas/cli.py",
                     "smpf_mas/__init__.py"):
             self.assertEqual((root / rel).read_bytes(), (ROOT / rel).read_bytes(), rel)
@@ -487,7 +489,7 @@ class Release(unittest.TestCase):
     def test_version_and_cli(self):
         import smpf_mas
         from smpf_mas import cli
-        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.44.1")  # the current engine (0.42.1 added the presentation)
+        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.45.0")  # the current engine (0.42.1 added the presentation)
         self.assertTrue(callable(cli.cmd_dr_review))
         self.assertIn("dr-review", (ROOT / "smpf_mas" / "cli.py").read_text(encoding="utf-8"))
 

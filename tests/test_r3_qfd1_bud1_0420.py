@@ -23,6 +23,7 @@ from tests import test_r3_b1_general_0380 as t038
 from tests.test_r3_b1_general_0400 import mk, struct_edit
 from tests.test_r3_cov1_gen4_0410 import FakeRun, hist_entry
 from tests.test_r3_v3 import V3
+from tests import manual_states as ms
 
 ROOT = Path(__file__).resolve().parents[1]
 CAP = {"max_ur": 10, "max_dr": 20}
@@ -493,9 +494,8 @@ class ManualSync(unittest.TestCase):
             old, new = _sha(self.PREV / name), _sha(self.PROP / name)
             self.assertIn(old, script)
             self.assertIn(new, script)
-            latest = ROOT / "docs" / "r3_dr_review_0421_proposed" / name  # 0.42.1 supersedes the 0.42.0 apply step
-            newest = ROOT / "docs" / "r3_gen6_proposed" / name  # 0.43.0 supersedes the 0.42.1 apply step
-            self.assertIn(_sha(ROOT / rel), (old, new, _sha(latest), _sha(newest)), f"{rel} is in no recorded state")
+            # any later recorded state (docs/r3_*proposed, up to 0.45.0) is valid too
+            self.assertIn(_sha(ROOT / rel), {old, new} | ms.recorded_hashes(), f"{rel} is in no recorded state")
         self.assertIn("dev/g2-budget-0420-20261216", script)
 
     def test_the_common_text_is_for_a_and_b1_alike_and_the_b1_text_adds_only(self):
@@ -521,9 +521,7 @@ class ManualSync(unittest.TestCase):
         a = tpl / "A" / "共同分析規則" / "01_兩組共同分析規則.md"
         b = tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md"
         self.assertEqual(a.read_bytes(), b.read_bytes())
-        self.assertIn(_sha(a), (_sha(self.PREV / "兩組共同分析規則_R3.md"), _sha(self.PROP / "兩組共同分析規則_R3.md"),
-                                _sha(ROOT / "docs" / "r3_dr_review_0421_proposed" / "兩組共同分析規則_R3.md"),
-                                _sha(ROOT / "docs" / "r3_gen6_proposed" / "兩組共同分析規則_R3.md")))
+        self.assertIn(_sha(a), {_sha(self.PREV / "兩組共同分析規則_R3.md"), _sha(self.PROP / "兩組共同分析規則_R3.md")} | ms.recorded_hashes())
         for p in (tpl / "A").rglob("*.md"):
             t = p.read_text(encoding="utf-8")
             for term in ("GEN4", "GEN5", "BUD1"):

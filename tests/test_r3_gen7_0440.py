@@ -28,6 +28,7 @@ from smpf_mas.workflow import MASRun, validate_config
 from tests.test_r3_b1_general_0390 import conflict_obj, needs_edit
 from tests.test_r3_b1_general_0400 import Routing as Routing0400
 from tests.test_r3_b1_general_0400 import capped, mk
+from tests import manual_states as ms
 from tests.test_r3_v3 import V3
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -645,7 +646,7 @@ class Unchanged(unittest.TestCase):
 
     def test_engine_version(self):
         import smpf_mas
-        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.44.1")
+        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.45.0")
 
 
 import hashlib
@@ -694,9 +695,9 @@ class ManualSync(unittest.TestCase):
             self.assertIn(must, hblk)
 
     def test_the_live_files_are_in_a_recorded_state(self):
-        script = (self.PROP / "apply_gen7_manual.sh").read_text(encoding="utf-8")
-        recorded = {x for x in script.replace('"', " ").split() if len(x) == 64}
-        # the live copy is either a recorded earlier state or already the 0.44.0 text
+        # the live copy is any recorded state (every 64-hex pin in the apply scripts plus every prepared text, so the
+        # 0.44.0 text and the later 0.45.0 text count); a text in none of them still fails
+        recorded = ms.recorded_hashes()
         for rel, name in self.FILES.items():
             self.assertIn(_sha(ROOT / rel), recorded, rel)
 
@@ -800,7 +801,7 @@ class PackageBuild(unittest.TestCase):
     def test_the_package_verifies_and_carries_keys_prompts_and_the_engine(self):
         root = self.tmp / "pk" / "ISO-UT-GEN7" / "B_SMPF_MAS"
         self.assertTrue(self.iso.verify_package(root)["ok"])
-        self.assertEqual(self.rec["engine_version"], "0.44.1")
+        self.assertEqual(self.rec["engine_version"], "0.45.0")
         for rel in ("smpf_mas/prompts/rules_r3_gen7.md", "smpf_mas/prompts/rules_r3_ids1.md", "smpf_mas/prompts/rules_r3_gen6.md",
                     "smpf_mas/prompts/rules_r3_rlog1.md", "smpf_mas/prompts/rules_r3_cov1.md", "smpf_mas/r3_idstab.py",
                     "smpf_mas/r3_b1_general.py", "smpf_mas/r3_revlog.py", "smpf_mas/r3_v2.py", "smpf_mas/rules_v0107.py",

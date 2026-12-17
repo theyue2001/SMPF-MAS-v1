@@ -243,6 +243,39 @@ def pending_requests(env: dict | None, version, open_issues: list, named: list, 
     return out
 
 
+def gov3_scoped(config: dict | None) -> bool:
+    """Engine 0.45.0 (B1-GEN8, GOV-03): scoped regeneration. A B1 config at level 8 no longer lets a revision rewrite the
+    whole stage output (the GEN4 / GEN5 revision authority): the revision is bound to the items the issues name and their
+    dependencies (R04), a changed item outside them is not adopted, and a NEW item is allowed only with a logged,
+    evidence-bound scope expansion request (`justified_additions`)."""
+    from . import r3_b1_general
+    return r3_b1_general.enabled(config) and r3_b1_general.level(config) >= 8
+
+
+def _gov3_stamp(scope: dict, config: dict | None) -> dict:
+    if gov3_scoped(config):
+        scope["justified_additions"] = True
+        scope["rule"] = scope["rule"].replace(", candidate)", ", GOV-03 scoped regeneration, candidate)")
+    return scope
+
+
+def justified_additions(stage: str, base_env: dict | None, new_env: dict | None) -> dict:
+    """GOV-03: {item: request} for the items a revision ADDED (absent in the base) that carry a scope expansion request
+    naming the item, a reason and at least one Evidence ID. Only such an addition is inside a GOV-03 scope; it is
+    logged by the Quality Check Agent. An item that merely changed outside the scope is never justified this way."""
+    a, b = item_records(stage, base_env or {}), item_records(stage, new_env or {})
+    reqs = {x["item_id"]: x for x in expansion_requests(new_env)}
+    out = {}
+    for k in sorted(b):
+        r = reqs.get(k)
+        if k in a or not r:
+            continue
+        ev = [e for e in (r.get("evidence_ids") or []) if isinstance(e, str) and e.strip()]
+        if ev and isinstance(r.get("reason"), str) and r["reason"].strip():
+            out[k] = {"item_id": k, "evidence_ids": sorted(set(ev)), "reason_len": len(r["reason"])}
+    return out
+
+
 def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config: dict | None,
              open_issues: list | None = None) -> dict:
     """The R04 revision scope the engine binds to a revision: base version and hash, issue keys, allowed items and
@@ -251,13 +284,14 @@ def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config
     open expansion requests of `open_issues` not decided here stay pending (`pending_expansion_requests`)."""
     allowed, whole, unresolved = _resolve(stage, issues, base_env)
     from . import r3_b1_general
-    if stage == "stage2" and r3_b1_general.enabled(config) and r3_b1_general.level(config) >= 5:
+    gov3 = gov3_scoped(config)  # engine 0.45.0 (B1-GEN8, GOV-03): a regeneration stays inside the items the issues name
+    if stage == "stage2" and r3_b1_general.enabled(config) and r3_b1_general.level(config) >= 5 and not gov3:
         # engine 0.42.0 (B1-GEN5, researcher's instruction of 2026-12-16): the QFD translator may add, delete, replace,
         # split and merge design requirements and revise the relation matrix and the roof anywhere in its own stage-2
         # output; every change is still evidence-bound, re-checked by the independent QC and logged. The approved URs
         # (G1), the research scope, the method, the formulas and a person's decision are not items of this output.
         whole = sorted(set(whole) | {"B1-GEN5:agent_revision_authority"})
-    if stage == "stage1" and r3_b1_general.enabled(config) and r3_b1_general.level(config) >= 4:
+    if stage == "stage1" and r3_b1_general.enabled(config) and r3_b1_general.level(config) >= 4 and not gov3:
         # engine 0.41.0 (B1-GEN4, researcher's instruction of 2026-12-16): the domain agent may add, delete, replace,
         # split and merge needs and correct evidence links anywhere in its own stage-1 output; every change is still
         # evidence-bound, re-checked by the independent QC and logged. The research scope, the method and a person's
@@ -268,13 +302,13 @@ def scope_of(stage: str, base_env: dict, base_version: int, issues: list, config
     inside = "ALL" if whole else allowed | dep
     pending = pending_requests(base_env, base_version, open_issues or [], issues,
                                (base_env or {}).get("r3_revision_scope"), inside)
-    return _annotate({"stage": stage, "base_ref": {"key": STAGE_KEYS[stage], "version": base_version,
-                                                   "content_sha256": content_sha(base_env)},
-                      "issue_keys": sorted({issue_key(stage, i) for i in issues}),
-                      "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
-                      "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
-                      "rule": "R04-SCOPE / R04-DEPENDENCY (" + r3_audit.ruleset_id(config) + ", candidate)"},
-                     whole, unresolved, pending)
+    return _gov3_stamp(_annotate({"stage": stage, "base_ref": {"key": STAGE_KEYS[stage], "version": base_version,
+                                                               "content_sha256": content_sha(base_env)},
+                                  "issue_keys": sorted({issue_key(stage, i) for i in issues}),
+                                  "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
+                                  "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
+                                  "rule": "R04-SCOPE / R04-DEPENDENCY (" + r3_audit.ruleset_id(config) + ", candidate)"},
+                                 whole, unresolved, pending), config)
 
 
 OUT_OF_SCOPE = "R3_REVISION_OUT_OF_SCOPE"
@@ -305,14 +339,16 @@ def return_scope(stage: str, env: dict | None, version: int, issues: list, confi
     dep = dependencies(stage, allowed, base) if p["scope_dependency_authorised"] and not whole else set()
     inside = "ALL" if whole else allowed | dep
     pending = pending_requests(env, version, open_issues, issues, prev, inside)
-    return _annotate({"stage": stage, "base_ref": dict(ref),
-                      "issue_keys": sorted(set(prev.get("issue_keys") or []) | {issue_key(stage, i) for i in issues}),
-                      "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
-                      "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
-                      "not_adopted": {"version": version,
-                                      "items": [] if whole else [x for x in refused if x not in allowed]},
-                      "rule": "R04-SCOPE / R04-DEPENDENCY / R04-NOT-ADOPTED (" + r3_audit.ruleset_id(config)
-                              + ", candidate)"}, whole, unresolved, pending)
+    return _gov3_stamp(_annotate({"stage": stage, "base_ref": dict(ref),
+                                  "issue_keys": sorted(set(prev.get("issue_keys") or [])
+                                                       | {issue_key(stage, i) for i in issues}),
+                                  "allowed_items": "ALL" if whole else sorted(allowed), "dependent_items": sorted(dep),
+                                  "pairs_follow_drs": bool(p["scope_dependency_authorised"]) and not whole,
+                                  "not_adopted": {"version": version,
+                                                  "items": [] if whole else [x for x in refused if x not in allowed]},
+                                  "rule": "R04-SCOPE / R04-DEPENDENCY / R04-NOT-ADOPTED ("
+                                          + r3_audit.ruleset_id(config) + ", candidate)"},
+                                 whole, unresolved, pending), config)
 
 
 def _merge_unresolved(a, b) -> list:
@@ -352,6 +388,10 @@ def packet_scope(scope: dict) -> dict:
     out = {"stage": scope["stage"], "base_ref": {k: v for k, v in scope["base_ref"].items() if k != "content_sha256"},
            "issue_keys": scope["issue_keys"], "allowed_items": scope["allowed_items"],
            "dependent_items": scope["dependent_items"], "rule": scope["rule"]}
+    if scope.get("justified_additions"):  # engine 0.45.0 (GOV-03)
+        out["new_items_rule"] = ("a new item (UR / DR) is adopted only with a scope_expansion_request that names the item_id, "
+                                 "a reason and the Evidence IDs that support it; it is logged. Any other change outside "
+                                 "allowed_items / dependent_items is not adopted. Keep every item outside the scope as it is.")
     if (scope.get("not_adopted") or {}).get("items"):
         out["not_adopted_items"] = list(scope["not_adopted"]["items"])
     if scope.get("unresolved_subjects"):  # engine 0.29.1 (ENG-B15-03)
@@ -380,8 +420,11 @@ def scope_violations(stage: str, base_env: dict, new_env: dict, scope: dict, aut
     revision adds is not in the base's dependency list)."""
     if scope.get("allowed_items") == "ALL":
         return []
-    own = set(scope.get("allowed_items") or []) | set(authorised)
+    added = set(justified_additions(stage, base_env, new_env)) if scope.get("justified_additions") else set()
+    own = set(scope.get("allowed_items") or []) | set(authorised) | added
     ok = own | set(scope.get("dependent_items") or [])
+    if added:  # GOV-03: what a justified addition reaches (its coverage entries and pair records) is inside as well
+        ok |= dependencies(stage, added, new_env)
 
     def inside(k):
         if k in ok:

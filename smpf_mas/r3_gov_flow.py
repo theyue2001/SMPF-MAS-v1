@@ -103,11 +103,16 @@ def record_check(run, st: dict, gate: str, report: dict, qc) -> None:
     trig = r3_gov.triggers(hist, _params(run))
     if trig:
         hist[-1]["triggers"] = trig
+    from . import r3_b1_general
+    if r3_b1_general.level(run.ctx.config) >= 8:  # engine 0.45.0 (B1-GEN8, GOV-03): new / repeated / resolved per version
+        from . import r3_gov8
+        hist[-1]["convergence"] = r3_gov8.convergence_record(st, gate, ver, report["issues"], env, run.ctx.config)
     run.ctx.log.event("r3_gov_round", gate_id=gate, agent_id="coordinator", status=hist[-1]["origin"],
                       details={"version": ver, "origin": hist[-1]["origin"], "concerns": concerns[:30],
                                "changes": {s: c for s, c in (hist[-1].get("changes") or {}).items()
                                            if c and c != ["initial"]},
-                               "triggers": trig, "ruleset_id": r3_gov.ruleset_label(run.ctx.config)})
+                               "triggers": trig, "ruleset_id": r3_gov.ruleset_label(run.ctx.config),
+                               **({"convergence": hist[-1]["convergence"]} if hist[-1].get("convergence") else {})})
     if summ:  # C-11: log when an adjudication first holds (the checker re-derives that version from its reports)
         seen = set(st.setdefault("gov_adjudicated", []))
         for a in summ.get("adjudications") or []:
@@ -156,6 +161,32 @@ def stalled_concerns(run, st: dict, gate: str) -> set:
     return set(sticky)
 
 
+def isolated_concerns(run, st: dict, gate: str, issues: list | None = None) -> dict:
+    """Engine 0.45.0 (B1-GEN8, GOV-01): {concern: reason} of the concerns that reached their OWN revision limit - the
+    per-issue limit (`budget_concern_auto`, 3 automatic rounds) or the per-subject state-entry cap. Such a concern is not
+    returned again; it does not stop the revision of the others. The gate and run budgets are not touched. Empty below
+    level 8."""
+    from . import r3_b1_general
+    if r3_b1_general.level(run.ctx.config) < 8:
+        return {}
+    p = _params(run)
+    gov = _gov(st, gate)
+    b = r3_gov.budget(gov["history"], p, gov.get("extension"), run_total(st), gate)
+    out = {}
+    for c, n in sorted(b["concern_auto"].items()):
+        if n >= b["concern_auto_cap"]:
+            out[c] = f"per-issue limit: {n} automatic rounds (limit {b['concern_auto_cap']})"
+    stage = STAGE_OF[gate]
+    for k, n in sorted(b["state_entries"].items()):
+        subj = k.split("=", 1)[0]
+        if n >= b["state_entries_cap"]:
+            for i in issues or []:
+                if i.get("resolution") == "open" and i.get("severity") != "info" and i.get("subject") == subj:
+                    out.setdefault(r3_gov.concern(stage, i["code"], i["subject"]),
+                                   f"per-issue limit: {subj} entered the same state {n} times (limit {b['state_entries_cap']})")
+    return out
+
+
 def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool, dict]:
     """Before an automatic return (spec 2.4, 2.5): budgets, S1 / S2, the S3 stagnation (T02) and the content cycle
     (T03). False = stop the automatic revision; governance escalates to a person."""
@@ -177,6 +208,7 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
         reasons.append(f"{t['trigger']} on {t['subject']}" + (f" (= v{t['equals_version']})" if t.get("equals_version")
                                                               else f" (rejected at v{t.get('rejected_at')})"))
     rc = _ret_concerns(stage, ret)
+    iso = isolated_concerns(run, st, gate, ret) if r3_b1_general.level(run.ctx.config) >= 8 else {}
     impl = sorted({(i.get("detail") or {}).get("adjudication_id") for i in ret
                    if i["code"] == "R3_ADJUDICATION_NOT_EFFECTIVE"} - {None})
     impl_only = bool(impl) and all(i["code"] == "R3_ADJUDICATION_NOT_EFFECTIVE" for i in ret)
@@ -189,7 +221,11 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
     else:
         if b["window_auto"] >= b["window_cap"]:
             reasons.append(f"budget: {b['window_auto']} consecutive automatic rounds (limit {b['window_cap']})")
+        if iso and rc and all(c in iso for c in rc):  # GOV-01: nothing is left to return
+            reasons.append("per-issue limit: every concern to return is isolated (" + "; ".join(sorted(iso)[:3]) + ")")
         for c in rc:
+            if c in iso:  # engine 0.45.0 (GOV-01): a concern at its own limit is isolated, it never stops the others
+                continue
             if b["concern_auto"].get(c, 0) >= b["concern_auto_cap"]:
                 reasons.append(f"budget: {c} had {b['concern_auto'][c]} automatic rounds (limit {b['concern_auto_cap']})")
             subj = r3_gov.concern_subject(c)
@@ -206,6 +242,11 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
             stuck = (stuck | stalled) & set(rc)  # still being returned although stalled: the global stop applies
         if stuck:
             reasons.append(f"T02 (S3): {sorted(stuck)[:5]} open over {n} rounds without substantive progress")
+        if r3_b1_general.level(run.ctx.config) >= 8:  # GOV-03: only a limit the researcher set can stop the revision
+            from . import r3_gov8
+            why = r3_gov8.convergence_stop(st, gate, run.ctx.config)
+            if why:
+                reasons.append(why)
         if p["cycle_detection"] and len(hist) >= 3 and hist[-1]["content_sha"] in \
                 {h["content_sha"] for h in hist[:-2]} and hist[-1]["content_sha"] != hist[-2]["content_sha"]:
             reasons.append("T03: the content returns to an earlier version")
@@ -215,6 +256,8 @@ def auto_return(run, st: dict, gate: str, report: dict, ret: list) -> tuple[bool
             "return_concerns": rc}
     if r3_b1_general.level(run.ctx.config) >= 4:
         info["stalled_concerns"] = sorted((st.get("gov_stalled") or {}).get(gate) or {})
+    if iso:
+        info["isolated_concerns"] = dict(iso)
     if not reasons:
         st.setdefault("gov_pending", {})[gate] = {"origin": "adjudication_impl" if impl_only else "auto_return",
                                                   "ref": impl[0] if impl_only else None, "scope_concerns": rc}

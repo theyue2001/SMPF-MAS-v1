@@ -70,6 +70,16 @@ item, threshold, formula, role, gate or agent, and every non-waivable / core / s
      on (return, evidence-support, general, non-waivable) restarts the window count. The window limit itself (2), the
      concern / gate / run budgets (6 / 10), the state-entry cap, S1 / S2 / S3 and T03 are unchanged; a round that closes
      nothing still counts, so a run that does not progress stops at the same window as before.
+
+Engine 0.45.0 (rule B1-GEN8 = B1-GEN7 + GOV-01 / GOV-02 / GOV-04 and the convergence record of GOV-03; researcher's
+authorization of 2026-12-17; the full text is in smpf_mas/r3_gov8.py). It adds no budget, round, threshold or formula:
+ 11. A CONCERN AT ITS OWN LIMIT (3 automatic rounds, or the state-entry cap) IS ISOLATED AND ESCALATED; it no longer stops the
+     automatic return of the other concerns (the window, gate and run budgets and the other stops stay global).
+ 12. A BLOCKING ISSUE IS NEVER CARRIED FORWARD (registry in r3_gov8): classification doubt, solution-as-need, compound need and
+     relation doubt are revised by the domain agent first and then stay an open issue for an authorized person; only a
+     non-blocking warning is carried, with its rule and reason, and every gate decision records `gate_release`.
+ 13. THE ROUTE OF EVERY ISSUE FOLLOWS ITS RISK CATEGORY (r3_gov8.CATEGORY_OF_CODE); mandatory-review items are never routed
+     away from a person.
 """
 from __future__ import annotations
 
@@ -84,7 +94,8 @@ RULE_ID_4 = "B1-GEN4"  # engine 0.41.0: GEN3 + stalled concerns isolated (T02), 
 RULE_ID_5 = "B1-GEN5"  # engine 0.42.0: GEN4 + the domain agent's revision authority also in stage 2 (G2)
 RULE_ID_6 = "B1-GEN6"  # engine 0.43.0: GEN5 + stable UR ids / user differences are not conflicts (prompts) + a conflict linked to an open item is not asked twice
 RULE_ID_7 = "B1-GEN7"  # engine 0.44.0: GEN6 + conflict levels (low / moderate / high), a controlled re-execution of the context analysis
-RULES = (RULE_ID, RULE_ID_2, RULE_ID_3, RULE_ID_4, RULE_ID_5, RULE_ID_6, RULE_ID_7)
+RULE_ID_8 = "B1-GEN8"  # engine 0.45.0: GEN7 + per-issue limits (GOV-01), blocking / non-blocking release (GOV-02), convergence record (GOV-03), risk routing (GOV-04)
+RULES = (RULE_ID, RULE_ID_2, RULE_ID_3, RULE_ID_4, RULE_ID_5, RULE_ID_6, RULE_ID_7, RULE_ID_8)
 CONFIG_KEY = "r3_b1_general_routing"
 CARRIED = "carried_forward"
 GATES = ("G1", "G2")
@@ -96,6 +107,7 @@ CAP_DIRECT = "CANDIDATE_NOT_CARRIED"
 CAP_BLOCKERS = frozenset({"R3_COUNT_CAP_EXCEEDED", "R3_COUNT_CAP_ESSENTIAL_LOST", "R3_CORE_UNDETERMINED",
                           "R3_CORE_NEED_MISSING"})
 CONFLICT_CODE = "AGENT_REPORTED_CONFLICT"
+RELATION_DOUBT = "SEMANTIC_QC_RELATION_DOUBT"  # engine 0.45.0 (B1-GEN8): revised first, then a person; never auto-returned before
 # engine 0.42.0 (B1-GEN5): open stage-2 issues that are a person's own named step or a recorded risk / assumption of a DR - none
 # is a statement about evidence fidelity, so none holds a differing agent judgement back from the multi-agent path
 G2_PERSON_STEPS = frozenset({"R3_TAGGED_ASSUMPTION_CONFIRM", "DR_TECHNICAL_ASSUMPTION_UNVERIFIED",
@@ -109,9 +121,9 @@ BASIS_ZH = "B1-GEN1／GEN2：一般品質問題或代理旗標，由獨立品質
 
 
 def level(config: dict | None) -> int:
-    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, ..., 6 = B1-GEN6, 7 = B1-GEN7."""
+    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, ..., 7 = B1-GEN7, 8 = B1-GEN8."""
     v = (config or {}).get(CONFIG_KEY)
-    return 7 if v == RULE_ID_7 else 6 if v == RULE_ID_6 else 5 if v == RULE_ID_5 else 4 if v == RULE_ID_4 else 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
+    return 8 if v == RULE_ID_8 else 7 if v == RULE_ID_7 else 6 if v == RULE_ID_6 else 5 if v == RULE_ID_5 else 4 if v == RULE_ID_4 else 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
 
 
 def enabled(config: dict | None) -> bool:
@@ -245,7 +257,7 @@ def qc_judged(qc, gate: str, config: dict | None) -> bool:
 
 
 def _rule_of(lvl: int) -> str:
-    return RULE_ID_7 if lvl >= 7 else RULE_ID_6 if lvl >= 6 else RULE_ID_5 if lvl >= 5 else RULE_ID_4 if lvl >= 4 else RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
+    return RULE_ID_8 if lvl >= 8 else RULE_ID_7 if lvl >= 7 else RULE_ID_6 if lvl >= 6 else RULE_ID_5 if lvl >= 5 else RULE_ID_4 if lvl >= 4 else RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
 
 
 def _prefix(issue: dict, how: str, lvl: int, cls: str | None = None) -> str:
@@ -259,6 +271,10 @@ def _prefix(issue: dict, how: str, lvl: int, cls: str | None = None) -> str:
         return (f"[{rule}: low-level conflict - the responsible agent corrects it: keep every side with its view, context "
                 "and Evidence IDs in the item's own records and remove the entry from conflicts; the independent QC "
                 "re-inspects the revised output]")
+    if how == "return" and lvl >= 8 and issue.get("code") not in REVISE_FIRST and cls == "revise_first":
+        return (f"[{rule}: a blocking semantic finding goes to the domain agent first, within its own revision limit - "
+                "correct it locally from the cited evidence (re-classify, restate or restructure only the item concerned); "
+                "if it is still open afterwards it is never carried forward: an authorized person decides]")
     if how == "return":
         if issue.get("code") in REVISE_FIRST:
             return (f"[{rule}: an evidence-support finding goes to the domain agent first - re-compare the cited "
@@ -368,6 +384,8 @@ GLOBAL_BLOCKERS = frozenset({"R3_COUNT_CAP_EXCEEDED", "R3_COUNT_CAP_ESSENTIAL_LO
 ITEM_DECISIONS = SCOPED_BLOCKERS | GLOBAL_BLOCKERS  # a decision about an item, not a statement about evidence fidelity
 _ITEM_RX = re.compile(r"\b(?:UR|DR|C)\d+\b|\bE\d{3,}\b")
 _HEADER_RX = re.compile(r"\s*\[\w+\]\s*(.*?)\s*\|\s*(.*?)\s*\|")
+from .r3_gov8 import BASIS_8, BASIS_ZH_8  # noqa: E402  (text only; r3_gov8 imports this module lazily)
+
 BASIS_3 = ("B1-GEN3: relation decided on the structured items and evidence of each issue; an evidence-support finding is "
            "revised by the domain agent first and stays a person's issue if the revision stops; the QC judgement of the "
            "current output stands across an impact review; carried forward = recorded, never accepted by a person")
@@ -490,6 +508,10 @@ def classify3(issue: dict, open_: list, config: dict | None, gate: str, judged: 
     code = issue.get("code")
     if code in REVISE_FIRST:
         return "revise_first"
+    if level(config) >= 8:  # engine 0.45.0 (B1-GEN8, GOV-02 / GOV-04): a blocking semantic finding is revised first and never carried
+        from . import r3_gov8
+        if code in r3_gov8.blocking_semantic_codes(config) and (code in GENERAL_REVISABLE or code == RELATION_DOUBT):
+            return "revise_first"
     if code in GENERAL_REVISABLE:
         return "revisable"
     if code == OTHER_CODE:
@@ -594,6 +616,52 @@ def window_without_progress(st: dict, gate: str, history: list, auto_origins: tu
     return n
 
 
+def r3_gov_flow_concern(run, gate: str, issue: dict) -> str:
+    from . import r3_gov, r3_gov_flow
+    return r3_gov.concern(r3_gov_flow.STAGE_OF[gate], issue["code"], issue["subject"])
+
+
+def _release_into(run, st: dict, gate: str, report: dict, qc, cfg) -> None:
+    """GOV-02 / GOV-04 / GOV-03: the gate's release record, the routes and the refreshed gate items, written into the
+    report summary and the execution log. Only the gate report and the log are written."""
+    from . import r3_gov8
+    bad = r3_gov8.check_invariants(report, cfg)
+    if bad:
+        raise ValueError(f"{RULE_ID_8}: {bad}")
+    summ = dict(report.get("summary") or {})
+    conv = None
+    hist = (st.get("gov") or {}).get(gate, {}).get("history") or []
+    if hist:
+        conv = hist[-1].get("convergence")
+    rel = r3_gov8.release_record(st, gate, report, cfg, conv)
+    summ["gate_release"] = rel
+    summ["convergence"] = conv
+    summ["risk_routes"] = {r["issue_id"]: {"category": r["category"], "route": r["route"]} for r in
+                           rel["blocking_open"] + rel["non_blocking"]}
+    report["summary"] = summ
+    r3_gov8.refresh_gate_items(report)
+    run.ctx.log.event("r3_gate_release", gate_id=gate, agent_id="coordinator", status=report["decision"],
+                      details={"rule": RULE_ID_8, "criteria_version": rel["criteria_version"],
+                               "decision": report["decision"], "justification": rel["justification"],
+                               "blocking_open": [(r["code"], r["subject"], r["disposition"]) for r in rel["blocking_open"]],
+                               "non_blocking": [(r["code"], r["subject"], r["disposition"]) for r in rel["non_blocking"]],
+                               "mandatory_review_items": [(r["code"], r["subject"]) for r in rel["mandatory_review_items"]],
+                               "isolated_concerns": rel["isolated_concerns"],
+                               "upstream_carried": [(u["gate"], u["code"], u["subject"]) for u in rel["upstream_carried"]],
+                               "convergence": conv, "accepted_by_person": False})
+
+
+def _attach_release(run, st: dict, gate: str, report: dict, qc, cfg, _extra: dict, _routed: bool) -> dict:
+    """A gate check that routed nothing still records its release decision (B1-GEN8): a new version of the gate report."""
+    from .schema import validate_named
+    _release_into(run, st, gate, report, qc, cfg)
+    errs = validate_named("gate_report", report)
+    if errs:
+        raise ValueError(f"gate report invalid after {RULE_ID_8}: {errs}")
+    qc.mem.put(f"gate/{gate}/report", report)
+    return report
+
+
 def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
     """B1-GEN3 routing of a fresh G1 / G2 report (see the module docstring, items 6-10)."""
     from . import r3_gov_flow
@@ -624,6 +692,20 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
                                 f"and not revised again; the other issues continue] {i['message']}")
                 stalled_converted.append(i)
 
+    isolated, isolated_converted = {}, []
+    if lvl >= 8:  # engine 0.45.0 (B1-GEN8, GOV-01): a concern at its own limit is isolated and escalated, the others continue
+        from . import r3_gov
+        isolated = r3_gov_flow.isolated_concerns(run, st, gate, open_)
+        stage_i = r3_gov_flow.STAGE_OF[gate]
+        iso_ids = {i["issue_id"] for i in open_ if r3_gov.concern(stage_i, i["code"], i["subject"]) in isolated}
+        no_retry |= iso_ids
+        for i in open_:
+            if i["issue_id"] in iso_ids and i["severity"] == "return":
+                i["severity"] = "escalate"  # blocking: a person decides this one; nothing is carried
+                i["message"] = (f"[{rule}: per-issue limit reached - isolated and escalated; the other issues continue] "
+                                f"{i['message']}")
+                isolated_converted.append(i)
+
     conf_state = st.setdefault(CONFLICT_STATE, {}).setdefault(gate, {}) if lvl >= 7 else {}
     conf_rounds = {k: v.get("rounds", 0) for k, v in conf_state.items()}
     RET = ("revise_first", "revisable", "compare", "correct")
@@ -646,6 +728,11 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
     if not ok:  # the revision stops here: nothing is being returned any more, relations are judged as they stand
         kinds = classify(set())
     reopened = sorted(iid for iid, k in kinds.items() if not k and iid in carried_state)
+    if lvl >= 8:  # GOV-02: whatever was carried under another rule but is blocking here is a person's issue again
+        from . import r3_gov8
+        reopened = sorted(set(reopened) | {
+            i["issue_id"] for i in open_ if i["issue_id"] in carried_state
+            and (r3_gov8.is_blocking(i, cfg) or r3_gov8.is_mandatory(i))})
     for iid in reopened:
         carried_state.pop(iid)
     sticky = [i for i in open_ if kinds[i["issue_id"]] and i["issue_id"] in carried_state]
@@ -704,13 +791,23 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
         i["resolution"] = CARRIED
         i["message"] = (f"[{rule}: linked to the open item(s) {', '.join(rel)} that a person already decides; recorded with "
                         f"them, not asked separately; judged again if those items are closed] {i['message']}")
-    if not (promoted or sticky or carry_new or waiting or held or reopened or stalled_converted or folded or conf_held):
+    if lvl >= 8:  # a blocking issue is never carried (GOV-02); mandatory items never leave a person (GOV-04)
+        from . import r3_gov8
+        for i in sticky + carry_new:
+            if r3_gov8.is_blocking(i, cfg) or r3_gov8.is_mandatory(i):
+                raise ValueError(f"{rule}: a blocking / mandatory issue ({i['code']}|{i['subject']}) must not be carried")
+    routed = bool(promoted or sticky or carry_new or waiting or held or reopened or stalled_converted or folded
+                  or conf_held or isolated_converted)
+    if not routed and lvl < 8:
         return report
+    if not routed:
+        return _attach_release(run, st, gate, report, qc, cfg, {}, False)
     before = report["decision"]
     report["decision"] = decision_of(issues)
     summ = dict(report.get("summary") or {})
     summ["r3_b1_general_routing"] = {
-        "rule": rule, "basis": BASIS_7 if lvl >= 7 else BASIS_3, "basis_zh": BASIS_ZH,
+        "rule": rule, "basis": BASIS_7 if lvl == 7 else BASIS_8 if lvl >= 8 else BASIS_3,
+        "basis_zh": BASIS_ZH_8 if lvl >= 8 else BASIS_ZH,
         "stalled_concerns": sorted(stalled),
         "stalled_kept_blocking": sorted(i["issue_id"] for i in stalled_converted),
         "returned": sorted(i["issue_id"] for i in promoted),
@@ -728,12 +825,17 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
                                                "person")}
                                 for iid, t in sorted(tier_of.items())}} if tier_of else {}),
         "support_findings_held_for_a_person": sorted(i["issue_id"] for i in held),
+        **({"isolated_concerns": dict(isolated),
+            "isolated_issue_ids": sorted(i["issue_id"] for i in open_ if i["issue_id"] in no_retry
+                                         and r3_gov_flow_concern(run, gate, i) in isolated)} if lvl >= 8 else {}),
         "reopened_for_a_person": reopened,
         "semantic_qc_judged_current_output": judged,
         "decision_before": before, "decision_after": report["decision"],
         "budget": (info or {}).get("budget"), "stop_reasons": (info or {}).get("reasons"),
         "accepted_by_person": False}
     report["summary"] = summ
+    if lvl >= 8:
+        _release_into(run, st, gate, report, qc, cfg)
     errs = validate_named("gate_report", report)
     if errs:
         raise ValueError(f"gate report invalid after {rule}: {errs}")

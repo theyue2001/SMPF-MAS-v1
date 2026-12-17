@@ -868,6 +868,71 @@ def cmd_safety_review(args):
     return 0
 
 
+def cmd_rollback_plan(args):
+    """Engine 0.45.0 (GOV-05): read-only localized-rollback plan - origin stage of each issue, affected and preserved
+    items (ids and hashes), downstream revalidation, QFD reach. Opens the run's stores read-only; writes only to --out."""
+    from . import r3_rollback
+    from .integrity import ReadOnlyView
+    urs = _split_list(args.urs)
+    ids = _split_list(args.issues)
+    v = ReadOnlyView(args.run_dir)
+    try:
+        try:
+            doc = r3_rollback.plan(v, urs=urs or None, issue_ids=ids or None, origin=args.origin)
+        except r3_rollback.RollbackError as exc:
+            raise SystemExit(f"refused: {exc}") from exc
+    finally:
+        v.close()
+    if args.out:
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "rollback_plan.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        (out / "rollback_plan.md").write_text(r3_rollback.render_plan_md(doc), encoding="utf-8")
+    _print({"plan_sha256": doc["plan_sha256"], "origin_stage": doc["origin_stage"], "affected": {
+            k: doc["affected"][k] for k in ("urs", "drs", "sole_upstream_drs", "pairs", "coverage_items")},
+            "preserved": {"urs": doc["preserved"]["urs"], "drs": doc["preserved"]["drs"]},
+            "approvals_to_supersede": doc["downstream"]["approvals_to_supersede"],
+            "qfd_recompute_matches_engine": doc["qfd"]["recompute_matches_engine_calc"],
+            "written": args.out or None})
+    return 0
+
+
+def cmd_rollback_branch(args):
+    """Engine 0.45.0 (GOV-05): a verified copy of the run as a recovery branch (the original is never written). Person only."""
+    from . import r3_rollback
+    refuse_in_package_session("rollback-branch")
+    plan_sha = None
+    if args.plan:
+        plan_sha = read_json(Path(args.plan)).get("plan_sha256")
+    try:
+        new_cfg = read_json(Path(args.adopt_config)) if getattr(args, "adopt_config", None) else None
+        rec = r3_rollback.create_branch(args.run_dir, args.suffix, args.reviewer_id, args.reviewer_role, args.rationale,
+                                        plan_sha, into_runs_dir=getattr(args, "into", None), adopt_config=new_cfg)
+    except r3_rollback.RollbackError as exc:
+        raise SystemExit(f"refused: {exc}") from exc
+    _print({"branch_dir": rec["branch_dir"], "parent_run_id": rec["parent_run_id"],
+            "parent_log_seq": rec["parent_log_seq"], "next": f"python -m smpf_mas rollback-apply {rec['branch_dir']} "
+            "--plan <rollback_plan.json> --reviewer-id <id> --reviewer-role researcher --rationale <text> "
+            "--recovery-rounds <N>"})
+    return 0
+
+
+def cmd_rollback_apply(args):
+    """Engine 0.45.0 (GOV-05): the researcher's rollback decision on a recovery branch (with its recovery allowance).
+    Person only; the original run is never written."""
+    from . import r3_rollback
+    refuse_in_package_session("rollback-apply")
+    doc = read_json(Path(args.plan))
+    with run_lock(args.branch_dir):
+        try:
+            res = r3_rollback.apply_rollback(args.branch_dir, doc, args.reviewer_id, args.reviewer_role, args.rationale,
+                                             args.recovery_rounds)
+        except r3_rollback.RollbackError as exc:
+            raise SystemExit(f"refused: {exc}") from exc
+    _print(res)
+    return 0
+
+
 def cmd_safety_review_invalidate(args):
     """Engine 0.36.0 (researcher direction 2026-12-15): append a CORRECTION record that marks earlier mandatory-review
     records invalid (for example, records whose reviewer id, role and reason were template placeholders). The original
@@ -1404,6 +1469,37 @@ def build_parser():
     rs.add_argument("--by", required=True)
     rs.add_argument("--note", required=True)
     rs.set_defaults(fn=cmd_r3_stop)
+    rp = sub.add_parser("rollback-plan", help="0.45.0 (GOV-05): read-only localized rollback plan: origin stage of each "
+                                              "issue, affected / preserved items (ids and hashes), downstream "
+                                              "revalidation, QFD reach")
+    rp.add_argument("run_dir")
+    rp.add_argument("--urs", help="comma-separated URs to roll back, e.g. UR05,UR06")
+    rp.add_argument("--issues", help="comma-separated issue ids of the G1 / G2 reports or requests")
+    rp.add_argument("--origin", choices=["stage1", "context"], help="a person's decision of the origin stage")
+    rp.add_argument("--out", help="write rollback_plan.json / .md to this folder")
+    rp.set_defaults(fn=cmd_rollback_plan)
+    rb = sub.add_parser("rollback-branch", help="0.45.0 (GOV-05): verified copy of the run as a recovery branch "
+                                                "(person only; the original is never written)")
+    rb.add_argument("run_dir")
+    rb.add_argument("--suffix", required=True, help="e.g. RCV-20261217-01")
+    rb.add_argument("--reviewer-id", required=True)
+    rb.add_argument("--reviewer-role", required=True)
+    rb.add_argument("--rationale", required=True)
+    rb.add_argument("--plan", help="rollback_plan.json (its hash is recorded in the lineage)")
+    rb.add_argument("--into", help="the runs folder of the package that will drive the recovery (default: the parent's own)")
+    rb.add_argument("--adopt-config", help="the B1-GEN8 config the branch adopts (only the routing rule and the label may "
+                                           "differ from the run's config; recorded as recovery_config_adopted)")
+    rb.set_defaults(fn=cmd_rollback_branch)
+    ra = sub.add_parser("rollback-apply", help="0.45.0 (GOV-05): the researcher's rollback decision on a recovery branch, "
+                                               "with its recovery allowance (person only)")
+    ra.add_argument("branch_dir")
+    ra.add_argument("--plan", required=True)
+    ra.add_argument("--reviewer-id", required=True)
+    ra.add_argument("--reviewer-role", required=True)
+    ra.add_argument("--rationale", required=True)
+    ra.add_argument("--recovery-rounds", type=int, required=True,
+                    help="rounds of the separate recovery allowance this decision grants (0 = refused)")
+    ra.set_defaults(fn=cmd_rollback_apply)
     xv = sub.add_parser("x05-verify-log", help="0.30.0 (O-P3-03): read-only - the sha256 of a sealed X05 file against the "
                                                "run's execution log (hash chain, r3_x05_sealed event); exit 1 on any "
                                                "difference")

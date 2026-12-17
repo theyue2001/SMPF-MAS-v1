@@ -20,6 +20,7 @@ from smpf_mas.agents import backends
 from tests import test_r3_b1_general_0380 as t038
 from tests.test_r3_b1_general_0400 import mk, struct_edit
 from tests.test_r3_v3 import V3
+from tests import manual_states as ms
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -419,16 +420,8 @@ class ManualSync(unittest.TestCase):
             new = _sha(self.PROP / name)
             self.assertIn(old, script)
             self.assertIn(new, script)
-            later = {"02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md": "1618acbeee940b5f8d2ac971e6a3bf06182dc361db2c6a37f1d468db8621927f",  # 0.42.0: QFD1+GEN5+BUD1 manuals
-                     "05_Workflow_and_Stage_Gates/02_人工介入與狀態回復.md": "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5",  # (0.42.1 states below)
-                     "02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md": "15dd47351550829c72ffef7be02458c8a12033fa940f178494c7e664ef6e93e7"}[rel]
-            latest = {"02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md": "f0683e11441e83d4dcf79c8816d58652d422fc8b15a43dd85aa1bf80d9862c33",  # 0.42.1: + central DR review presentation
-                      "05_Workflow_and_Stage_Gates/02_人工介入與狀態回復.md": "8961fc38bd48ad38b32693ab34b693705cfbd652c387ef6e79010f2c08db01fe",
-                      "02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md": later}[rel]
-            newest = {"02_SMPF_Method_Rules/R3_03_多代理系統操作規則.md": "3e5fc6a9bbef74a5590f3510d32c3f6797b6d03bb3b0324dd00440a4cb53c3a7",  # 0.43.0: + B1-GEN6 / RLOG1 (docs/r3_gen6_proposed)
-                      "05_Workflow_and_Stage_Gates/02_人工介入與狀態回復.md": "975dcdd1827130b06eeab6626bbc4bc9c6497dc383a7912d2c756182878b0e90",
-                      "02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md": "8465d6c7c6448dab500b0b5422e927c15275f209e97c133b3a4df42d4af4a0f1"}[rel]
-            self.assertIn(_sha(ROOT / rel), (old, new, later, latest, newest), f"{rel} is in no recorded state")
+            # any later recorded state (docs/r3_*proposed, up to 0.45.0) is valid too
+            self.assertIn(_sha(ROOT / rel), {old, new} | ms.recorded_hashes(), f"{rel} is in no recorded state")
 
     def test_the_prepared_texts_state_the_rule_without_adding_anything_to_a_unrelated_part(self):
         common = (self.PROP / "兩組共同分析規則_R3.md").read_text(encoding="utf-8")
@@ -450,9 +443,8 @@ class ManualSync(unittest.TestCase):
         a = tpl / "A" / "共同分析規則" / "01_兩組共同分析規則.md"
         b = tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md"
         self.assertEqual(a.read_bytes(), b.read_bytes())
-        self.assertIn(_sha(a), (self.FILES["02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md"][0], _sha(self.PROP / "兩組共同分析規則_R3.md"),
-                                "15dd47351550829c72ffef7be02458c8a12033fa940f178494c7e664ef6e93e7",  # 0.42.0 common text (docs/r3_qfd1_bud1_proposed)
-                                "8465d6c7c6448dab500b0b5422e927c15275f209e97c133b3a4df42d4af4a0f1"))  # 0.43.0 common text (docs/r3_gen6_proposed)
+        # the common text follows a recorded state (the 0.43.0/0.44.0 common text included); a text in none of them fails
+        self.assertIn(_sha(a), {self.FILES["02_SMPF_Method_Rules/00_兩組共同分析規則_R3.md"][0], _sha(self.PROP / "兩組共同分析規則_R3.md")} | ms.recorded_hashes())
         for p in (tpl / "A").rglob("*.md"):
             self.assertNotIn("GEN4", p.read_text(encoding="utf-8"), str(p))
 
@@ -495,7 +487,7 @@ class PackageBuild(unittest.TestCase):
             self.assertEqual((root / rel).read_bytes(), (ROOT / rel).read_bytes(), rel)
         c = json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))
         self.assertEqual((c[g.CONFIG_KEY], c[r3_need_rule.CONFIG_KEY]), ("B1-GEN4", "COV1"))
-        self.assertIn('ENGINE_VERSION = "0.44.1"', (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8"))
+        self.assertIn('ENGINE_VERSION = "0.45.0"', (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8"))
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN4").iterdir() if p.is_dir()), ["B_SMPF_MAS"])
 
 

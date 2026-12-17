@@ -1152,6 +1152,9 @@ class MASRun:
             if gate == "G1" and tr.get("ur_removal") and tr.get("stage", "stage1") == "stage1":
                 self._start_stage2_carry_over(st, tr)
             st["phase"] = NEXT[gate]
+            if (st.get("rollback") or {}).get("active"):  # engine 0.45.0 (GOV-05): a localized rollback re-passes its gates
+                from . import r3_rollback
+                r3_rollback.on_gate_passed(self, st, gate)
             if gate == "G2" and st.get("dependency_resume"):  # 0.10.0: k / r changed, DRs and SOC unchanged
                 ret = st.pop("dependency_resume")
                 refs = self.ctx.memory.view("human")

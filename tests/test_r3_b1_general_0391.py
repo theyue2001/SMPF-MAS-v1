@@ -23,6 +23,7 @@ from tests import test_r3_b1_general_0380 as t038
 from tests.test_r3_b1_general_0390 import cfg1, cfg2, conflict_obj, needs_edit
 from tests.test_r3_gov_v2_flows import v2edit
 from tests.test_r3_v3 import V3
+from tests import manual_states as ms
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "smpf_mas" / "prompts" / "rules_r3_gen2.md"
@@ -45,7 +46,7 @@ class PromptScope(unittest.TestCase):
         for f in ROOT.glob("configs/*.json"):
             c = json.loads(f.read_text(encoding="utf-8"))
             # 0.40.0: B1-GEN3 includes the GEN2 prompt section (same text; the tag names the section)
-            self.assertEqual("GEN2" in csi.packet_rules(c), c.get(g.CONFIG_KEY) in (g.RULE_ID_2, g.RULE_ID_3, g.RULE_ID_4, g.RULE_ID_5, g.RULE_ID_6, g.RULE_ID_7), f.name)
+            self.assertEqual("GEN2" in csi.packet_rules(c), c.get(g.CONFIG_KEY) in (g.RULE_ID_2, g.RULE_ID_3, g.RULE_ID_4, g.RULE_ID_5, g.RULE_ID_6, g.RULE_ID_7, g.RULE_ID_8), f.name)
 
     def test_the_tag_adds_the_section_to_the_three_b1_agents_tasks_and_changes_nothing_else(self):
         base_rules, new_rules = csi.packet_rules(V3()), csi.packet_rules(cfg2())
@@ -256,17 +257,8 @@ class ManualSync(unittest.TestCase):
     def test_each_live_manual_is_in_a_recorded_state_and_the_old_state_differs_only_by_the_added_text(self):
         for rel, (old, new, name) in self.STATES.items():
             got = _sha(ROOT / rel)
-            later = {self.R3: ("62fe610da061b734b033dd9ec79ba2eadb1e8daadee43031f39414ca31fd34a2",   # B1-GEN3 (0.40.0)
-                               "465e42940349e6146f8e1b197dfbc887e7c00cd4082f7313373b5bef020c469d",  # COV1+GEN4 (0.41.0)
-                               "1618acbeee940b5f8d2ac971e6a3bf06182dc361db2c6a37f1d468db8621927f",  # QFD1+GEN5+BUD1 (0.42.0)
-                               "f0683e11441e83d4dcf79c8816d58652d422fc8b15a43dd85aa1bf80d9862c33",  # + central DR review (0.42.1)
-                               "3e5fc6a9bbef74a5590f3510d32c3f6797b6d03bb3b0324dd00440a4cb53c3a7"),  # + GEN6 / RLOG1 (0.43.0, docs/r3_gen6_proposed)
-                     self.HI: ("a1dbf170b5aeb4b89773509a2e1e277d1ae9e2f75b0f20376228562484e1588c",
-                               "bba6568f2ede6379a4acb27a0b04b484d968c46808a9ecf4e56062aa15ef4020",
-                               "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5",
-                               "8961fc38bd48ad38b32693ab34b693705cfbd652c387ef6e79010f2c08db01fe",
-                               "975dcdd1827130b06eeab6626bbc4bc9c6497dc383a7912d2c756182878b0e90")}[rel]
-            self.assertIn(got, (old, new) + later, f"{rel} is in no recorded state ({got})")
+            # any later recorded state (docs/r3_*proposed, up to 0.45.0) is valid too
+            self.assertIn(got, {old, new} | ms.recorded_hashes(), f"{rel} is in no recorded state ({got})")
         prepared = (self.PROP / self.STATES[self.R3][2]).read_text(encoding="utf-8")
         block = re.search(r"B1 條件式人類介入（B1-GEN2.*?(?=B1 補充記憶查詢保持啟用)", prepared, flags=re.S).group(0)
         if _sha(ROOT / self.R3) == self.STATES[self.R3][0]:
@@ -278,13 +270,9 @@ class ManualSync(unittest.TestCase):
 
     def test_the_b1_package_template_carries_the_revised_text_and_the_shared_texts_are_untouched(self):
         tpl = ROOT / "configs" / "isolation" / "templates"
-        gen3 = ROOT / "docs" / "r3_b1_gen3_proposed" / self.STATES[self.R3][2]  # 0.40.0: the template follows the newest text
+        # the B1 template follows a recorded text: the newest prepared text, or an earlier one (every docs/r3_*proposed state)
         self.assertIn((tpl / "B1" / "多代理系統操作規則.md").read_bytes(),
-                      ((self.PROP / self.STATES[self.R3][2]).read_bytes(), gen3.read_bytes(),
-                       (ROOT / "docs" / "r3_cov1_gen4_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.41.0: COV1+GEN4 text
-                       (ROOT / "docs" / "r3_qfd1_bud1_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.42.0
-                       (ROOT / "docs" / "r3_dr_review_0421_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.42.1
-                       (ROOT / "docs" / "r3_gen6_proposed" / self.STATES[self.R3][2]).read_bytes()))  # 0.43.0 (the researcher-applied GEN6 text)
+                      {(self.PROP / self.STATES[self.R3][2]).read_bytes()} | ms.recorded_bytes())
         self.assertEqual((tpl / "A" / "共同分析規則" / "01_兩組共同分析規則.md").read_bytes(),
                          (tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md").read_bytes())
         self.assertFalse(any("GEN2" in p.read_text(encoding="utf-8") for p in (tpl / "A").rglob("*.md")))
@@ -332,7 +320,7 @@ class PackageBuild(unittest.TestCase):
         self.assertEqual((root / "configs" / self.cfg_path.name).read_bytes(), self.cfg_path.read_bytes())
         self.assertEqual(json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))[g.CONFIG_KEY], g.RULE_ID_2)
         init = (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8")
-        self.assertIn('ENGINE_VERSION = "0.44.1"', init)  # 0.43.0 (GEN6 / RLOG1 for B1, shared out_of_scope / duplicate fixes); 0.42.1 (central DR review presentation; 0.42.0 QFD1 + GEN5 + BUD1) is the current engine; earlier changes remain
+        self.assertIn('ENGINE_VERSION = "0.45.0"', init)  # 0.43.0 (GEN6 / RLOG1 for B1, shared out_of_scope / duplicate fixes); 0.42.1 (central DR review presentation; 0.42.0 QFD1 + GEN5 + BUD1) is the current engine; earlier changes remain
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN2").iterdir() if p.is_dir()), ["B_SMPF_MAS"])  # no A package
 
 

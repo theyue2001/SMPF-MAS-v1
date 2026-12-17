@@ -6,7 +6,7 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.44.1"  # 0.44.1: IDS1 extended to G4 (deterministic trace), context analyst reads its own preceding output in a rollback, downstream impact of a context revision. 0.44.0: IDS1 UR / DR identifier stability, B1-GEN7 conflict levels, controlled context-analysis rollback
+ENGINE_VERSION = "0.45.0"  # 0.45.0: B1-GEN8 governance (GOV-01 per-issue limits, GOV-02 blocking / non-blocking release criteria, GOV-03 scoped regeneration + convergence record, GOV-04 risk-based routing) and GOV-05 localized cross-stage rollback with a recovery branch. 0.44.1: IDS1 extended to G4 (deterministic trace), context analyst reads its own preceding output in a rollback, downstream impact of a context revision. 0.44.0: IDS1 UR / DR identifier stability, B1-GEN7 conflict levels, controlled context-analysis rollback
                           # 0.43.0: G1 governance root-cause fixes (GEN6, RLOG1 for B1, out_of_scope, duplicate partial support, COV1 text)
                           # 0.42.1: central human-review presentation per DR (presentation only)
                           # 0.43.0 (researcher's confirmed root-cause fixes of 2026-12-17, DEVELOPMENT; root cause of the
