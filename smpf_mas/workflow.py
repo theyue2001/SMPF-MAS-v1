@@ -966,6 +966,16 @@ class MASRun:
         if waiting:
             self._await_agent(st, AgentTaskPending.combine(waiting))
             return False
+        from . import r3_b1_general
+        if stage == "stage1" and only and list(only) == [ContextAnalyst.AGENT_ID] and not tr \
+                and r3_b1_general.rollback_enabled(self.ctx.config) and self.ctx.config.get("semantic_qc"):
+            # engine 0.44.0 (B1-GEN7): only the context analysis was re-executed; the needs are unchanged, so the independent
+            # QC is asked to inspect the revised context output (a new full review of this version) before G1 decides again
+            if QualityChecker(self.ctx).mem.get_entry("stage1/needs") is not None:
+                QualityChecker(self.ctx).request_semantic_retry(
+                    "G1", "B1-GEN7 context rollback: the context analysis was re-executed; the independent QC inspects it")
+                self.ctx.log.event("context_rollback_qc_requested", gate_id="G1", agent_id="coordinator", status="running",
+                                   details={"rule": "B1-GEN7", "stage_attempt": attempt, "needs_unchanged": True})
         st["stage_attempts"][stage] = attempt
         st.pop("execution_failure", None)
         st["revision_notes"].pop(stage, None)
@@ -976,7 +986,7 @@ class MASRun:
         return True
 
     @staticmethod
-    def _retry_agent_plan(gate: str, report: dict) -> list | None:
+    def _retry_agent_plan(gate: str, report: dict, config: dict | None = None) -> list | None:
         """ENG-RC-RETRY-20261123 (R2 pilot root cause). A G1 return used to re-run both stage-1 agents. When no open
         return-severity issue concerns the context analysis (its issues carry the subject stage1/context_analysis)
         only the need structurer is re-dispatched: a context analysis that already passes is not re-sampled (its
@@ -985,6 +995,17 @@ class MASRun:
         if gate != "G1":
             return None
         open_return = [i for i in report["issues"] if i["severity"] == "return" and i["resolution"] == "open"]
+        from . import r3_b1_general
+        if open_return and config is not None and r3_b1_general.rollback_enabled(config):
+            # engine 0.44.0 (B1-GEN7): a controlled rollback - an issue that originates in the context analysis (a conflict the
+            # context analyst reported, an issue on stage1/context_analysis) re-executes only that agent; the need structurer
+            # is re-run only for the needs' own issues. Both ids stay in the plan order of the stage.
+            ctx = [i for i in open_return if i["subject"] == "stage1/context_analysis"
+                   or (i.get("code") == r3_b1_general.CONFLICT_CODE and i["subject"] == "context_analyst")]
+            rest = [i for i in open_return if i not in ctx]
+            if ctx:
+                return [ContextAnalyst.AGENT_ID] + ([NeedStructurer.AGENT_ID] if rest else [])
+            return [NeedStructurer.AGENT_ID]
         if not open_return or any(i["subject"] == "stage1/context_analysis" for i in open_return):
             return None
         return [NeedStructurer.AGENT_ID]
@@ -1139,7 +1160,7 @@ class MASRun:
                                                         for i in report["issues"]
                                                         if i["severity"] == "return" and i["resolution"] == "open"]
                 st["phase"] = STAGE_OF[gate]
-                plan = self._retry_agent_plan(gate, report)
+                plan = self._retry_agent_plan(gate, report, self.ctx.config)
                 retry = st.setdefault("retry_agents", {})
                 if plan:
                     retry[STAGE_OF[gate]] = plan
@@ -1167,7 +1188,7 @@ class MASRun:
     def _r3_return(self, gate: str, st: dict, report: dict, qc) -> bool:
         """R3 (engine 0.18.0): D04 decides whether the gate returns the output to its agent again. True = returned
         (with a revision scope, R04); False = D04 stopped the automatic revision and governance escalates to a person."""
-        from . import r3_gov_flow, r3_lifecycle
+        from . import r3_b1_general, r3_gov_flow, r3_lifecycle
         stage = STAGE_OF[gate]
         key = r3_lifecycle.STAGE_KEYS[stage]
         entry = qc.mem.get_entry(key)
@@ -1196,7 +1217,7 @@ class MASRun:
             st["domain_retries"][gate] += 1
             st["revision_notes"][stage] = [f"{i['code']} {i['subject']}: {i['message']}" for i in ret]
             st["phase"] = stage
-            plan = self._retry_agent_plan(gate, report)
+            plan = self._retry_agent_plan(gate, report, self.ctx.config)
             retry = st.setdefault("retry_agents", {})
             if plan:
                 retry[stage] = plan
@@ -1209,6 +1230,8 @@ class MASRun:
                                         "revision_scope": {k: scope.get(k) for k in ("allowed_items", "dependent_items",
                                                                                       "issue_keys", "locked_items")},
                                         **r3_lifecycle.scope_log(scope),
+                                        **({"rerun_agents": plan} if plan and r3_b1_general.rollback_enabled(self.ctx.config)
+                                           else {}),  # engine 0.44.0 (B1-GEN7): which agents the controlled rollback re-runs
                                         "rule": "D04 v1 continue / R04 scope (C-8, C-9 lock)"})
             return True
         hist = st.setdefault("d04", {}).setdefault(gate, [])
@@ -1233,7 +1256,7 @@ class MASRun:
         st["domain_retries"][gate] += 1
         st["revision_notes"][stage] = [f"{i['code']} {i['subject']}: {i['message']}" for i in ret]
         st["phase"] = stage
-        plan = self._retry_agent_plan(gate, report)
+        plan = self._retry_agent_plan(gate, report, self.ctx.config)
         retry = st.setdefault("retry_agents", {})
         if plan:
             retry[stage] = plan

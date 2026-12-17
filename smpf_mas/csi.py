@@ -179,13 +179,16 @@ def packet_rules(config: dict | None) -> str:
     label = f"{label}+CAP1" if r3_count_cap.enabled_tag(config) else label
     from . import r3_need_rule  # engine 0.41.0: a COV1 config adds +COV1 (coverage check instead of a core judgement)
     label = f"{label}+COV1" if r3_need_rule.enabled_tag(config) else label
+    from . import r3_idstab  # engine 0.44.0: an IDS1 config adds +IDS1 (UR / DR identifier stability; both conditions)
+    label = f"{label}+IDS1" if r3_idstab.enabled_tag(config) else label
     from . import r3_b1_general  # engine 0.39.1: a B1-GEN2 config adds +GEN2 (evidence-contradiction terms; B1 prompts only)
     label = f"{label}+GEN2" if r3_b1_general.enabled_tag(config) else label
     label = f"{label}+GEN4" if r3_b1_general.enabled_tag4(config) else label
     from . import r3_qfd_rule  # engine 0.42.0: a QFD1 config adds +QFD1 (stage-2 uncertainty / zero / assumption / DR-limit rule)
     label = f"{label}+QFD1" if r3_qfd_rule.enabled_tag(config) else label
     label = f"{label}+GEN5" if r3_b1_general.enabled_tag5(config) else label
-    return f"{label}+GEN6" if r3_b1_general.enabled_tag6(config) else label  # engine 0.43.0: B1-GEN6 stable UR ids / user differences
+    label = f"{label}+GEN6" if r3_b1_general.enabled_tag6(config) else label  # engine 0.43.0: B1-GEN6 stable UR ids / user differences
+    return f"{label}+GEN7" if r3_b1_general.enabled_tag7(config) else label  # engine 0.44.0: B1-GEN7 conflict levels / context re-execution
 
 
 def _packet_rules_base(config: dict | None) -> str:

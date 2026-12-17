@@ -6,7 +6,8 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.43.0"  # 0.43.0: G1 governance root-cause fixes (GEN6, RLOG1 for B1, out_of_scope, duplicate partial support, COV1 text)
+ENGINE_VERSION = "0.44.0"  # 0.44.0: IDS1 UR / DR identifier stability, B1-GEN7 conflict levels, controlled context-analysis rollback
+                          # 0.43.0: G1 governance root-cause fixes (GEN6, RLOG1 for B1, out_of_scope, duplicate partial support, COV1 text)
                           # 0.42.1: central human-review presentation per DR (presentation only)
                           # 0.43.0 (researcher's confirmed root-cause fixes of 2026-12-17, DEVELOPMENT; root cause of the
                           # 0.42.1 B1 G1 record: no revision_log channel in B1's regeneration (P-4 could not be answered), need

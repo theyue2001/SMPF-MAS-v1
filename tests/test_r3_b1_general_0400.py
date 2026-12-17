@@ -323,7 +323,8 @@ class ManualSync(unittest.TestCase):
         self.assertIn((tpl / "B1" / "多代理系統操作規則.md").read_bytes(),
                       ((self.PROP / self.STATES[self.R3][2]).read_bytes(), gen4.read_bytes(),
                        (ROOT / "docs" / "r3_qfd1_bud1_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.42.0
-                       (ROOT / "docs" / "r3_dr_review_0421_proposed" / self.STATES[self.R3][2]).read_bytes()))  # 0.42.1
+                       (ROOT / "docs" / "r3_dr_review_0421_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.42.1
+                       (ROOT / "docs" / "r3_gen6_proposed" / self.STATES[self.R3][2]).read_bytes()))  # 0.43.0 (the researcher-applied GEN6 text)
         self.assertFalse(any("GEN3" in p.read_text(encoding="utf-8") for p in (tpl / "A").rglob("*.md")))
         for must in ("不增加預算", "階段 6、全流程 10", "不標為未解決限制", "10／20" if False else "窗口（上限 2 不變）"):
             self.assertIn(must, new)

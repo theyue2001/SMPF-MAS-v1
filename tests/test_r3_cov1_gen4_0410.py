@@ -495,7 +495,7 @@ class PackageBuild(unittest.TestCase):
             self.assertEqual((root / rel).read_bytes(), (ROOT / rel).read_bytes(), rel)
         c = json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))
         self.assertEqual((c[g.CONFIG_KEY], c[r3_need_rule.CONFIG_KEY]), ("B1-GEN4", "COV1"))
-        self.assertIn('ENGINE_VERSION = "0.43.0"', (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8"))
+        self.assertIn('ENGINE_VERSION = "0.44.0"', (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8"))
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN4").iterdir() if p.is_dir()), ["B_SMPF_MAS"])
 
 

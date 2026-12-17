@@ -330,6 +330,13 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "formal URs (`not_carried`); no formula, scale, weight, ranking, check item, threshold or mandatory safety control "
                          "changes.\n" + extra)
             label = f"{label}+cov1"
+    if ids1_packet(rules_version):  # engine 0.44.0: UR / DR identifier stability, both conditions
+        extra = _rules_section(task, "rules_r3_ids1.md")
+        if extra:
+            parts.append("# IDS1: identifier stability (researcher instruction 2026-12-17). It adds to the rules above and "
+                         "takes precedence where it differs; no formula, scale, weight, ranking, check item, threshold, "
+                         "budget or permission changes.\n" + extra)
+            label = f"{label}+ids1"
     if gen2_packet(rules_version):  # engine 0.39.1: B1-GEN2 terms of an evidence contradiction (B1 prompts only)
         extra = _rules_section(stage_task, "rules_r3_gen2.md")  # the stage task itself: A's self_check never maps onto the QC section
         if extra:
@@ -374,6 +381,14 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "threshold, budget, formula, scale, weight, ranking, permission or safety / evidence standard "
                          "changes.\n" + extra)
             label = f"{label}+gen6"
+    if gen7_packet(rules_version):  # engine 0.44.0: B1-GEN7 conflict levels, controlled context-analysis re-execution (B1 prompts only)
+        extra = _rules_section(stage_task, "rules_r3_gen7.md")
+        if extra:
+            parts.append("# GEN7: conflict levels and the controlled re-execution of the context analysis (researcher "
+                         "instruction 2026-12-17). It sharpens GEN2 and GEN6 above and takes precedence where it differs; "
+                         "no field, check item, threshold, budget, formula, scale, weight, ranking, permission or safety / "
+                         "evidence standard changes.\n" + extra)
+            label = f"{label}+gen7"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -508,6 +523,16 @@ def qfd1_packet(rules_version: str | None) -> bool:
 def gen5_packet(rules_version: str | None) -> bool:
     """Engine 0.42.0: a packet of a run configured with `r3_b1_general_routing: "B1-GEN5"` (B1 only)."""
     return bool(rules_version) and "+GEN5" in rules_version
+
+
+def ids1_packet(rules_version: str | None) -> bool:
+    """Engine 0.44.0: a packet of a run with `r3_id_stability: "IDS1"` (UR / DR identifier stability), both conditions."""
+    return bool(rules_version) and "+IDS1" in rules_version
+
+
+def gen7_packet(rules_version: str | None) -> bool:
+    """Engine 0.44.0: a packet of a run configured with `r3_b1_general_routing: "B1-GEN7"` (B1 only)."""
+    return bool(rules_version) and "+GEN7" in rules_version
 
 
 def gen6_packet(rules_version: str | None) -> bool:

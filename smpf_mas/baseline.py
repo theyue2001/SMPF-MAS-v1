@@ -459,6 +459,8 @@ class BaselineRun:
                                    self._reviewed(stage)) if v3 else \
                 r3_v2.g1_items(env, act, v.get("input/core_need_criteria"))
             found = r3_v2.assessment_findings_g1(env, act, items, assess)
+            from . import r3_idstab  # engine 0.44.0 (IDS1): the same identifier-stability check as B1's QC (A's own log is its revision_log)
+            found += r3_idstab.run_check(ctx.config, "stage1", env, ver, v.get, v.get("input/evidence") or [])
             if v3:
                 found += r3_v3.carried_claims(prior, env, act, [], self._offered(), assess, items)
                 found += r3_v3.g1_extra_findings(items, assess)
@@ -480,6 +482,15 @@ class BaselineRun:
             items = r3_v3.g2_items(env, v.get, ctx.config, r3_audit.core_map(v.get("stage1/needs"), ctx.config),
                                    self._reviewed(stage))
             for c, sev, subj, m, _w, ct, e in r3_gov.tagged(r3_v3.g2_extra_findings(items, assess, env, ctx.config), ctx.config):
+                own.append({"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e),
+                            "source": "shared_validation", "issue_key": f"{stage}:{c}:{subj}",
+                            **({"detail": ct} if isinstance(ct, dict) else {})})
+        from . import r3_idstab  # engine 0.44.0 (IDS1): DR ids and the UR - DR trace in A's self-check, as in B1's QC
+        _act = {n.get("need_id") for n in (v.get("stage1/needs") or {}).get("needs") or []
+                if isinstance(n, dict) and n.get("status") != "abstain"}
+        for c, sev, subj, m, _w, ct, e in r3_idstab.run_check(ctx.config, "stage2", env, ver, v.get, v.get("input/evidence") or [],
+                                                              _act):
+            if sev != "info":
                 own.append({"code": c, "severity": sev, "subject": subj, "message": m, "evidence_ids": list(e),
                             "source": "shared_validation", "issue_key": f"{stage}:{c}:{subj}",
                             **({"detail": ct} if isinstance(ct, dict) else {})})

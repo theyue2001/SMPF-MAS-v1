@@ -107,6 +107,14 @@ class Agent:
         if ex:
             inputs["excluded_targets"] = ex
 
+    def _ids1_inputs(self, inputs: dict, stage: str) -> None:
+        """Engine 0.44.0 (IDS1): a revision packet carries the id registry (ids, active / retired, evidence ids; no wording)."""
+        from .. import r3_idstab
+        from ..r3_lifecycle import STAGE_KEYS
+        reg = r3_idstab.registry_input(self.ctx.config, self.mem, STAGE_KEYS[stage], stage)
+        if reg:
+            inputs["id_registry"] = reg
+
     def _rlog1_attach(self, env: dict, result, stage: str, scope: dict | None) -> None:
         if self._rlog1():
             from .. import r3_revlog
@@ -254,6 +262,17 @@ class ContextAnalyst(Agent):
                         conflicts=conflicts, output_ref=f"{self.KEY}@v{version}", attempt=attempt,
                         provenance=getattr(result, "provenance", None), started_at=started,
                         revision_note="; ".join(notes or []) or None)
+        from .. import r3_b1_general
+        if notes and version > 1 and r3_b1_general.rollback_enabled(self.ctx.config):
+            # engine 0.44.0 (B1-GEN7): a controlled re-execution. The agent has no read right on its own earlier output
+            # (permissions are unchanged), so the revision notes carry the issues; the evidence ids and context ids of the
+            # new version are built by the engine from the case evidence, exactly as in the first version, and the earlier
+            # versions stay in memory (append-only).
+            self.ctx.log.event("context_analysis_rollback", stage="stage1", agent_id=self.AGENT_ID, status="re-executed",
+                               details={"rule": "B1-GEN7", "from_version": version - 1, "to_version": version,
+                                        "attempt": attempt, "issue_notes": len(notes),
+                                        "evidence_ids": "engine-built from the case evidence",
+                                        "earlier_versions_kept": True})
         return version
 
 
@@ -386,6 +405,7 @@ class NeedStructurer(Agent):
             ref = scope["base_ref"]
             inputs["previous_output"] = contract_form(self.mem.get(ref["key"], ref["version"]) or {})
             self._rlog1_inputs(inputs, "stage1")
+            self._ids1_inputs(inputs, "stage1")
         results, pending = [], []
         for r in range(1, self.replicates() + 1):
             try:
@@ -676,6 +696,7 @@ class QFDTranslator(Agent):
             ref = scope["base_ref"]
             inputs["previous_output"] = contract_form(self.mem.get(ref["key"], ref["version"]) or {})
             self._rlog1_inputs(inputs, "stage2")
+            self._ids1_inputs(inputs, "stage2")
         supp = self.mem.retrieve_cross_stage({"keys": list(self.SUPPLEMENTARY), "evidence_ids": ev_ids})
         if supp["enabled"]:
             inputs["supplementary_context"] = supp["results"]
@@ -1221,6 +1242,10 @@ class SelfCheck(Agent):
                 inputs["count_cap"] = r3_count_cap.packet_input(self.ctx.config)
         from .. import r3_lifecycle
         inputs.update(previous_output=contract_form(env), issues=issues, revision_scope=r3_lifecycle.packet_scope(scope))
+        from .. import r3_idstab  # engine 0.44.0 (IDS1): A's self-revision gets the same id registry as B1's regeneration
+        _reg = r3_idstab.registry_input(self.ctx.config, self.mem, SELF_STAGE_KEY[stage], stage)
+        if _reg:
+            inputs["id_registry"] = _reg
         result = self.invoke(task, SELF_STAGE_KEY[stage], inputs, round_no + 1, [])
         if stage == "stage1":
             new = normalize_needs_payload(result, self.ctx.case_id)

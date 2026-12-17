@@ -246,6 +246,13 @@ class QualityChecker(Agent):
             stage_output["uncertainties"] = [g2_targeted.review_safe(u) for u in stage_output["uncertainties"]]
         inputs = {"gate_id": gate, "stage_output": stage_output,
                   "evidence": [slim_evidence(e) for e in usable if e["evidence_id"] in cited]}
+        from .. import r3_b1_general
+        if gate == "G1" and r3_b1_general.rollback_enabled(self.ctx.config):
+            cv = self.mem.latest_version("stage1/context_analysis")
+            if cv and cv > 1:  # engine 0.44.0 (B1-GEN7): the context analysis was re-executed; the QC inspects it itself
+                ca = self.mem.get("stage1/context_analysis") or {}
+                inputs["context_analysis"] = {"version": cv, **{k: ca.get(k) for k in (
+                    "context_summaries", "risks", "uncertainties", "conflicts", "data_gaps", "status")}}
         if gate == "G1" and payload.get("targeted_revision"):
             rounds = self._g1_rounds(payload)  # latest round first (0.3.7: every round, not only the last)
             inputs["human_adjudication"] = {
@@ -765,7 +772,22 @@ class QualityChecker(Agent):
             if k not in seen:
                 seen.add(k)
                 out.append(f)
-        return r3_gov.tagged(out, self.ctx.config)
+        return r3_gov.tagged(out + self._ids1_findings("stage1", env), self.ctx.config)
+
+    def _ids1_findings(self, stage: str, env: dict) -> list:
+        """Engine 0.44.0 (IDS1): the identifier-stability findings of this stage output against the version it revises (A runs
+        the same function in baseline.py). [] for a run without `r3_id_stability: "IDS1"`."""
+        from .. import r3_idstab, r3_lifecycle
+        if not r3_idstab.enabled(self.ctx.config):
+            return []
+        key = r3_lifecycle.STAGE_KEYS[stage]
+        entry = self.mem.get_entry(key) or {}
+        return r3_idstab.run_check(self.ctx.config, stage, env, entry.get("version"), self.mem.get, self.mem.get(
+            "input/evidence") or [], self._ids1_active_needs() if stage == "stage2" else None)
+
+    def _ids1_active_needs(self) -> set:
+        from ..views import approved_needs
+        return {n.get("need_id") for n in approved_needs(self.mem)}
 
     def _v2_g2(self, env: dict, found: list, cons: list, offered: dict) -> tuple[list, dict]:
         """D-22 / C5 redesign exits and C6 lineage of a stage-2 output (B1; A runs the same in baseline.py)."""
@@ -792,6 +814,7 @@ class QualityChecker(Agent):
             base = self.mem.get(sc["base_ref"]["key"], sc["base_ref"]["version"])
             bver = sc["base_ref"]["version"]
         found = list(found) + r3_v2.lineage_findings(base, env, self.ctx.config)
+        found += self._ids1_findings("stage2", env)  # engine 0.44.0 (IDS1): DR ids and the UR - DR trace
         return found, {"redesign_exits": exits, "lineage": r3_v2.lineage_record(base, env, bver, ver),
                        "v2_assessed": rec is not None}
 
@@ -1859,6 +1882,10 @@ class QualityChecker(Agent):
         issues += self._invalid_output_issues(g, "stage3/soc", env)
         reqs, _ = approved_requirements(self.mem)
         active = [r["requirement_id"] for r in reqs]
+        from .. import r3_idstab  # engine 0.44.0 (IDS1): the DR - SOC trace (an assessment of a DR that is not approved)
+        if r3_idstab.enabled(self.ctx.config):
+            for code, sev, subj, msg, waiv, content, eids in r3_idstab.soc_findings(env, set(active)):
+                issues.append(make_issue(g, code, sev, subj, msg, waivable=waiv, content=content, evidence_ids=eids))
         if indep:  # engine 0.31.0: G3 rating-input validation (step 10), same function as A's self-check
             from .. import consensus
             soc_excl = set((self.mem.get("workflow/exclusions") or {}).get("G3") or [])

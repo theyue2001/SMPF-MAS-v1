@@ -522,7 +522,8 @@ class ManualSync(unittest.TestCase):
         b = tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md"
         self.assertEqual(a.read_bytes(), b.read_bytes())
         self.assertIn(_sha(a), (_sha(self.PREV / "兩組共同分析規則_R3.md"), _sha(self.PROP / "兩組共同分析規則_R3.md"),
-                                _sha(ROOT / "docs" / "r3_dr_review_0421_proposed" / "兩組共同分析規則_R3.md")))
+                                _sha(ROOT / "docs" / "r3_dr_review_0421_proposed" / "兩組共同分析規則_R3.md"),
+                                _sha(ROOT / "docs" / "r3_gen6_proposed" / "兩組共同分析規則_R3.md")))
         for p in (tpl / "A").rglob("*.md"):
             t = p.read_text(encoding="utf-8")
             for term in ("GEN4", "GEN5", "BUD1"):

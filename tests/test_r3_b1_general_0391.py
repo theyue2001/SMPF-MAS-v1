@@ -45,7 +45,7 @@ class PromptScope(unittest.TestCase):
         for f in ROOT.glob("configs/*.json"):
             c = json.loads(f.read_text(encoding="utf-8"))
             # 0.40.0: B1-GEN3 includes the GEN2 prompt section (same text; the tag names the section)
-            self.assertEqual("GEN2" in csi.packet_rules(c), c.get(g.CONFIG_KEY) in (g.RULE_ID_2, g.RULE_ID_3, g.RULE_ID_4, g.RULE_ID_5, g.RULE_ID_6), f.name)
+            self.assertEqual("GEN2" in csi.packet_rules(c), c.get(g.CONFIG_KEY) in (g.RULE_ID_2, g.RULE_ID_3, g.RULE_ID_4, g.RULE_ID_5, g.RULE_ID_6, g.RULE_ID_7), f.name)
 
     def test_the_tag_adds_the_section_to_the_three_b1_agents_tasks_and_changes_nothing_else(self):
         base_rules, new_rules = csi.packet_rules(V3()), csi.packet_rules(cfg2())
@@ -283,7 +283,8 @@ class ManualSync(unittest.TestCase):
                       ((self.PROP / self.STATES[self.R3][2]).read_bytes(), gen3.read_bytes(),
                        (ROOT / "docs" / "r3_cov1_gen4_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.41.0: COV1+GEN4 text
                        (ROOT / "docs" / "r3_qfd1_bud1_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.42.0
-                       (ROOT / "docs" / "r3_dr_review_0421_proposed" / self.STATES[self.R3][2]).read_bytes()))  # 0.42.1
+                       (ROOT / "docs" / "r3_dr_review_0421_proposed" / self.STATES[self.R3][2]).read_bytes(),  # 0.42.1
+                       (ROOT / "docs" / "r3_gen6_proposed" / self.STATES[self.R3][2]).read_bytes()))  # 0.43.0 (the researcher-applied GEN6 text)
         self.assertEqual((tpl / "A" / "共同分析規則" / "01_兩組共同分析規則.md").read_bytes(),
                          (tpl / "B1" / "共同分析規則" / "01_兩組共同分析規則.md").read_bytes())
         self.assertFalse(any("GEN2" in p.read_text(encoding="utf-8") for p in (tpl / "A").rglob("*.md")))
@@ -331,7 +332,7 @@ class PackageBuild(unittest.TestCase):
         self.assertEqual((root / "configs" / self.cfg_path.name).read_bytes(), self.cfg_path.read_bytes())
         self.assertEqual(json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))[g.CONFIG_KEY], g.RULE_ID_2)
         init = (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8")
-        self.assertIn('ENGINE_VERSION = "0.43.0"', init)  # 0.43.0 (GEN6 / RLOG1 for B1, shared out_of_scope / duplicate fixes); 0.42.1 (central DR review presentation; 0.42.0 QFD1 + GEN5 + BUD1) is the current engine; earlier changes remain
+        self.assertIn('ENGINE_VERSION = "0.44.0"', init)  # 0.43.0 (GEN6 / RLOG1 for B1, shared out_of_scope / duplicate fixes); 0.42.1 (central DR review presentation; 0.42.0 QFD1 + GEN5 + BUD1) is the current engine; earlier changes remain
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN2").iterdir() if p.is_dir()), ["B_SMPF_MAS"])  # no A package
 
 
