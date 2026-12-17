@@ -494,7 +494,8 @@ class ManualSync(unittest.TestCase):
             self.assertIn(old, script)
             self.assertIn(new, script)
             latest = ROOT / "docs" / "r3_dr_review_0421_proposed" / name  # 0.42.1 supersedes the 0.42.0 apply step
-            self.assertIn(_sha(ROOT / rel), (old, new, _sha(latest)), f"{rel} is in no recorded state")
+            newest = ROOT / "docs" / "r3_gen6_proposed" / name  # 0.43.0 supersedes the 0.42.1 apply step
+            self.assertIn(_sha(ROOT / rel), (old, new, _sha(latest), _sha(newest)), f"{rel} is in no recorded state")
         self.assertIn("dev/g2-budget-0420-20261216", script)
 
     def test_the_common_text_is_for_a_and_b1_alike_and_the_b1_text_adds_only(self):

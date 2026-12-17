@@ -82,7 +82,8 @@ RULE_ID_2 = "B1-GEN2"  # engine 0.39.0: GEN1 + needs-review flags judged by the 
 RULE_ID_3 = "B1-GEN3"  # engine 0.40.0: GEN2 + structural relations, support findings revised first, QC judgement across an impact review, window by progress
 RULE_ID_4 = "B1-GEN4"  # engine 0.41.0: GEN3 + stalled concerns isolated (T02), the domain agent's revision authority
 RULE_ID_5 = "B1-GEN5"  # engine 0.42.0: GEN4 + the domain agent's revision authority also in stage 2 (G2)
-RULES = (RULE_ID, RULE_ID_2, RULE_ID_3, RULE_ID_4, RULE_ID_5)
+RULE_ID_6 = "B1-GEN6"  # engine 0.43.0: GEN5 + stable UR ids / user differences are not conflicts (prompts) + a conflict linked to an open item is not asked twice
+RULES = (RULE_ID, RULE_ID_2, RULE_ID_3, RULE_ID_4, RULE_ID_5, RULE_ID_6)
 CONFIG_KEY = "r3_b1_general_routing"
 CARRIED = "carried_forward"
 GATES = ("G1", "G2")
@@ -107,9 +108,9 @@ BASIS_ZH = "B1-GEN1／GEN2：一般品質問題或代理旗標，由獨立品質
 
 
 def level(config: dict | None) -> int:
-    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, 2 = B1-GEN2, 3 = B1-GEN3, 4 = B1-GEN4, 5 = B1-GEN5."""
+    """0 = off (engine 0.37.0 behaviour), 1 = B1-GEN1, 2 = B1-GEN2, 3 = B1-GEN3, 4 = B1-GEN4, 5 = B1-GEN5, 6 = B1-GEN6."""
     v = (config or {}).get(CONFIG_KEY)
-    return 5 if v == RULE_ID_5 else 4 if v == RULE_ID_4 else 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
+    return 6 if v == RULE_ID_6 else 5 if v == RULE_ID_5 else 4 if v == RULE_ID_4 else 3 if v == RULE_ID_3 else 2 if v == RULE_ID_2 else 1 if v == RULE_ID else 0
 
 
 def enabled(config: dict | None) -> bool:
@@ -133,6 +134,12 @@ def enabled_tag5(config: dict | None) -> bool:
     """Engine 0.42.0: only a B1-GEN5 config gives its packets the rule tag `+GEN5` (prompts/rules_r3_gen5.md, the revision
     authority of the domain agent in stage 2); every other config keeps its packets byte for byte."""
     return enabled(config) and level(config) >= 5
+
+
+def enabled_tag6(config: dict | None) -> bool:
+    """Engine 0.43.0: only a B1-GEN6 config gives its packets the rule tag `+GEN6` (prompts/rules_r3_gen6.md: stable UR ids,
+    a difference of users is not a conflict); every other config keeps its packets byte for byte."""
+    return enabled(config) and level(config) >= 6
 
 
 def is_flag(code: str | None) -> bool:
@@ -231,7 +238,7 @@ def qc_judged(qc, gate: str, config: dict | None) -> bool:
 
 
 def _rule_of(lvl: int) -> str:
-    return RULE_ID_5 if lvl >= 5 else RULE_ID_4 if lvl >= 4 else RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
+    return RULE_ID_6 if lvl >= 6 else RULE_ID_5 if lvl >= 5 else RULE_ID_4 if lvl >= 4 else RULE_ID_3 if lvl >= 3 else RULE_ID_2 if lvl >= 2 else RULE_ID
 
 
 def _prefix(issue: dict, how: str, lvl: int) -> str:
@@ -403,10 +410,22 @@ def _blocked_by_item_decision(issue: dict, open_: list, needs: dict | None) -> b
     return False
 
 
+def related_fidelity(issue: dict, open_: list, config: dict | None) -> list:
+    """Open evidence-fidelity / support / safety issues that share an item or evidence id with `issue` in their own structured
+    fields (GEN3 item 6). Under B1-GEN5 and later a named person step of stage 2 (G2_PERSON_STEPS) is not one of them."""
+    mine = refs3(issue)
+    related = [i for i in open_ if i is not issue and _fidelity_major(i) and mine & refs3(i)]
+    if issue.get("code") == CONFLICT_CODE and level(config) >= 5:
+        # engine 0.42.0 (B1-GEN5): a differing judgement between agents goes through the multi-agent path first; a named
+        # confirmation of a safeguard (R3_TAGGED_ASSUMPTION_CONFIRM) is a separate person step that does not depend on it
+        related = [i for i in related if i.get("code") not in G2_PERSON_STEPS]
+    return related
+
+
 def classify3(issue: dict, open_: list, config: dict | None, gate: str, judged: bool, needs: dict | None,
               pending: set) -> str | None:
-    """GEN3 class of one open issue: 'revise_first', 'revisable', 'direct', 'wait' or None (not routed: a person / the
-    existing path). `pending` = issue ids that are being returned to a domain agent in this round."""
+    """GEN3 class of one open issue: 'revise_first', 'revisable', 'direct', 'wait', 'fold' (B1-GEN6) or None (not routed: a
+    person / the existing path). `pending` = issue ids that are being returned to a domain agent in this round."""
     if issue.get("resolution") != "open" or issue.get("severity") != "escalate" or not issue.get("waivable"):
         return None
     code = issue.get("code")
@@ -426,11 +445,7 @@ def classify3(issue: dict, open_: list, config: dict | None, gate: str, judged: 
     if code == CONFLICT_CODE and conflict_kind(issue) == "evidence_contradiction":
         return None  # the reporting agent's own signal of a major evidence contradiction
     mine = refs3(issue)
-    related = [i for i in open_ if i is not issue and _fidelity_major(i) and mine & refs3(i)]
-    if code == CONFLICT_CODE and level(config) >= 5:
-        # engine 0.42.0 (B1-GEN5): a differing judgement between agents goes through the multi-agent path first; a named
-        # confirmation of a safeguard (R3_TAGGED_ASSUMPTION_CONFIRM) is a separate person step that does not depend on it
-        related = [i for i in related if i.get("code") not in G2_PERSON_STEPS]
+    related = related_fidelity(issue, open_, config)
     hard = []  # item decisions (core / scope / count cap) are never being returned: they hold the issue for a person
     if is_flag(code):  # an agent flag also concerns the decision taken on its own item / evidence
         for b in open_:
@@ -444,6 +459,9 @@ def classify3(issue: dict, open_: list, config: dict | None, gate: str, judged: 
             if (theirs is None and (code == FLAG_EVIDENCE or mine & refs3(b))) or (theirs is not None and mine & theirs):
                 hard.append(b)
     if hard or any(i.get("issue_id") not in pending for i in related):
+        if level(config) >= 6 and code == CONFLICT_CODE and not hard and related:
+            # engine 0.43.0 (B1-GEN6): a person already decides the related issue; the conflict is recorded with it, never asked twice
+            return "fold"
         return None  # a major issue that is not being revised stays with a person, together with this one
     if related:
         return "wait"  # the related issue is being returned now: judge this one after the revision
@@ -555,11 +573,13 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
         carried_state.pop(iid)
     sticky = [i for i in open_ if kinds[i["issue_id"]] and i["issue_id"] in carried_state]
     fresh = [i for i in open_ if kinds[i["issue_id"]] and i["issue_id"] not in carried_state]
-    promoted, carry_new, waiting, held = [], [], [], []
+    promoted, carry_new, waiting, held, folded = [], [], [], [], []
     for i in fresh:
         k = kinds[i["issue_id"]]
         if k == "wait":
             waiting.append(i)
+        elif k == "fold":  # engine 0.43.0 (B1-GEN6): recorded with the open item a person already decides, not asked twice
+            folded.append(i)
         elif k in ("revise_first", "revisable"):
             if ok and i["issue_id"] not in no_retry:
                 promoted.append(i)
@@ -585,7 +605,14 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
         i["resolution"] = CARRIED
         if not i["message"].startswith("[B1-GEN"):
             i["message"] = f"{_prefix(i, 'carry', lvl)} {i['message']}"
-    if not (promoted or sticky or carry_new or waiting or held or reopened or stalled_converted):
+    folded_into = {}
+    for i in folded:  # the conflict keeps its text, evidence and subjects; the related issue stays open and blocking
+        rel = sorted(r["issue_id"] for r in related_fidelity(i, open_, cfg))
+        folded_into[i["issue_id"]] = rel
+        i["resolution"] = CARRIED
+        i["message"] = (f"[{rule}: linked to the open item(s) {', '.join(rel)} that a person already decides; recorded with "
+                        f"them, not asked separately; judged again if those items are closed] {i['message']}")
+    if not (promoted or sticky or carry_new or waiting or held or reopened or stalled_converted or folded):
         return report
     before = report["decision"]
     report["decision"] = decision_of(issues)
@@ -599,6 +626,7 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
         "carried_reasons": {iid: carried_state[iid].get("reason") for iid in sorted(carried_state)
                             if iid in {i["issue_id"] for i in sticky + carry_new}},
         "waiting_for_related_revision": sorted(i["issue_id"] for i in waiting),
+        **({"folded_conflicts": folded_into} if folded_into else {}),
         "support_findings_held_for_a_person": sorted(i["issue_id"] for i in held),
         "reopened_for_a_person": reopened,
         "semantic_qc_judged_current_output": judged,
@@ -610,11 +638,12 @@ def route3(run, st: dict, gate: str, report: dict, qc) -> dict:
     if errs:
         raise ValueError(f"gate report invalid after {rule}: {errs}")
     v = qc.mem.put(f"gate/{gate}/report", report)
-    run.ctx.log.event("r3_b1_general_carry" if (sticky or carry_new) else "r3_b1_general_return", gate_id=gate,
+    run.ctx.log.event("r3_b1_general_carry" if (sticky or carry_new or folded) else "r3_b1_general_return", gate_id=gate,
                       agent_id="coordinator", status=report["decision"],
                       details={"rule": rule, "report_ref": f"gate/{gate}/report@v{v}", "decision_before": before,
                                "returned": [(i["code"], i["subject"]) for i in promoted],
                                "carried_forward": [(i["code"], i["subject"]) for i in sticky + carry_new],
+                               **({"folded_conflicts": folded_into} if folded_into else {}),
                                "waiting": [(i["code"], i["subject"]) for i in waiting],
                                "stalled_concerns": sorted(stalled),
                                "stalled_kept_blocking": [(i["code"], i["subject"]) for i in stalled_converted],

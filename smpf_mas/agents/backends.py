@@ -325,8 +325,9 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
         if extra:
             parts.append("# COV1: requirement coverage check (researcher instruction 2026-12-16). It REPLACES every "
                          "statement above about a core need (R06 core status, `core_need`, registered core-need "
-                         "criteria, never dropping a core need) and about merging or trading off needs to meet the UR "
-                         "limit; no formula, scale, weight, ranking, check item, threshold or mandatory safety control "
+                         "criteria, never dropping a core need), about merging or trading off needs to meet the UR "
+                         "limit and every statement that a person reviews or confirms a candidate left out of the "
+                         "formal URs (`not_carried`); no formula, scale, weight, ranking, check item, threshold or mandatory safety control "
                          "changes.\n" + extra)
             label = f"{label}+cov1"
     if gen2_packet(rules_version):  # engine 0.39.1: B1-GEN2 terms of an evidence contradiction (B1 prompts only)
@@ -365,6 +366,14 @@ def compose_prompt(agent_id: str, task: str, rules_version: str = "v0.10") -> tu
                          "precedence where it differs; no field, check item, threshold, budget, formula, scale, weight, "
                          "ranking or permission to change the approved user needs or the research scope changes.\n" + extra)
             label = f"{label}+gen5"
+    if gen6_packet(rules_version):  # engine 0.43.0: B1-GEN6 stable UR ids, a difference of users is not a conflict (B1 prompts only)
+        extra = _rules_section(stage_task, "rules_r3_gen6.md")
+        if extra:
+            parts.append("# GEN6: stable need ids and differences of users (researcher instruction 2026-12-17). It "
+                         "sharpens GEN2 and GEN4 above and takes precedence where it differs; no field, check item, "
+                         "threshold, budget, formula, scale, weight, ranking, permission or safety / evidence standard "
+                         "changes.\n" + extra)
+            label = f"{label}+gen6"
     if csi_packet(rules_version):  # engine 0.8.0: CSI-0.1 rules (RD-CSI-20261118) for runs that use them
         extra = _csi_section(task)
         if extra:
@@ -499,6 +508,11 @@ def qfd1_packet(rules_version: str | None) -> bool:
 def gen5_packet(rules_version: str | None) -> bool:
     """Engine 0.42.0: a packet of a run configured with `r3_b1_general_routing: "B1-GEN5"` (B1 only)."""
     return bool(rules_version) and "+GEN5" in rules_version
+
+
+def gen6_packet(rules_version: str | None) -> bool:
+    """Engine 0.43.0: a packet of a run configured with `r3_b1_general_routing: "B1-GEN6"` (B1 only)."""
+    return bool(rules_version) and "+GEN6" in rules_version
 
 
 def gen4_packet(rules_version: str | None) -> bool:

@@ -308,7 +308,8 @@ class ManualSync(unittest.TestCase):
             gen4 = {self.R3: "465e42940349e6146f8e1b197dfbc887e7c00cd4082f7313373b5bef020c469d", self.HI: "bba6568f2ede6379a4acb27a0b04b484d968c46808a9ecf4e56062aa15ef4020"}[rel]  # 0.41.0: COV1+GEN4 manuals (docs/r3_cov1_gen4_proposed)
             gen5 = {self.R3: "1618acbeee940b5f8d2ac971e6a3bf06182dc361db2c6a37f1d468db8621927f", self.HI: "01dce4e0cf743a9565059e400c30188734bd3a8f0006f80f5eb501b12dbf46b5"}[rel]  # 0.42.0: QFD1+GEN5+BUD1 manuals (docs/r3_qfd1_bud1_proposed)
             gen6 = {self.R3: "f0683e11441e83d4dcf79c8816d58652d422fc8b15a43dd85aa1bf80d9862c33", self.HI: "8961fc38bd48ad38b32693ab34b693705cfbd652c387ef6e79010f2c08db01fe"}[rel]  # 0.42.1: + central DR review presentation (docs/r3_dr_review_0421_proposed)
-            self.assertIn(_sha(ROOT / rel), (old, new, gen4, gen5, gen6), f"{rel} is in no recorded state")
+            gen7 = {self.R3: "3e5fc6a9bbef74a5590f3510d32c3f6797b6d03bb3b0324dd00440a4cb53c3a7", self.HI: "975dcdd1827130b06eeab6626bbc4bc9c6497dc383a7912d2c756182878b0e90"}[rel]  # 0.43.0: + B1-GEN6 / RLOG1 (docs/r3_gen6_proposed)
+            self.assertIn(_sha(ROOT / rel), (old, new, gen4, gen5, gen6, gen7), f"{rel} is in no recorded state")
 
     def test_the_prepared_text_only_adds_and_the_b1_template_carries_it_while_a_is_untouched(self):
         old = (ROOT / self.R3).read_text(encoding="utf-8") if _sha(ROOT / self.R3) == self.STATES[self.R3][0] else None

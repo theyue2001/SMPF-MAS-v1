@@ -35,6 +35,10 @@ SUPPORT_TYPES = ("direct", "inferred", "insufficient")
 SUBASPECT_FIELDS = ("aspect_id", "text", "support_type", "evidence_ids")
 SUPPORT_RANK = {"direct": 3, "inferred": 2, "insufficient": 1}
 CANDIDATE_DISPOSITIONS = ("kept", "merged", "split", "not_carried")
+# engine 0.43.0: the R3 rules (R02 / R03, r3_audit.CANDIDATE_DISPOSITIONS_R3) add `out_of_scope` (a price-only wish or another
+# statement outside the research goal is recorded with its reason and forms no UR); the packet, the schema and the prompts
+# of an R3 run already allow it, so the candidate check of an R3 run has to accept it too
+CANDIDATE_DISPOSITIONS_R3 = CANDIDATE_DISPOSITIONS + ("out_of_scope",)
 COVERAGE_STATUSES = ("full", "partial", "unaddressed", "uncertain")
 SPEC_SOURCES = ("user_statement", "design_derivation", "design_team_decision", "external_standard")
 SPEC_STATUSES = ("candidate", "approved")
@@ -258,11 +262,13 @@ def candidate_ids_by_need(env: dict) -> dict:
 
 
 def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None = UR_LIMIT,
-                subaspect_extra=(), not_carried_info: bool = False) -> list:
+                subaspect_extra=(), not_carried_info: bool = False, r3: bool = False) -> list:
     """(code, severity, subject, message, waivable, content, evidence_ids) for the v0.10.7 G1 rules.
     ur_limit None (handbook v0.10.8, RD-V0108-20261121): no UR count limit at all.
     subaspect_extra (0.27.1, ENG-B13-01): extra sub-aspect fields of this run (r3_v2.subaspect_extra).
-    not_carried_info (0.41.0, COV1): a candidate left out of the formal URs is a recorded decision (info), not a question."""
+    not_carried_info (0.41.0, COV1): a candidate left out of the formal URs is a recorded decision (info), not a question.
+    r3 (0.43.0): an R3 run accepts the disposition `out_of_scope` (recorded with its reason, no formal UR); it is handled
+    like `not_carried` (info under COV1, otherwise a person confirms the scope), and r3_audit still demands its reason."""
     f = []
     n_active = len(active)
     if ur_limit is not None and n_active > ur_limit:
@@ -331,8 +337,9 @@ def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None
         seen.add(cid)
         disp = c.get("disposition")
         targets = _ids(c.get("formal_need_ids"))
-        if disp not in CANDIDATE_DISPOSITIONS:
-            problems.append(f"disposition {disp!r} not in {CANDIDATE_DISPOSITIONS}")
+        allowed_disp = CANDIDATE_DISPOSITIONS_R3 if r3 else CANDIDATE_DISPOSITIONS
+        if disp not in allowed_disp:
+            problems.append(f"disposition {disp!r} not in {allowed_disp}")
         if not _ids(c.get("evidence_ids")):
             problems.append("no evidence_ids")
         unknown = [t for t in targets if t not in all_need_ids]
@@ -340,8 +347,8 @@ def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None
             problems.append(f"formal_need_ids {unknown} are not URs of this output")
         if disp in ("kept", "merged", "split") and not targets:
             problems.append(f"disposition {disp} but no formal_need_ids")
-        if disp == "not_carried" and targets:
-            problems.append("disposition not_carried but formal_need_ids given")
+        if disp in ("not_carried", "out_of_scope") and targets:
+            problems.append(f"disposition {disp} but formal_need_ids given")
         if disp == "split" and len(targets) < 2:
             problems.append("disposition split needs at least two formal URs")
         if problems:
@@ -350,7 +357,17 @@ def g1_findings(env: dict, active: list, all_need_ids: set, ur_limit: int | None
             continue
         for t in targets:
             formed.setdefault(t, []).append(c)
-        if disp == "not_carried" and not_carried_info:
+        if disp == "out_of_scope" and not_carried_info:
+            f.append(("CANDIDATE_NOT_CARRIED", "info", subj,
+                      f"candidate {subj} is recorded as outside the research goal and scope and forms no formal UR (full "
+                      f"text, Evidence IDs and reason stay in the record; the independent check judges the scope reason): "
+                      f"{(c.get('reason') or '').strip() or '(no reason)'}", False, c, _ids(c.get("evidence_ids"))))
+        elif disp == "out_of_scope":
+            f.append(("CANDIDATE_NOT_CARRIED", "escalate", subj,
+                      f"candidate {subj} is recorded as outside the research scope: "
+                      f"{(c.get('reason') or '').strip() or '(no reason)'} — a person confirms that it is outside the "
+                      "scope and nothing important is lost", True, c, _ids(c.get("evidence_ids"))))
+        elif disp == "not_carried" and not_carried_info:
             f.append(("CANDIDATE_NOT_CARRIED", "info", subj,
                       f"candidate {subj} is kept as a candidate record, not carried into a formal UR (COV1: the agent "
                       f"selected at most the UR limit; full text, Evidence IDs and reason stay in the record): "

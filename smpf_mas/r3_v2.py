@@ -366,6 +366,7 @@ def assessment_findings_g1(env: dict, active_ids: set, items: list, assessments:
         for i, s in enumerate(_segments(u), 1):
             segs[f"ur_segment:{u['unit_id']}#{i}"] = (u, s)
     verdict_of_seg = {}
+    partial_seen: dict = {}
     for it in items:
         x = by.get(it["item_id"])
         if x is None:
@@ -383,6 +384,14 @@ def assessment_findings_g1(env: dict, active_ids: set, items: list, assessments:
                                   "authorised", content=dict(content, cited=_ids([s.get("evidence_id")])),
                                   eids=_ids([s.get("evidence_id")])))
             elif x.get("verdict") == "partially_supports":
+                # engine 0.43.0 (F4): the same claim of one UR, on the same evidence and the same quotation, found in the UR text
+                # and again in a sub-aspect that repeats it is ONE problem: one finding, the repeat recorded in its content;
+                # the checker's own assessment of every item stays in the QC record untouched
+                dup = (u["need_id"], s.get("evidence_id"), norm(s.get("segment")), norm(s.get("quote")))
+                if dup in partial_seen:
+                    partial_seen[dup].setdefault("merged_duplicates", []).append({"unit": u["unit_id"], "item_id": it["item_id"]})
+                    continue
+                partial_seen[dup] = content
                 f.append(_finding(CLAIM_PARTIAL, "return", u["need_id"], f"{u['unit_id']}: the checker judged that "
                                   f"{s.get('evidence_id')} only partly supports 「{str(s.get('segment'))[:60]}」 "
                                   f"({why}); narrow the text to what the evidence says or mark the segment inferred "

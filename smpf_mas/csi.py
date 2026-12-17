@@ -184,7 +184,8 @@ def packet_rules(config: dict | None) -> str:
     label = f"{label}+GEN4" if r3_b1_general.enabled_tag4(config) else label
     from . import r3_qfd_rule  # engine 0.42.0: a QFD1 config adds +QFD1 (stage-2 uncertainty / zero / assumption / DR-limit rule)
     label = f"{label}+QFD1" if r3_qfd_rule.enabled_tag(config) else label
-    return f"{label}+GEN5" if r3_b1_general.enabled_tag5(config) else label
+    label = f"{label}+GEN5" if r3_b1_general.enabled_tag5(config) else label
+    return f"{label}+GEN6" if r3_b1_general.enabled_tag6(config) else label  # engine 0.43.0: B1-GEN6 stable UR ids / user differences
 
 
 def _packet_rules_base(config: dict | None) -> str:

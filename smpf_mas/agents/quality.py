@@ -1328,7 +1328,8 @@ class QualityChecker(Agent):
             for code, sev, subj, msg, waiv, content, eids in rules_v0107.g1_findings(
                     env, active, all_ids, ur_limit=None if v0108 else rules_v0107.UR_LIMIT,
                     subaspect_extra=r3_v2.subaspect_extra(self.ctx.config),
-                    not_carried_info=r3_need_rule.enabled(self.ctx.config)):
+                    not_carried_info=r3_need_rule.enabled(self.ctx.config),
+                    r3=rules_r3.is_r3(self.ctx.config)):  # engine 0.43.0: an R3 run accepts the disposition out_of_scope
                 if code == limit_review.LIMIT_CODE:
                     mode = "sandbox" if self.ctx.sandbox is not None else (
                         "tier" if limit_policy.tier(pid, len(active)) == "review" else None)

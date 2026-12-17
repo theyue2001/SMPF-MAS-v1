@@ -6,7 +6,23 @@ human final-method decision, shared infrastructure, A/B fairness, memory
 ablation) come from the specification folders 00–08 and are not redefined here.
 """
 
-ENGINE_VERSION = "0.42.1"  # 0.42.1: central human-review presentation per DR (presentation only)
+ENGINE_VERSION = "0.43.0"  # 0.43.0: G1 governance root-cause fixes (GEN6, RLOG1 for B1, out_of_scope, duplicate partial support, COV1 text)
+                          # 0.42.1: central human-review presentation per DR (presentation only)
+                          # 0.43.0 (researcher's confirmed root-cause fixes of 2026-12-17, DEVELOPMENT; root cause of the
+                          # 0.42.1 B1 G1 record: no revision_log channel in B1's regeneration (P-4 could not be answered), need
+                          # ids renumbered under revision scope ALL, user differences written as conflicts, duplicate
+                          # partial-support findings, a candidate check that rejected out_of_scope, a stale "a person reviews
+                          # every not_carried candidate" sentence). (1) B1 only, config values: `r3_revision_log: "RLOG1"` (the
+                          # existing governed channel, no code change) and `r3_b1_general_routing: "B1-GEN6"` = GEN5 + prompt
+                          # rules (stable need ids, change only what an open issue needs, a difference of users is not a
+                          # conflict and the QC returns such an entry to the domain agent; packet tag +GEN6) + one routing item
+                          # (a reported conflict linked to an open evidence issue that a person already decides is recorded with
+                          # it, not asked twice; nothing is released at a budget stop). (2) Shared by A and B1, no config key:
+                          # the R3 candidate check accepts `out_of_scope` (as the packet, schema and prompts always allowed);
+                          # identical partial-support findings of one claim (UR text + a sub-aspect that repeats it) are one
+                          # finding, the repeat kept in its content and every QC assessment kept; a COV1 packet no longer carries
+                          # the handbook sentence that a person reviews every not_carried candidate. No budget, cap, check item,
+                          # threshold, formula, scale, weight, gate, role or safety standard changes.
                           # 0.42.0: QFD1 + B1-GEN5 + BUD1 (opt-in)
                           # 0.3.0 acceptance fixes: approval supersession, structured conflicts,
                           # decision provenance, classification-stability check
