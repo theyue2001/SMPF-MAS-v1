@@ -52,7 +52,9 @@ V1_DETAIL_CODES = ("R3_TAGGED_ASSUMPTION_CONFIRM", "R3_CONSTRAINT_VIOLATION", "R
                    # engine 0.27.0 (v2): the records a person or a later check reads back
                    "R3_UR_CLAIM_UNSUPPORTED", "R3_CRITERION_WORDING_UNSUPPORTED", "R3_REDESIGN_EXIT",
                    "R3_ASSUMPTION_LINEAGE_MISSING", "R3_ASSUMPTION_LINEAGE_INVALID", "R3_SCOPE_EXPANSION_DECLINED",
-                   "R3_SCOPE_DECLINE_CONTESTED", "R3_SCOPE_DECLINE_PENDING_QC")
+                   "R3_SCOPE_DECLINE_CONTESTED", "R3_SCOPE_DECLINE_PENDING_QC",
+                   # engine 0.45.1: an earlier decline replaced by a later one that passed the independent QC
+                   "R3_SCOPE_DECLINE_SUPERSEDED")
 
 
 def _norm_text(t: str) -> str:
@@ -218,7 +220,10 @@ class QualityChecker(Agent):
                    "checklist_version": qc_scope.CHECKLIST_VERSION, "coverage": None, "change_impact": None}
             self.mem.put(f"gate/{gate}/semantic_qc", rec)
             return rec
-        if latest and latest["status"] != "retry_requested":
+        # engine 0.45.1: a completed review that holds no answer for one of the researcher's declines (a record made
+        # before declines were keyed by decline_id) is asked again on the same version; nothing else changes
+        stale_declines = bool(latest) and latest["status"] == "completed" and self.v2_declines_pending(gate)
+        if latest and latest["status"] != "retry_requested" and not stale_declines:
             if self.qualifies_for_approval(latest) or latest["status"] != "completed":
                 return latest  # complete full review; or not performed / incomplete (a person decides on a retry)
             if self._open_findings(gate, latest):
@@ -841,7 +846,8 @@ class QualityChecker(Agent):
                 or rec.get("status") == "retry_requested":
             return True
         asked = {i["item_id"] for i in (rec.get("r3_v2") or {}).get("items") or []}
-        return any(f"scope_decline:{d['item_id']}" not in asked for d in mine)
+        # engine 0.45.1: asked per decline_id (a pre-0.45.1 record keyed by item counts only for a single decline)
+        return any(r3_v2.decline_qc_key(d, {x["decline_id"]: x for x in mine}, asked) is None for d in mine)
 
     def p4_judgement_pending(self, gate: str) -> bool:
         """ENG-S2-01 (engine version set at integration), only in a run with the governed revision_log channel (`r3_revision_log: "RLOG1"`): the

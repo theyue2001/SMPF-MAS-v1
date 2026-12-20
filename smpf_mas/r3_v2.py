@@ -98,6 +98,8 @@ LINEAGE_INVALID = "R3_ASSUMPTION_LINEAGE_INVALID"    # C6
 SCOPE_DECLINED = "R3_SCOPE_EXPANSION_DECLINED"       # info (researcher decline, QC revalidated)
 SCOPE_DECLINE_CONTESTED = "R3_SCOPE_DECLINE_CONTESTED"  # QC did not revalidate a decline condition
 SCOPE_DECLINE_PENDING = "R3_SCOPE_DECLINE_PENDING_QC"  # the decline waits for the independent QC revalidation
+SCOPE_DECLINE_SUPERSEDED = "R3_SCOPE_DECLINE_SUPERSEDED"  # info (engine 0.45.1): an earlier decline of the same request,
+                                                          # replaced by a later one that passed the independent QC
 EVIDENCE_FIDELITY = (MAPPING_INCOMPLETE, QUOTE_INVALID, SUPPORT_TYPE, CLAIM_UNSUPPORTED, CLAIM_PARTIAL,
                      CRITERION_WORDING, DESIGN_INFERENCE_UNAUTHORIZED)
 NON_WAIVABLE = frozenset(EVIDENCE_FIDELITY + (LINEAGE_MISSING, LINEAGE_INVALID, SCOPE_DECLINE_CONTESTED,
@@ -110,6 +112,7 @@ RULE_OF_CODE = {
     CRITERION_WORDING_SUPPORTED: "R8-V2-CRITERION", DESIGN_INFERENCE_UNAUTHORIZED: "R8-V2-C4",
     REDESIGN_EXIT: "D22-V2-EXIT", LINEAGE_MISSING: "C6-V2-LINEAGE", LINEAGE_INVALID: "C6-V2-LINEAGE",
     SCOPE_DECLINED: "R04-V2-DECLINE", SCOPE_DECLINE_CONTESTED: "R04-V2-DECLINE", SCOPE_DECLINE_PENDING: "R04-V2-DECLINE",
+    SCOPE_DECLINE_SUPERSEDED: "R04-V2-DECLINE",
 }
 RULES_V2 = {
     "R8-V2-MAPPING": ("R-8 (C2)", "UR 與子面向文字逐段對應證據；片段串起來（去標點空白）必須等於原文；連接片段由檢核者確認不含主張",
@@ -1113,13 +1116,33 @@ def validate_scope_declines(pay: dict, gate: str, req: dict, open_ids: dict, env
     return recs, probs
 
 
+def decline_item_id(d: dict) -> str:
+    """Engine 0.45.1: the QC item of one decline is keyed by its own decline_id, so two declines of the same item
+    (a returned one and its correction) never share an item_id (before 0.45.1 the key was the declined item)."""
+    return f"scope_decline:{d['decline_id']}"
+
+
+def decline_qc_key(d: dict, gate_declines, have) -> str | None:
+    """The item_id under which the QC answer for decline `d` is stored in `have`, or None when it has none.
+    A record made before 0.45.1 keyed its answer by the declined item; that key is read for `d` only when `d` is
+    the single decline of that item (then the answer cannot belong to another decline). With two or more declines of
+    one item a legacy answer cannot be told apart, so none of them is mapped and each waits for a new QC."""
+    new = decline_item_id(d)
+    if new in have:
+        return new
+    old = f"scope_decline:{d['item_id']}"
+    n = sum(1 for e in (gate_declines or {}).values()
+            if e.get("item_id") == d["item_id"] and e.get("status") not in ("withdrawn",))
+    return old if old in have and n == 1 else None
+
+
 def decline_items(declines: dict, gate: str, issues_now: list | None = None) -> list[dict]:
     """QC items to revalidate the researcher's pending declines of this gate (condition 5)."""
     items = []
     for d in sorted((declines or {}).values(), key=lambda r: r.get("decline_id") or ""):
         if d.get("gate_id") != gate or d.get("status") in ("withdrawn",):
             continue
-        items.append({"item_id": f"scope_decline:{d['item_id']}", "type": "scope_decline",
+        items.append({"item_id": decline_item_id(d), "type": "scope_decline",
                       "decline_id": d["decline_id"], "item": d["item_id"], "request": d.get("request_content"),
                       "rationale": d.get("rationale"), "coverage_gap": d.get("coverage_gap"),
                       "risk_statement": d.get("risk_statement"), "affected_need_ids": d.get("affected_need_ids"),
@@ -1134,22 +1157,41 @@ def decline_items(declines: dict, gate: str, issues_now: list | None = None) -> 
 def decline_effects(declines: dict, gate: str, issues: list, assessments: dict | None, qc_version_ok: bool) -> tuple:
     """(resolved issue IDs, extra findings) for the declines of this gate. A decline takes effect only for its own
     R3_SCOPE_EXPANSION_REQUEST issue and only after the independent QC of the current version found every condition
-    held; it never touches another issue."""
+    held; it never touches another issue.
+
+    Engine 0.45.1: each decline is paired with its QC answer by its own decline_id. A decline of an issue that a LATER
+    decline of the same issue resolved (that one passed the independent QC with every condition) is superseded: it
+    gives an info finding instead of blocking. The earlier record and its QC result stay stored unchanged; nothing
+    here clears another issue."""
     by = _assessment_by_item(assessments)
+    have = set(by)
     resolved, extra = set(), []
     open_ids = {i["issue_id"]: i for i in issues if i.get("code") == "R3_SCOPE_EXPANSION_REQUEST"}
-    for d in sorted((declines or {}).values(), key=lambda r: r.get("decline_id") or ""):
-        if d.get("gate_id") != gate or d["issue_id"] not in open_ids:
-            continue
-        x = by.get(f"scope_decline:{d['item_id']}") if qc_version_ok else None
+    mine = sorted((d for d in (declines or {}).values() if d.get("gate_id") == gate and d["issue_id"] in open_ids),
+                  key=lambda r: r.get("decline_id") or "")
+    judged = []  # (decline, assessment or None, passed)
+    for d in mine:
+        key = decline_qc_key(d, declines, have) if qc_version_ok else None
+        x = by.get(key) if key else None
         conds = (x or {}).get("conditions") if isinstance((x or {}).get("conditions"), dict) else {}
         ok = bool(x) and x.get("verdict") == "decline_acceptable" and all(
             conds.get(k) is True for k in ("core_requirement_unaffected", "gap_recorded_accurately",
                                            "no_unacceptable_material_risk", "evidence_and_reviews_satisfied"))
+        judged.append((d, x, ok))
+    for d, x, ok in judged:
         body = {"decline_id": d["decline_id"], "item_id": d["item_id"], "coverage_gap": d["coverage_gap"],
                 "rationale": d["rationale"], "risk_statement": d["risk_statement"],
                 "decided_by": d.get("decided_by"), "qc": x}
-        if x is None:
+        later_pass = [e for e, _, eok in judged if eok and e["issue_id"] == d["issue_id"]
+                      and e["decline_id"] != d["decline_id"] and d.get("decided_at") and e.get("decided_at")
+                      and str(e["decided_at"]) > str(d["decided_at"])]
+        if not ok and later_pass:
+            body["superseded_by"] = sorted(e["decline_id"] for e in later_pass)
+            extra.append(_finding(SCOPE_DECLINE_SUPERSEDED, "info", d["item_id"], f"{d['item_id']}: the decline "
+                                  f"{d['decline_id']} is superseded by the later decline {body['superseded_by'][0]} of "
+                                  "the same request, which passed the independent QC with every condition; the earlier "
+                                  "record and its QC result stay unchanged", content=body))
+        elif x is None:
             extra.append(_finding(SCOPE_DECLINE_PENDING, "escalate", d["item_id"], f"{d['item_id']}: the researcher's "
                                   f"decline {d['decline_id']} waits for the independent QC revalidation of its "
                                   "conditions (condition 5); the request stays open until then", content=body))

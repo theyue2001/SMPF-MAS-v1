@@ -320,7 +320,7 @@ class PackageBuild(unittest.TestCase):
         self.assertEqual((root / "configs" / self.cfg_path.name).read_bytes(), self.cfg_path.read_bytes())
         self.assertEqual(json.loads((root / "configs" / self.cfg_path.name).read_text(encoding="utf-8"))[g.CONFIG_KEY], g.RULE_ID_2)
         init = (root / "smpf_mas" / "__init__.py").read_text(encoding="utf-8")
-        self.assertIn('ENGINE_VERSION = "0.45.0"', init)  # 0.43.0 (GEN6 / RLOG1 for B1, shared out_of_scope / duplicate fixes); 0.42.1 (central DR review presentation; 0.42.0 QFD1 + GEN5 + BUD1) is the current engine; earlier changes remain
+        self.assertIn('ENGINE_VERSION = "0.45.1"', init)  # 0.43.0 (GEN6 / RLOG1 for B1, shared out_of_scope / duplicate fixes); 0.42.1 (central DR review presentation; 0.42.0 QFD1 + GEN5 + BUD1) is the current engine; earlier changes remain
         self.assertEqual(sorted(p.name for p in (self.tmp / "pk" / "ISO-UT-GEN2").iterdir() if p.is_dir()), ["B_SMPF_MAS"])  # no A package
 
 

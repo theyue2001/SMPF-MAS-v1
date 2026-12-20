@@ -601,7 +601,143 @@ class ScopeDecline(unittest.TestCase):
         self.assertIn(r3_v2.SCOPE_DECLINE_CONTESTED, r3_audit.NON_WAIVABLE)
         self.assertNotIn(r3_v2.SCOPE_DECLINE_CONTESTED, r3_audit.PERSON_CONFIRMABLE)
         items = r3_v2.decline_items(declines, "G2")
-        self.assertEqual([i["item_id"] for i in items], ["scope_decline:DR02"])
+        # engine 0.45.1: the QC item is keyed by the decline_id (before: by the declined item)
+        self.assertEqual([i["item_id"] for i in items], [f"scope_decline:{r['decline_id']}" for r in recs])
+
+
+# ================================================================== engine 0.45.1: decline_id pairing (UR12 defect)
+CONDS_OK = {k: True for k in ("core_requirement_unaffected", "gap_recorded_accurately", "no_unacceptable_material_risk",
+                              "evidence_and_reviews_satisfied")}
+
+
+def two_declines():
+    """A returned decline and its later correction, both for the open request exp1 (the same declined item)."""
+    old = validate({"scope_declines": [DECL]})[0][0]
+    new = validate({"scope_declines": [dict(DECL, rationale="更正版：DR02 的擴大不是必要的",
+                                            coverage_gap={"need_ids": ["UR02"], "gap": "更正後如實記錄的缺口",
+                                                          "improvement": "下一版評估"})]})[0][0]
+    old["decided_at"], new["decided_at"] = "2026-12-19T13:00:00+00:00", "2026-12-19T14:00:00+00:00"
+    assert old["decline_id"] != new["decline_id"] and old["item_id"] == new["item_id"]
+    return old, new, {old["decline_id"]: old, new["decline_id"]: new}
+
+
+def answer(d, passed, conds_over=None):
+    c = dict(CONDS_OK, **(conds_over or {})) if passed else dict(CONDS_OK, gap_recorded_accurately=False)
+    return {"item_id": r3_v2.decline_item_id(d),
+            "verdict": "decline_acceptable" if passed else "decline_not_acceptable", "conditions": c,
+            "reason": "ok" if passed else "the recorded gap is not accurate"}
+
+
+def effects(declines, answers, issues=None, qc_ok=True):
+    return r3_v2.decline_effects(declines, "G2", list((issues or req_issues()).values()),
+                                 {"scope_decline_assessments": answers}, qc_ok)
+
+
+class ScopeDeclinePairing(unittest.TestCase):
+    """T1-T7 of the UR12 minimal fix review (engine 0.45.1)."""
+
+    def test_items_are_keyed_by_decline_id_and_unique(self):
+        old, new, ds = two_declines()
+        items = r3_v2.decline_items(ds, "G2")
+        ids = [i["item_id"] for i in items]
+        self.assertEqual(sorted(ids), sorted(f"scope_decline:{x}" for x in ds))
+        self.assertEqual(len(set(ids)), 2)
+        self.assertTrue(all(i["item"] == "DR02" for i in items))
+
+    def test_t1_returned_then_corrected_decline_resolves_the_request(self):
+        old, new, ds = two_declines()
+        resolved, extra = effects(ds, [answer(old, False), answer(new, True)])
+        self.assertEqual(resolved, {"exp1"})
+        self.assertEqual(sorted(codes([f for f in extra])), sorted([r3_v2.SCOPE_DECLINED, r3_v2.SCOPE_DECLINE_SUPERSEDED]))
+        self.assertNotIn(r3_v2.SCOPE_DECLINE_CONTESTED, codes(extra))
+        sup = [f for f in extra if f[0] == r3_v2.SCOPE_DECLINE_SUPERSEDED][0]
+        self.assertEqual(sup[1], "info")
+        self.assertEqual(sup[5]["decline_id"], old["decline_id"])
+        self.assertEqual(sup[5]["superseded_by"], [new["decline_id"]])
+        self.assertEqual(sup[5]["qc"]["verdict"], "decline_not_acceptable")  # the earlier QC result is carried, unchanged
+        self.assertNotIn(r3_v2.SCOPE_DECLINE_SUPERSEDED, r3_v2.NON_WAIVABLE)
+        self.assertNotIn(r3_v2.SCOPE_DECLINE_SUPERSEDED, r3_v2.NOT_CONFIRMABLE)
+        self.assertEqual(r3_v2.RULE_OF_CODE[r3_v2.SCOPE_DECLINE_SUPERSEDED], "R04-V2-DECLINE")
+
+    def test_t2_both_declines_fail_both_contest_and_the_request_stays_open(self):
+        old, new, ds = two_declines()
+        resolved, extra = effects(ds, [answer(old, False), answer(new, False)])
+        self.assertEqual(resolved, set())
+        self.assertEqual([f[0] for f in extra].count(r3_v2.SCOPE_DECLINE_CONTESTED), 2)
+        self.assertEqual({f[5]["decline_id"] for f in extra}, set(ds))
+        self.assertIn(r3_v2.SCOPE_DECLINE_CONTESTED, r3_v2.NON_WAIVABLE)
+        self.assertIn(r3_v2.SCOPE_DECLINE_CONTESTED, r3_v2.NOT_CONFIRMABLE)
+
+    def test_t3_correction_without_a_verdict_does_not_supersede(self):
+        old, new, ds = two_declines()
+        resolved, extra = effects(ds, [answer(old, False)])
+        self.assertEqual(resolved, set())
+        by = {f[5]["decline_id"]: f[0] for f in extra}
+        self.assertEqual(by, {old["decline_id"]: r3_v2.SCOPE_DECLINE_CONTESTED,
+                              new["decline_id"]: r3_v2.SCOPE_DECLINE_PENDING})
+
+    def test_a_later_failing_correction_does_not_supersede_an_earlier_passing_decline(self):
+        old, new, ds = two_declines()
+        resolved, extra = effects(ds, [answer(old, True), answer(new, False)])
+        self.assertEqual(resolved, {"exp1"})
+        by = {f[5]["decline_id"]: f[0] for f in extra}
+        self.assertEqual(by, {old["decline_id"]: r3_v2.SCOPE_DECLINED, new["decline_id"]: r3_v2.SCOPE_DECLINE_CONTESTED})
+
+    def test_a_decline_without_decided_at_is_never_superseded(self):
+        old, new, ds = two_declines()
+        del old["decided_at"]
+        _, extra = effects(ds, [answer(old, False), answer(new, True)])
+        self.assertIn(r3_v2.SCOPE_DECLINE_CONTESTED, codes(extra))
+        self.assertNotIn(r3_v2.SCOPE_DECLINE_SUPERSEDED, codes(extra))
+
+    def test_t4_single_decline_with_a_legacy_item_keyed_answer_behaves_as_before(self):
+        recs, _ = validate({"scope_declines": [DECL]})
+        ds = {r["decline_id"]: r for r in recs}
+        for verdict, cond, want in (("decline_acceptable", {}, r3_v2.SCOPE_DECLINED),
+                                    ("decline_acceptable", {"no_unacceptable_material_risk": False},
+                                     r3_v2.SCOPE_DECLINE_CONTESTED),
+                                    ("decline_not_acceptable", {}, r3_v2.SCOPE_DECLINE_CONTESTED)):
+            ans = {"item_id": "scope_decline:DR02", "verdict": verdict, "conditions": dict(CONDS_OK, **cond),
+                   "reason": "r"}
+            resolved, extra = effects(ds, [ans])
+            self.assertEqual(codes(extra), [want], (verdict, cond))
+            self.assertEqual(resolved, {"exp1"} if want == r3_v2.SCOPE_DECLINED else set())
+        self.assertEqual(effects(ds, [], qc_ok=False)[1][0][0], r3_v2.SCOPE_DECLINE_PENDING)
+
+    def test_t5_two_declines_with_only_a_legacy_answer_are_both_pending(self):
+        old, new, ds = two_declines()
+        legacy = {"item_id": "scope_decline:DR02", "verdict": "decline_not_acceptable",
+                  "conditions": dict(CONDS_OK, gap_recorded_accurately=False), "reason": "r"}
+        resolved, extra = effects(ds, [legacy, dict(legacy)])
+        self.assertEqual(resolved, set())
+        self.assertEqual([f[0] for f in extra], [r3_v2.SCOPE_DECLINE_PENDING] * 2)  # no guess from the old record
+        for d in (old, new):
+            self.assertIsNone(r3_v2.decline_qc_key(d, ds, {"scope_decline:DR02"}))
+        from types import SimpleNamespace
+        from smpf_mas.agents.quality import QualityChecker
+        stub = SimpleNamespace(
+            _v2=lambda: True, ctx=SimpleNamespace(condition_id="B1"), SEMANTIC_KEYS={"G2": "stage2/requirements"},
+            mem=SimpleNamespace(get=lambda k, *a: ds if k == r3_v2.DECLINE_KEY else None,
+                                get_entry=lambda k: {"version": 3}),
+            _qc_records=lambda g: [{"subject_ref": {"version": 3}, "status": "completed",
+                                    "r3_v2": {"items": [{"item_id": "scope_decline:DR02"}]}}])
+        self.assertTrue(QualityChecker.v2_declines_pending(stub, "G2"))  # a new independent QC is asked for
+        stub._qc_records = lambda g: [{"subject_ref": {"version": 3}, "status": "completed", "r3_v2": {
+            "items": [{"item_id": r3_v2.decline_item_id(d)} for d in (old, new)]}}]
+        self.assertFalse(QualityChecker.v2_declines_pending(stub, "G2"))
+
+    def test_t6_only_the_declined_request_is_cleared(self):
+        old, new, ds = two_declines()
+        resolved, _ = effects(ds, [answer(old, False), answer(new, True)])
+        self.assertEqual(resolved, {"exp1"})  # not tac1 (C-10c), not cov1
+        self.assertTrue({"tac1", "cov1"}.isdisjoint(resolved))
+
+    def test_t7_order_of_the_answers_does_not_matter(self):
+        old, new, ds = two_declines()
+        a1 = effects(ds, [answer(old, False), answer(new, True)])
+        a2 = effects(ds, [answer(new, True), answer(old, False)])
+        key = lambda r: (sorted(r[0]), sorted((f[0], f[5]["decline_id"]) for f in r[1]))  # noqa: E731
+        self.assertEqual(key(a1), key(a2))
 
 
 # ================================================================== v1 unchanged (T-REG-v1), packets

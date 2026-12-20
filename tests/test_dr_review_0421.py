@@ -478,7 +478,7 @@ class PackageBuild0421(unittest.TestCase):
     def test_the_package_verifies_and_carries_the_engine_and_the_presentation_module(self):
         root = self.tmp / "pk" / "ISO-UT-DRREV" / "B_SMPF_MAS"
         self.assertTrue(self.iso.verify_package(root)["ok"])
-        self.assertEqual(self.rec["engine_version"], "0.45.0")  # the current engine (0.42.1 added the presentation)
+        self.assertEqual(self.rec["engine_version"], "0.45.1")  # the current engine (0.42.1 added the presentation)
         for rel in ("smpf_mas/dr_review.py", "smpf_mas/g2_adjudication.py", "smpf_mas/decision_package.py", "smpf_mas/cli.py",
                     "smpf_mas/__init__.py"):
             self.assertEqual((root / rel).read_bytes(), (ROOT / rel).read_bytes(), rel)
@@ -489,7 +489,7 @@ class Release(unittest.TestCase):
     def test_version_and_cli(self):
         import smpf_mas
         from smpf_mas import cli
-        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.45.0")  # the current engine (0.42.1 added the presentation)
+        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.45.1")  # the current engine (0.42.1 added the presentation)
         self.assertTrue(callable(cli.cmd_dr_review))
         self.assertIn("dr-review", (ROOT / "smpf_mas" / "cli.py").read_text(encoding="utf-8"))
 

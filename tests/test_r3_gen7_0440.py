@@ -646,7 +646,7 @@ class Unchanged(unittest.TestCase):
 
     def test_engine_version(self):
         import smpf_mas
-        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.45.0")
+        self.assertEqual(smpf_mas.ENGINE_VERSION, "0.45.1")
 
 
 import hashlib
@@ -801,7 +801,7 @@ class PackageBuild(unittest.TestCase):
     def test_the_package_verifies_and_carries_keys_prompts_and_the_engine(self):
         root = self.tmp / "pk" / "ISO-UT-GEN7" / "B_SMPF_MAS"
         self.assertTrue(self.iso.verify_package(root)["ok"])
-        self.assertEqual(self.rec["engine_version"], "0.45.0")
+        self.assertEqual(self.rec["engine_version"], "0.45.1")
         for rel in ("smpf_mas/prompts/rules_r3_gen7.md", "smpf_mas/prompts/rules_r3_ids1.md", "smpf_mas/prompts/rules_r3_gen6.md",
                     "smpf_mas/prompts/rules_r3_rlog1.md", "smpf_mas/prompts/rules_r3_cov1.md", "smpf_mas/r3_idstab.py",
                     "smpf_mas/r3_b1_general.py", "smpf_mas/r3_revlog.py", "smpf_mas/r3_v2.py", "smpf_mas/rules_v0107.py",

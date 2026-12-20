@@ -205,6 +205,103 @@ class ScopeDeclineFlows(V2Flows):
         self.assertIn("R3_SCOPE_EXPANSION_REQUEST", codes_)
         self.assertIn(r3_v2.SCOPE_DECLINE_CONTESTED, codes_)
 
+    def test_t6_returned_decline_corrected_resent_and_passed_clears_only_the_expansion(self):  # engine 0.45.1
+        folder, run, edit, req, exp = self.setup_exhausted("decline_not_acceptable")
+        v = run.ctx.memory.view("human")
+        ver = v.latest_version("stage2/requirements")
+        total = lambda: sum(len([h for h in g["history"] if h.get("origin") != "initial"])  # noqa: E731
+                            for g in run.coord.load()["gov"].values())
+        total0 = total()
+        self.decide(run, "accept", issue_ids=[exp["issue_id"]], role="researcher", payload=self.decline(exp))
+        self.pump_b1(run, folder, edit=edit)
+        self.assertIn(r3_v2.SCOPE_DECLINE_CONTESTED, self.open_codes(run, "G2"))
+        first = list(v.get(r3_v2.DECLINE_KEY))
+        self.assertEqual(len(first), 1)
+
+        def edit2(task, out):  # the checker rejects the first decline and accepts any other one, by its own item_id
+            edit(task, out)
+            if task == "semantic_qc" and out["gate_id"] == "G2":
+                for x in out["r3_v2_assessments"]["scope_decline_assessments"]:
+                    if x["item_id"] != f"scope_decline:{first[0]}":
+                        x.update(verdict="decline_acceptable", reason="ok")
+                        x["conditions"] = {k: True for k in x["conditions"]}
+        req2 = run.requests()[0]
+        exp2 = [i for i in req2["issues"] if i["code"] == "R3_SCOPE_EXPANSION_REQUEST"][0]
+        self.decide(run, "accept", issue_ids=[exp2["issue_id"]], role="researcher",
+                    payload=self.decline(exp2, rationale="更正版：DR02 的提示文字調整不是必要的",
+                                         coverage_gap={"need_ids": [], "gap": "更正後如實記錄的缺口",
+                                                       "improvement": "下一版再評估"}))
+        self.pump_b1(run, folder, edit=edit2)
+        declines = v.get(r3_v2.DECLINE_KEY)
+        self.assertEqual(len(declines), 2)  # the returned record is kept, not deleted or rewritten
+        self.assertEqual(declines[first[0]]["rationale"], "DR02 的提示文字調整不是必要的")
+        rep = self.last_report(run, "G2")
+        by = {i["issue_id"]: i for i in rep["issues"]}
+        self.assertEqual(by[exp2["issue_id"]]["resolution"], "waived_by_human")
+        codes_ = self.open_codes(run, "G2")
+        self.assertNotIn("R3_SCOPE_EXPANSION_REQUEST", codes_)
+        self.assertNotIn(r3_v2.SCOPE_DECLINE_CONTESTED, codes_)
+        self.assertIn(r3_v2.SCOPE_DECLINE_SUPERSEDED, {i["code"] for i in rep["issues"]})
+        self.assertIn("SEMANTIC_QC_OTHER", codes_)  # an unrelated blocker stays open
+        self.assertEqual(v.latest_version("stage2/requirements"), ver)  # no output change, no revision
+        self.assertEqual(total(), total0)  # no budget round
+        self.assertEqual(len(v.get("gate/G2/semantic_qc")["r3_v2"]["assessments"]["scope_decline_assessments"]), 2)
+
+    def test_t5_a_record_made_before_0451_with_two_declines_is_asked_again_not_guessed(self):  # engine 0.45.1
+        import copy
+        folder, run, edit, req, exp = self.setup_exhausted("decline_not_acceptable")
+        v = run.ctx.memory.view("human")
+        self.decide(run, "accept", issue_ids=[exp["issue_id"]], role="researcher", payload=self.decline(exp))
+        self.pump_b1(run, folder, edit=edit)
+        first = list(v.get(r3_v2.DECLINE_KEY))
+
+        def edit2(task, out):
+            edit(task, out)
+            if task == "semantic_qc" and out["gate_id"] == "G2":
+                for x in out["r3_v2_assessments"]["scope_decline_assessments"]:
+                    if x["item_id"] != f"scope_decline:{first[0]}":
+                        x.update(verdict="decline_acceptable", reason="ok")
+                        x["conditions"] = {k: True for k in x["conditions"]}
+        exp2 = [i for i in run.requests()[0]["issues"] if i["code"] == "R3_SCOPE_EXPANSION_REQUEST"][0]
+        self.decide(run, "accept", issue_ids=[exp2["issue_id"]], role="researcher",
+                    payload=self.decline(exp2, rationale="更正版：DR02 的提示文字調整不是必要的",
+                                         coverage_gap={"need_ids": [], "gap": "更正後如實記錄的缺口",
+                                                       "improvement": "下一版再評估"}))
+        self.pump_b1(run, folder, edit=edit2)
+        self.assertNotIn("R3_SCOPE_EXPANSION_REQUEST", self.open_codes(run, "G2"))
+        # rewrite the latest QC record into the pre-0.45.1 shape: item-keyed ids, the first answer twice
+        n = v.latest_version("gate/G2/semantic_qc")
+        legacy = copy.deepcopy(v.get("gate/G2/semantic_qc", n))
+        stored = v.get(r3_v2.DECLINE_KEY)
+        for i in legacy["r3_v2"]["items"]:
+            if i["type"] == "scope_decline":
+                i["item_id"] = f"scope_decline:{stored[i['item_id'].split(':', 1)[1]]['item_id']}"
+        sda = legacy["r3_v2"]["assessments"]["scope_decline_assessments"]
+        sda[:] = [dict(sda[0], item_id="scope_decline:DR02", verdict="decline_not_acceptable") for _ in sda]
+        from smpf_mas.agents.quality import QualityChecker
+        qc = QualityChecker(run.ctx)
+        qc.mem.put("gate/G2/semantic_qc", legacy)
+        self.assertTrue(qc.v2_declines_pending("G2"))  # both declines lack their own answer: no guess from the old record
+        _, extra = r3_v2.decline_effects(stored, "G2", [{"issue_id": exp2["issue_id"],
+                                                         "code": "R3_SCOPE_EXPANSION_REQUEST"}],
+                                         legacy["r3_v2"]["assessments"], True)
+        self.assertEqual([f[0] for f in extra], [r3_v2.SCOPE_DECLINE_PENDING] * 2)
+        before = v.latest_version("gate/G2/semantic_qc")
+        st = run.coord.load()  # the gate is checked again (what the next decision does)
+        st["status"], st["phase"] = "running", "G2"
+        st["open_requests"] = []
+        run.coord.save(st)
+        self.pump_b1(run, folder, edit=edit2)
+        self.assertGreater(v.latest_version("gate/G2/semantic_qc"), before)  # a new independent QC was asked and stored
+        new = v.get("gate/G2/semantic_qc", v.latest_version("gate/G2/semantic_qc"))
+        self.assertEqual({i["item_id"] for i in new["r3_v2"]["items"] if i["type"] == "scope_decline"},
+                         {f"scope_decline:{d}" for d in v.get(r3_v2.DECLINE_KEY)})
+        self.assertFalse(qc.v2_declines_pending("G2"))
+        codes_ = self.open_codes(run, "G2")
+        self.assertNotIn("R3_SCOPE_EXPANSION_REQUEST", codes_)
+        self.assertNotIn(r3_v2.SCOPE_DECLINE_PENDING, codes_)
+        self.assertNotIn(r3_v2.SCOPE_DECLINE_CONTESTED, codes_)
+
     def test_refusals_under_the_exhausted_budget(self):  # negative: role, missing gap, request_revision
         folder, run, edit, req, exp = self.setup_exhausted()
         with self.assertRaises(DecisionError):
